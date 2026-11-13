@@ -519,7 +519,7 @@ so **content size and shape discriminate** where the hash alone does not.
 | — | ✅ | `handActions` indexing | **Cleared — not a bug** | Do not "fix" without also changing turn order (§6.9) |
 | — | ✅ | Settlement math | **Cleared — correct** | |
 
-## 12. How to use these two files
+## 12. How to use these documents
 
 - **This file (`CONTEXT.md`)** = why things are the way they are, what the evidence is, what not to touch.
 - **`NEXT_STEPS.md`** = what to change, in what order, with the test to write for each.
@@ -531,6 +531,11 @@ so **content size and shape discriminate** where the hash alone does not.
   order, verification gate, test-first rule, guardrails) and the hard-won gotchas — B15-before-schema, B1's six
   save sites, the `-M` trap. Regenerate it whenever this file's §10–§13 change; a stale prompt reproduces stale
   assumptions in a fresh window that has no way to check them.
+- **`ideas_handoff_prompt.md`** is the **feature-round** twin of that prompt: the same steps, gate and discipline,
+  pointed at `IDEAS.md`. Paste it to build one idea. It carries a Step 0 prefill and a **prefill-per-idea table**
+  (rules inherited, blocking Open decision, the first red test, whether it draws anything), so it is reusable for any
+  of the ten ideas without rewriting it. Use `handoff_prompt.md` for defect work and this one for features; both
+  regenerate from §13.
 
 Work top to bottom through NEXT_STEPS' phases. For each fix: write the named test first (several are specified as
 tests that *fail today* — that is the point), then the fix, then the verification gate, then update §11 here and
@@ -1691,6 +1696,17 @@ defect; it is noted here so the number is not mistaken for a measurement error.
 (`63a80b31…`) — hermeticity intact. `check_u3_u11.py` re-run from the committed tree: **38/38** again.
 `harness.py` re-run end-to-end with name-driven navigation: all 14 shots captured, temp `$HOME` used, real
 profile untouched.
+
+**Same round, docs tooling:** added **`.summaries/0.4/ideas_handoff_prompt.md`** — the feature-round twin of
+`handoff_prompt.md`. Same Step 0–4 shape, same verification gate, pointed at `IDEAS.md`: the eight inherited rules
+first, a fill-in Step 0 prefill, and a **prefill-per-idea table** (per idea: the focus line, the rules it inherits, the
+Open decision that blocks it, the first test that must go red, and whether it draws anything) so one paste starts any of
+the ten ideas without rewriting the prompt. It encodes the feature-specific constraints the 0.4 rounds earned: the
+byte-identical-profile test for the five ideas that run on the live `Game`, mode-named history reads through
+`HistoryBrowser`, the schema policy with the nested-read trap, the seed seam for new RNG, world-unit layout, the
+`--print-layout` / slot-not-band / liveness rules for on-screen checks, the "refuse a continuation shoe" constraints,
+and the cheating-lens labelling rule. §12 gained its bullet (and its heading, "these two files", was stale — now
+"these documents"); `NEXT_STEPS.md`'s handoff note and `handoff_prompt.md`'s opening line point at it.
 
 
 

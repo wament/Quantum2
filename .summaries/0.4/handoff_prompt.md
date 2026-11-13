@@ -1,5 +1,9 @@
 You are continuing work on Blackjack2 (C++17 game / C++20 tests, SFML 3, CMake, Catch2 v3.6.0), a desktop blackjack teaching simulator. Phase 0.4 is a QA-hardening pass: defect removal, not feature work.
 
+> **This is the DEFECT prompt.** For a **feature** round — building one of `IDEAS.md`'s ten ideas — paste
+> **`ideas_handoff_prompt.md`** instead: same steps, same verification gate, same discipline, plus a Step 0 prefill and
+> a per-idea table (rules inherited, blocking Open decision, the first red test, whether it draws anything).
+
 ## State right now (read before Step 0)
 
 - Test suite is **424/424 green** (~15s serial; clean at `-j4` and `-j8`), code HEAD `7b70367` (the `--print-layout` layout-dump seam); configure + build clean (warnings only — the pre-existing implicit-this deprecation in GameRenderer.cpp's modeTable() lambdas). **A clean configure + build into a fresh directory was verified on 2026-11-12**, and the suite is hermetic (the developer's real profile mtime predates every run).

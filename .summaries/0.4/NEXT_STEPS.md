@@ -28,7 +28,10 @@ deliberately leaves untested — is still the theme of this phase; see §11 for 
 > per-shoe/session view switch + Bets Placed axis 10–100 capped at MAXIMUM_BET). Open UI now: U1, U2, U3, U6, U11, U12.
 > **Superseded 2026-11-09: open UI is now only U12.** U1/U2/U3/U6/U11 are Resolved; the screenshot harness (`/tmp/bj_visual.py`, `/tmp/bj_u6.py`, `/tmp/bj_menu.py`) closed the "not headless-testable" gap and is what verified them.
 
-> **Handoff prompt moved to `handoff_prompt.md`. Paste that file into a fresh window; it is regenerated from the same audit log (CONTEXT §13) as this document.**
+> **Handoff prompts, paste one into a fresh window.** `handoff_prompt.md` is the **defect** prompt (this ledger's
+> phases); **`ideas_handoff_prompt.md`** is the **feature** prompt — the same steps, gate and discipline pointed at
+> `IDEAS.md`, with a Step 0 prefill and a per-idea prefill table so it works for any of the ten ideas. Both are
+> regenerated from the same audit log (CONTEXT §13) as this document.
 
 ---
 
