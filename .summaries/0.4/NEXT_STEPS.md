@@ -949,6 +949,43 @@ say which mode it reads** (rule 4 — `getLongHistory()` alone silently omits Da
 `file:line` citations have a half-life of one feature** — they drift within a day, so re-verify against source before
 building on any of them.
 
+**The 0.5 slate, set 2026-11-13 (from `IDEAS.md`'s Build order).** The sequence is
+**#4 Shoe Codes (the code half) → #6's remainder (the chart hit-test layer) → #3 Leak Report → #1 Decision Fork →
+the determinism harness → #2 Simulation Lab → #8 Practice Tool → #7 Achievements and Challenges**.
+**#5, #9 and #10 are postponed** — their designs stay in `IDEAS.md` unchanged, and nothing in the slate needs their
+plumbing, so building any of that early is scope creep with a nice name (no `BetPolicy` ahead of #2, no importable
+shoe ahead of #9, no tutorial hooks ahead of #10). **#1, #2 and #3 are approved and are built one at a time**: each is
+a round of its own, with its own section, commits and verification. That is what makes three L-sized features
+survivable — the "one feature per section, one commit per milestone" rule is not ceremony here.
+
+Two re-scopings landed in the ledger this pass, and both are decisions, not notes:
+
+- **#7 is now "Achievements *and* Challenges".** The twelve achievements stay **exactly as they are** — cumulative
+  counters, one-shot unlocks, persisted ids (append, never renumber). A **challenge** is a **constraint you play
+  under**, chosen before the shoe, **all-or-nothing**, and hard in one of two ways: *difficult in one shoe*, or *a
+  streak one bad hand ends*. **No progress bars on challenges** — cumulative progress is the achievement side's
+  shape, and a bar on a live attempt implies a broken attempt keeps its partial value. A challenge **never runs
+  inside the Daily** (the Daily's fixed rule set is what makes its streak comparable); a shoe played under a
+  constraint is **tagged in its record** so no chart, aggregate or streak can read it as ordinary play; and the
+  constraint is a `GameRules` **value**, not a widening of `GameRules`.
+- **#8 is now the "Practice Tool".** The strategy trainer's menu label — `"Practice Basic Strategy"`, set in the
+  menu-label switch in `src/GameRenderer.cpp` — becomes **"Practice Tool"**, and the row lands on a **chooser**:
+  **Counting** or **Basic Strategy**. The counting branch is the count-only drill (a mask over `HUDState`, scored on
+  bet-to-edge correlation). The rename is **one string**: `MenuOption::StrategyTrainer`, `AppMode::StrategyTrainer`,
+  the `mainMenuItems()` geometry and the `--print-layout` row key all stay, because the dump keys are enum names and
+  never rendered labels — which is exactly why the visual-check scripts survive the rename. Spelling: **Practice**.
+
+**New phase-0.5 task — harness hygiene (U15).** Two scripts in `tools/visual_check/` still navigate by hard-coded
+pixels, the exact class of bug that voided the U3/U11 evidence. `check_menu.py` hovers `motion(w, 800, 460)` at
+1600×900 commented "Achievements (row 6)", where the binary's own `--print-layout` puts **Tournament** (Achievements
+is 500.00); its second hover, `motion(w, 450, 286)` at 900×560, is a window-pixel literal in a letterboxed world and
+lands at **world y ≈ 460.6 — below the last menu row**, so it highlights nothing. The script is also **capture-only**
+— two screenshots and `return 0` — so it is a photograph, not a check and can never go red.
+`check_mode_history.py` hard-codes `ROW_TOURNAMENT_Y = 460` (right today, stale the moment a row is inserted). Do
+this **before** the first feature round that draws a screen: resolve both scripts' rows by name from the dump, and
+give `check_menu.py` real PASS/FAIL assertions (hover paints the pill + marker, the keyboard-selected row stays
+gold, at two window sizes).
+
 **First idea built: `IDEAS.md` #6, the Progress dashboard tab — 2026-11-12.** A fourth tab (`Tab::Progress`, appended)
 drawing bankroll-at-shoe-end across shoes with drawdown shaded from the **running peak**, and the live per-round curve
 below it, on a pure geometry module (`ChartPrimitives.hpp/cpp`) so the maths is headless-testable. **§G #6 is closed by

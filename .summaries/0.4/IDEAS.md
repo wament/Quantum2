@@ -1,8 +1,9 @@
 # IDEAS — Blackjack2 (feature backlog, **not committed**)
 
-**Status: propositions only.** Nothing here is scheduled, estimated as commitment, or part of any defect plan. This is
-a menu, and it is the **source of truth** for the feature ideas under consideration. Read `CONTEXT.md` for the state of
-the code these would build on, and `NEXT_STEPS.md` for what is actually scheduled.
+**Status: a menu, and — since 2026-11-13 — a scheduled one.** The ideas marked in the **0.5 slate** column are
+sequenced (see **Build order**); the rest are propositions, not committed, and are not part of any defect plan. This
+is still the **source of truth** for the feature ideas under consideration. Read `CONTEXT.md` for the state of the
+code these would build on, and `NEXT_STEPS.md` for what is actually scheduled, phase by phase.
 
 **Effort scale:** S ≈ under a day · M ≈ 1–2 days · L ≈ 3–5 days · XL ≈ a week or more.
 
@@ -12,6 +13,20 @@ re-verify before building on any of them. §Verified reference table is where th
 
 **Built already.** Two entries are no longer proposals: **#6** ships as the dashboard's **Progress** tab, and the
 **Daily Challenge** half of **#4** ships. Both are marked in place, with the work that remains stated as the idea.
+
+**Round scope, set 2026-11-13 (the 0.5 slate).**
+
+- **#4 and #6 go first** — both are already partly built, so they are the cheapest real screens on the list: #4's shoe
+  code, and #6's chart hit-test layer (hover a point → that round's cards, click → Replay, the `edgeSeries` overlay).
+- **#1, #2 and #3 are approved**, and are **one at a time** — each is large enough to be its own round, with its own
+  `NEXT_STEPS.md` section, its own commits and its own verification. Two of them in one pass is not "efficient", it is
+  an untestable merge.
+- **#7 and #8 are re-scoped** (see their entries): #7 becomes **Achievements *and* Challenges** — the existing twelve
+  achievements stay exactly as they are, and challenges are the *other* kind of thing; #8 becomes the **Practice
+  Tool**, a rename of the strategy trainer plus a "what do you want to practise" chooser.
+- **#5, #9 and #10 are postponed** — kept on the list with their design intact, not scheduled, and **nothing may be
+  built "for" them** (no `BetPolicy` extraction ahead of #2, no shared-shoe plumbing ahead of #9, no tutorial hooks
+  ahead of #10).
 
 ---
 
@@ -23,18 +38,18 @@ engine**. Most of the ideas below are therefore not new engines — they are new
 the app is already writing down. The cheapest high-value ones (3, 4, 8) are mostly presentation plus one or two pure
 functions. The expensive ones (2, 5) point the headless engine at a question, which is what it is already built for.
 
-| # | Feature | Effort | New engine? | Depends on |
-|---|---|---|---|---|
-| 1 | Decision Fork — "what would have happened" | L | No — reuses the headless engine | nothing hard; the reconstruction it needs exists and is tested |
-| 2 | The Simulation Lab (Monte Carlo) | L | Thin wrapper on `Game(true)` | extracting `BetPolicy` out of `BettingHandler` |
-| 3 | Leak Report — EV-priced mistakes | M | No — one EV table | nothing |
-| 4 | Shoe Codes + Daily Challenge | **S** remaining | No — needs no new engine | nothing. **The Daily ships**; the code and comparison halves remain |
-| 5 | Bet Spread Designer | L | No — needs #2 | #2 |
-| 6 | Bankroll Chart tab | — | — | **Built** as the Progress tab; its chart primitives are the shared win |
-| 7 | Achievements → Challenges | M | No — generalises a table | nothing |
-| 8 | Count-Only Drill Mode | **S** | No — a HUD filter | nothing |
-| 9 | Ghost Rival | M | No — replays a recorded shoe | #4's codes, #2's policies, #6's primitives (built) |
-| 10 | Onboarding Campaign | L | No — a scripted mode | nothing |
+| # | Feature | Effort | 0.5 slate | New engine? | Depends on |
+|---|---|---|---|---|---|
+| 1 | Decision Fork — "what would have happened" | L | **approved · 4th** | No — reuses the headless engine | nothing hard; the reconstruction it needs exists and is tested |
+| 2 | The Simulation Lab (Monte Carlo) | L | **approved · 6th** | Thin wrapper on `Game(true)` | extracting `BetPolicy` out of `BettingHandler` |
+| 3 | Leak Report — EV-priced mistakes | M | **approved · 3rd** | No — one EV table | nothing |
+| 4 | Shoe Codes + Daily Challenge | **S** remaining | **first up** | No — needs no new engine | nothing. **The Daily ships**; the code and comparison halves remain |
+| 5 | Bet Spread Designer | L | **postponed 2026-11-13** | No — needs #2 | #2 |
+| 6 | Bankroll Chart tab | **S** remaining | **second up (its remainder)** | — | **Built** as the Progress tab; what remains is a chart hit-test layer |
+| 7 | Achievements **and** Challenges | M | **re-scoped 2026-11-13 · 8th** | No — a second table beside the first | nothing |
+| 8 | **Practice Tool** — counting *or* basic strategy | **S** | **re-scoped 2026-11-13 · 7th** | No — a HUD filter + a chooser | nothing |
+| 9 | Ghost Rival | M | **postponed 2026-11-13** | No — replays a recorded shoe | #4's codes, #2's policies, #6's primitives (built) |
+| 10 | Onboarding Campaign | L | **postponed 2026-11-13** | No — a scripted mode | nothing |
 
 Runners-up are at the end, along with what was deliberately left out and why.
 
@@ -114,6 +129,10 @@ from its date, so a Daily is a solved puzzle to anyone who knows that.
 ## 1. Decision Fork — "what would have happened"
 
 **Effort L · flagship teaching feature · highest value-per-line in this document**
+
+**Status: approved for 0.5, 4th in the slate, and its own round.** Not to be started before #4, #6 and #3 have had
+theirs — it is the largest of the three approved features and the one that benefits most from the smaller ones
+existing first (its "play the shoe that got away" tail is #4's code).
 
 ### Pitch
 Pause a Replay at any decision point, choose the action you *didn't* take, and watch the hand play out from that
@@ -204,6 +223,10 @@ the right play here?" — merges into #4's code format and is a genuinely good s
 ## 2. The Simulation Lab (Monte Carlo)
 
 **Effort L · the strategic bet · Feature 11 aimed at a question instead of at auto-play**
+
+**Status: approved for 0.5, 6th in the slate, and its own round.** It opens with the `BetPolicy` extraction, which is
+a refactor of `BettingHandler` and should land as its own commit before any simulation code exists. Do not do that
+extraction early "to be useful" — it is postponed-#5/#9 plumbing until #2 is the round being built.
 
 ### Pitch
 "Run 50,000 hands with *these* rules and *this* bet spread — what actually happens?" Convergence plot, realised
@@ -297,6 +320,9 @@ what flat betting would have done to *your* bankroll.
 
 **Effort M · best value-to-effort on the list**
 
+**Status: approved for 0.5, 3rd in the slate, and its own round.** No prerequisite, and it is the feature that makes
+the deviation data the app already writes mean something.
+
 ### Pitch
 The app already knows every place you deviated from basic strategy. It does not know what that *cost* you. Price each
 one against an action-EV table and hand back a ranked list: "you lost an expected **$12.40** this shoe, and **$8.10**
@@ -379,7 +405,13 @@ both lines 10,000 times and report the measured difference.
 
 ## 4. Shoe Codes + Daily Challenge
 
-**Effort S remaining · cheapest thing here with the longest tail · the real foundation for Feature 10**
+**Effort S remaining · cheapest thing here with the longest tail · the real foundation for the postponed #9 (and,
+further out, #10)**
+
+**Status: FIRST UP in the 0.5 slate.** The half that remains is the shoe code: encode (deck count + seed + checksum),
+decode with a **rejection** path for a mistyped code, and the rule from rule 2 that a **continuation shoe refuses to
+encode** in v1. The Daily needs no code — its date *is* the seed — and the comparison half is not in this round (it
+needs the postponed #9's ghost).
 
 **Status: the Daily ships.** `include/DailyChallenge.hpp` / `src/DailyChallenge.cpp` give one seeded shoe per
 calendar day: an FNV-1a 64-bit hash of a fixed salt plus `YYYY-MM-DD` (not `std::hash`, which is implementation-
@@ -462,6 +494,11 @@ gives #9 its shared shoe and #1 its shareable puzzle.
 
 **Effort L · the capstone of everything the project is about · requires #2**
 
+**Status: POSTPONED 2026-11-13 — not in the 0.5 slate.** Kept on the list with the design below intact. It stands on
+#2's `BetPolicy`, so it cannot precede it, and nothing in the slate needs it: do not extract a spread editor, a
+`BetPolicy` consumer, or a "designer" hook ahead of it. Revisit when #2 has shipped and the counterfactual screen
+exists to compare a spread against.
+
 ### Pitch
 Draw your own betting ramp — true count in, wager out — then race it against flat betting and against Kelly over
 50,000 hands. The app's entire thesis is that counting and bet sizing are the game; this is the screen where a player
@@ -536,6 +573,12 @@ The natural home for insurance as a toggleable policy and for count-playing devi
 
 ## 6. Bankroll Chart tab — **built: the dashboard's Progress tab**
 
+**Status: SECOND UP in the 0.5 slate — for its remainder, which is one thing: a chart hit-test layer.** The tab
+itself shipped; what remains is the "what is this point?" half, described under *What remains* below. It is a
+small, self-contained round: a pure hit-test (nearest point in a downsampled series, in world units) plus the
+three interactions, and it is the primitive every later chart feature (#2's convergence, #5's race, #9's race strip
+— all postponed) will want, which is why it is cheap to do now.
+
 **Shipped, and the shared win it was meant to be.** The dashboard has a fourth tab, `Tab::Progress` (appended, so the
 existing tabs keep their indices), drawing:
 
@@ -575,164 +618,354 @@ and all of them inherit `ChartPrimitives` for free.
 
 ---
 
-## 7. Achievements → Challenges framework
+## 7. Achievements **and** Challenges
 
-**Effort M · generalises a table that is already half-generalised**
+**Effort M · a second table beside the first · the existing twelve achievements are not touched**
 
-### Pitch
-Twelve fixed achievements become a data-driven challenge system with progress bars, hidden entries, and per-shoe
-modifiers that change the rules of the shoe you're playing. "This shoe: surrender is off, and you may only split
-aces."
+**Status: re-scoped 2026-11-13 · 8th in the 0.5 slate.** The earlier framing — "achievements *become* a challenge
+framework" — is dropped. The achievements stay **exactly as they are**: twelve one-shot unlocks, fed by cumulative
+career and per-shoe counters, persisted as `unlockedAchievementIds`. Challenges are added **beside** them, and they
+are a different kind of thing, not a harder rung of the same ladder.
+
+**The line between the two, stated once (this is the whole design):**
+
+| | **Achievement** (exists, unchanged) | **Challenge** (new) |
+|---|---|---|
+| What it is | a thing that **happened** to you while you played | a **constraint you play under**, chosen before the shoe |
+| Shape | cumulative counters (career + per-shoe) crossing a threshold, unlocked **once** | **all-or-nothing**: the shoe (or the run of shoes) is met, or it is not |
+| Progress bar | yes — "4 of 5 pairs split" is the honest readout | **no** — a challenge in progress is not progress, it is a live attempt that can die on the next hand |
+| Why it's hard | it takes a lot of play (that is fine — it is *long*, not *hard*) | it is **difficult** (a hard predicate under modified rules) **or** it is a **long streak that one bad hand ends** |
+| Player agency | never chosen; fires in ordinary play | **opt-in**, always; it changes the rules of the shoe it is played under |
+
+So the two are not "easy" and "hard". An achievement can be a grind; a challenge can be a single shoe. The
+difference is **kind**: an achievement is a record of what you did, a challenge is a rule you agreed to play by and
+either kept or broke.
 
 ### Why this app, why now
-`AchievementManager` is already almost a framework: a static table built once in the constructor, a `HandEvent`
-struct fed per hand (`isBlackjack`, `followedStrategy`, `busted`, `splitHand`, `wonAny`, `kellyFull`,
-`positiveTrueCount`), an `onNewShoe()` hook, per-shoe accumulators, and `resetPerShoe()`. That *is* a challenge
-evaluator — it just only answers yes/no, and only ever once.
 
-Adding progress ("4 of 5 pairs split") needs one field. Adding a modifier needs rules the game already models in
-`GameRules`. And a toast with a real lifetime is *required* the moment two challenges can complete together, so the
-queue and the timer are one design, not two.
+`AchievementManager` is already almost the evaluator a challenge needs: a static table built once in the constructor,
+a `HandEvent` struct fed per hand (`isBlackjack`, `followedStrategy`, `busted`, `splitHand`, `wonAny`, `kellyFull`,
+`positiveTrueCount`), an `onNewShoe()` hook for the conditions that only resolve at a shoe boundary, per-shoe
+accumulators, and `resetPerShoe()`. **That is the feed a challenge consumes.** What the manager is *not* is a rule
+setter — it answers yes/no about ordinary play, and a challenge has to change the game being played. So the design is
+**two evaluators over one feed**, not one framework: leave `AchievementManager` answering its twelve questions, and
+add a challenge evaluator beside it that takes the same `HandEvent` stream **plus the constraint the shoe is being
+played under**. Nothing new is plumbed into the round path, and the achievements cannot regress because their code
+path is not the one being edited.
 
-**The raw material already exists.** Per-mode `ModeStats` (`shoesPlayed`, `bestBankroll`, `mostHandsWon`,
-`bestFinish`), `tournamentsCompleted`, and `handsWonInShoe(shoe)` as a record-derived per-shoe measure
-(`GameRecord.hpp:260`) are all persisted and read. That is "win N hands in one shoe", "finish a tournament", "reach
-stage N", "play N Daily shoes" — and `dailyStreak` is a working streak implementation to model the rest on.
+The constraint itself needs no new engine: every modifier worth using is already a `GameRules` field (double only on
+9–11, surrender off, dealer hits soft 17, split restrictions, max split hands, forced flat betting, one hand only),
+and the app already plays a fixed rule set for the Daily — so "a shoe played under a rule set that is not the
+career's" is a solved problem in this tree, twice.
+
+**The raw material for the long-running kind already exists and is persisted.** Per-mode `ModeStats`
+(`shoesPlayed`, `bestBankroll`, `mostHandsWon`, `bestFinish`), `tournamentsCompleted`, and
+`handsWonInShoe(shoe)` as a record-derived per-shoe measure (`GameRecord.hpp:260`) are all written and read. That is
+"win N hands in one shoe", "finish a tournament", "reach stage N", "play N Daily shoes" — and **`dailyStreak` is a
+working streak implementation** (a counter keyed on a day, with a break rule) to model a multi-shoe challenge's
+streak on, including the thing streaks always get wrong: what exactly breaks one, and when the break is evaluated.
 
 ### The experience
-- The Achievements screen becomes **Challenges**, in three groups: Career (always on), Shoe (one active at a time),
-  and Daily.
-- Each row shows a progress bar and, where relevant, the reward. Locked-but-visible vs hidden (`???`), so some things
-  stay a surprise.
-- At shoe start a banner names the active Shoe challenge; at shoe end the summary says whether you made it and by how
-  much you missed.
-- Modifiers are **opt-in** and tagged on the shoe summary, so a player can always tell whether a recorded result was
-  achieved under modified rules.
+
+- The Achievements screen keeps its list **exactly as it reads today**, and gains a second list: **Challenges**. Two
+  lists on one screen, because they answer two different questions — *what have I done* and *what will I agree to
+  play under*. Never merged into one ranked ladder.
+- A challenge is **chosen at the shoe boundary** (or from the challenge list, which arms it for the next shoe). The
+  shoe that starts under it says so: a banner names the constraint, and the shoe summary repeats it, so a result can
+  never be read later as ordinary play.
+- **No progress bars on challenges.** A live attempt is shown as *armed → active → MET / MISSED*, and for a
+  multi-shoe challenge as a **streak with its break rule printed** ("5 shoes in a row; a single bust ends it").
+  A bar would imply that a broken attempt keeps its partial value, which is the whole difference from an achievement.
+- At shoe end the summary says **MET**, or **MISSED and by how much** ("finished +$40, needed +$100"; "bust on hand
+  3 of shoe 4"). The near-miss is the teaching half of the feature.
+- Achievements fire in ordinary play and are never chosen. A challenge is never forced: ordinary play stays ordinary,
+  and a player can go years without touching a challenge and lose nothing.
+- A completed challenge is **recorded permanently** (it is a fact about a run of shoes), with the rule set it was met
+  under, so the list is a history and not a scoreboard that can be re-earned by forgetting the constraint.
 
 ### Design detail
-- **Challenge = predicate + progress + optional modifier.** Express the predicate over the existing `HandEvent` and a
-  per-shoe accumulator, so nothing new is plumbed into the round path.
-- **Derive progress where you can.** Store only the counter you genuinely can't recompute — same instinct as the
-  profile's "record is the source of truth".
-- **Modifiers reuse `GameRules`** rather than inventing parallel config: double only on 9–11, no surrender, dealer hits
-  soft 17, forced flat betting, one hand only. All already expressible as existing fields.
+
+- **Challenge = constraint + all-or-nothing predicate + scope.** Scope is *one shoe* or *N shoes in a row*. The
+  predicate is expressed over the existing `HandEvent` and the per-shoe accumulators, so nothing new is plumbed into
+  the round path.
+- **Every challenge names which kind of hard it is.** *Difficult in one shoe* (a hard predicate under a constraint),
+  or *a streak one bad hand ends*. A challenge whose only difficulty is "do it 20 times" is an achievement wearing a
+  costume — that is the design smell to reject at review, not at playtest.
+- **No per-challenge progress state.** What persists is: the **met set**, the **current/best streak**, and what is
+  **armed**. Achievements keep their counters — cumulative counters are their shape; a challenge's live attempt is
+  not a resource and must not look like one.
+- **The constraint is a `GameRules` value, not a new config type.** Do not widen `GameRules` (the standing project
+  constraint, and `IDEAS.md`'s "Deliberately not proposed"): every modifier worth using is an existing field, and the
+  Daily already proves a seat can play a rule set that is not the career's.
 - **Never re-order the existing 12.** Their ids are persisted through `Achievement::toInt/fromInt`; new ids append.
   Renumbering silently rewrites everyone's unlocks — a data bug with no visible symptom. This is the single most
   dangerous rule in this feature precisely because it has no symptom: a persisted field that disagrees with its
   consumers behaves as silently wrong data, discovered late.
-- **A challenge must never be un-completable by accident.** If a modifier disables surrender, a challenge that requires
-  surrender must not be selectable alongside it. Validate the pair, or generate challenges from the active rule set.
+- **A challenge must never be un-completable by accident.** If a constraint disables surrender, a challenge that
+  requires surrender must not be selectable alongside it. Validate the pair at construction, or generate challenges
+  from the active rule set.
+- **A challenge never runs inside the Daily.** The Daily's fixed rule set is what makes its results comparable and
+  its streak mean anything; letting a constraint in would silently change what the streak counts. This is a rule, not
+  a v1 shortcut — say it in the UI ("Challenges are not available in the Daily").
+- **A shoe played under a constraint is tagged in its record** (rule 6: write unconditionally, read with a default).
+  A modified shoe's result is **not comparable** to an ordinary one: it must not enter the Daily streak, and any
+  chart, `ModeStats` aggregate or Progress-tab series that mixes it has to say so. Decide deliberately whether
+  challenge shoes feed the career aggregates at all — the answer is currently *yes, tagged*, because hiding them
+  would make the career history a lie about what was played.
 - **Evaluate at booking time, not by scanning later.** The per-mode history vectors are capped (30 / 20 / 20), so a
-  challenge measured over history must be settled when the shoe is booked; the aggregates are incremental precisely so
-  a peak survives eviction.
+  streak must be settled when the shoe is booked; the aggregates are incremental precisely so a peak survives
+  eviction.
+- **The streak break is evaluated in exactly one place, at the shoe boundary** — beside `onNewShoe()` /
+  `resetPerShoe()`. A continuation shoe (`isContinuation`) is **not** a new shoe: it does not advance a streak, and
+  the per-shoe accumulators follow `resetPerShoe()` as they already do. Do not redefine it here.
+- **A toast with a real lifetime is required the moment two things can complete together** — an achievement and a
+  challenge completing on the same hand is the normal case, not the edge case. Design the queue and the timer in one
+  change.
 
 ### Implementation sketch
-- **New** `struct Challenge { int id; std::string name, description; ProgressKind kind; int target; bool hidden;
-  std::optional<GameRules> modifier; }` and a `ChallengeDef` table replacing the hard-coded vector.
-- **Changed** `AchievementManager` → evaluate a list of challenges against `HandEvent` + accumulators, returning
-  `{newlyCompleted, progressUpdates}` instead of just newly-unlocked ids.
-- **Changed** `AchievementFeeder` — it already owns the game→manager seam and the toast; it now feeds a queue.
-- **Data** `unlockedAchievementIds` stays as-is; add a `challengeProgress` map for in-progress counters, under rule 6.
+
+- **New** `include/Challenge.hpp` — a **pure** module (no window, no `Game&`, rule 7): `struct ChallengeDef { int id;
+  const char* name; const char* description; Constraint constraint; Scope scope; int target; Kind kind; }`, the static
+  table, and the predicate over `HandEvent` + accumulators. This is the half that is testable; the screen is not.
+- **New** `ChallengeManager` **beside** `AchievementManager` (not merged into it): `arm(id)` / `disarm()`,
+  `rulesForShoe(baseRules) -> GameRules` (the constraint applied to a copy — the seat plays under it exactly as the
+  Daily seat plays the Daily's fixed set), `recordHand(const HandEvent&)`, `onShoeBooked(const ShoeRecord&)` returning
+  `MET` / `MISSED(byHowMuch)` and advancing or breaking a streak, `active()`, `met()`, `currentStreak(id)`,
+  `bestStreak(id)`.
+- **Unchanged** `AchievementManager`'s twelve definitions, ids, feed and persistence. If a change to it is needed to
+  share code, that change is a separate commit with its own tests, and the achievement tests must stay green
+  untouched.
+- **Changed** `AchievementFeeder` — it already owns the game→manager seam and the toast; it feeds **both** evaluators
+  and a toast **queue** (queue + timer in one change).
+- **Data** `unlockedAchievementIds` stays exactly as-is. Add `challengesMet` (ids) and `challengeStreaks`
+  (id → current/best) under rule 6, and a **tag on the shoe record** marking a shoe played under a constraint.
+- **UI** the Achievements screen draws a second list; the shoe-boundary chooser is a small list built with the
+  existing `PresentationLayout` row helpers, in **world units**. Prefer **no new menu row**: the row geometry is the
+  `mainMenuItems()` table in `include/GameRenderer.hpp`, and adding a row reflows the whole menu (that is U3's
+  reflow, and it is now measurable — `--print-layout` prints the row table, so the harness follows it).
 
 ### Headless test surface
-- A synthetic `HandEvent` stream drives a challenge from 0 → target and completes it exactly once.
-- Progress survives a save/reload round-trip mid-challenge.
-- A profile with only `unlockedAchievementIds` loads and shows all 12 in the right state.
-- Modifier + challenge pairs are validated: no un-completable combination is constructible.
+
+- **The achievements do not move.** A profile with only `unlockedAchievementIds` loads and shows all 12 in the right
+  state; the existing achievement tests stay green with no edits.
+- A challenge completes **exactly once**; a **failed** attempt leaves the met set untouched and the streak at 0.
+- A streak: N met shoes in a row → MET; one miss → streak 0, and the returned reason names the shoe and the hand.
+- **The constraint reaches the table.** Play a shoe under a constraint and assert the game *refuses the disallowed
+  action* (surrender off → surrender is not offered; max-split 1 → a second split is rejected). A constraint that is
+  only a label is the failure mode this feature is most likely to ship.
+- No un-completable (constraint, predicate) pair is constructible.
+- A constraint shoe carries its tag; the tag keeps it out of the Daily streak and marks it on the aggregate path.
+- A streak survives a save/reload mid-run, and survives the 30/20/20 eviction, because it was settled at booking.
+- The Daily cannot be played under a constraint (the Daily's rule set is not overridable).
+- The near-miss numbers come from the **record**, not from a live counter — assert the summary is correct when drawn
+  after the shoe boundary, i.e. after `resetPerShoe()` has run.
 
 ### Edge cases & gotchas
+
 - **Toast queueing.** Two completions in one hand is the natural successor to a single-shot toast — design the queue
   and the timer together, in one change, or the timer gets fixed and the bug reappears as a different symptom.
 - **Modifiers change the house edge**, so a modified shoe's result must not be comparable to a normal one in any chart
-  or streak. Tag it in the record.
-- **Shoe-scoped challenges and mid-shoe reshuffles** (`isContinuation`) — decide whether a continuation resets the
-  per-shoe accumulators. `resetPerShoe()` is called from `onNewShoe()`; treat a continuation consistently with that,
-  don't redefine it here.
+  or streak. Tag it in the record, and keep it out of the Daily streak.
+- **Shoe-scoped challenges and mid-shoe reshuffles** (`isContinuation`) — a continuation is not a new shoe, so it
+  does not advance a streak. `resetPerShoe()` is called from `onNewShoe()`; treat a continuation consistently with
+  that, don't redefine it here.
+- **The near-miss summary is drawn after the boundary.** The live accumulators are reset by `resetPerShoe()`; a
+  summary that reads them after the reset prints zeros. Compute the summary from the **record**, and order the calls
+  deliberately — this is the B26 shape (a consumer placed after the thing it consumes is reset), and it fails
+  silently with plausible numbers.
+- **A streak is farmable.** "20 shoes in a row under a constraint you cannot fail" is 20 clicks. If the scope is a
+  streak, the constraint has to be the hard part, and the screen has to print both.
 - **Per-mode aggregates are the honest denominator.** "Best bankroll" over the Daily is not best bankroll over the
   career; the three vectors and the three `ModeStats` exist so the two can be reported separately. Say which one a
   challenge is measuring.
+- **The achievements screen is a screen that already reflows.** Adding a second list to it is a layout change to a
+  screen U3 and U11 are locked on: derive every position from the view size, and verify on screen at 1600×900,
+  1280×800 and 900×560 with a `tools/visual_check/check_challenges.py` that resolves the **Achievements** row by
+  name from `--print-layout` (never a pixel literal) and asserts the window is alive before trusting any diff.
 
 ### Dependencies
-None hard. The toast timer, the feeder seam, the per-mode aggregates and the schema policy are all in place.
+
+None hard. The toast timer, the feeder seam, the per-mode aggregates, the schema policy, and the Daily's precedent
+for "a seat plays a rule set that is not the career's" are all in place.
 
 ### Open questions
+
 - Do challenges pay out chips? Paying out means the economy matters, which drags in a currency decision. Recommend
   cosmetic-only for v1.
-- How many Shoe challenges at once — one, or a choice of three? A choice is more fun and much more UI.
+- How many active at once — one, or a choice of three? A choice is more fun and much more UI.
+- Do constraint shoes feed the career aggregates and the Progress tab? (Current answer: **yes, tagged** — the tag is
+  what keeps the charts honest. The alternative, hiding them, makes the career history incomplete in a way the
+  player cannot see.)
+- How many challenges at v1? A small set of hard ones beats a long list of grinds — and a long list of grinds is
+  what the achievement table is already for.
+- Where is one chosen: at the shoe boundary, on the challenge list, or both?
 
 ### Where it grows
-Daily challenges, modifier presets as a "gauntlet" mode, and the natural home for a tutorial's objectives under #10.
+
+Modifier presets as a "gauntlet" mode; #3's Leak Report naming which challenge a given leak would have cost; the
+natural home for a tutorial's objectives under the postponed **#10**. Daily challenges only if the Daily's
+comparability rule is deliberately revisited — that is a decision, not a feature.
 
 ---
 
-## 8. Count-Only Drill Mode
+## 8. **Practice Tool** — counting *or* basic strategy
 
-**Effort S · the smallest real feature here · a HUD filter, not a mode rewrite**
+**Effort S · the smallest real feature here · a rename, a chooser, and a HUD filter — not a mode rewrite**
 
-### Pitch
-Hide the bankroll, hide the totals, hide the strategy hint. Show only the running count and the true count. Bet the
-count and get graded on how closely your wager tracked the edge. It is the one skill a blackjack student actually has
-to build, and nothing in the app isolates it today.
+**Status: re-scoped 2026-11-13 · 7th in the 0.5 slate.** The count-only drill is no longer a separate menu
+destination. It **lives with the strategy trainer**, and the trainer's name changes to describe what it already is:
+a place to *practise*. The two are the same activity — deliberate repetition of a skill with immediate feedback —
+and one menu row that offers both is more honest than two rows that each offer half of it.
+
+**The flow, in one line:** main menu → **Practice Tool** → *choose what to practise: **Counting** or **Basic
+Strategy*** → the chosen screen.
+
+**The pitch for the counting half, unchanged:** hide the bankroll, hide the totals, hide the strategy hint. Show
+only the running count and the true count. Bet the count and get graded on how closely your wager tracked the edge.
+It is the one skill a blackjack student actually has to build, and nothing in the app isolates it today.
 
 ### Why this app, why now
+
 `HUDState` already carries every displayed number as a separate field — `bankroll`, `currentBet`, `runningCount`,
-`trueCount`, `edgePercent`, `basicStrategyHint`, `cardsRemaining`, `countingStyleName`. A drill mode is therefore a
-*mask* over `HUDState`, not a new render path: build the state with a `visibleFields` bitmask and let the existing
+`trueCount`, `edgePercent`, `basicStrategyHint`, `cardsRemaining`, `countingStyleName`. A counting drill is therefore
+a **mask over `HUDState`**, not a new render path: build the state with a `visibleFields` bitmask and let the existing
 renderer draw what it's told. That's a day, not a week.
 
+**The rename is one string, and knowing that is the whole point of scoping it this way.** The menu row's label is
+`"Practice Basic Strategy"`, set in the menu-label switch in `src/GameRenderer.cpp` (`case MenuOption::StrategyTrainer:`).
+Change that string and the row reads **Practice Tool**. Everything keyed off the row is an **enum**, not a label, and
+deliberately so:
+
+- `MenuOption::StrategyTrainer` (the row identity, the `mainMenuItems()` geometry table's index, the hover hit-test)
+  — **unchanged**, so the row stays where it is and the menu does not reflow.
+- `AppMode::StrategyTrainer` (the state machine) — **unchanged**.
+- The `--print-layout` row key `StrategyTrainer` (`include/LayoutDump.hpp`) — **unchanged**, because dump keys are
+  enum names and never rendered text: labels carry state (`"Players: 5"`, the Daily streak), so a harness key built
+  from a label would drift. **The visual-check scripts therefore keep working across this rename.**
+- Nothing in the profile stores a label, so no schema is touched.
+
+**The trainer already declines to touch the career profile** — `include/StrategyTrainer.hpp` says so in its header
+comment, and it dispatches through `AppMode::StrategyTrainer` rather than ad-hoc booleans. The counting half inherits
+that discipline; it does not invent its own.
+
 ### The experience
-1. Main menu → **Drill** → choose Running count / True count / Bet-to-edge.
-2. Cards deal dimmed; the count box is the only bright thing on screen.
-3. You bet. On confirm, the screen shows the ideal bet for that count beside yours, with a signed error.
-4. End of shoe: a scatter of your bets against true count and your correlation. One number that says *how well you
-   bet the count*, independent of whether you won.
+
+1. Main menu → **Practice Tool**.
+2. A chooser screen: **Counting** · **Basic Strategy**. Each line says in one clause what you will see and what you
+   will be graded on, because "practice" is not a thing to practise.
+3. **Basic Strategy** is today's trainer, unchanged: a hand, your decision, the correct decision, the deviation
+   count.
+4. **Counting** is the drill: cards deal dimmed, the count box the only bright thing on screen; you bet; on confirm
+   the screen shows the ideal bet for that count beside yours, with a signed error. Sub-choices inside it: running
+   count / true count / bet-to-edge.
+5. End of shoe (Counting): a scatter of your bets against true count and your correlation. One number that says
+   *how well you bet the count*, independent of whether you won.
+6. Both branches are **clearly not career play** — the screen says so, the way the Daily's practice replay says so.
+   Nothing a player does here can move their bankroll, their stats, their achievements, or a streak.
 
 ### Design detail
-- **Three drills, one mechanism.** Running count (does the count match the cards?), true count (penetration
-  awareness), bet-to-edge (sizing discipline). Same mask, different reveals.
+
+- **The chooser is a state, not a new `AppMode`.** The standing rule is that `AppMode` grows only by adding a value
+  with its own state machine; a two-option chooser is a state **inside** the Practice Tool's machine, and it keeps the
+  row's identity (`MenuOption::StrategyTrainer`, its geometry, its dump key) exactly where it is. A new `AppMode` for
+  the counting branch is the alternative and is recorded under *Open questions* — it is the bigger change, and nothing
+  in the flow needs it.
+- **The chooser must not start a session.** Today the menu row calls `startSession(deckCount, secondsPerSession)`
+  immediately; the chooser inserts a screen *before* that call, so a shoe is dealt only once a branch is chosen. The
+  deck-count and timer choices move onto the chooser (or default). Watch the input path: one click must not both
+  choose a branch and act inside the new screen — that is U1's shape (one event mutating two states).
+- **Three counting drills, one mechanism.** Running count (does the count match the cards?), true count
+  (penetration awareness), bet-to-edge (sizing discipline). Same mask, different reveals.
 - **Score on correlation, not profit.** Profit over 20 hands is noise; how tightly your bets track the edge is
   measurable in 20 hands and is the actual skill.
 - **Reveal on demand** (hold a key) so it teaches rather than tests — and count the peeks, because "peeked 14 times"
   is honest feedback.
-- **Drills never touch career stats.** Run the drill seat with `setPersistsProgress(false)` — the same predicate
-  forks, sims, imported shoes and the tutorial use — and carry the byte-identical test.
+- **Practice never touches career stats.** Use `Game::persistsProgress()` (rule 5) — the predicate that gates the
+  save, history and achievement paths together — and carry the byte-identical-profile test for **both** branches.
+  `setPersistable(false)` is the sibling mechanism for a seat that builds its own table; it is not this predicate.
+- **The label is one string; the names are not.** Change the label in the menu-label switch and nothing else. Keep
+  `MenuOption::StrategyTrainer` / `AppMode::StrategyTrainer` / the `--print-layout` key. New on-screen strings
+  ("Practice Tool", "Counting", "Basic Strategy", the drill labels) must be **ASCII** (the U13 rule) and, like
+  `ModeStatsLabels` / `HistoryBrowser`'s labels, live in a pure header so they are testable and ASCII-guarded.
+- **The chooser is a list, so it is layout.** Build it from the `PresentationLayout` row helpers in **world units**,
+  and verify on screen at 1600×900, 1280×800 and 900×560.
+- **Spelling: "Practice Tool".** The word is *practice* (the request's "Pratice" is a typo, recorded here so nobody
+  "restores" it). The app's own voice for the branch labels is plain: **Counting**, **Basic Strategy**.
 
 ### Implementation sketch
+
+- **Changed** the menu label string in `src/GameRenderer.cpp`'s menu-label switch: `"Practice Basic Strategy"` →
+  `"Practice Tool"`. One line.
+- **New** a small **pure** chooser module (no window, no `Game&`): the branch enum (`None` / `Counting` /
+  `BasicStrategy`), the transition function, and the label strings — the same reason `ModeStatsLabels.hpp` and
+  `HistoryBrowser.hpp` exist, and the same ASCII guard.
 - **New** `struct HudMask { uint32_t visible; }`, applied where `HUDState` is populated rather than inside the
   renderer — keep the renderer dumb and the decision testable.
 - **New** `DrillScorer` — takes `(trueCount, wager)` pairs, returns mean absolute error and correlation. Pure.
-- **Changed** `AppMode` gains `Drill`; `SessionLifecycle` gains `startDrillSession()` beside the existing entry points.
-- **Data** a `drillBest` per drill type, under rule 6.
+- **Changed** `SessionLifecycle` gains `startCountingSession()` beside the existing entry points; `AppMode`
+  unchanged (the chooser is a state).
+- **Data** a `drillBest` per drill type, under rule 6 — a **practice** stat, kept out of the career aggregates,
+  because a number earned with the bankroll hidden is not comparable to one earned in play.
 
 ### Headless test surface
+
+- **The chooser is a state machine, so test it as one.** It lands on the chooser; it advances to exactly one branch;
+  it cannot be skipped; Escape returns to the menu; **no shoe is dealt while the chooser is up**.
 - With a given mask, `HUDState` has exactly the expected fields populated and the rest at defaults.
 - `DrillScorer` on a synthetic series returns hand-computed error and correlation, including the all-bets-identical
   case (correlation is undefined — decide what you return, and test it).
-- A drill leaves the profile unchanged.
+- **A practice run leaves the profile byte-identical — for both branches.** This is the feature's one non-negotiable
+  test (rule 5), and the counting branch is the one that has to earn it, because it drives the real betting path.
+- The new strings are ASCII (`isSfmlSafeAscii`, the #326 pattern).
+- **The row did not move:** `--print-layout` still prints `main 5 StrategyTrainer` at the same world Y, with the
+  label now reading "Practice Tool" — the dump key is the enum, never the label (the #417–#424 pattern).
 
 ### Edge cases & gotchas
+
 - **Faces hidden but totals visible defeats the drill** — and vice versa. Author the mask as coherent *groups*, not
   per-field, or someone toggles one field and produces a drill that teaches nothing.
 - **The count must stay correct while other things are hidden.** Don't let "hide" become "don't compute".
-- **Reko and Hi-Lo scales differ** (see #5). Label which count is on screen or the drill teaches a number that won't
-  match the player's normal game.
+- **Reko and Hi-Lo scales differ** (see the postponed #5). Label which count is on screen or the drill teaches a
+  number that won't match the player's normal game.
+- **The counting branch bets with something.** If it reuses the betting path, the bankroll it wagers from is a
+  **practice** bankroll, seeded fresh — never the career's. The mask hides the number; it must not silently reuse the
+  money.
+- **A rename makes comments lie.** `tools/visual_check/` names rows by label in its comments (`check_menu.py`
+  comments a hover at `y=460` as "Achievements"; the binary's own table says that row is **Tournament** — see §11
+  **U15**). Update every comment that names a renamed row in the same commit, and never take a coordinate from a
+  comment: take it from `--print-layout`.
+- **Two screens, one input event.** The click that chooses a branch must not also act inside the branch's screen.
 
 ### Dependencies
+
 None.
 
 ### Open questions
-A dedicated mode, or a toggle inside a normal game? A toggle is cheaper and likelier to be used; a mode is more
-focused. Ship the toggle, promote it later if it earns it.
+
+- Is the counting branch a **state** inside the Practice Tool (the design above), or a new `AppMode`? A state is
+  smaller and keeps the row identity stable; a mode is what the project's rule prefers for a thing with its own
+  machine. Decide before the first commit, not during it.
+- Do the three counting drills stay as **sub-choices**, so the flow is 2 rows then 3? A second menu level is real UI;
+  one drill at v1 (bet-to-edge is the valuable one) with the mask built general is the cheaper honest start.
+- Do the deck-count and timer choices move onto the chooser screen, or stay defaulted?
+- Is a `drillBest` stored per drill, and is it shown on the chooser (a number on a chooser invites grinding it)?
 
 ### Where it grows
-Feed it from #3's leaks and the Daily ("today's drill"), and reuse its scoring in #10 to show a newcomer their count
-is right before letting them bet on it.
+
+#3's Leak Report feeds it ("practise the decision you leaked on"); the Daily can offer "today's drill"; the
+runner-up **insurance as its own drill** slots in as a third branch with no new machinery; and the postponed **#10**
+uses it as the tutorial's practice step — show a newcomer their count is right before letting them bet on it.
 
 ---
 
 ## 9. Ghost Rival
 
 **Effort M · makes the NPC seats mean something · needs a shared shoe**
+
+**Status: POSTPONED 2026-11-13 — not in the 0.5 slate.** Kept on the list with the design below intact. It needs
+#4's codes (first up, so that dependency will be met) and #2's policies (6th), and its Daily-comparison use is the
+open decision #3 in `IDEAS.md`'s list. Do not build a shared/importable shoe, a replay-delta model, or a "ghost"
+type ahead of it.
 
 ### Pitch
 Race a ghost — your own best recorded shoe, or a bot that plays perfect basic strategy and flat-bets — over the same
@@ -815,6 +1048,11 @@ playing the dealer's side would make #2's variance lessons visceral.
 ## 10. Onboarding Campaign
 
 **Effort L · the only feature here that is about retention rather than capability**
+
+**Status: POSTPONED 2026-11-13 — not in the 0.5 slate.** Kept on the list with the design below intact. It is the
+largest single piece of *writing* in the app and it reads best once the features it teaches exist, so postponing it
+costs nothing and buys sequencing. Do not add a scripted-step machine, a tutorial objective type, or campaign hooks
+to the achievements/challenge tables ahead of it.
 
 **Status: the name-entry half is done.** The player types a name on first run, it persists, and it is what the table
 and the dashboard display — the seat's display name is adopted from the profile, and the construction sites carry a
@@ -950,20 +1188,28 @@ Not developed, but worth keeping on the list:
 
 ## Build order
 
+**One feature per round.** The order below is a sequence, not a menu: each item gets its own `NEXT_STEPS.md`
+section, its own commits, its own verification, and its own on-screen check if it draws anything. Two of them in one
+pass is how 0.4 got its defect list.
+
 | Order | Item | Size | Why here |
 |---|---|---|---|
-| 1 | **#4 Shoe Codes** | **S** | Encode / decode + checksum, and nothing else. A Daily needs no code — the date *is* the seed. Cheapest thing with the longest tail, and it is #9's shared shoe |
-| 2 | **#3 Leak Report** | M | Self-contained, no prerequisite, and it makes tracking the app already does legible. Best value-to-effort on the list |
-| 3 | **#1 Decision Fork** | L | The reconstruction it depends on is built and tested; what is left is the wiring, the cut-card replay, and the UI |
-| 4 | **The determinism harness** (idea 4 in *Ideas the seed makes possible*) | S | Infrastructure, not a feature: it retires the shuffle-related flake class for the whole suite, and it is cheap while the seam is fresh |
-| 5 | **#2 Simulation Lab** | L | Needs the `BetPolicy` extraction, which is also what #5 and #9's bot ghosts want. The counterfactual screen lives here |
-| 6 | **#8 → #7 → #5 → #9 → #10** | | **#8** is the cheapest remaining S and the best live test of the non-persisting predicate. **#7** has new raw material in the per-mode aggregates. **#5** and **#9** both stand on #2. **#10** is the largest single piece of writing in the app and benefits from everything above existing |
+| 1 | **#4 Shoe Codes** (the code half only) | **S** | Encode / decode + checksum, and nothing else. A Daily needs no code — the date *is* the seed. Cheapest thing with the longest tail, and it is the postponed #9's shared shoe |
+| 2 | **#6's remainder — the chart hit-test layer** | **S** | The Progress tab shipped; this is the "what is this point?" half: hover → that round's cards, click → Replay, then the `edgeSeries` overlay. One pure hit-test over a downsampled series, in world units, and every later chart feature wants it |
+| 3 | **#3 Leak Report** | M | Self-contained, no prerequisite, and it makes tracking the app already does legible. Best value-to-effort on the list |
+| 4 | **#1 Decision Fork** | L | The reconstruction it depends on is built and tested; what is left is the wiring, the cut-card replay, and the UI. The flagship, and the largest of the approved three — hence fourth, once the cheap ones have paid for the seams |
+| 5 | **The determinism harness** (idea 4 in *Ideas the seed makes possible*) | S | Infrastructure, not a feature: it retires the shuffle-related flake class for the whole suite, and it is cheap while the seam is fresh |
+| 6 | **#2 Simulation Lab** | L | Needs the `BetPolicy` extraction, which is also what the postponed #5 and #9 want. The counterfactual screen lives here |
+| 7 | **#8 Practice Tool** | S | The rename plus a chooser plus the count mask. The best live test of the non-persisting predicate, and it gives the app a second teaching surface at the cost of one string and one screen |
+| 8 | **#7 Achievements and Challenges** | M | Second, not first: it wants the per-mode aggregates (built), the toast queue, and a settled answer on what a challenge is. The distinction is written; the table is not |
+| — | **#5, #9, #10** | | **Postponed 2026-11-13.** Not scheduled, and nothing in the slate needs them. Their dependencies are listed in their entries; do not build the plumbing ahead of them |
 
 ## If you only build three
 
-**#4 → #3 → #1.** A shoe code is a day and opens the social door. #3 makes the deviation tracking you already have
-finally mean something. #1 is the feature nobody else in this genre has, and the app is already storing every byte it
-needs.
+**#4 → #6's remainder → #3.** A shoe code is a day and opens the social door; the chart hit-test is a day and makes
+the tab you already have answer questions; #3 makes the deviation tracking you already have finally mean something.
+All three are small, none depends on a postponed idea, and each leaves a seam the approved big ones (#1, #2) will
+use.
 
 ## The pattern worth noticing
 
@@ -978,6 +1224,13 @@ Three shared seams carry the rest of the list, and two of them already exist: **
 `HistoryBrowser`'s source model, so the browser, the chart and any future report agree about what they are showing.
 All three are cheap. All three get cheaper the earlier they exist, and all three are the difference between these
 features being testable and them becoming the next defect list.
+
+**With #5, #9 and #10 postponed (2026-11-13), the slate's shared seams are four, and three already exist:**
+`persistsProgress()` (needed by #1, #2, #4, #8 — built), **chart primitives plus the hit-test layer #6's remainder
+adds** (needed by #6, then #2 — the first half built), **the extract-the-helper pattern** (rule 7, needed by #3, #7,
+#8), and **the mode rule** (rule 4, needed by #3, #6, #7 — `HistoryBrowser` built). The fifth is new and is the one
+that makes every one of these verifiable: **the row-geometry seam** — `--print-layout` prints the table the renderer
+draws, so a new screen's on-screen check resolves its targets from the binary instead of from a screenshot's memory.
 
 ## Verified reference table
 
@@ -1008,27 +1261,53 @@ before building on any of these.
 | Player name | `Constants::DEFAULT_PLAYER_NAME` (`Constants.hpp:136`) at the construction sites; the loading constructor adopts the persisted name; `Player::savePath()` is the single `$HOME` resolver |
 | Save schema | `include/Serialization.hpp` — one copy, no `src/` twin; shoe-record fields in its shoe block, per-mode keys in the profile block |
 | On-screen verification | `tools/visual_check/` — root-window screenshots under Xvfb, driven by python-xlib. **Run one script at a time**: each captures the whole display |
+| Achievements (keep as-is) | `include/Achievement.hpp` — `Achievement::Id` **0..11, persisted, append-only** (`toInt`/`fromInt`); `AchievementManager::recordHand(HandEvent)` + `onNewShoe()`; `CareerProgress` / `ShoeProgress` + `resetPerShoe()`; unlocked set persisted as `unlockedAchievementIds` (`include/Serialization.hpp`, read with `jsonOrArray<int>`); fed by `include/AchievementFeeder.hpp` (which also owns the toast); drawn by `AppMode::Achievements` |
+| Menu row **label** | the menu-label switch in `src/GameRenderer.cpp` (`case MenuOption::StrategyTrainer: label = "Practice Basic Strategy";` — the string a rename changes, and the only place it lives) |
+| Menu row **geometry** | `mainMenuItems()` + `mainMenuRowYAt(index, worldH)` in `include/GameRenderer.hpp` — design-height-900 positions scaled by `worldH/900`, read by both the drawing and the hover hit-test (one source of truth; U3/U11) |
+| Menu row **key** for the harness | `layoutdump::menuOptionName()` / `pauseOptionName()` in `include/LayoutDump.hpp` — enum names, never labels; dumped as `main <index> <key> <world-y>` by `--print-layout`, locked by `tests/test_layout_dump.cpp` |
+| Streak precedent (for a challenge) | `dailyStreak` in the profile + the Daily's day-keyed one-attempt gate (`include/DailyChallenge.hpp`) — a counter with an explicit break rule, evaluated at a boundary |
+| A seat playing a rule set that is not the career's | the Daily's fixed rule set (`include/DailyChallenge.hpp`) and the tournament's — the precedent a challenge constraint builds on; `GameRules` is **not** widened for it |
 
 ## Open decisions
 
-These need an answer before the relevant feature starts; none of them blocks reading this document.
+These need an answer before the relevant feature starts; none of them blocks reading this document. Statuses are as
+of 2026-11-13.
 
-1. **Which feature is the flagship?** The list's own answer is #1, and it is better positioned than when it was
-   written because the hardest part of it is already built and tested. The cheap openers are #4 (a day) and #3 (no
-   prerequisite, best value-to-effort).
-2. **Do shoe codes leave the app?** A string a friend types is the whole point of the feature, and it is the first
-   thing in this app that leaves the machine — which makes the seed's portability a support promise, not an
-   implementation detail.
-3. **Does the Daily get a comparison half?** It needs #9's ghost, and the fixture (today's recorded Daily shoe)
-   exists. Without it the Daily is a shoe, a gate, a streak and practice — which may be enough for a solo app.
-4. **Is the Simulation Lab a mode or a dashboard panel?** A mode matches the project's rule; a panel is cheaper.
-5. **Is a ghost a race or a study?** Identical mechanics; the copy decides, and the study framing is more honest about
-   what is being measured.
-6. **Do challenges pay out?** Cosmetic-only for v1 keeps the economy out of scope.
-7. **Six tutorial hands or twelve?** Six is a feature; twelve is a campaign, and campaigns need writing.
+1. **Which feature is the flagship?** — **ANSWERED.** The slate is set and sequenced: **#4 → #6's remainder → #3 →
+   #1 → the determinism harness → #2 → #8 → #7**, with **#5, #9, #10 postponed**. #1 is still the flagship by
+   ambition (the feature nobody else in this genre has); it is fourth by sequence because it is the largest of the
+   approved three and it inherits seams the cheap ones build.
+2. **Do shoe codes leave the app?** — **OPEN, and it blocks #4, which is first up.** A string a friend types is the
+   whole point of the feature, and it is the first thing in this app that leaves the machine — which makes the seed's
+   portability a support promise, not an implementation detail.
+3. **What is the code's format?** — **NEW, OPEN, blocks #4.** Human-typable (short, unambiguous alphabet, wide
+   checksum, an entry screen) or copy-paste only (longer, cheaper to validate)? This decides the checksum width, the
+   entry screen's layout, and what "rejected" means for a mistyped code.
+4. **Does the Daily get a comparison half?** — **ANSWERED: not this round.** It needs the postponed #9's ghost; the
+   fixture (today's recorded Daily shoe) exists. Without it the Daily is a shoe, a gate, a streak and practice, which
+   is enough for a solo app.
+5. **Is the Simulation Lab a mode or a dashboard panel?** — **OPEN, #2 (6th).** A mode matches the project's rule; a
+   panel is cheaper.
+6. **Is a ghost a race or a study?** — **DEFERRED with the postponed #9.** Identical mechanics; the copy decides, and
+   the study framing is more honest about what is being measured.
+7. **Do challenges pay out?** — **OPEN, #7 (8th).** Cosmetic-only for v1 keeps the economy out of scope.
+8. **Do constraint shoes feed the career aggregates and the Progress tab?** — **NEW, OPEN, #7.** Current answer in
+   the entry: **yes, tagged**, because hiding them makes the career history silently incomplete. The tag is what keeps
+   the charts honest; the alternative needs a filter on every chart.
+9. **How many challenges are active at once, and where is one chosen?** — **NEW, OPEN, #7.** One is a rule; a choice
+   of three is a screen.
+10. **Is the Practice Tool's counting branch a state inside the tool, or a new `AppMode`?** — **NEW, OPEN, #8.** A
+    state is smaller and keeps the row's identity stable; a mode is what the project's rule prefers for a thing with
+    its own machine. Answer before the first commit, not during it.
+11. **What does a chart click do?** — **NEW, OPEN, #6's remainder.** Deep-link into that round's Replay means the
+    Replay source switch has to land on the **right mode** (rule 4) — a career shoe, a Daily shoe and a tournament
+    shoe are three different sources. And is hover-to-inspect offered on both charts, or only the live one?
+12. **Six tutorial hands or twelve?** — **DEFERRED with the postponed #10.** Six is a feature; twelve is a campaign,
+    and campaigns need writing.
 
 ---
 
-*Proposals only — nothing here is scheduled. If one of these gets picked up, give it its own section in
-`NEXT_STEPS.md` with the same fix/test/done-when structure the defects use, and re-verify the citations above against
-the tree at that time.*
+*The slate is scheduled; the rest of this file is a menu. When an idea is picked up, give it its own section in
+`NEXT_STEPS.md` with the same fix/test/done-when structure the defects use, re-verify the citations above against the
+tree at that time, and mark the idea **Built** here in place — with what shipped, what was deliberately not built,
+and what the feature made cheap next. A postponed idea keeps its design text; only its status changes.*

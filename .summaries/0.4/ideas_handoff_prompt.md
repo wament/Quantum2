@@ -27,9 +27,10 @@ blackjack teaching simulator. Phase 0.4 (QA hardening) is closed; this is featur
 ## State right now (edit the two numbers at the top of every round)
 
 - Suite **424/424** green (~15s serial; clean at `-j4`/`-j8`, 10-run `-j8` soak 10 clean / 0 failing), code HEAD
-  `5ec2ff7`; configure + build clean (warnings only — the pre-existing implicit-`this` deprecation in
-  `GameRenderer.cpp`'s `modeTable()` lambdas). The suite is hermetic: `test_support::ProcessHomeIsolation` covers every
-  process, and the developer's real profile md5 is stable across a suite run.
+  `5ec2ff7` (the 0.5-slate round changed no code); configure + build clean (warnings only — the
+  pre-existing implicit-`this` deprecation in `GameRenderer.cpp`'s `modeTable()` lambdas). The suite is hermetic:
+  `test_support::ProcessHomeIsolation` covers every process, and the developer's real profile md5 is stable across a
+  suite run.
 - **`IDEAS.md` is the single feature ledger and the source of truth for it** — ten ideas, the rules every idea
   inherits (1–8), the Build order, the Verified reference table, and the Open decisions. It absorbed the 2026-11-12
   review of itself, so there is no second layer to read. Its citations were checked at HEAD `8a1ae19` / **416/416**.
@@ -40,8 +41,19 @@ blackjack teaching simulator. Phase 0.4 (QA hardening) is closed; this is featur
   units) · `include/LayoutDump.hpp` + `Blackjack2 --print-layout` (the row geometry the renderer draws, for the
   harness) · `Deck::shuffleWithSeed` / `shuffleShoe` (rule 3's portable seed) · `test_support::IsolatedHome` ·
   `tools/visual_check/` (six measured scripts).
-- **Nothing in CONTEXT §11 is Open.** 0.4's defect work is closed; a feature round that finds a defect gives it a new
-  ID (B28, U15, …) and a row, and fixes it in its **own** commit — it does not fold a defect into the feature commit.
+- **The 0.5 slate is set (2026-11-13), and it is a sequence:** `#4 → #6's remainder → #3 → #1 → determinism harness →
+  #2 → #8 → #7`, **one feature per round**. **#5, #9 and #10 are postponed** — their designs stay in `IDEAS.md`, and
+  building their plumbing early (`BetPolicy` ahead of #2, an importable shoe ahead of #9, tutorial hooks ahead of #10)
+  is scope creep with a nice name. Two entries were re-scoped: **#7 is "Achievements *and* Challenges"** (the twelve
+  achievements stay untouched; a challenge is a **chosen constraint played under**, **all-or-nothing**, no progress
+  bars, never inside the Daily, tagged in the record); **#8 is the "Practice Tool"** (the trainer's menu label becomes
+  "Practice Tool", the row opens a **Counting / Basic Strategy** chooser, and the count-only drill is the Counting
+  branch).
+- **§11 has exactly one Open item: U15** — `tools/visual_check/check_menu.py` and `check_mode_history.py` still
+  navigate by **hard-coded row pixels** (the class that voided the U3/U11 evidence), and `check_menu.py` asserts
+  nothing at all. Fix it **before** the first feature round that draws a screen. A feature round that finds a defect
+  gives it a new ID (B28, U16, …) and a row, and fixes it in its **own** commit — it does not fold a defect into the
+  feature commit.
 
 ---
 
@@ -56,26 +68,44 @@ Open decisions answered this round: <IDEAS.md Open decisions #… — the answer
 Anything I should know: <optional>
 ```
 
+### The round that is next — paste-ready (#4, first up)
+
+```
+Branch:              3.1
+Feature this round:  #4 Shoe Codes — encode/decode + checksum (S)
+Effort:              S
+Already done:        the Daily half ships (date-seeded shoe, fixed rules, streak, one-attempt gate);
+                     the seed seam `Deck::shuffleWithSeed` is built and portable
+Open decisions answered this round: #2 codes leave the app — yes, that is the point;
+                     #3 the code's format — human-typable alphabet + checksum, and a mistyped
+                     code is REJECTED, never reseeded
+Anything I should know: the Daily needs no code, its date IS the seed. A continuation shoe REFUSES to
+                     encode (rule 2). The reconstruct-past-shoe power is a cheating lens — label it
+                     study, keep it out of the Daily (rule 8). Do NOT build the comparison half: it
+                     needs the postponed #9's ghost.
+```
+
 ### Prefill per idea — copy one row into Step 0
 
 The exact first assertions live in that idea's own **§Headless test surface**; the column points at it, it does not
-replace it. "Rules" are the `IDEAS.md` rules that constrain this idea, at minimum.
+replace it. "Rules" are the `IDEAS.md` rules that constrain this idea, at minimum. "Blocked by" numbers are
+`IDEAS.md`'s **Open decisions** as of 2026-11-13 (the list is 12 items with statuses).
 
 | # | `Feature this round:` | Rules it inherits | Blocked by (Open decisions) | First red test (see that idea's §Headless test surface) | Draws anything? |
 |---|---|---|---|---|---|
-| 4 | `#4 Shoe Codes — encode/decode + checksum (S)` | 1, 2, 3, 6, 8 | #2 do codes leave the app? · #3 the Daily comparison half? | a code round-trips to the exact shoe; a corrupted code is **rejected**, not silently reseeded; a continuation shoe refuses to encode | a code entry/display surface |
-| 3 | `#3 Leak Report — EV-priced mistakes (M)` | 4, 6, 7 | none | the EV table prices a known deviation list to the cent, over the **named** history; the report's numbers derive from the same table the HUD reads | yes — the report screen |
-| 1 | `#1 Decision Fork — what would have happened (L)` | 1, 2, 5, 8 | #1 which flagship? (the cheating-lens label is settled by rule 8) | reconstruct a recorded shoe from its seed, fork at a real decision point, assert the alternative line's outcome; **refuses to fork past a reshuffle**; a run leaves the profile byte-identical | yes — the fork screen |
-| — | `Determinism harness (infrastructure, S)` | 3 | none | every seed-dependent test pins its shoe through `Deck::shuffleWithSeed`; a pinned shoe reproduces a hard-coded card order | no |
-| 2 | `#2 Simulation Lab — Monte Carlo (L)` | 1, 3, 5, 8 | #4 a mode or a dashboard panel? | `BetPolicy` extracted from `BettingHandler` and asserted pure; N runs on a **pinned** seed are deterministic, and any distribution assertion is seeded, never OS-RNG | yes — the lab surface |
-| 8 | `#8 Count-Only Drill Mode (S)` | 5, 7 | none | the HUD filter shows the count and nothing count-adjacent; a drill run leaves the profile **byte-identical** | yes — the drill screen |
-| 7 | `#7 Achievements → Challenges (M)` | 6, 7 | #6 do challenges pay out? | each challenge predicate fires on a scripted run and refuses on a near-miss; a challenge over per-mode aggregates reads the **named** mode | yes — the challenge list |
-| 5 | `#5 Bet Spread Designer (L)` | 5, 6 (+ #2's `BetPolicy`) | — | a spread applied to a pinned shoe yields the exact wager per shoe-count state; an invalid spread is rejected at edit time | yes — the editor |
-| 9 | `#9 Ghost Rival (M)` | 1, 2, 8 (+ #4's codes, #6's primitives) | #5 a race or a study? | replaying a recorded shoe's line reproduces its outcomes; a ghost **refuses a continuation shoe**; deltas derive from the stored records | yes — the ghost screen |
-| 10 | `#10 Onboarding Campaign (L)` | 5, 7 | #7 six tutorial hands or twelve? | the scripted step machine advances only on the required action and cannot be skipped; a campaign run leaves the profile byte-identical | yes — every campaign screen |
+| **4** | `#4 Shoe Codes — encode/decode + checksum (S)` — **FIRST UP** | 1, 2, 3, 6, 8 | **#2** do codes leave the app? · **#3** the code's format? | a code round-trips to the exact shoe; a corrupted code is **rejected**, not silently reseeded; a continuation shoe refuses to encode | a code entry/display surface |
+| **6** | `#6 remainder — the chart hit-test layer (S)` — **SECOND UP** | 4, 7 | **#11** what does a chart click do? | a pure hit-test over a **downsampled** series returns the nearest point in **world** units, at 1600×900 / 1280×800 / 900×560; the deep-link names the **mode** it came from | yes — the inspect overlay + the edge series |
+| **3** | `#3 Leak Report — EV-priced mistakes (M)` — approved, 3rd | 4, 6, 7 | none | the EV table prices a known deviation list to the cent, over the **named** history; the report's numbers derive from the same table the HUD reads | yes — the report screen |
+| **1** | `#1 Decision Fork — what would have happened (L)` — approved, 4th | 1, 2, 5, 8 | rule 8's label (study, never in a Daily) | reconstruct a recorded shoe from its seed, fork at a real decision point, assert the alternative line's outcome; **refuses to fork past a reshuffle**; a run leaves the profile byte-identical | yes — the fork screen |
+| — | `Determinism harness (infrastructure, S)` — 5th | 3 | none | every seed-dependent test pins its shoe through `Deck::shuffleWithSeed`; a pinned shoe reproduces a hard-coded card order | no |
+| **2** | `#2 Simulation Lab — Monte Carlo (L)` — approved, 6th | 1, 3, 5, 8 | **#5** a mode or a dashboard panel? | `BetPolicy` extracted from `BettingHandler` and asserted pure; N runs on a **pinned** seed are deterministic, and any distribution assertion is seeded, never OS-RNG | yes — the lab surface |
+| **8** | `#8 Practice Tool — Counting / Basic Strategy (S)` — re-scoped, 7th | 5, 7 | **#10** a state inside the tool, or a new `AppMode`? | the chooser **lands**, advances to exactly one branch, cannot be skipped, and **deals no shoe while it is up**; the mask populates exactly the expected `HUDState` fields; a practice run leaves the profile **byte-identical** in **both** branches; the row key is still `StrategyTrainer` at the same world Y | yes — the chooser and the drill screen |
+| **7** | `#7 Achievements and Challenges (M)` — re-scoped, 8th | 4, 6, 7 | **#7** pay out? · **#8** do constraint shoes feed the aggregates? · **#9** how many active, chosen where? | the **12 achievements unchanged** (a profile with only `unlockedAchievementIds` loads all 12 in the right state); a challenge completes **exactly once** and a failed attempt zeroes the streak; **the constraint reaches the table** — the game refuses the disallowed action; no un-completable (constraint, predicate) pair is constructible; the Daily refuses a constraint | yes — the two lists, the shoe banner, the summary |
+| **5, 9, 10** | **POSTPONED 2026-11-13 — not in the slate.** Their designs stay in `IDEAS.md`; **do not build their plumbing ahead of them** (no `BetPolicy` before #2, no importable shoe / ghost type before #9, no tutorial-objective hooks before #10) | — | — | — | — |
 
-**Build order, if the choice is open:** `#4 → #3 → #1 → determinism harness → #2 → #8 → #7 → #5 → #9 → #10`.
-If only three get built: `#4 → #3 → #1`.
+**The slate, in order:** `#4 → #6's remainder → #3 → #1 → determinism harness → #2 → #8 → #7`.
+**One feature per round** — #1, #2 and #3 are each large enough to be a whole round on their own.
+If only three get built: `#4 → #6's remainder → #3`.
 
 ---
 
@@ -230,6 +260,11 @@ are inserted (the suite is at 424; §13's older entries cite pre-shift IDs) — 
 
 - **`IDEAS.md` is a menu, not a plan.** The plan is the `NEXT_STEPS.md` section the picked idea gets. Nothing else in
   the menu becomes "while I'm here" work.
+- **Do not build ahead of a postponed idea.** #5, #9 and #10 are postponed (2026-11-13): no `BetPolicy` extraction
+  before #2, no importable shoe / ghost type before #9, no tutorial-objective hooks before #10. A seam gets written by
+  the round that needs it, which is the same rule that keeps the continuation-shoe reconstruction unwritten.
+- **One feature per round, and #1 / #2 / #3 are each a whole round.** Merging two features into one pass is how 0.4
+  got its defect list; it also makes the on-screen check meaningless, because a failure names two suspects.
 - **Do not revive Feature 6** (KO / Wong Halves / Omega II). **Do not widen `GameRules`** — reuse existing fields as
   modifiers; the narrow `const GameRules&` threading is the constraint. **`AppMode` grows only by adding a value with
   its own state machine**, never ad-hoc booleans in `update()`. **No second currency, shops, cosmetics, or networking**
