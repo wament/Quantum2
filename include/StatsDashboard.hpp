@@ -34,7 +34,7 @@ class StatsDashboard
     };
 
     // The Progress tab's data. Two SEPARATE axes, kept in separate fields on purpose -- see the
-    // vocabulary decision in CONTEXT.md §5 (IDEAS-REVIEWED §G #6):
+    // vocabulary decision in CONTEXT.md §5 (`IDEAS.md` #6):
     //
     //   SOURCE = which recorded history the top chart reads: Career, Daily Challenge or Tournament.
     //          That axis is "across shoes, across play windows", and it is historybrowser::Source --

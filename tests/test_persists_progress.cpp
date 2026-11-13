@@ -1,4 +1,4 @@
-// Phase 0.5 shared seam (IDEAS-REVIEWED.md §B.3): `Game::persistsProgress()`.
+// Phase 0.5 shared seam (IDEAS.md rule 5): `Game::persistsProgress()`.
 //
 // Five planned features (#1 Decision Fork, #2 Simulation Lab, #4 Shoe Codes, #8 Count-Only Drill,
 // #10 Onboarding Campaign) run on the LIVE `Game` and must never touch the saved career profile.

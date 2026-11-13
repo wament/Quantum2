@@ -417,7 +417,7 @@ void InputHandler::processStatsDashboardEvents(const sf::Event& event)
         // recorded history the top chart reads); S moves the SCOPE (this shoe vs this session, the U12
         // axis). They are deliberately not one switch: a source names a recorded history and a scope
         // names a play window, and offering them as siblings is offering two incommensurable things
-        // (IDEAS-REVIEWED §G #6, decided in CONTEXT §5).
+        // (decided in CONTEXT §5; the idea is `IDEAS.md` #6).
         case sf::Keyboard::Key::Up:
             if (game.statsDashboard)
                 game.statsDashboard->cycleProgressSource();

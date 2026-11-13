@@ -919,12 +919,13 @@ meaning of persisted data.
 
 **Opening phase 0.5 (the ideas phase).** 0.4 is defect removal; 0.5 is feature work, so the guardrails change:
 `IDEAS.md` stops being "do not read" and becomes the backlog, and each picked feature gets its own `NEXT_STEPS.md`
-section with the same fix/test/done-when structure the defects used. Start from `IDEAS-REVIEWED.md` §E (build order)
-and §G (decisions handed back). Three things carry forward as hard constraints, not suggestions:
-**`persistsProgress()` is still unbuilt** and blocks #1/#2/#4/#8/#10 (§B.3); **any surface that reads shoe history
-must now say which mode it reads** (§A's new row — `getLongHistory()` alone silently omits Daily and tournament
-play); and **§F's `file:line` citations have a half-life of one feature** — eight of them had drifted in a single
-day, one of them flatly false, so re-verify against source before building on any of them.
+section with the same fix/test/done-when structure the defects used. Start from `IDEAS.md`'s **Build order** table and
+its **Open decisions** list. Three things carry forward as hard constraints, not suggestions:
+**the non-persisting predicate** (`IDEAS.md` rule 5) is what the five features that run on the live `Game`
+(#1/#2/#4/#8/#10) must use, each carrying the byte-identical-profile test; **any surface that reads shoe history must
+say which mode it reads** (rule 4 — `getLongHistory()` alone silently omits Daily and tournament play); and **the
+`file:line` citations have a half-life of one feature** — they drift within a day, so re-verify against source before
+building on any of them.
 
 **First idea built: `IDEAS.md` #6, the Progress dashboard tab — 2026-11-12.** A fourth tab (`Tab::Progress`, appended)
 drawing bankroll-at-shoe-end across shoes with drawdown shaded from the **running peak**, and the live per-round curve

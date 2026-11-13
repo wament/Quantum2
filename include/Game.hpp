@@ -274,7 +274,7 @@ class Game
     // window required, which is what makes it headless-testable. Called from InputHandler::returnToMainMenu().
     void persistOnExit();
 
-    // ---- The shared "this session does not persist progress" seam (IDEAS-REVIEWED §B.3) ----------
+    // ---- The shared "this session does not persist progress" seam (IDEAS.md rule 5) ----------
     // True for ordinary career play (the default). Features that run on the LIVE Game and must leave
     // the career profile exactly as they found it -- in-game drills, the simulation lab, a decision
     // fork, the scripted tutorial -- set it false for the duration of the session.

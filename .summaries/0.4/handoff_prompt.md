@@ -45,7 +45,7 @@ the mode rows; its README records a trap that cost real time (a seed profile mis
   Menu navigation is now **index-driven off `mainMenuItems()`**, the table that already drives rows, hover bands and click selection. It was a hand-written switch over every option in both directions with `default:` arms that silently swallowed anything new — the mechanism by which Achievements / Custom Game Rules / Statistics were once unreachable by arrow keys (test #17). Adding a menu row is now one edit, not five, and `test_menu_navigation.cpp` asserts its expected order **against the table**, so the test cannot go stale alongside it.
 
 
-  **IDEAS.md has been reviewed → `IDEAS-REVIEWED.md`.** Net effect of this phase on the backlog: every hard dependency the list cites (B1, B2, B4, B5, B8, B13, B14, B15, B16, U3, U5, U7, T2) is **Resolved**; **#4 Shoe Codes is half built** because B21 closed its stated core gap; **#1 Decision Fork's** hardest part (exact deck reconstruction) now exists and is tested; **#6 Bankroll Chart** lost its only trap after the history reset. Stale in the doc: "two live copies of `Serialization.hpp`", the instruction to delete `reconstructDeckAtRound()`, and the additive-schema guidance. Two things to act on: **`Game::persistsProgress()` is unbuilt and blocks five features**, and the **shuffle-portability fix is nearly free while history is empty** (`std::shuffle` draws through an implementation-defined distribution, so shoe codes are not portable across standard libraries) — a now-or-never window that today's wipe opened.
+  **`IDEAS.md` is the single feature ledger and the source of truth for it** — it absorbed the 2026-11-12 review of itself, so there is no separate review layer to read alongside it. Net effect of this phase on the backlog: every hard dependency the list cites (B1, B2, B4, B5, B8, B13, B14, B15, B16, U3, U5, U7, T2) is **Resolved**; **#4 Shoe Codes is half built** (the Daily shipped; the code and comparison halves remain); **#1 Decision Fork's** hardest part (exact deck reconstruction) exists and is tested; **#6 Bankroll Chart shipped** as the dashboard's Progress tab. The state lives in the doc's own **Build order**, **Verified reference table** and **Open decisions** sections, and the constraints every idea inherits are stated once at the top as rules 1–8.
 
   Dead constant — **DELETED 2026-11-12.** `Constants::BET_BUCKET_WIDTH` had zero users; a comment at the site records why it cannot exist (U12's axis grows per view, so the bucket width is computed at runtime). `BET_BUCKET_COUNT` is live (HUD + tests) and stays.
 
@@ -64,11 +64,12 @@ Why these resist tests: every one needs an SDL window context and a screenshot/X
 
 ## Step 0 — this iteration
 Branch:            3.1   <- edit if different
-Focus this round:  <phase 0.5 opens. Pick the flagship: "#6 Bankroll Chart" / "persistsProgress()" / "#3 Leak Report" / "#1 Decision Fork">
-Already done:      0.4 is closed. HEAD cfdf718, suite 395/395, clean configure verified, MS1 + B26 landed.
-Anything I should know: IDEAS-REVIEWED.md was re-verified against source on 2026-11-12 — 8 of §F's citations had
-  drifted and one was false. Re-check any file:line before building on it. persistsProgress() is still unbuilt.
-  Any surface reading shoe history must now state WHICH MODE it reads.
+Focus this round:  <phase 0.5 feature work. Pick the flagship from IDEAS.md's Build order: "#4 Shoe Codes" / "#3 Leak Report" / "#1 Decision Fork">
+Already done:      0.4 is closed. HEAD 8a1ae19, suite 416/416, clean configure verified. The #6 Progress tab, the
+  persistsProgress() seam, MS1 per-mode history, B26 and B27 have all landed.
+Anything I should know: IDEAS.md is the single feature ledger (it absorbed the review of itself — there is no
+  separate review layer). Its reference table was checked at 8a1ae19 / 416/416; re-check any file:line before
+  building on it. Any surface reading shoe history must state WHICH MODE it reads (IDEAS.md rule 4).
 
 ## Step 1 — read these, in this order, before touching code
 All live in `.summaries/0.4/` on branch `3.1`. (`master` is a frozen checkpoint at 380da26 and does NOT contain them — if they're missing, you are on the wrong branch.)
@@ -76,8 +77,7 @@ All live in `.summaries/0.4/` on branch `3.1`. (`master` is a frozen checkpoint 
 1. `.summaries/0.4/CONTEXT.md` **§13 (Document audit log)** — what has actually been verified, and how. Read first; it tells you which claims in these docs are load-bearing and which were inherited from a playtest. **The sixth-round entry is the newest and describes the per-mode history split.**
 2. `.summaries/0.4/CONTEXT.md` — the rest, fully. Background, evidence, guardrails. §5 (persistence + data model) is the one a feature work touches most.
 3. `.summaries/0.4/NEXT_STEPS.md` — the actionable ledger, and its new **"Opening phase 0.5"** paragraph.
-4. `.summaries/0.4/IDEAS-REVIEWED.md` — **the review layer over `IDEAS.md`, and the entry point for feature work.** §E is the build order, §G the decisions handed back, §F the verified reference table, §B.3 the one unbuilt prerequisite.
-5. `.summaries/0.4/IDEAS.md` — the proposal record, untouched. Read it *after* the review, so its premises arrive pre-checked. (In 0.4 this file was "do not read"; in 0.5 it is the backlog.)
+4. `.summaries/0.4/IDEAS.md` — **the feature backlog and the source of truth for it.** (In 0.4 this file was "do not read"; in 0.5 it is the backlog.) **The rules every idea inherits** (rules 1–8) is at the top, then the ten ideas, then **Build order**, **Verified reference table** and **Open decisions**. It absorbed the 2026-11-12 review of itself, so there is no separate review layer.
 
 Key sections: CONTEXT §3 testing blind spot · §4 architecture map · §5 persistence & data model · §6 evidence log (§6.9 "cleared — not bugs", §6.10 B13 proof) · §7 conventions · §8 environment (incl. the `-M` trap) · §10 open decisions · §11 status tracker. NEXT_STEPS: Verification gate · Triage table · Phases 0–5 · Testing strategy · Definition of done · Explicitly out of scope.
 
@@ -132,4 +132,4 @@ for anything that only shows up on screen).
 - **Any new surface that reads shoe history must state which mode it reads.** Career `longHistory` is Regular-only; Daily/tournament shoes are in their own capped vectors, so `getLongHistory()` alone silently omits them. Reuse `include/HistoryBrowser.hpp` rather than inventing a second source model.
 - **A feature that runs on the live `Game` and must not touch the career profile needs `persistsProgress()`** (§B.3). `setPersistable(false)` is a blanket gate for a seat that builds its own table; the narrow commit (`commitDailyResult` / `commitTournamentShoe`) is for recording exactly one thing. Neither is the predicate.
 - **A test that crosses a shoe boundary must re-seed the deck afterwards** (B18/B20), and any test driving a real `Game`/`Player` must run under `test_support::IsolatedHome` (B17). Never add a per-test HOME guard — the process-scope guard covers everything.
-- **A `file:line` citation in these docs has a half-life of one feature.** Eight of `IDEAS-REVIEWED.md` §F's rows had drifted within a day and one was flatly false. Re-verify against source before building on any of them.
+- **A `file:line` citation in these docs has a half-life of one feature.** A full pass over the ideas ledger's reference table found eight rows that had drifted within a day and one that was flatly false. Re-verify against source before building on any of them.

@@ -7,7 +7,7 @@
 //          model, reused.
 //   SCOPE  = the bottom chart's window (this shoe / this session) -- within ONE open play window.
 //          This is U12's axis.
-// IDEAS-REVIEWED §G #6 was opened because both concepts are now in the product, and a single switch
+// The vocabulary decision (CONTEXT.md §5) was opened because both concepts are now in the product, and a single switch
 // offering "session" and "Daily" as siblings would be offering two incommensurable things. These tests
 // are the executable form of that decision: the axes are independent, and every series is labelled.
 
