@@ -793,7 +793,7 @@ to go into the stats dashboard view. I think we should shelve the entire part 6,
 tab."*
 
 **The report was checked against the screen, not argued with, and it is right.** A driver photographed the tab with
-a real 12-shoe career in it (`tools/visual_check/shots/shelved_2_progress_tab.png`). What is on it: a title
+a real 12-shoe career in it (`tools/visual_check/evidence/shelved_2_progress_tab.png`). What is on it: a title
 ("Bankroll at shoe end - Career"), a jagged shape, and a 13px gray caption reading
 `x: shoes (oldest left)  y: bankroll 4780 to 6690`. That is the whole of the labelling. **There are no y-axis
 values on an axis, no x ticks (no shoe numbers, no dates), no gridlines, no base line, no units, and no legend.**

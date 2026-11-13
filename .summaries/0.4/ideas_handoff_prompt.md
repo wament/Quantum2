@@ -169,7 +169,7 @@ Anything I should know: the EV table is a PURE module (no window, no Game&) and 
 The user's read, checked against the screen and upheld: the Progress tab's charts convey nothing — a title and a
 13px caption giving a y **range**, and **no axis values, no ticks, no gridlines, no base line, no units, no
 legend** — and the bottom chart plots `game.shoe_.bankrollSeries`, the shoe **in play**, which the dashboard is
-only reachable by leaving. Evidence: `tools/visual_check/shots/shelved_2_progress_tab.png`.
+only reachable by leaving. Evidence: `tools/visual_check/evidence/shelved_2_progress_tab.png`.
 
 **Shelved with it:** the chart hit-test layer, hover-to-inspect, the `edgeSeries` overlay, log-vs-linear, and
 decision **#11** (recorded **MOOT**, with the finding that made it moot — see `IDEAS.md` #6 in place).

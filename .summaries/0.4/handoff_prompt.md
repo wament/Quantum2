@@ -113,7 +113,7 @@ Already done:      0.4 is closed. Code HEAD b59d7de = 5ec2ff7 + the #4 shoe-code
   **`IDEAS.md` #6 is SHELVED (2026-11-13) — the whole entry, including the Progress tab that shipped 2026-11-12.**
   The user's read: the charts convey nothing, and the bottom chart plots the shoe in play, which the dashboard is
   reached by leaving. Checked against the screen and upheld — a title plus a 13px y-**range** caption, and **no axis
-  values, ticks, gridlines, base line, units or legend** (`tools/visual_check/shots/shelved_2_progress_tab.png`).
+  values, ticks, gridlines, base line, units or legend** (`tools/visual_check/evidence/shelved_2_progress_tab.png`).
   **The ledger's claim that "both charts are labelled with the axis they show" is struck: true of the source, false
   on the screen.** Shelved with it: the chart hit-test layer, hover-to-inspect, the `edgeSeries` overlay, and
   decision **#11** (recorded **MOOT**, with the finding that made it moot). `ChartPrimitives` is built, tested, and
