@@ -268,6 +268,8 @@ Serialisation round-trips it and clamps out-of-range stored values back into the
 
 - **A comparison is TWO REPLAYS SIDE BY SIDE, never a ghost during play** (decided 2026-11-13, by the user; **this corrects a claim committed in `aedc712`**). The docs recorded #4's comparison half as *"needs the postponed #9's ghost"*, and #9's design was *"a second, dimmed seat plays the same shoe from the ghost's recorded actions"* plus *"a thin two-line race strip above the table"* — **during play**. That cannot work, and the reason is arithmetic, not taste: **a blackjack shoe is a function of the actions taken on it.** Every hit, double, split and surrender consumes cards, so the first time the ghost's line and the player's line differ, the two are no longer playing the same shoe — the ghost's cards stop corresponding to the game on screen, and a seat rendering them reads as a player. The user's words: *"once they diverge from the actions I take, our gameplay will be totally different… adding a ghost during gameplay would not work and lead to confusion."* **What ships instead:** a **post-hoc** screen with **two replays side by side** — my shoe and the other line, each a `ShoeRecord` the app can already replay, divergence points marked, each opening that round in Replay. Comparison happens after both lines are complete, where neither can contaminate a decision. **Rejected:** (a) a ghost seat / race strip during play — divergence makes it meaningless and it reads as a player; (b) a ghost that plays *my* cards — that means re-executing stored actions inside the live game, which asks for an illegal move the first time the lines diverge (the exact hazard #9's own gotcha named, and its prescribed fix was the parallel line, which is what is dead); (c) keeping the comparison blocked on #9 — the post-hoc shape needs no ghost type at all, so the block was self-inflicted. **The measured constraint on the friend case:** a code is 23 base-32 payload digits = **115 bits** and carries a shoe's **identity** (decks, seed, card count, rules, mode, seats, style, bankroll); a shoe's **line** is its actions, and a recorded Daily shoe on the real profile is **54 rounds / 23,928 compact JSON bytes ≈ 190,000 bits — ~1,700× the code**. A wider code is not the answer (26 characters is what makes a code readable); the friend case needs a **second artifact**, a distilled action stream (~0.5–2 KB/shoe), which is a new export format and untrusted input, so it is its own idea. **What is buildable with no new transfer:** two **local** records side by side — today's Daily vs your best Daily, the same code played twice, and your shoe vs a **locally generated** reference line (a headless basic-strategy run over your own seed, computed on its own run and drawn as a replay, never re-executed in your game). **Consequences:** #4's comparison half is **unblocked** from #9; #9's live half is **dead**, not postponed, and its surviving half (the recorded action stream, divergence detection, the end-of-shoe comparison) is now #4's; and the open decisions this opened are `IDEAS.md` **#13** (the line-transfer format) and **#14** (where the screen lands in the slate — proposed as #4's milestone 4, after #1, which builds the divergence machinery).
 
+- **The shareable artifact is the `ShoeRecord` itself, copied to the clipboard — no new format** (decided 2026-11-13, by the user; **closes `IDEAS.md` decision #13**, and #14 was confirmed as proposed). The user's answer: *"The friend can share me just the code so that i can play the shoe. they can also share the shoerecord save file which already includes the action sequence. We should enable a user to copy just 1 shoe history to their clipboard if they want to share it. they need a button to copy from on the daily summary screen, and a button on the list of replays in the replay mode."* **This kills the distilled action stream this window proposed an hour earlier, and the 1,700× size gap it worried about is moot**: the record already carries the cards, and `Replay::loadShoe()` builds its steps from `RoundRecord::dealerCards` / `HandOutcome::cards` — so **a shared record is directly replayable with no seed and no code**. `to_json(ShoeRecord&)` / `from_json(ShoeRecord&)` already exist, so copy is `dump()` and import is `parse()`. Measured size: **23,928 compact JSON bytes** for a 54-round Daily shoe — fine for a clipboard and a file, awkward in a chat message. **The clean split: the code shares a *shoe*; the record shares a *result*.** Rejected: (a) a distilled action-stream format — it re-solves a problem the record already solves, and a hand-designed format is a second thing to validate, version and keep in step with the schema; (b) widening the code — 26 characters is what makes a code readable by a human. **Three constraints the tree dictates, all verified against source, not assumed:** (1) **the record's own `mode` is untrusted input, and `PlayerProfile::addShoeRecord()` ROUTES on it** — a paste claiming `mode = DailyChallenge` with a `dateKey` would land in `dailyShoes` and pollute the Daily's list and streak, so **the import must stamp `mode = Imported` on arrival**, which `addShoeRecord()` already routes to nothing (no history, no stat) — the milestone 2a invariant is the landing zone; (2) **a paste must never reach `PlayerProfile::load()`** — `from_json(HandOutcome&)` and `from_json(Card&)` use `j.at()` for every field, and that loader catches the throw and **relocates the whole profile** to a dated `.corrupt.<ts>.json` and starts fresh, so one truncated paste would cost the player their career; it needs its own guarded parse; (3) it is a **guest** (rule 5) — `persistsProgress()` false, ephemeral seat, never bookable as a Daily attempt, byte-identical-profile test. **The two copy buttons** land on existing seams: the Daily summary's `dailySummaryRows()` (one table for draw/hover/click/`--print-layout`, so a 4th row is one entry the harness resolves **by name**) and `ReplayView::drawHistoryList()`. **Sequencing (#14, confirmed):** the side-by-side screen is **#4 milestone 4b, after #1 Decision Fork**, which builds the divergence-alignment machinery it reuses; **milestone 4a — the two copy buttons plus the guarded guest import — needs nothing that does not exist** and can take a spare round. **The replay fills the window today**, so 4b's honest shape is **two synchronized timeline panels** (hand, cards, count, net, bankroll line) on a shared scrubber with divergence markers, and a button opening **either** side in the full replay — not two felt tables side by side.
+
 ---
 
 ## 6. Evidence log — how each finding was established
@@ -2152,6 +2154,56 @@ dated strikethrough**, not silently rewritten), `CONTEXT.md` §5 (the decision, 
 §13 (this entry), and **both prompt files** (the ghost bullet in the state block, the prefill table's #4 and
 postponed rows, the "do not build ahead of a postponed idea" guardrail strengthened to name the dead surface, and
 `handoff_prompt.md`'s Step 0 block).
+
+### 2026-11-13 (ninth round) — **decision #13 and #14 answered**: the shareable artifact is the `ShoeRecord`, and it is already replayable
+
+**What happened.** Asked to explain what decisions #13 and #14 actually were (a fair criticism — they were written
+as ledger prose, not as a question a person can answer), the user answered them and improved on every option
+offered: *"The friend can share me just the code so that i can play the shoe. they can also share the shoerecord
+save file which already includes the action sequence. We should enable a user to copy just 1 shoe history to their
+clipboard if they want to share it. they need a button to copy from on the daily summary screen, and a button on the
+list of replays in the replay mode."* No code changed.
+
+**The proposal this kills.** An hour earlier this window wrote #13 as needing a **new distilled action-stream
+format**, and quantified a blocker: a code is 115 bits, a shoe's line is ~190,000 bits, **~1,700×**. The user's
+answer dissolves the arithmetic: **the `ShoeRecord` is already the payload, and it carries the cards.** Verified
+against source: `Replay::loadShoe()` calls `buildSteps(shoe)`, which reads `RoundRecord::dealerCards` and
+`HandOutcome::cards` — so **a shared record replays with no seed and no code at all**. `to_json(ShoeRecord&)` /
+`from_json(ShoeRecord&)` already exist, so copy is `dump()` and import is `parse()`. Measured on the real profile:
+**23,928 compact JSON bytes** for a 54-round Daily shoe. The clean split that falls out: **the code shares a
+*shoe*; the record shares a *result*.** Recording the dead proposal matters for the same reason as the ghost's:
+a measured blocker is only load-bearing if the artifact that has to carry it is the one you measured.
+
+**Three constraints found by reading the tree, not by guessing — and one is a real hazard.**
+1. **The record's own `mode` is untrusted, and `PlayerProfile::addShoeRecord()` routes on it** (`switch
+   (record.mode)`). A paste claiming `mode = DailyChallenge` with a `dateKey` would be routed into `dailyShoes` and
+   pollute the Daily's list and streak. **The import must stamp `mode = Imported` on arrival** — and `Imported`
+   already routes to *nothing* (no history list, no stat), the structural invariant milestone 2a shipped. The
+   landing zone exists; the stamp is the whole requirement.
+2. **A paste must never reach `PlayerProfile::load()`.** `from_json(HandOutcome&)` and `from_json(Card&)` use
+   `j.at()` for **every** field, and that loader catches the throw and **relocates the whole profile** to a dated
+   `.corrupt.<ts>.json` and starts fresh. Route a truncated paste through it and one bad clipboard read costs the
+   player their career. It needs its own guarded parse path.
+3. **It is a guest** (rule 5): `persistsProgress()` false, ephemeral seat, never bookable as a Daily attempt, and
+   the byte-identical-profile test ships with it.
+
+**Sequencing, confirmed as proposed (#14).** The side-by-side screen is **#4 milestone 4b, after #1 Decision Fork**,
+which builds the divergence-alignment machinery it reuses. The useful split the answer exposes: **milestone 4a — the
+two Copy-shoe buttons (Daily summary, Replay history list) plus the guarded guest import — needs nothing that does
+not exist** and can take a spare round; only 4b waits on #1. Both buttons land on seams that already print their own
+geometry: `dailySummaryRows()` is one table for draw/hover/click/`--print-layout` (a 4th row is one entry, resolved
+**by name**), and the replay list is `ReplayView::drawHistoryList()`.
+
+**One honest engineering note recorded for 4b:** the replay **fills the window** today (measured on screen), so two
+full felt tables side by side will not fit legibly at 1600×900. The shape that works is **two synchronized timeline
+panels** — hand, cards, count, net, bankroll line — on a shared scrubber with divergence markers, and a button
+opening **either** side in the full replay.
+
+**Docs touched:** `IDEAS.md` (decisions **#13 and #14 rewritten to ANSWERED**, with the user's words and the three
+constraints; #4's *Not built* rewritten with the milestone 4a/4b split; #9's *where it grows* and *implementation
+sketch* pointed at the record instead of a distilled stream), `NEXT_STEPS.md` (the slate paragraph and the triage
+table's 0.5 row), `CONTEXT.md` §5 (the decision, with what was rejected and why) and §13 (this entry), and **both
+prompt files** (the ghost bullet's "second artifact" claim replaced by the record, and the prefill table's #4 row).
 
 
 

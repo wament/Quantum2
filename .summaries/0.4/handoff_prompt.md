@@ -86,8 +86,13 @@ Already done:      0.4 is closed. Code HEAD e0dbffd = 5ec2ff7 + the #4 shoe-code
   `tools/visual_check/check_shoe_code.py` (11/11). Only the comparison half remains, and **it is NOT blocked on #9**
   (corrected 2026-11-13): **the live ghost is DEAD** — a shoe is a function of the actions taken on it, so two
   diverging lines are two different shoes, and a ghost seat beside the felt is confusion. The comparison is
-  **post-hoc: two replays side by side**; its blocker is a **line-transfer format** (a code is 115 bits, a shoe's
-  line is ~190,000), not a ghost. See IDEAS.md decisions #4/#13/#14 and CONTEXT §5/§13.
+  **post-hoc: two replays side by side**. Its transfer question is **ANSWERED (#13): the `ShoeRecord` itself, copied
+  to the clipboard** — the record carries the cards, so a shared record replays with no seed and no code (~24 KB for
+  a 54-round shoe). **Milestone 4a (Copy-shoe on the Daily summary + on the Replay list + a guarded guest import) is
+  buildable now; 4b (the side-by-side screen) lands after #1 Decision Fork (#14).** Import constraints: stamp
+  `mode = Imported` on arrival (`addShoeRecord()` routes on `mode`), and never route a paste through
+  `PlayerProfile::load()` (strict `j.at()` reads; it **relocates the profile** on a throw). See IDEAS.md decisions
+  #4/#13/#14 and CONTEXT §5/§13.
   **The Daily is one-and-done** (milestone 3, #270–#277): a scored day opens the **summary** and deals
   **nothing** — the gate answers `GateAction::ShowSummary`; the summary carries the run, a **copy button** for
   the share text, and the door to the **past-dailies list**, where practice now lives and where each run's row

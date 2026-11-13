@@ -68,12 +68,20 @@ blackjack teaching simulator. Phase 0.4 (QA hardening) is closed; this is featur
   side**, divergence points marked, each opening that round in Replay. Consequences: **#9's live half is dead**
   (ghost seat, race strip, anything drawn beside the felt during play — do not build a "ghost" type for it), its
   surviving half (recorded action stream, divergence detection, the end-of-shoe comparison) is now **#4's**
-  comparison half, and **the Daily's comparison belongs to #4, not #9**. **The real blocker is a transfer format,
-  measured:** a code is **115 bits** and carries a shoe's *identity*; a shoe's *line* is **~190,000 bits** (a
-  54-round recorded Daily shoe = 23,928 compact JSON bytes) — **~1,700×**. Do **not** widen the code; the friend case
-  needs a second artifact (a distilled action stream, ~0.5–2 KB/shoe, untrusted input, its own idea). **Buildable
-  with zero new transfer:** two **local** records side by side (your Daily vs your best Daily, the same code played
-  twice, your shoe vs a locally generated reference line). Open: `IDEAS.md` decisions **#13** and **#14**.
+  comparison half, and **the Daily's comparison belongs to #4, not #9**. **The shareable artifact is the
+  `ShoeRecord` itself, copied to the clipboard — no new format (decision #13, ANSWERED 2026-11-13).** The record
+  already carries the action sequence **and the cards**, and `Replay::loadShoe()` builds its steps from
+  `RoundRecord::dealerCards` / `HandOutcome::cards` — so **a shared record replays with no seed and no code**.
+  `to_json`/`from_json` for `ShoeRecord` exist: copy is `dump()`, import is `parse()`. Measured: **23,928 compact
+  JSON bytes** for a 54-round shoe. **The code shares a *shoe*; the record shares a *result*.** (The distilled
+  action stream proposed earlier is **rejected**, and its 1,700× size argument is moot.) **Three constraints, all
+  read off the tree:** the record's own `mode` is **untrusted** and `PlayerProfile::addShoeRecord()` **routes on
+  it** — stamp `mode = Imported` on arrival (which already routes to nothing); **never route a paste through
+  `PlayerProfile::load()`** (strict `j.at()` reads + that loader **relocates the whole profile** on a throw); and
+  it is a **guest** (rule 5, byte-identical-profile test). **Milestone 4a — a Copy-shoe row on the Daily summary
+  (`dailySummaryRows()`) + a copy action on the Replay list + the guarded guest import — needs nothing that does
+  not exist. Milestone 4b — the side-by-side screen — lands after #1 Decision Fork (decision #14), which builds the
+  divergence machinery.** The slate is unchanged: #6's remainder is still up.
 - **`IDEAS.md` is the single feature ledger and the source of truth for it** — ten ideas, the rules every idea
   inherits (1–8), the Build order, the Verified reference table, and the Open decisions. It absorbed the 2026-11-12
   review of itself, so there is no second layer to read. Its citations were checked at HEAD `8a1ae19` / **416/416**.
@@ -156,7 +164,7 @@ replace it. "Rules" are the `IDEAS.md` rules that constrain this idea, at minimu
 
 | # | `Feature this round:` | Rules it inherits | Blocked by (Open decisions) | First red test (see that idea's §Headless test surface) | Draws anything? |
 |---|---|---|---|---|---|
-| **4** | `#4 Shoe Codes` — **BUILT, all four milestones (2026-11-13): the codec `1629c0e`, the import layer `d37a47f`, the surface `40bcc9b`, the Daily's one-and-done screens `66dbd4d` + B28 `b8663a6` + `e0dbffd`.** | 1, 2, 3, 5, 6, 8 | **#2** and **#3** are ANSWERED (codes leave the app by paste; a distilled payload, not a seed dump) | — nothing left that is buildable: the only remaining half is **"play the same shoe as your friend and see the difference"**, which is **NOT blocked on #9** (the live ghost is DEAD, 2026-11-13 — divergence makes two lines two different shoes); the design is **two replays side by side**, and its blocker is a **line-transfer format** (`IDEAS.md` #13). **Do not build a ghost type, a ghost seat, or a race strip** | shipped — the code display, the entry screen, the summary, the past-dailies list, the replay row |
+| **4** | `#4 Shoe Codes` — **BUILT, all four milestones (2026-11-13): the codec `1629c0e`, the import layer `d37a47f`, the surface `40bcc9b`, the Daily's one-and-done screens `66dbd4d` + B28 `b8663a6` + `e0dbffd`.** | 1, 2, 3, 5, 6, 8 | **#2** and **#3** are ANSWERED (codes leave the app by paste; a distilled payload, not a seed dump) | — nothing left that is buildable: the only remaining half is **"play the same shoe as your friend and see the difference"**, which is **NOT blocked on #9** (the live ghost is DEAD, 2026-11-13 — divergence makes two lines two different shoes); the design is **two replays side by side**. Its transfer question is **ANSWERED (#13): the `ShoeRecord` itself, copied to the clipboard** — the record carries the cards, so it replays with no seed. **Milestone 4a (Copy-shoe on the Daily summary + on the Replay list + a guarded guest import) is buildable now; 4b (the side-by-side screen) lands after #1 (#14)**. **Do not build a ghost type, a ghost seat, or a race strip** | shipped — the code display, the entry screen, the summary, the past-dailies list, the replay row |
 | **6** | `#6 remainder — the chart hit-test layer (S)` — **FIRST UP NOW: #4 is done** | 4, 7 | **#11** what does a chart click do? | a pure hit-test over a **downsampled** series returns the nearest point in **world** units, at 1600×900 / 1280×800 / 900×560; the deep-link names the **mode** it came from | yes — the inspect overlay + the edge series |
 | **3** | `#3 Leak Report — EV-priced mistakes (M)` — approved, 3rd | 4, 6, 7 | none | the EV table prices a known deviation list to the cent, over the **named** history; the report's numbers derive from the same table the HUD reads | yes — the report screen |
 | **1** | `#1 Decision Fork — what would have happened (L)` — approved, 4th | 1, 2, 5, 8 | rule 8's label (study, never in a Daily) | reconstruct a recorded shoe from its seed, fork at a real decision point, assert the alternative line's outcome; **refuses to fork past a reshuffle**; a run leaves the profile byte-identical | yes — the fork screen |
