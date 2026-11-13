@@ -1,8 +1,15 @@
 #!/usr/bin/env python3
+# RETIRED 2026-11-13 (U15) -- DO NOT RUN AS EVIDENCE. It clicks HARD-CODED PIXELS: window pixel
+# (800, 220) written to mean the Play Game row and (800, 360) to mean the pause panel's Resume row.
+# Menu rows moved (Daily Challenge and Tournament were inserted ahead of them) and the pause panel
+# moves with the layout, so the clicks land on whatever now occupies those pixels. Parked, not
+# deleted: the post-slate suite revamp reimplements it resolving rows BY NAME from
+# `Blackjack2 --print-layout` (harness.layout()/row_y()). See retired/README.md.
+
 """Focused U6 verification: raise the bet, confirm, hit repeatedly, screenshot the card fan
 and the settled hand totals. Reuses the helpers from bj_visual.py."""
 import os, sys, time, subprocess
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # retired/: harness.py lives in the parent
 import harness as V
 from Xlib import X, display
 

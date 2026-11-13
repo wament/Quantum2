@@ -1,4 +1,14 @@
 #!/usr/bin/env python3
+# RETIRED 2026-11-13 (U15) -- DO NOT RUN AS EVIDENCE. It navigates by HARD-CODED MENU ROWS:
+# ROW_DAILY_Y = 260, ROW_REVIEW_HISTORY_Y = 380, ROW_TOURNAMENT_Y = 460, copied from mainMenuItems()
+# at one moment in time. The menu has moved since (that is how U15 was found: 460 is Tournament now),
+# so its clicks and its row crops land on the wrong rows and its PASS/FAIL numbers describe a screen
+# the app no longer draws. Its MEASUREMENT method (title-strip pixel diffs, with a no-key stability
+# control that makes the non-zeros mean something) is good and should be kept in the rewrite; only
+# the row geometry is stale. Parked, not deleted: the post-slate suite revamp reimplements it
+# resolving rows BY NAME from `Blackjack2 --print-layout` (harness.layout()/row_y()).
+# See retired/README.md.
+
 """MS1 on-screen verification: per-mode history in the Replay browser + the mode rows on the main menu.
 
 The headless suite locks the pure helpers (HistoryBrowser.hpp / ModeStatsLabels.hpp) and the data layer,
@@ -22,7 +32,7 @@ from Xlib import X, display
 from Xlib.protocol import event
 
 DISPLAY = os.environ.get("DISPLAY", ":97")
-REPO = os.environ.get("BJ_REPO", os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+REPO = os.environ.get("BJ_REPO", os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))  # retired/: one level deeper than the live scripts
 BIN = os.environ.get("BJ_BIN", os.path.join(REPO, "out/build/GCC 13.3.0 x86_64-linux-gnu/Blackjack2"))
 OUT = os.environ.get("BJ_SHOTS", os.path.join(REPO, "tools", "visual_check", "shots"))
 TITLE = "Blackjack"

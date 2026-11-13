@@ -975,16 +975,22 @@ Two re-scopings landed in the ledger this pass, and both are decisions, not note
   the `mainMenuItems()` geometry and the `--print-layout` row key all stay, because the dump keys are enum names and
   never rendered labels — which is exactly why the visual-check scripts survive the rename. Spelling: **Practice**.
 
-**New phase-0.5 task — harness hygiene (U15).** Two scripts in `tools/visual_check/` still navigate by hard-coded
-pixels, the exact class of bug that voided the U3/U11 evidence. `check_menu.py` hovers `motion(w, 800, 460)` at
-1600×900 commented "Achievements (row 6)", where the binary's own `--print-layout` puts **Tournament** (Achievements
-is 500.00); its second hover, `motion(w, 450, 286)` at 900×560, is a window-pixel literal in a letterboxed world and
-lands at **world y ≈ 460.6 — below the last menu row**, so it highlights nothing. The script is also **capture-only**
-— two screenshots and `return 0` — so it is a photograph, not a check and can never go red.
-`check_mode_history.py` hard-codes `ROW_TOURNAMENT_Y = 460` (right today, stale the moment a row is inserted). Do
-this **before** the first feature round that draws a screen: resolve both scripts' rows by name from the dump, and
-give `check_menu.py` real PASS/FAIL assertions (hover paints the pill + marker, the keyboard-selected row stays
-gold, at two window sizes).
+**Harness hygiene (U15) — DEACTIVATED 2026-11-13, by the user's decision; the rewrite is a post-slate task.**
+Five `tools/visual_check/` scripts navigate by **hard-coded row pixels** — `check_menu.py` (`800,460` written to
+mean Achievements, where the dump says **Tournament**; `450,286` at 900×560, a window pixel whose world `y` ≈ 460.6
+is **below the last row**, so it highlights nothing, and the script asserts nothing at all), `check_u6.py`
+(`800,220`, `800,360`), `check_u12_click.py` (`800,220`), `check_mode_history.py` (`ROW_DAILY_Y 260`,
+`ROW_REVIEW_HISTORY_Y 380`, `ROW_TOURNAMENT_Y 460`) and `check_progress_tab.py` (`STATS_ROW_DESIGN_Y 580.0`). Every
+feature that adds or moves a menu row aims them at the wrong row, so they generate **false-positive failures that
+get chased down after every feature** — and false-positive passes, since a capture-only script can never go red.
+They are **parked in `tools/visual_check/retired/`** (banner in each, `retired/README.md` with the rewrite's
+acceptance criteria), not deleted. `harness.py` and `check_u3_u11.py` stay live: both resolve rows **by name** from
+`Blackjack2 --print-layout`, and both were re-run green after the move (**38/38**, exit 0; harness exit 0, real
+profile untouched). Consequence to keep honest: the on-screen evidence for **U1, U2, U6, U12 part 1, MS1 and the
+Progress tab** is **retired, not green** — the headless suite still locks the pure layers behind each, and no C++
+test hard-codes a row pixel (grep: zero hits). **After the 0.5 slate lands**, the suite revamp reimplements them
+against `harness.layout()` / `row_y()` with real PASS/FAIL assertions and non-vacuity proofs — that is the
+opportunity to revamp the whole test suite.
 
 **#4 Shoe Codes — milestone 1 LANDED: the codec (2026-11-13).** *Fix:* a pure codec module,
 `include/ShoeCode.hpp` / `src/ShoeCode.cpp`, encoding one shoe as one unbroken **26-character** token (23 payload

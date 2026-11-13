@@ -1321,6 +1321,10 @@ of 2026-11-13.
    #1 → the determinism harness → #2 → #8 → #7**, with **#5, #9, #10 postponed**. #1 is still the flagship by
    ambition (the feature nobody else in this genre has); it is fourth by sequence because it is the largest of the
    approved three and it inherits seams the cheap ones build.
+   **Harness note (2026-11-13):** U15's five hard-coded-pixel visual-check scripts were **retired** by the user, so
+   no on-screen script is a prerequisite for any round below — and every new on-screen check (each of these rounds
+   draws one) resolves rows **by name** from `--print-layout` and asserts, per
+   `tools/visual_check/retired/README.md`. Rewriting the five is a **post-slate** suite-revamp task, not a 0.5 round.
 2. **Do shoe codes leave the app?** — **ANSWERED 2026-11-13: yes, by copy-paste.** A friend pastes a code and plays
    the same shoe. This is the first thing in the app that leaves the machine, so the seed's portability (rule 3) is a
    **support promise**: the shuffle is program-defined and is now **frozen** — changing `shuffleShoe` breaks every

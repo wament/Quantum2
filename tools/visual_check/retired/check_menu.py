@@ -1,8 +1,16 @@
 #!/usr/bin/env python3
+# RETIRED 2026-11-13 (U15) -- DO NOT RUN AS EVIDENCE. It navigates by HARD-CODED PIXELS: window pixel
+# 460 written to mean "Achievements", and 286 at 900x560, which is a WINDOW pixel whose world y is
+# ~460.6 -- below the last row, so it highlights nothing. Every feature that adds or moves a menu row
+# silently aims this at the wrong row, and it asserts nothing (capture-only, `return 0`), so it cannot
+# even fail. Parked, not deleted: the post-slate suite revamp reimplements it resolving rows BY NAME
+# from `Blackjack2 --print-layout` (harness.layout()/row_y()) with real PASS/FAIL assertions.
+# See retired/README.md.
+
 """Menu-only capture: confirm the hover marker glyph renders (no tofu) and that the keyboard-selected
 row (gold) stays distinct from the hovered row (pill + marker)."""
 import os, sys, time, subprocess
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # retired/: harness.py lives in the parent
 import harness as V
 from Xlib import X, display
 

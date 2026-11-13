@@ -57,11 +57,15 @@ blackjack teaching simulator. Phase 0.4 (QA hardening) is closed; this is featur
   bars, never inside the Daily, tagged in the record); **#8 is the "Practice Tool"** (the trainer's menu label becomes
   "Practice Tool", the row opens a **Counting / Basic Strategy** chooser, and the count-only drill is the Counting
   branch).
-- **§11 has exactly one Open item: U15** — `tools/visual_check/check_menu.py` and `check_mode_history.py` still
-  navigate by **hard-coded row pixels** (the class that voided the U3/U11 evidence), and `check_menu.py` asserts
-  nothing at all. Fix it **before** the first feature round that draws a screen. A feature round that finds a defect
-  gives it a new ID (B28, U16, …) and a row, and fixes it in its **own** commit — it does not fold a defect into the
-  feature commit.
+- **§11's one item, U15, is DEACTIVATED (2026-11-13), not fixed** — five `tools/visual_check/` scripts that navigate
+  by **hard-coded row pixels** (the class that voided the U3/U11 evidence) are parked in `tools/visual_check/retired/`
+  by the user's decision, because they produced false-positive failures after every new feature. `harness.py` and
+  `check_u3_u11.py` stay live (both resolve rows by name from `--print-layout`; re-run green after the move, 38/38).
+  **Consequence:** the on-screen evidence for U1, U2, U6, U12 part 1, MS1 and the Progress tab is **retired, not
+  green**. Do NOT resurrect a retired script as evidence; new on-screen checks resolve rows **by name**
+  (`harness.layout()` / `row_y()`) and assert. The rewrite of the five is a post-slate suite-revamp task. A feature
+  round that finds a defect gives it a new ID (B28, U16, …) and a row, and fixes it in its **own** commit — it does
+  not fold a defect into the feature commit.
 
 ---
 

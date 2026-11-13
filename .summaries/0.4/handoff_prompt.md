@@ -72,12 +72,15 @@ Focus this round:  <phase 0.5 feature work — use `ideas_handoff_prompt.md` for
   #4 Shoe Codes (code half) -> #6's remainder (chart hit-test) -> #3 Leak Report -> #1 Decision Fork ->
   the determinism harness -> #2 Simulation Lab -> #8 Practice Tool -> #7 Achievements and Challenges,
   one feature per round. #5/#9/#10 are postponed. If this IS a defect round, name the ID.>
-Already done:      0.4 is closed. Code HEAD 5ec2ff7 (the 0.5-slate round was docs-only), suite 424/424, clean configure verified. The #6 Progress tab, the
+Already done:      0.4 is closed. Code HEAD 5ec2ff7 + the #4 shoe-code codec (1629c0e), suite **435/435**, clean
+  configure and a fresh-directory build verified. The #6 Progress tab, the
   persistsProgress() seam, MS1 per-mode history, B26 and B27 have all landed, and on 2026-11-13 the U3/U11 on-screen
   evidence was re-derived: `Blackjack2 --print-layout` + `include/LayoutDump.hpp` + `tests/test_layout_dump.cpp`
-  (#417–#424) + `tools/visual_check/check_u3_u11.py` (38/38). **One §11 item is Open: U15** — two visual-check
-  scripts (`check_menu.py`, `check_mode_history.py`) still navigate by hard-coded row pixels and `check_menu.py`
-  asserts nothing; fix it before the first feature round that draws a screen.
+  (#417–#424) + `tools/visual_check/check_u3_u11.py` (38/38). **§11's one item, U15, is DEACTIVATED (2026-11-13),
+  not fixed:** five visual-check scripts that navigate by hard-coded row pixels are parked in
+  `tools/visual_check/retired/` (banner each + acceptance criteria in that README), so the on-screen evidence for
+  U1/U2/U6/U12p1/MS1/#6 is **retired, not green**; `harness.py` and `check_u3_u11.py` stay live and were re-run
+  green after the move.
 Anything I should know: IDEAS.md is the single feature ledger (it absorbed the review of itself — there is no
   separate review layer). Its reference table was checked at 8a1ae19 / 416/416; re-check any file:line before
   building on it. Any surface reading shoe history must state WHICH MODE it reads (IDEAS.md rule 4).

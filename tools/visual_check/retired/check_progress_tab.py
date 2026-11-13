@@ -1,4 +1,12 @@
 #!/usr/bin/env python3
+# RETIRED 2026-11-13 (U15) -- DO NOT RUN AS EVIDENCE. It navigates by a HARD-CODED MENU ROW:
+# STATS_ROW_DESIGN_Y = 580.0, the Statistics row's design-space y copied from mainMenuItems(). Any
+# feature that adds a menu row moves it, and the click then lands on a different row -- the exact
+# false-positive chase the user ended on 2026-11-13. Its MEASUREMENTS are the good kind (world-unit
+# layout, disjoint chart bands at three window sizes, per-title-strip diffs with a stability control,
+# 21 checks all proven non-vacuous) and found U14; keep all of that in the rewrite and resolve the
+# row BY NAME from `Blackjack2 --print-layout` (harness.layout()/row_y()). See retired/README.md.
+
 """Progress-tab on-screen verification (U12/IDEAS #6).
 
 The headless suite locks the geometry (ChartPrimitives: scaling, downsampling, disjoint bands) and the
@@ -29,7 +37,7 @@ from Xlib import X, display
 from Xlib.protocol import event
 
 DISPLAY = os.environ.get("DISPLAY", ":97")
-REPO = os.environ.get("BJ_REPO", os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+REPO = os.environ.get("BJ_REPO", os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))  # retired/: one level deeper than the live scripts
 BIN = os.environ.get("BJ_BIN", os.path.join(REPO, "out/build/GCC 13.3.0 x86_64-linux-gnu/Blackjack2"))
 OUT = os.environ.get("BJ_SHOTS", os.path.join(REPO, "tools", "visual_check", "shots"))
 TITLE = "Blackjack"

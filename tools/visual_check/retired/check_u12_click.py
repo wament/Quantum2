@@ -1,4 +1,11 @@
 #!/usr/bin/env python3
+# RETIRED 2026-11-13 (U15) -- DO NOT RUN AS EVIDENCE. Its pane rects are DERIVED from Constants::Hud
+# (that part is sound), but its NAVIGATION is a hard-coded pixel: window pixel (800, 220) written to
+# mean the Play Game row, which moved when Daily Challenge and Tournament were added to the menu.
+# Parked, not deleted: the post-slate suite revamp reimplements it resolving rows BY NAME from
+# `Blackjack2 --print-layout` (harness.layout()/row_y()) and keeps the derived pane rects.
+# See retired/README.md.
+
 """Focused U12 part-1 verification: per-graph click toggles ONE side-panel graph between its
 per-shoe view and its session view, independently of the other two; 'G' switches all together.
 
@@ -19,7 +26,7 @@ landed in blank panel background and compared 0 forever, which reads as "unchang
 pass indistinguishable from a broken check.
 """
 import os, sys, time, subprocess
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # retired/: harness.py lives in the parent
 import harness as V
 from Xlib import X, display
 

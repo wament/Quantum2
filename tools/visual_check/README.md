@@ -14,14 +14,16 @@ this machine — that is why input is raw XTEST via python-xlib. The app itself 
 
 ```bash
 Xvfb :97 -screen 0 1600x1024x24 >/dev/null 2>&1 &     # if no X server is running
-DISPLAY=:97 python3 tools/visual_check/harness.py     # menu, hover, resize, achievements, pause
-DISPLAY=:97 python3 tools/visual_check/check_u6.py    # deal -> hit fan -> settled totals
-DISPLAY=:97 python3 tools/visual_check/check_menu.py  # hover marker glyph at two window sizes
-DISPLAY=:97 python3 tools/visual_check/check_u12_click.py  # per-graph click toggle + 'G' bulk switch (prints PASS/FAIL)
-DISPLAY=:97 python3 tools/visual_check/check_mode_history.py  # MS1: per-mode history browser + mode rows (prints PASS/FAIL)
-DISPLAY=:97 python3 tools/visual_check/check_progress_tab.py  # Progress tab: two axes, disjoint bands, world-unit layout (prints PASS/FAIL)
+DISPLAY=:97 python3 tools/visual_check/harness.py     # menu, hover, resize, achievements, pause (row-name driven)
 DISPLAY=:97 python3 tools/visual_check/check_u3_u11.py   # U3 + U11, measured from the binary's own row table (prints PASS/FAIL)
 ```
+
+**Five scripts were retired on 2026-11-13** (U15) and now live in [`retired/`](retired/README.md):
+`check_menu.py`, `check_u6.py`, `check_u12_click.py`, `check_mode_history.py`, `check_progress_tab.py`.
+They navigate by **hard-coded row pixels**, so every feature that moves a menu row aims them at the
+wrong row — the false-positive chase the user ended. They are parked for the post-slate suite revamp,
+not deleted, and **must not be run as evidence** in the meantime. The two scripts above are the ones
+that resolve rows by name; they are the template for the rewrite.
 
 Screenshots land in `tools/visual_check/shots/` (git-ignored). Override with `BJ_SHOTS`, `BJ_REPO`, `BJ_BIN`.
 
@@ -37,11 +39,7 @@ passed 100% when re-run alone. A parallel-launcher (or a backgrounded `&`) turns
 | Script | Proves |
 |---|---|
 | `harness.py` | **U1** selected ≠ hovered; **U2** pause panel at both sizes; captures the U3/U11 shots. Its navigation is now row-name driven (`--print-layout`) — the literals it used to carry are what voided its own U3/U11 evidence (see the `--print-layout` section), and the *measuring* of U3/U11 lives in `check_u3_u11.py` |
-| `check_u6.py` | **U6** 3+ card fan is centred on the seat and shows more than a sliver of each card; hand totals sit on dark pills that stay legible over the felt |
-| `check_menu.py` | The hover marker glyph actually renders (see the font rule below) at 1600×900 and 900×560 |
-| `check_u12_click.py` | **U12 part 1** per-graph view toggle: one click on the Bankroll pane changes **only** that pane's title strip (measured AE 947 / 0 / 0), and `G` changes the two still-per-shoe panes while leaving the already-session pane at 0. Proves the pane hit-test and the per-pane draw selection, not just the flag |
-| `check_progress_tab.py` | **Progress tab (IDEAS #6)** two charts render, each labelled with the axis it shows; `Up`/`Down` moves the **Source** title and leaves the **Scope** title at AE 0, and `S` moves the Scope title and leaves Source at AE 0 — the two axes are independent controls, measured, not asserted; the two chart bands stay **disjoint** at 1600×900, 1280×720 and 900×560 (gap strip = 1 unique colour); four tab labels fit at every size; and the panel lays out in **world units** (footer hint at world `h − 24`). Found **U14**. 21 checks, all verified non-vacuous |
-| `check_mode_history.py` | **MS1** per-mode history: the main-menu rows carry their aggregates (`Daily Challenge (streak 5)`, `Tournament Mode (2 runs, best stage 4)`), the history-list title strip names the source, and `Tab` switches **which history the list shows** — measured on the title strip: Career→Daily 4101, Daily→Tournament 4391, Tournament→Career 3626, and a no-key re-capture of one state diffs **0** (the stability control that makes those non-zeros mean something). The third `Tab` lands on a frame pixel-identical to the first Career frame, proving the cycle wraps rather than drifting |
+| `retired/` (5 scripts, retired 2026-11-13) | **Retired, not green.** U1, U2, U6, U12 part 1, MS1 and the Progress tab (IDEAS #6) lose their on-screen evidence until the post-slate suite revamp. Each script's hard-coded literals and what to keep in the rewrite are listed in [retired/README.md](retired/README.md) |
 | `check_u3_u11.py` | **U3 + U11, measured** — 38 checks, all from the binary's own row table. **U11**: hovering a row changes pixels inside that row's slot and **0 px** in every neighbour's, at 1600×900 / 1280×800 / 900×560; the pill's measured centre lands on the clicked row centre (offset −0.6…−1.1 world px); the pill is 37–38 px on a 40 px pitch, so it fits its slot; and the OLD basis (raw window pixel 460, written to mean Achievements) lands on world y 525 at 1280×800 and lights **GameRules** (AE 6247) and on world y 770 at 900×560, where it lights **nothing** — the drift control. **U3**: on the Achievements list (12 rows, last at world y 756) and the Custom Game Rules list (7 rows, last at 474) the ink gap to the footer is 78–85 px and 279 px against a layout promise of 12, with the footer's own ink within 3–7 px of the layout's world y — measured at both 900×560 and 1600×900 windows. Baseline-ink guard on every size, so a dead window cannot pass |
 
 ## A fifth trap: a hand-authored profile must write EVERY nested required key
