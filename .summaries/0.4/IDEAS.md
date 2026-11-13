@@ -408,10 +408,54 @@ both lines 10,000 times and report the measured difference.
 **Effort S remaining · cheapest thing here with the longest tail · the real foundation for the postponed #9 (and,
 further out, #10)**
 
-**Status: FIRST UP in the 0.5 slate.** The half that remains is the shoe code: encode (deck count + seed + checksum),
-decode with a **rejection** path for a mistyped code, and the rule from rule 2 that a **continuation shoe refuses to
-encode** in v1. The Daily needs no code — its date *is* the seed — and the comparison half is not in this round (it
-needs the postponed #9's ghost).
+**Status: FIRST UP in the 0.5 slate — and the two blocking decisions are ANSWERED (2026-11-13).**
+
+- **Codes leave the app, and they are copy-pasted.** A friend types or pastes the code and plays the same shoe. That
+  makes the seed's portability (rule 3) a **support promise**: `shuffleShoe` is program-defined, so the same seed must
+  keep producing the same order on every machine and every version. **The shuffle algorithm is frozen** — changing it
+  breaks every code in the wild, so any change is a version bump with a stated migration, never a silent edit.
+- **A code is a distilled, self-describing payload — not a seed dump.** It carries the shoe identity (deck count,
+  shuffle seed, shoe card count) **plus everything needed to initialize the same game elsewhere**: the rule set
+  (deck count, soft-17, DAS, resplit aces/tens, surrender type, max split hands), the **mode** the shoe was played in,
+  the seat count, the counting style, and the starting bankroll. The seed is **mixed into** that payload (fixed field
+  order + a fixed digit permutation + a checksum), so the code is not the seed in hex and the seed is not a contiguous
+  run of characters inside it.
+- **The format is a public API the moment it leaves the machine**: a **version** prefix, fixed width, an unambiguous
+  uppercase alphabet, a checksum, and a decoder that **rejects** — never best-effort decodes — an unknown version, a
+  wrong length, a bad character, a checksum mismatch, or any field outside the app's own ranges. A code is untrusted
+  input from another machine; the decoder validating every field is the whole safety story (the B8 / B24 / B26 history
+  is what an unvalidated field does to a profile).
+- **What a code refuses.** A **continuation shoe** refuses to encode (rule 2). A **Daily shoe** refuses to encode: the
+  date *is* the seed, so a Daily code is a solved puzzle (rule 8) and it would let anyone hand out the day's shoe.
+- **What an import never does.** An imported shoe runs as a **non-career session** — `persistsProgress()` false
+  (rule 5), with the byte-identical-profile test — and it is **never bookable as a Daily attempt**. The code's mode
+  field describes how the shoe was *played*; it does not decide where the import *lands*.
+- **Excluded on purpose:** the player's name (privacy, not a game variable), game speed (a preference, not a rule),
+  and any bet spread (that is the postponed #5).
+
+**Built — milestone 1 of 2, the codec (2026-11-13).** `include/ShoeCode.hpp` + `src/ShoeCode.cpp` +
+`tests/test_shoe_code.cpp` (**#425–#435**, 11 cases / 5,176 assertions, 10-run soak 10 clean). Format **v1**: one
+unbroken **26-character** token — 23 payload digits + 3 checksum digits — in a Crockford base-32 alphabet (no `I`,
+`L`, `O`, `U`), so double-click selects it and a hand-read code cannot collide. Payload bits, MSB-first, fixed:
+`version 4 | mode 3 | decks 4 | shoeCardCount 9 | rules 8 | players 3 | countingStyle 2 | bankroll 18 | seed 64` =
+**115 bits = exactly 23 digits, no padding bits**, then a multiplicative digit scramble (stride 7 mod 23) and an
+FNV-1a checksum. `describe()` renders one ASCII line naming what the code carries, for the entry screen.
+**Two lessons the tests earned, both recorded in the source:**
+* **No padding bits.** The first layout was 113 bits padded to 115, and the mutation test went red at 803/806: the
+  two padding bits are bits a single-character mutation flips **invisibly**, so three mutations decoded "cleanly".
+  Widening the bankroll field to 18 bits made the payload digit-exact and every mutation visible.
+* **A reversal is not a scramble.** The seed is 64 bits ending at the last payload bit, so it is *digit-aligned at
+  the end of the stream* — reversing the payload digits left the whole seed readable **backwards** at the front of
+  the code, and the "not the seed" test caught it. The stride-7 scramble scatters it; the test now asserts that no
+  8-digit window of the seed's plain base-32 rendering appears anywhere in the code, forwards or reversed.
+
+**Not built — milestone 2.** The surface: the code's display on the shoe summary, the paste-in entry screen, and the
+import path that runs the decoded shoe as a **non-career session** (`persistsProgress()`, rule 5) with the
+byte-identical-profile test and the "never bookable as a Daily" guard. That milestone needs the on-screen check
+(`check_shoe_code.py`, rows resolved from `--print-layout`), and it is the half that can touch a profile — the codec
+itself touches nothing.
+
+The Daily's comparison half is not in this round — it needs the postponed #9's ghost.
 
 **Status: the Daily ships.** `include/DailyChallenge.hpp` / `src/DailyChallenge.cpp` give one seeded shoe per
 calendar day: an FNV-1a 64-bit hash of a fixed salt plus `YYYY-MM-DD` (not `std::hash`, which is implementation-
@@ -1277,12 +1321,16 @@ of 2026-11-13.
    #1 → the determinism harness → #2 → #8 → #7**, with **#5, #9, #10 postponed**. #1 is still the flagship by
    ambition (the feature nobody else in this genre has); it is fourth by sequence because it is the largest of the
    approved three and it inherits seams the cheap ones build.
-2. **Do shoe codes leave the app?** — **OPEN, and it blocks #4, which is first up.** A string a friend types is the
-   whole point of the feature, and it is the first thing in this app that leaves the machine — which makes the seed's
-   portability a support promise, not an implementation detail.
-3. **What is the code's format?** — **NEW, OPEN, blocks #4.** Human-typable (short, unambiguous alphabet, wide
-   checksum, an entry screen) or copy-paste only (longer, cheaper to validate)? This decides the checksum width, the
-   entry screen's layout, and what "rejected" means for a mistyped code.
+2. **Do shoe codes leave the app?** — **ANSWERED 2026-11-13: yes, by copy-paste.** A friend pastes a code and plays
+   the same shoe. This is the first thing in the app that leaves the machine, so the seed's portability (rule 3) is a
+   **support promise**: the shuffle is program-defined and is now **frozen** — changing `shuffleShoe` breaks every
+   code in the wild, so it is a version bump with a stated migration, never a silent edit.
+3. **What is the code's format?** — **ANSWERED 2026-11-13: a distilled self-describing payload, not a seed dump.**
+   Shoe identity (decks, seed, shoe card count) **+ the rule set + the mode + seat count + counting style + starting
+   bankroll**, with the seed **mixed into** the payload (fixed field order, a fixed digit permutation, a checksum) so
+   the code is not the seed in hex and the seed is not a contiguous run inside it. Fixed width, unambiguous uppercase
+   alphabet, version prefix, and a decoder that **rejects** anything it cannot fully validate. Excluded: player name,
+   game speed, bet spread. Refused: continuation shoes (rule 2) and Daily shoes (rule 8 — the date *is* the seed).
 4. **Does the Daily get a comparison half?** — **ANSWERED: not this round.** It needs the postponed #9's ghost; the
    fixture (today's recorded Daily shoe) exists. Without it the Daily is a shoe, a gate, a streak and practice, which
    is enough for a solo app.

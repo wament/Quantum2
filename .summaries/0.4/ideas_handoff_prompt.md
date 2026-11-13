@@ -26,11 +26,19 @@ blackjack teaching simulator. Phase 0.4 (QA hardening) is closed; this is featur
 
 ## State right now (edit the two numbers at the top of every round)
 
-- Suite **424/424** green (~15s serial; clean at `-j4`/`-j8`, 10-run `-j8` soak 10 clean / 0 failing), code HEAD
-  `5ec2ff7` (the 0.5-slate round changed no code); configure + build clean (warnings only — the
-  pre-existing implicit-`this` deprecation in `GameRenderer.cpp`'s `modeTable()` lambdas). The suite is hermetic:
-  `test_support::ProcessHomeIsolation` covers every process, and the developer's real profile md5 is stable across a
-  suite run.
+- Suite **435/435** green (~12s serial; clean at `-j4`/`-j8`, 10-run `-j8` soak 10 clean / 0 failing), code HEAD
+  `5ec2ff7` + the shoe-code codec (the 0.5-slate round changed no code); configure + build clean (warnings only — the
+  pre-existing implicit-`this` deprecation in `GameRenderer.cpp`'s `modeTable()` lambdas), and a **fresh-directory**
+  clean build exits 0. The suite is hermetic: `test_support::ProcessHomeIsolation` covers every process, and the
+  developer's real profile md5 is stable across a suite run.
+- **#4 is in flight — milestone 1 landed, milestone 2 is the round to run.** The codec is built and locked
+  (`include/ShoeCode.hpp` / `src/ShoeCode.cpp` / `tests/test_shoe_code.cpp`, **#425–#435**): a 26-character
+  copy-paste token carrying decks + seed + shoe card count + the rule set + mode + seats + counting style + starting
+  bankroll, seed scrambled in (never raw), continuation and Daily shoes refusing to encode, and a decoder that rejects
+  every field it cannot validate. **It has no call sites yet** — the round to run is the surface: the code on the shoe
+  summary, the paste-in entry screen, and the import path that runs the decoded shoe as a **non-career session**
+  (`persistsProgress()`, rule 5) with the byte-identical-profile test and the "never a Daily attempt" guard, verified
+  on screen with `check_shoe_code.py`.
 - **`IDEAS.md` is the single feature ledger and the source of truth for it** — ten ideas, the rules every idea
   inherits (1–8), the Build order, the Verified reference table, and the Open decisions. It absorbed the 2026-11-12
   review of itself, so there is no second layer to read. Its citations were checked at HEAD `8a1ae19` / **416/416**.
@@ -68,21 +76,24 @@ Open decisions answered this round: <IDEAS.md Open decisions #… — the answer
 Anything I should know: <optional>
 ```
 
-### The round that is next — paste-ready (#4, first up)
+### The round that is next — paste-ready (#4 milestone 2; the codec already landed)
 
 ```
 Branch:              3.1
-Feature this round:  #4 Shoe Codes — encode/decode + checksum (S)
+Feature this round:  #4 Shoe Codes — the surface + the import path (S)
 Effort:              S
-Already done:        the Daily half ships (date-seeded shoe, fixed rules, streak, one-attempt gate);
-                     the seed seam `Deck::shuffleWithSeed` is built and portable
-Open decisions answered this round: #2 codes leave the app — yes, that is the point;
-                     #3 the code's format — human-typable alphabet + checksum, and a mistyped
-                     code is REJECTED, never reseeded
-Anything I should know: the Daily needs no code, its date IS the seed. A continuation shoe REFUSES to
-                     encode (rule 2). The reconstruct-past-shoe power is a cheating lens — label it
-                     study, keep it out of the Daily (rule 8). Do NOT build the comparison half: it
-                     needs the postponed #9's ghost.
+Already done:        the codec, locked by #425-#435 (encode/decode, checksum, validation, the
+                     continuation and Daily refusals, describe()). It has NO call sites yet.
+Open decisions answered this round: #2 codes leave the app by paste - yes;
+                     #3 the format - a distilled 26-char payload (rules + mode + seats + style +
+                     bankroll + seed scrambled in), not a seed dump
+Anything I should know: the imported shoe runs as a NON-CAREER session - persistsProgress() false,
+                     and the byte-identical-profile test is the one that must go red first. It is
+                     NEVER bookable as a Daily attempt. The entry screen prints the decoder's
+                     rejection string (it is ASCII and already worded). Resolve every row by name
+                     from --print-layout; do NOT touch the shuffle algorithm (the format's seed
+                     portability is frozen). Do NOT build the comparison half: it needs the
+                     postponed #9's ghost.
 ```
 
 ### Prefill per idea — copy one row into Step 0
@@ -93,7 +104,7 @@ replace it. "Rules" are the `IDEAS.md` rules that constrain this idea, at minimu
 
 | # | `Feature this round:` | Rules it inherits | Blocked by (Open decisions) | First red test (see that idea's §Headless test surface) | Draws anything? |
 |---|---|---|---|---|---|
-| **4** | `#4 Shoe Codes — encode/decode + checksum (S)` — **FIRST UP** | 1, 2, 3, 6, 8 | **#2** do codes leave the app? · **#3** the code's format? | a code round-trips to the exact shoe; a corrupted code is **rejected**, not silently reseeded; a continuation shoe refuses to encode | a code entry/display surface |
+| **4** | `#4 Shoe Codes — the surface + import path (S)` — **FIRST UP; the codec is built (#425–#435), it has no call sites yet** | 1, 2, 3, 5, 6, 8 | **#2** and **#3** are ANSWERED (codes leave the app by paste; a distilled payload, not a seed dump) | a decoded code **rebuilds the shoe card for card** (already green, #430); the new red test is **an imported shoe leaves the saved profile byte-identical** and is **never bookable as a Daily attempt** | yes — the code display, the entry screen, the rejection line |
 | **6** | `#6 remainder — the chart hit-test layer (S)` — **SECOND UP** | 4, 7 | **#11** what does a chart click do? | a pure hit-test over a **downsampled** series returns the nearest point in **world** units, at 1600×900 / 1280×800 / 900×560; the deep-link names the **mode** it came from | yes — the inspect overlay + the edge series |
 | **3** | `#3 Leak Report — EV-priced mistakes (M)` — approved, 3rd | 4, 6, 7 | none | the EV table prices a known deviation list to the cent, over the **named** history; the report's numbers derive from the same table the HUD reads | yes — the report screen |
 | **1** | `#1 Decision Fork — what would have happened (L)` — approved, 4th | 1, 2, 5, 8 | rule 8's label (study, never in a Daily) | reconstruct a recorded shoe from its seed, fork at a real decision point, assert the alternative line's outcome; **refuses to fork past a reshuffle**; a run leaves the profile byte-identical | yes — the fork screen |

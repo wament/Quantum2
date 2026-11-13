@@ -986,6 +986,28 @@ this **before** the first feature round that draws a screen: resolve both script
 give `check_menu.py` real PASS/FAIL assertions (hover paints the pill + marker, the keyboard-selected row stays
 gold, at two window sizes).
 
+**#4 Shoe Codes — milestone 1 LANDED: the codec (2026-11-13).** *Fix:* a pure codec module,
+`include/ShoeCode.hpp` / `src/ShoeCode.cpp`, encoding one shoe as one unbroken **26-character** token (23 payload
+digits + 3 checksum, Crockford base-32 with no `I L O U`) carrying the shoe identity **and** the initialization
+variables the user asked for: deck count, seed, shoe card count, the full `GameRules` set, the mode, seat count,
+counting style, starting bankroll. The seed is scrambled into the payload (stride 7 mod 23), never raw.
+*Test:* `tests/test_shoe_code.cpp` — **#425–#435**, 11 cases / 5,176 assertions, written first (the build was red at
+configure: the module did not exist), 10-run soak 10 clean. It round-trips every field over a 5×3×4×4 matrix, rebuilds
+the shoe **card for card** through `Deck::create` + `shuffleWithSeed`, asserts **no 8-digit window of the seed's plain
+base-32 rendering appears anywhere in the code**, rejects all 806 single-character mutations, rejects truncated /
+oversized / non-alphabet input, refuses a **continuation** shoe (rule 2) and a **Daily** shoe (rule 8), and drives
+`validate()` directly over 15 out-of-range fields. **Non-vacuity proven:** disabling the checksum comparison in
+`decode()` turns #429 red; restoring it goes green.
+*Two format lessons the tests earned (both in the source comments):* the payload must have **no padding bits** — the
+first layout (113 bits padded to 115) let 3 of 806 mutations decode cleanly because a padding bit is invisible to a
+single-character change; and a **reversal is not a scramble** — the seed is digit-aligned at the end of the stream, so
+reversing the payload left the whole seed readable backwards at the front of the code.
+*Done-when (milestone 2, still open):* the code is shown on the shoe summary, a paste-in entry screen decodes it with
+the rejection reason on screen, and the imported shoe runs as a **non-career session** — `persistsProgress()` false
+with the **byte-identical-profile** test, and never bookable as a Daily attempt. Needs
+`tools/visual_check/check_shoe_code.py` (rows resolved from `--print-layout`). The codec touches no profile, no window,
+no filesystem; the surface is where the risk lives.
+
 **First idea built: `IDEAS.md` #6, the Progress dashboard tab — 2026-11-12.** A fourth tab (`Tab::Progress`, appended)
 drawing bankroll-at-shoe-end across shoes with drawdown shaded from the **running peak**, and the live per-round curve
 below it, on a pure geometry module (`ChartPrimitives.hpp/cpp`) so the maths is headless-testable. **§G #6 is closed by

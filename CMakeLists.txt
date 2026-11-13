@@ -110,6 +110,8 @@ target_sources(Blackjack2 PRIVATE
     src/SessionLifecycle.cpp
     src/DailyChallenge.cpp
     src/ChartPrimitives.cpp
+    src/ShoeCode.cpp
+
 )
 
 # Copy assets to build output (for local testing)
@@ -163,6 +165,8 @@ add_executable(Blackjack2Tests
     src/SessionLifecycle.cpp
     src/DailyChallenge.cpp
     src/ChartPrimitives.cpp
+    src/ShoeCode.cpp
+
     tests/test_card.cpp
     tests/test_deck.cpp
     tests/test_deck_empty_draw.cpp
@@ -210,6 +214,7 @@ add_executable(Blackjack2Tests
     tests/test_chart_primitives.cpp
     tests/test_progress_tab.cpp
     tests/test_layout_dump.cpp
+    tests/test_shoe_code.cpp
 )
 
 target_include_directories(Blackjack2Tests PRIVATE include)

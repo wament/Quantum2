@@ -228,6 +228,24 @@ Serialisation round-trips it and clamps out-of-range stored values back into the
   is a state or a mode remains open). The rename is **one string** because every key in the tree is an enum, not a
   label — which is the reason `LayoutDump`'s keys are enum names, and the reason the visual-check scripts survive it.
 
+- **Shoe codes: v1 format fixed, the shuffle is frozen, and the decoder rejects rather than repairs** (decided and
+  shipped 2026-11-13, `include/ShoeCode.hpp`). Codes leave the machine by copy-paste, so the format is a public API
+  and the seed's portability (rule 3) is a support promise: **`shuffleShoe` is frozen** — changing it invalidates every
+  code in the wild, so it is a version bump with a stated migration. The code is a **distilled payload, not a seed
+  dump** (the user's requirement): shoe identity + rule set + mode + seats + counting style + starting bankroll, with
+  the seed scrambled into it. Two rules the tests enforce: **no padding bits** (a padding bit is a bit a
+  single-character mutation flips invisibly — the mutation test measured 3 of 806 decoding "cleanly" on the first
+  layout, and widening the bankroll field to make the payload digit-exact fixed it), and **a reversal is not a
+  scramble** (the seed is digit-aligned at the end of the bit stream, so reversing the payload digits left the seed
+  readable backwards at the front of the code; a stride-7 mod-23 digit scramble scatters it, and the test asserts no
+  8-digit window of the seed's plain rendering appears anywhere). Rejections, never repairs: unknown version, wrong
+  length, non-alphabet character, checksum mismatch, any field outside the app's ranges — the decoder **never clamps**
+  a decoded value, because B8/B24/B26 are this app's precedent for what an unvalidated field does. Refusals: a
+  **continuation** shoe (rule 2) and a **Daily** shoe (rule 8 — the date is the seed, so a Daily code is a solved
+  puzzle). Rejected: encoding the raw seed (the user's requirement, and it makes the code a pointer into the RNG
+  rather than a description of a game); including the player name (privacy) and game speed (a preference, not a rule);
+  clamping out-of-range fields (silently plays a different game than the sender sent).
+
 - **The on-screen harness reads the row geometry from the binary: `Blackjack2 --print-layout`** (decided and shipped 2026-11-13). `tools/visual_check/` drives the real app under Xvfb, so it has to click the row the renderer draws; its first version hard-coded those pixels, the menu grew from 8 rows to 10, and every literal went stale in silence — `460` was Achievements, is Tournament now, so the screenshots that "verified U3's Achievements reflow at 900×560" were photographing the **tournament** screen. A harness whose coordinates are guessed from an old screenshot verifies nothing, and it fails *silently*: the crops land on a real, plausible screen. What shipped: `include/LayoutDump.hpp` emits one tab-separated line per drawn row (`section \t index \t key \t y-in-world-units`, `index -1` for the title/footer markers) from the same tables the drawing code and the hover hit-tests read; `main.cpp` answers `--print-layout[=WxH]` and exits **without opening a window**; `harness.py:layout()`/`row_y()` resolve rows **by name** and raise rather than clicking a guess; `tests/test_layout_dump.cpp` locks the dump to those tables (**#417–#424**) so the seam cannot drift the way the pixels did. Keys are the `MenuOption`/`PauseOption` enums, never the rendered label — labels carry state (`"Players: 5"`, the Daily streak). Rules that follow, for every script in that directory: **no row pixel literals**; crops come from the **WORLD** layout (1600×900, `gameView`) mapped through `resizeView`'s letterbox, because the app never draws a resized world; the per-row measurement box is the **slot** (`pitch/2`, pitch read from the dump), not the hover **band**, whose 60px height overlaps its neighbours by design; and a diff-based check must assert the window is alive (baseline ink) before trusting a zero. Rejected: (a) fixing only the harness literals — they stale again on the next menu row; (b) a fixed-viewpoint letterboxed window — a real windowing change, out of scope; (c) driving the app by arrow keys — `Up`/`Down` wrap, so a fixed press count is not deterministic (README lesson 1). No product behaviour changed: `--print-layout` is a tooling seam that returns before the window exists.
 
 ---
@@ -1790,6 +1808,51 @@ rewritten to 12 with statuses, the footer); `NEXT_STEPS.md` (the slate, the two 
 `CONTEXT.md` §5 (the decision, with what was rejected), §11 (U15), §13 (this entry);
 `ideas_handoff_prompt.md` (state block, per-idea prefill table, sequence). Suite untouched at **424/424** —
 this round changed no code, and the numbers quoted above are from the binary, not from the docs.
+
+### 2026-11-13 (third round) — #4's two blocking decisions answered; the **shoe-code codec** lands (#425–#435); suite 424 → 435
+
+**The decisions (the user's).** Codes **leave the app**, by copy-paste: a friend pastes one and plays the same shoe.
+And a code is **not a raw copy of the shuffle seed** — it distills the rule set, the game mode and the significant
+initialization variables, so a new machine can set the game up from the code alone. Recorded in `IDEAS.md` #4 and
+Open decisions 2 and 3, with the consequences I derived (the user has not been asked about these; overrule any of
+them and the codec follows): the **shuffle is frozen** (a code is only as portable as `shuffleShoe`, so changing it is
+a version bump with a migration, not an edit), the **player name and game speed are excluded** (privacy; a preference,
+not a rule), a **Daily shoe refuses to encode** (rule 8 — the date is the seed, so a Daily code is a solved puzzle and
+a way to hand out the day's shoe), and an **imported shoe runs as a non-career session** and is never bookable as a
+Daily attempt (the code's mode field says how the shoe was *played*, not where the import *lands*).
+
+**What shipped: the codec, as a pure module.** `include/ShoeCode.hpp` + `src/ShoeCode.cpp` +
+`tests/test_shoe_code.cpp` — **tests first**: the build was red at *configure* (CMake refuses a source file that does
+not exist), which is the honest red for a new module. Format v1: one unbroken **26-character** token, 23 payload
+digits + 3 checksum, Crockford base-32 (no `I L O U`), payload bits `version 4 | mode 3 | decks 4 | shoeCardCount 9 |
+rules 8 | players 3 | style 2 | bankroll 18 | seed 64`, then a stride-7-mod-23 digit scramble and an FNV-1a checksum
+(the app's second use of FNV-1a, after the Daily's date seed — one hash in the tree, not two). `describe()` renders
+one ASCII line for the entry screen. **11 cases / 5,176 assertions**, 10-run soak 10 clean, full suite **435/435**,
+fresh-directory clean build exit 0.
+
+**Two lessons the tests earned, and the numbers that prove them.**
+* **No padding bits.** The first layout was 113 bits zero-padded to 115. The mutation test went red at **803/806**:
+  the two padding bits are bits a single-character mutation flips **invisibly**, so three mutations decoded "cleanly"
+  — a checksum that cannot see part of the code's last digit. Widening the bankroll field to 18 bits made the payload
+  digit-exact (115 = 23 × 5) and every mutation visible; the test now measures **806/806** rejected.
+* **A reversal is not a scramble.** The seed is 64 bits ending at the last payload bit, so it is *digit-aligned at the
+  end of the stream*: reversing the payload digits left the whole seed readable **backwards** at the front of the code
+  (`8WXCPAH8KH8214304TES932CPS` began with `128HK8HAPCXW8`, the seed's base-32 reversed). The "not the seed" test
+  caught it on the first run; the stride-7 scramble scatters it, and the test now asserts that **no 8-digit window**
+  of the seed's plain rendering appears anywhere in the code, forwards or reversed.
+* **Non-vacuity proven, not asserted:** disabling the checksum comparison in `decode()` turns **#429 red**; restoring
+  it goes green.
+
+**Honest state: the codec has no call sites yet.** It is a new module the app does not use — the B21/B22 "zombie"
+shape this project has been burned by. #4 is **not** done and is not shipped. Milestone 2 is the surface: show the code
+on the shoe summary, a paste-in entry screen that prints the rejection reason, and the import path that runs the
+decoded shoe with `persistsProgress()` false plus the **byte-identical-profile** test and the "never a Daily attempt"
+guard, verified on screen with `check_shoe_code.py`. That is the half that can touch a profile; the codec touches
+nothing — no window, no `Game&`, no filesystem, no RNG.
+
+**Docs:** `IDEAS.md` #4 (the decisions, the format, the two earned lessons, milestone 2 as the remaining work) and Open
+decisions 2 and 3 marked ANSWERED; `NEXT_STEPS.md` gained #4's fix/test/done-when section; `CONTEXT.md` §5 (the
+decision, with what was rejected) and §13 (this entry).
 
 
 
