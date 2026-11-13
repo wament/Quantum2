@@ -83,7 +83,11 @@ Already done:      0.4 is closed. Code HEAD e0dbffd = 5ec2ff7 + the #4 shoe-code
   token; a friend pastes it under **Load Shoe Code** (the menu's 11th row) and plays the same shoe under the
   sender's rules. The loaded shoe is a **guest** — `ShoeMode::Imported` routed to nothing, `persistsProgress()`
   false, ephemeral seat, and `beginExclusiveSession()` restores the flag (B25). Measured on screen by
-  `tools/visual_check/check_shoe_code.py` (11/11). Only the comparison half remains, and it needs #9's ghost.
+  `tools/visual_check/check_shoe_code.py` (11/11). Only the comparison half remains, and **it is NOT blocked on #9**
+  (corrected 2026-11-13): **the live ghost is DEAD** — a shoe is a function of the actions taken on it, so two
+  diverging lines are two different shoes, and a ghost seat beside the felt is confusion. The comparison is
+  **post-hoc: two replays side by side**; its blocker is a **line-transfer format** (a code is 115 bits, a shoe's
+  line is ~190,000), not a ghost. See IDEAS.md decisions #4/#13/#14 and CONTEXT §5/§13.
   **The Daily is one-and-done** (milestone 3, #270–#277): a scored day opens the **summary** and deals
   **nothing** — the gate answers `GateAction::ShowSummary`; the summary carries the run, a **copy button** for
   the share text, and the door to the **past-dailies list**, where practice now lives and where each run's row

@@ -29,7 +29,9 @@ place, with the work that remains stated as the idea.
   Tool**, a rename of the strategy trainer plus a "what do you want to practise" chooser.
 - **#5, #9 and #10 are postponed** — kept on the list with their design intact, not scheduled, and **nothing may be
   built "for" them** (no `BetPolicy` extraction ahead of #2, no shared-shoe plumbing ahead of #9, no tutorial hooks
-  ahead of #10).
+  ahead of #10). **And #9's live half is dead, not postponed (2026-11-13):** no ghost seat and no race strip beside
+  the felt during play — a shoe is a function of the actions taken on it, so two diverging lines are two different
+  shoes. Comparison is **post-hoc: two replays side by side** (see #4's comparison half and decision #13).
 
 ---
 
@@ -400,9 +402,11 @@ None hard. Use the pure-helper pattern (rule 7) so the formatting is covered too
   the percentage in parentheses.
 
 ### Where it grows
-Feed #10's onboarding ("here's the one mistake most players make"). Feed #9's ghost: a ghost that plays perfect basic
-strategy *is* a walking leak report. And with #2 available, leaks can be priced exactly rather than from a table — run
-both lines 10,000 times and report the measured difference.
+Feed #10's onboarding ("here's the one mistake most players make"). Feed the **reference line**: a perfect-basic-
+strategy run over your own seed *is* a walking leak report — **as its own replay, side by side with yours** (the
+live ghost beside the felt is dead, 2026-11-13: divergence puts the two lines in two different shoes). And with #2
+available, leaks can be priced exactly rather than from a table — run both lines 10,000 times and report the
+measured difference.
 
 ---
 
@@ -412,8 +416,9 @@ both lines 10,000 times and report the measured difference.
 the cheapest thing here with the longest tail · the real foundation for the postponed #9 (and, further out, #10)**
 
 **Status: BUILT (2026-11-13) — milestones 1, 2a, 2b and 3 all landed; the 0.5 slate item is DONE, and the two
-blocking decisions are ANSWERED.** What remains is the **comparison half** only, and it needs the postponed #9's
-ghost — so there is nothing left here to build without building ahead of a postponed idea.
+blocking decisions are ANSWERED.** What remains is the **comparison half** only, and **it is no longer blocked on
+the postponed #9** (2026-11-13): the design is **two replays side by side**, not a ghost during play — see
+*Not built* below for the divergence argument and for the transfer constraint that *is* the real blocker.
 
 - **Codes leave the app, and they are copy-pasted.** A friend types or pastes the code and plays the same shoe. That
   makes the seed's portability (rule 3) a **support promise**: `shuffleShoe` is program-defined, so the same seed must
@@ -568,8 +573,22 @@ done, it starts playing another"*, and the report was two defects wearing one co
   screens' entry points (4.1 ms per entry, 0.000005 ms per frame), locked by the staleness test **#276**. See CONTEXT
   §11.
 
-**Not built — the comparison half.** "Play the same shoe as your friend and see the difference" needs the
-postponed #9's ghost. The codec carries everything it needs; the feature does not exist yet.
+**Not built — the comparison half, and it does NOT need #9's ghost (decided 2026-11-13).** The docs said for two
+days that this half "needs the postponed #9's ghost". **It does not, and the live-ghost design it pointed at cannot
+work.** A blackjack shoe is a *function of the actions taken on it*: every hit, double and split consumes cards, so
+the moment the ghost's line and the player's line differ, **the two are no longer playing the same shoe** — the
+ghost's cards stop corresponding to the game on screen, and a second seat playing them reads as a player. That is
+confusion, not a race. **The design is now post-hoc: two replays side by side** — my shoe and the other line, each a
+`ShoeRecord` the app can already replay, with the divergence points marked and each one opening that round in
+Replay. Comparison happens **after** both lines are complete, where neither can contaminate a decision.
+**The measured constraint on the friend case:** a code is 23 base-32 payload digits = **115 bits**, and it carries a
+shoe's **identity** (decks, seed, card count, rules, mode, seats, style, bankroll). A shoe's **line** is its actions:
+a recorded Daily shoe on the real profile is **54 rounds / 23,928 compact JSON bytes ≈ 190,000 bits — about 1,700×
+the code**. So "my friend's shoe next to mine" needs a **second, larger artifact** (a distilled action stream, on the
+order of 0.5–2 KB per shoe), which is a new export format, untrusted input, and **its own idea** — not a wider code.
+**What is buildable with zero new transfer:** two **local** records side by side — today's Daily vs your best Daily,
+the same code played twice, and your shoe vs a **locally generated** reference line (a headless basic-strategy run
+over your own seed, computed on its own run and drawn as a replay, never re-executed inside your game).
 
 **Status: the Daily ships.** `include/DailyChallenge.hpp` / `src/DailyChallenge.cpp` give one seeded shoe per
 calendar day: an FNV-1a 64-bit hash of a fixed salt plus `YYYY-MM-DD` (not `std::hash`, which is implementation-
@@ -629,16 +648,21 @@ few hundred bytes of packed card order. Encoding the order itself is the fallbac
   point than the original and the comparison is a lie.
 - **Time zones.** "Today's" Daily depends on the local clock; a player crossing a midnight boundary mid-shoe finishes
   the shoe they started, which is why the gate keys on the stored start date.
-- **The comparison half has no server.** "Your result vs the original result" means a ghost (#9) racing the same
-  shoe. The fixture exists — today's Daily is recorded in `dailyShoes` — but the cap is 30 shoes, so a fixture must be
-  captured, not assumed to still be on disk a year later.
+- **The comparison half has no server, and no ghost can replace one.** "Your result vs the original result" was
+  written as "a ghost (#9) racing the same shoe" — **dead 2026-11-13**: once the two lines diverge they consume
+  different cards, so they are not the same shoe any more, and a seat playing the other line during play is
+  confusion. The design is **two replays side by side** (see *Not built* above). The fixture exists — today's Daily
+  is recorded in `dailyShoes` — but the cap is 30 shoes, so a fixture must be captured, not assumed to still be on
+  disk a year later.
 
 ### Dependencies
 None. The seed seam, the mode router, the ephemeral seat and the narrow commit are all in place.
 
 ### Open questions
 - Is the comparison worth building without a leaderboard? A streak is its own hook, and the recorded Daily shoe makes
-  a self-comparison possible; racing a ghost is the stronger version and needs #9.
+  a self-comparison possible. ~~racing a ghost is the stronger version and needs #9~~ — **corrected 2026-11-13:** the
+  stronger version is **two replays side by side**, it needs **no ghost**, and the local-records version needs
+  nothing new at all. The open question is now **#13** (does a friend's *line* get a transfer format?).
 - Should codes be shareable outside the app at all (a text string), or only via the app's own import? A text string is
   the whole point of the feature, and it is the first thing in this app that leaves the machine.
 
@@ -735,8 +759,9 @@ The natural home for insurance as a toggleable policy and for count-playing devi
 a chart hit-test layer.** The tab
 itself shipped; what remains is the "what is this point?" half, described under *What remains* below. It is a
 small, self-contained round: a pure hit-test (nearest point in a downsampled series, in world units) plus the
-three interactions, and it is the primitive every later chart feature (#2's convergence, #5's race, #9's race strip
-— all postponed) will want, which is why it is cheap to do now.
+three interactions, and it is the primitive every later chart feature (#2's convergence, #5's race, and the
+**two-replay comparison screen** that replaces #9's race strip — dead 2026-11-13) will want, which is why it is
+cheap to do now.
 
 **Shipped, and the shared win it was meant to be.** The dashboard has a fourth tab, `Tab::Progress` (appended, so the
 existing tabs keep their indices), drawing:
@@ -772,8 +797,10 @@ reads better on log, linear shows "you lost half your roll" honestly.
 it is a forward one for any future profile-import feature, which must be able to say "no value here" without drawing
 a crash to zero.
 
-**Where it grows.** Every later feature here draws a line — #2's convergence, #5's three-way race, #9's race strip —
-and all of them inherit `ChartPrimitives` for free.
+**Where it grows.** Every later feature here draws a line — #2's convergence, #5's three-way race, and the
+**two-replay comparison screen** (#4's comparison half) with its two bankroll lines — and all of them inherit
+`ChartPrimitives` for free. ~~#9's race strip~~ is **dead 2026-11-13**: a race strip beside the felt compares two
+lines that stopped being the same shoe the moment they diverged.
 
 ---
 
@@ -1121,10 +1148,19 @@ uses it as the tutorial's practice step — show a newcomer their count is right
 
 **Effort M · makes the NPC seats mean something · needs a shared shoe**
 
-**Status: POSTPONED 2026-11-13 — not in the 0.5 slate.** Kept on the list with the design below intact. It needs
-#4's codes (first up, so that dependency will be met) and #2's policies (6th), and its Daily-comparison use is the
-open decision #3 in `IDEAS.md`'s list. Do not build a shared/importable shoe, a replay-delta model, or a "ghost"
-type ahead of it.
+**Status: POSTPONED 2026-11-13 — not in the 0.5 slate. Its LIVE half is DEAD by decision (2026-11-13, the user).**
+Nothing was built, and the design below is now half-dead, so read this before reviving it. The idea was *"a second,
+dimmed seat plays the same shoe from the ghost's recorded actions"* plus *"a thin two-line race strip above the
+table"* — **during play**. That cannot work: **a shoe is a function of the actions taken on it**, so the first
+divergence makes the two lines consume different cards and the ghost's cards stop corresponding to the game on
+screen; a seat playing them reads as a player. The entry's own gotcha (below) already stated the mechanics and then
+prescribed the parallel line — the user's objection kills the prescription, not the mechanics.
+**What survives:** a ghost as a **recorded action stream** (never a live player), **divergence detection** (the set
+difference of two action streams), and the **end-of-shoe comparison with divergence points that open that round in
+Replay**. Those are exactly what a **post-hoc two-replay comparison screen** needs, and that screen is now **#4's
+comparison half** — so #9 no longer owns the Daily comparison, and #4 is no longer blocked on #9.
+**What is dead:** the ghost seat, the race strip, and anything drawn beside the felt during play. Do not build a
+"ghost" type, a shared/importable shoe, or a replay-delta model ahead of the post-hoc screen that needs them.
 
 ### Pitch
 Race a ghost — your own best recorded shoe, or a bot that plays perfect basic strategy and flat-bets — over the same
@@ -1148,11 +1184,14 @@ on disk a year later.
 
 ### The experience
 1. Before a shoe: **Race** → choose a ghost (past self / basic-strategy bot / a friend's imported score from #4).
-2. A second, dimmed seat plays the same shoe from the ghost's recorded actions.
-3. A thin two-line race strip above the table; the ghost's card flips face-up only after you've acted, so it never
-   contaminates your decision.
+2. ~~A second, dimmed seat plays the same shoe from the ghost's recorded actions.~~ **DEAD 2026-11-13** — after the
+   first divergence the ghost is playing a different shoe, and a seat playing it reads as a player.
+3. ~~A thin two-line race strip above the table; the ghost's card flips face-up only after you've acted, so it never
+   contaminates your decision.~~ **DEAD 2026-11-13** — the flip-timing rule concedes the point: a line drawn beside
+   the felt during play is a temptation and a confusion, not a measurement.
 4. End of shoe: your line vs the ghost's with divergence points marked. Clicking one opens that round in Replay —
-   which is #1, for free.
+   which is #1, for free. **This half survives, and it is now #4's comparison half: a post-hoc screen with two
+   replays side by side**, not an overlay on the live table.
 
 ### Design detail
 - **A ghost is a recorded action stream, not a live player.** Store `(roundIndex, handIndex, action)` and replay it.
@@ -1167,11 +1206,18 @@ on disk a year later.
 
 ### Implementation sketch
 - **New** `struct GhostRun { std::vector<GhostAction> actions; int finalNet; std::vector<int> bankrollPerRound; }`
-  plus `recordGhost(const ShoeRecord&, BetPolicy&, PlayPolicy&)` — headless, reusing #2's policies.
-- **Changed** `GameRenderer` — a race strip and a dimmed ghost seat, reusing the `playerBankrolls` layout math, laid
-  out in world units.
-- **Changed** `Replay` — divergence markers, which are just the set difference of two action streams.
-- **Data** a `ghosts` array on `ShoeRecord` under rule 6, capped (same reasoning as #1's fork budget).
+  plus `recordGhost(const ShoeRecord&, BetPolicy&, PlayPolicy&)` — headless, reusing #2's policies. **Survives**
+  (renaming it is fine — the surviving concept is a *recorded reference line*, not a ghost at the table).
+- ~~**Changed** `GameRenderer` — a race strip and a dimmed ghost seat, reusing the `playerBankrolls` layout math,
+  laid out in world units.~~ **DEAD 2026-11-13 — do not build this.** Nothing about a second line is drawn beside
+  the felt during play. The rendering that replaces it is a **comparison screen with two replay panels in world
+  units**, built from the row/panel helpers `PresentationLayout` already provides, and its rows go into
+  `LayoutDump` so the harness resolves them **by name**.
+- **Changed** `Replay` — divergence markers, which are just the set difference of two action streams. **Survives,
+  and it is the heart of the post-hoc screen.**
+- **Data** a `ghosts` array on `ShoeRecord` under rule 6, capped (same reasoning as #1's fork budget). **Survives
+  for locally generated reference lines.** A friend's line is **not** storage — it is a transfer format, decision
+  **#13**, and must be validated as untrusted input before it is ever written into a profile.
 
 ### Headless test surface
 - A ghost replayed against its own shoe reproduces its recorded `finalNet` exactly.
@@ -1179,10 +1225,13 @@ on disk a year later.
 - A ghost changes no live state — profile and shoe record byte-identical with and without.
 
 ### Edge cases & gotchas
-- **Divergent card counts.** If the ghost took a different action it consumed different cards, so from that point the
-  shoe state genuinely differs. Re-executing its later actions inside *your* game will eventually ask for an illegal
-  move. The clean answer: a ghost is computed on its own headless run and drawn as a parallel line — never re-executed
-  inside the live game.
+- **Divergent card counts — the gotcha that became the decision (2026-11-13).** If the ghost took a different action
+  it consumed different cards, so from that point the shoe state genuinely differs. Re-executing its later actions
+  inside *your* game will eventually ask for an illegal move. The entry's answer was "a ghost is computed on its own
+  headless run and drawn as a parallel line — never re-executed inside the live game", and the parallel line is what
+  the user rejected: a line drawn beside the felt during play is **confusing**, because the two shoes stopped being
+  the same shoe. **The surviving answer is the first half of that sentence with the second half taken seriously:
+  computed on its own headless run, and shown as its own REPLAY, side by side with mine, after the fact.**
 - **Illegal stored actions** (hand-edited profile, or a ghost from another rule set) must be skipped with a log, not
   crash the race.
 - **Rule-set mismatch makes the comparison unfair.** Store the rules alongside the ghost and refuse to race across
@@ -1191,16 +1240,23 @@ on disk a year later.
   (rule 3), which is exactly why the shuffle is program-defined.
 
 ### Dependencies
-#4's codes (the shared shoe), #2's policy abstraction (to generate bot ghosts). #6's chart primitives are built and
-ready for the race strip.
+#4's codes (the shared shoe), #2's policy abstraction (to generate bot ghosts). ~~#6's chart primitives are built and
+ready for the race strip~~ — the race strip is **dead 2026-11-13**; `ChartPrimitives` is built and ready for the
+**two bankroll lines of the post-hoc comparison screen**, which is what replaces it.
 
 ### Open questions
-Is it a *race* (competitive) or a *comparison* (study)? Identical mechanics; the copy decides which it is, and the
-study framing is more honest about what's being measured.
+~~Is it a race (competitive) or a comparison (study)?~~ — **closed 2026-11-13 by the death of the live ghost.** A
+race needs two players inside one shoe; divergence puts them in two different shoes, so only the **study** shape is
+mechanically available. The open questions are now `IDEAS.md` **#13** (the line-transfer format) and **#14** (where
+the comparison screen lands in the slate).
 
 ### Where it grows
-Friend ghosts via #4's codes are the first genuinely social thing in the app and need no networking. A "house ghost"
-playing the dealer's side would make #2's variance lessons visceral.
+~~Friend ghosts via #4's codes are the first genuinely social thing in the app and need no networking.~~ **Reframed
+2026-11-13:** the first genuinely social thing is **two replays side by side**, and it needs no networking — what it
+needs is a way to get a friend's **line** here, which is decision **#13** (a code carries the shoe, not the line:
+115 bits against ~190,000). A "house ghost" playing the dealer's side would make #2's variance lessons visceral —
+and by the same rule that killed the ghost seat, it must be **its own recorded line, shown as a replay**, never a
+second table drawn beside the felt during play.
 
 ---
 
@@ -1361,7 +1417,7 @@ pass is how 0.4 got its defect list.
 | 6 | **#2 Simulation Lab** | L | Needs the `BetPolicy` extraction, which is also what the postponed #5 and #9 want. The counterfactual screen lives here |
 | 7 | **#8 Practice Tool** | S | The rename plus a chooser plus the count mask. The best live test of the non-persisting predicate, and it gives the app a second teaching surface at the cost of one string and one screen |
 | 8 | **#7 Achievements and Challenges** | M | Second, not first: it wants the per-mode aggregates (built), the toast queue, and a settled answer on what a challenge is. The distinction is written; the table is not |
-| — | **#5, #9, #10** | | **Postponed 2026-11-13.** Not scheduled, and nothing in the slate needs them. Their dependencies are listed in their entries; do not build the plumbing ahead of them |
+| — | **#5, #9, #10** | | **Postponed 2026-11-13.** Not scheduled, and nothing in the slate needs them. Their dependencies are listed in their entries; do not build the plumbing ahead of them. **#9's live half is DEAD (2026-11-13)** — no ghost seat, no race strip, nothing drawn beside the felt during play; its surviving half (the recorded action stream, divergence detection, the post-hoc comparison) is now **#4's comparison half**, and that screen is no longer blocked on #9 |
 
 ## If you only build three
 
@@ -1450,13 +1506,20 @@ of 2026-11-13.
    the code is not the seed in hex and the seed is not a contiguous run inside it. Fixed width, unambiguous uppercase
    alphabet, version prefix, and a decoder that **rejects** anything it cannot fully validate. Excluded: player name,
    game speed, bet spread. Refused: continuation shoes (rule 2) and Daily shoes (rule 8 — the date *is* the seed).
-4. **Does the Daily get a comparison half?** — **ANSWERED: not this round.** It needs the postponed #9's ghost; the
-   fixture (today's recorded Daily shoe) exists. Without it the Daily is a shoe, a gate, a streak and practice, which
-   is enough for a solo app.
+4. **Does the Daily get a comparison half?** — **ANSWERED 2026-11-13: YES, as two replays side by side, and it is
+   NOT blocked on #9.** The user rejected the live ghost outright: *"once they diverge from the actions I take, our
+   gameplay will be totally different… adding a ghost during gameplay would not work and lead to confusion."* So the
+   comparison is **post-hoc** — my recorded shoe and the other line, each replayable, divergence points marked, each
+   opening that round in Replay. The fixture (today's recorded Daily shoe) exists, and the two-local-records version
+   needs nothing new at all. **What *is* the blocker for the friend case is a transfer format, not a ghost** — see
+   the new decision #13.
 5. **Is the Simulation Lab a mode or a dashboard panel?** — **OPEN, #2 (6th).** A mode matches the project's rule; a
    panel is cheaper.
-6. **Is a ghost a race or a study?** — **DEFERRED with the postponed #9.** Identical mechanics; the copy decides, and
-   the study framing is more honest about what is being measured.
+6. **Is a ghost a race or a study?** — **SUPERSEDED 2026-11-13; the question is closed by the answer to #4.** The
+   race framing died with the live ghost (a race needs two players in one shoe; divergence puts them in two
+   different shoes). What survives is the **study** shape by construction: two replays, side by side, after the fact.
+   Do not re-open this as a copy question — the mechanics that made it "identical either way" are the ones that were
+   removed.
 7. **Do challenges pay out?** — **OPEN, #7 (8th).** Cosmetic-only for v1 keeps the economy out of scope.
 8. **Do constraint shoes feed the career aggregates and the Progress tab?** — **NEW, OPEN, #7.** Current answer in
    the entry: **yes, tagged**, because hiding them makes the career history silently incomplete. The tag is what keeps
@@ -1471,6 +1534,22 @@ of 2026-11-13.
     shoe are three different sources. And is hover-to-inspect offered on both charts, or only the live one?
 12. **Six tutorial hands or twelve?** — **DEFERRED with the postponed #10.** Six is a feature; twelve is a campaign,
     and campaigns need writing.
+13. **How does a friend's LINE get here? — NEW, OPEN, 2026-11-13, and it is the real blocker on #4's comparison
+    half.** A code carries a shoe's **identity** in **115 bits** (23 base-32 payload digits). A shoe's **line** — the
+    actions, with their bets and outcomes — is **~190,000 bits** (measured: a 54-round recorded Daily shoe is 23,928
+    compact JSON bytes), roughly **1,700× the code**. No wider code fixes that: a code is 26 characters because it is
+    meant to be read by a human. So "my friend's shoe next to mine" needs a **second artifact** — a distilled action
+    stream (round, hand, action, wager, net; order of 0.5–2 KB per shoe), which is a **new export format**, is
+    **untrusted input from another machine** (validate it the way the decoder validates a code, and refuse what it
+    cannot fully validate), and is **its own idea**, not a milestone of #4. Decide: build the comparison with **local
+    records only** (your Daily vs your best Daily, the same code played twice, your shoe vs a locally generated
+    reference line), or design the line-transfer format first. **Do not solve this by widening the code.**
+14. **Where does the two-replay comparison land in the slate? — NEW, OPEN, 2026-11-13.** It is no longer blocked on a
+    postponed idea, so it is now a candidate for the sequence. It shares its whole front half with **#1 Decision
+    Fork** (reconstruct a shoe from its seed, walk its steps, mark where two lines diverge, deep-link into Replay)
+    and with **#6's remainder** (a chart hit-test that names the mode it came from), so the ordering is a real
+    question: those two rounds build the machinery this screen wants. Proposed: keep the slate as it stands and treat
+    the comparison as **#4's milestone 4, built after #1** — the round that builds the divergence machinery.
 
 ---
 

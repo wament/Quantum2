@@ -125,7 +125,7 @@ count than you started.
 | B16 | 🟡 Medium | `reconstructDeckAtRound()` is dead code and reconstructs from the wrong end | `include/GameRecord.hpp:307-329` | 5 | ✅ Resolved `5f81d48` (dead-code deletion; no dedicated regression test) |
 | B20 | 🟡 Medium | Test **#175** flaked under `ctest -j8`: `startNewShoeForTest()` → `startNewShoe()` discards the test's seeded deck and shuffles from the **OS RNG**, so post-boundary rounds varied per process | `tests/test_analytics.cpp` (U12 session-accumulator case) | 2 | ✅ Resolved 2026-11-12 — B18 pattern: re-seed the deterministic deck after the shoe boundary. Measured **12/120 → 0/120** over 120 single-test runs; baseline confirmed pre-existing on a clean `HEAD` worktree. Test-only |
 | B27 | 🟠 High | A `v*` release **failed to publish**: the Windows job built every target, and `tests/test_support.hpp`'s POSIX-only HOME isolation (`<unistd.h>`, `::getpid`, `::setenv`) broke `Blackjack2Tests` with `C1083` — while `Blackjack2.exe` itself built fine and the job runs **no tests** | `.github/workflows/release.yml` + `tests/test_support.hpp` | 0 (build-only; suite unchanged at 416/416) | ✅ Resolved 2026-11-12 — both release jobs now build `--target Blackjack2` only, and the suite's three POSIX calls sit behind `_WIN32` shims (`process_id`/`env_set`/`env_unset`/`env_get`), verified by compiling the extracted shim block with `x86_64-w64-mingw32-g++`. **Stated limitation:** the suite is hermetic on POSIX only — `Player::getSavePath()` reads `$HOME` and falls back to a *relative* path on Windows, so `ctest` stays on the Linux job. See CONTEXT §11 + §13 |
-| **0.5** | 🟢 Feature | The 0.5 slate's shipped items (features, not defects): **#4 Shoe Codes** and **the Daily's one-and-done screens** | `include/ShoeCode.hpp` · `include/ShoeImport.hpp` · `include/DailyChallenge.hpp` · `include/DailyHistoryRows.hpp` | 0.5 | ✅ Shipped 2026-11-13 — codec `1629c0e` (#425–#435), import `d37a47f`, surface `40bcc9b` (#436–#444), Daily screens `66dbd4d` (#270–#277). Suite 416 → **452**. On screen: `check_shoe_code.py` **11/11**, `check_daily_summary.py` **18/18** (9 go red when the old defect is restored). **Only #4's comparison half remains, and it needs the postponed #9's ghost.** The defect these features surfaced is **B28** (row below) |
+| **0.5** | 🟢 Feature | The 0.5 slate's shipped items (features, not defects): **#4 Shoe Codes** and **the Daily's one-and-done screens** | `include/ShoeCode.hpp` · `include/ShoeImport.hpp` · `include/DailyChallenge.hpp` · `include/DailyHistoryRows.hpp` | 0.5 | ✅ Shipped 2026-11-13 — codec `1629c0e` (#425–#435), import `d37a47f`, surface `40bcc9b` (#436–#444), Daily screens `66dbd4d` (#270–#277). Suite 416 → **452**. On screen: `check_shoe_code.py` **11/11**, `check_daily_summary.py` **18/18** (9 go red when the old defect is restored). **Only #4's comparison half remains — and it does NOT need the postponed #9's ghost (corrected 2026-11-13): the live ghost is DEAD, the design is two replays side by side.** The defect these features surfaced is **B28** (row below) |
 | B28 | 🟠 High | The Daily's new summary and past-dailies screens **copied the whole career profile twice per frame** — `drawDailyHistory()` built the row list from `players[0].getProfile()` (by value) and `getHoveredDailyHistoryIndex()` rebuilt it **again in the same frame**, off `getDailyShoes()`, up to 30 shoes **with their full round records** | `src/GameRenderer.cpp` (both readers) → cached in `src/Game.cpp` | 0.5 | ✅ Resolved 2026-11-13 (`b8663a6`, test **#276**) — **measured, not inferred**: 4.0 ms per copy → **8.0 ms per frame = 481 ms of CPU per second at 60 fps** on a 3.55 MB profile (a hidden `[.bench]` case reproduces it; ctest does not discover it). Caches rebuild at the screens' **entry points** and at the run boundary; `dailyHistoryRows()` returns a **const reference**. The shipped test is the **staleness** one, not a timing one. **Rule: a per-frame consumer of `Player::getProfile()` is a defect on arrival** — read shoe history **once at entry**. See CONTEXT §11 + §13 |
 
 **Every "Primary site" above was re-checked against `96fd416` on 2026-11-06 and is correct**, as is every
@@ -955,8 +955,11 @@ building on any of them.
 **#4 Shoe Codes (the code half) → #6's remainder (the chart hit-test layer) → #3 Leak Report → #1 Decision Fork →
 the determinism harness → #2 Simulation Lab → #8 Practice Tool → #7 Achievements and Challenges**.
 **#4 is BUILT (2026-11-13, all four milestones — the codec, the import, the surface, and the Daily's one-and-done
-screens)**, so **#6's remainder is the item that is up**; the only piece of #4 left is the comparison half, which
-needs the postponed #9's ghost and must not be started ahead of it.
+screens)**, so **#6's remainder is the item that is up**; the only piece of #4 left is the comparison half —
+**corrected 2026-11-13: it does NOT need the postponed #9's ghost.** The live ghost is **dead** (a shoe is a function
+of the actions taken on it, so two diverging lines are two different shoes, and a seat playing the other line during
+play is confusion). The design is **two replays side by side**, post-hoc; its real blocker is a **line-transfer
+format** for a friend's shoe, not a ghost (`IDEAS.md` decisions #4, #13, #14).
 **#5, #9 and #10 are postponed** — their designs stay in `IDEAS.md` unchanged, and nothing in the slate needs their
 plumbing, so building any of that early is scope creep with a nice name (no `BetPolicy` ahead of #2, no importable
 shoe ahead of #9, no tutorial hooks ahead of #10). **#1, #2 and #3 are approved and are built one at a time**: each is
@@ -1038,7 +1041,7 @@ template — overwrite `gameRules_`, ephemeral seat with `setPersistable(false)`
 `tools/visual_check/retired/` are the cautionary example, so the new check must not carry a single row literal.
 
 **#4 milestone 2b LANDED the same day: the surface. #4 is now a shipped feature** (except the comparison
-half, which needs the postponed #9's ghost). *Built:* `MenuOption::LoadShoeCode` + a `mainMenuItems()` row
+half, which ~~needs the postponed #9's ghost~~ — **corrected 2026-11-13: it needs no ghost; the live ghost is dead**). *Built:* `MenuOption::LoadShoeCode` + a `mainMenuItems()` row
 (world y 620) + the `menuOptionName()` key, so the dump prints `main 10 LoadShoeCode 620.00`;
 `AppMode::ShoeCodeEntry` + `drawShoeCodeEntry` (NameEntry's shape) with a clamp at
 `Constants::MAX_SHOE_CODE_INPUT = 64` — **above** the 26-char token, because a paste arrives with the
@@ -1063,7 +1066,8 @@ worked. *On screen:* `tools/visual_check/check_shoe_code.py` **11/11**, no row p
 opens (AE 1483, stability control AE 0), Escape returns (AE 8539), a real token starts a guest shoe on the felt
 (rgb 0.063/0.297/0.196), the code line measures luma 0.1806 against the **Daily's 0.1278** drift control
 (AE 4998), the profile is byte-identical (1873 → 1873 bytes), a corrupted code exits 2 with the reason.
-*Next for #4:* the comparison half (needs #9's ghost) — nothing else is outstanding.
+*Next for #4:* the comparison half. ~~(needs #9's ghost)~~ — **corrected 2026-11-13: it does not need a ghost, and
+the live ghost is dead**; the design is two replays side by side. Nothing else is outstanding.
 
 **#4 milestone 3 LANDED 2026-11-13: the Daily's one-and-done screens — a defect a player reported.** *The report:*
 finish today's shoe, click the Daily row again, and **it starts playing another**. Two causes behind one sentence:
@@ -1100,8 +1104,10 @@ at 900×560 through the letterbox (0.1486). **Non-vacuity proven by breaking the
 per second at 60 fps**, fixed by caching at the entry points (4.1 ms per entry, 0.000005 ms per frame), locked by the
 staleness test #276 and reproduced by a hidden `[.bench]` benchmark ctest does not discover. *Commits:* `66dbd4d`
 (feature), `b8663a6` (B28), `e0dbffd` (the on-screen check). *Not built, deliberately:* no comparison of two days, no
-per-hand breakdown on the summary, no share-text templating, and the Daily's ghost is still postponed (#9). *Next for
-#4:* the comparison half (needs #9's ghost) — nothing else is outstanding.
+per-hand breakdown on the summary, no share-text templating. ~~and the Daily's ghost is still postponed (#9)~~ —
+**corrected 2026-11-13: the live ghost is DEAD, not postponed** (divergence: two diverging lines are two different
+shoes). *Next for #4:* the comparison half, **which does not need a ghost** — the design is **two replays side by
+side**, post-hoc; its blocker is a line-transfer format (`IDEAS.md` decisions #4/#13/#14). Nothing else outstanding.
 
 **First idea built: `IDEAS.md` #6, the Progress dashboard tab — 2026-11-12.** A fourth tab (`Tab::Progress`, appended)
 drawing bankroll-at-shoe-end across shoes with drawdown shaded from the **running peak**, and the live per-round curve

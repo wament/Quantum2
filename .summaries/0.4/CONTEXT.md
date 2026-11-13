@@ -266,6 +266,8 @@ Serialisation round-trips it and clamps out-of-range stored values back into the
 - **The summary's numbers come from the CAREER FILE, and its share text is a FUNCTION of them** (decided and shipped 2026-11-13). `Daily::SummaryData` + `summaryFor()` + `summaryText()` are pure: the screen is a rendering of the struct and the clipboard text is derived from it, so neither is a second source of truth and both are assertable without a window. The read is `players[0].getProfile()` — the **Daily seat is ephemeral**, so reading the seat's session state is B23's shape (a consumer reading a value nothing syncs); after `finishDailyShoe()` the seat is re-synced from the file, and entering from the menu reads the persisted one. Entering with no session in hand resolves the **newest** run, which is what "the one I played" means.
 - **A per-frame consumer of `Player::getProfile()` is a defect on arrival: these screens read shoe history ONCE AT ENTRY** (decided and shipped 2026-11-13, `b8663a6`, **B28**). The new screens copied the whole profile **twice a frame** — the draw, and the hover hit-test sizing its bands from the same list — and the list is built from `getDailyShoes()`, up to 30 shoes **with their full round records**. Measured on the worst case the caps allow (3.55 MB profile): **4.0 ms per copy → 8.0 ms per frame → 481 ms of CPU per second at 60 fps**. `Game` now caches the summary data and the row list, rebuilt at the screens' entry points and at the run boundary; `dailyHistoryRows()` returns a **const reference**, so a caller that acts on a row copies the row out first. The test that ships with a cache is the **staleness** one (**#276**), not the speed one; the speed claim is reproducible from a hidden `[.bench]` case that ctest does not discover. Rejected: (a) leaving the copy in, because "it only happens on the Daily screens" is the same argument the renderer's `dailyStreak()` comment already rejected; (b) a timing assertion in the suite — a green suite must not depend on a microsecond clock.
 
+- **A comparison is TWO REPLAYS SIDE BY SIDE, never a ghost during play** (decided 2026-11-13, by the user; **this corrects a claim committed in `aedc712`**). The docs recorded #4's comparison half as *"needs the postponed #9's ghost"*, and #9's design was *"a second, dimmed seat plays the same shoe from the ghost's recorded actions"* plus *"a thin two-line race strip above the table"* — **during play**. That cannot work, and the reason is arithmetic, not taste: **a blackjack shoe is a function of the actions taken on it.** Every hit, double, split and surrender consumes cards, so the first time the ghost's line and the player's line differ, the two are no longer playing the same shoe — the ghost's cards stop corresponding to the game on screen, and a seat rendering them reads as a player. The user's words: *"once they diverge from the actions I take, our gameplay will be totally different… adding a ghost during gameplay would not work and lead to confusion."* **What ships instead:** a **post-hoc** screen with **two replays side by side** — my shoe and the other line, each a `ShoeRecord` the app can already replay, divergence points marked, each opening that round in Replay. Comparison happens after both lines are complete, where neither can contaminate a decision. **Rejected:** (a) a ghost seat / race strip during play — divergence makes it meaningless and it reads as a player; (b) a ghost that plays *my* cards — that means re-executing stored actions inside the live game, which asks for an illegal move the first time the lines diverge (the exact hazard #9's own gotcha named, and its prescribed fix was the parallel line, which is what is dead); (c) keeping the comparison blocked on #9 — the post-hoc shape needs no ghost type at all, so the block was self-inflicted. **The measured constraint on the friend case:** a code is 23 base-32 payload digits = **115 bits** and carries a shoe's **identity** (decks, seed, card count, rules, mode, seats, style, bankroll); a shoe's **line** is its actions, and a recorded Daily shoe on the real profile is **54 rounds / 23,928 compact JSON bytes ≈ 190,000 bits — ~1,700× the code**. A wider code is not the answer (26 characters is what makes a code readable); the friend case needs a **second artifact**, a distilled action stream (~0.5–2 KB/shoe), which is a new export format and untrusted input, so it is its own idea. **What is buildable with no new transfer:** two **local** records side by side — today's Daily vs your best Daily, the same code played twice, and your shoe vs a **locally generated** reference line (a headless basic-strategy run over your own seed, computed on its own run and drawn as a replay, never re-executed in your game). **Consequences:** #4's comparison half is **unblocked** from #9; #9's live half is **dead**, not postponed, and its surviving half (the recorded action stream, divergence detection, the end-of-shoe comparison) is now #4's; and the open decisions this opened are `IDEAS.md` **#13** (the line-transfer format) and **#14** (where the screen lands in the slate — proposed as #4's milestone 4, after #1, which builds the divergence machinery).
+
 ---
 
 ## 6. Evidence log — how each finding was established
@@ -2089,13 +2091,67 @@ date band **0.1186** against the blank-band control **0.0813**, felt **0.078 / 0
 **slot9 at 0.0813**, 900×560 slot1 **0.1486**, replay felt **0.059 / 0.196 / 0.118**, C10 books nothing), and
 `check_shoe_code.py` / `check_u3_u11.py` untouched.
 
-**Docs:** `IDEAS.md` #4 (the Daily's one-and-done recorded; the #9-dependent comparison half is all that remains)
+**Docs:** `IDEAS.md` #4 (the Daily's one-and-done recorded; ~~the #9-dependent comparison half is all that remains~~
+— **corrected the same day: the comparison half is NOT #9-dependent; see the eighth-round entry below**);
 and its **Build order** row 1 marked BUILT, so **#6's remainder is now the item that is up**; `NEXT_STEPS.md` (the
 milestone 3 section, and the **triage table's new phase-0.5 row + B28 row**); `tools/visual_check/README.md` (the
 new script, its numbers, its run line); `CONTEXT.md` §5 (five decisions, with what was rejected), §11 (**B28**),
 §13 (this entry); **both prompt files' state blocks** (`handoff_prompt.md`, `ideas_handoff_prompt.md`) — suite
 count, HEAD, the shipped-feature bullets, B28's rule, the next-defect ID (B28 is used → **B29** is next), and the
 paste-ready Step 0 block, which now points at **#6's remainder** because #4 is done.
+
+### 2026-11-13 (eighth round) — **a design decision, not a build**: the live ghost is dead, and it was never #4's blocker
+
+**What happened.** The user rejected the ghost design outright: *"once they diverge from the actions I take, our
+gameplay will be totally different. Instead it makes more sense to show a replay of the friends shoe, next to a
+replay of my shoe. adding a ghost during gameplay would not work and lead to confusion."* No code changed. The round
+is the documentation of a decision, **including the correction of a claim this same window committed 20 minutes
+earlier in `aedc712`** — that #4's comparison half "needs the postponed #9's ghost". It does not, and the design it
+pointed at cannot work.
+
+**Why the claim was wrong, in one line of arithmetic.** A blackjack shoe is a **function of the actions taken on
+it**: every hit, double, split and surrender consumes cards. So the first divergence between two lines does not make
+the comparison *imperfect* — it makes the two players' shoes **different shoes**. A ghost seat rendering the other
+line during play is therefore not a race, a study, or a hint: it is a second table the player reads as one table.
+`IDEAS.md` #9 already contained the mechanics (its "divergent card counts" gotcha: *"from that point the shoe state
+genuinely differs… never re-executed inside the live game"*) and then prescribed the parallel line as the fix. **The
+mechanics were right; the prescription is what died.** Recording that matters: a ledger can hold a correct analysis
+next to a conclusion the analysis forbids, and the next reader needs to know which half to keep.
+
+**What the decision changes structurally.** #4's comparison half is **unblocked** — the post-hoc shape needs no
+ghost type, so the block was self-inflicted. #9's **live half is dead** (ghost seat, race strip, anything drawn
+beside the felt during play), and its **surviving half** — a ghost as a recorded action stream, divergence detection
+as the set difference of two streams, and the end-of-shoe comparison whose points open that round in Replay — is now
+**#4's comparison half**: **two replays side by side**. The Daily's comparison, which the docs had assigned to #9,
+belongs to #4.
+
+**The constraint that IS the blocker, measured rather than asserted.** The friend case needs the friend's **line**,
+and a code does not carry one. Read off the real profile: a recorded Daily shoe is **54 rounds / 23,928 compact JSON
+bytes ≈ 190,000 bits**, against a code's **115 bits** (23 base-32 payload digits) — about **1,700×**. Widening the
+code is not the fix: 26 characters is what makes a code readable by a human, which is its whole purpose. The friend
+case needs a **second artifact** — a distilled action stream, order **0.5–2 KB per shoe** — which is a new export
+format and **untrusted input from another machine**, so it must be validated the way the decoder validates a code
+and refused when it cannot be fully validated. That is its own idea, not a milestone of #4. **What is buildable
+today with zero new transfer:** two **local** records side by side (today's Daily vs your best Daily; the same code
+played twice; your shoe vs a **locally generated** reference line — a headless basic-strategy run over your own
+seed, computed on its own run and drawn as a replay, never re-executed in your game).
+
+**Open decisions this opened, left for the user:** `IDEAS.md` **#13** (the line-transfer format — build the
+comparison local-only first, or design the format first?) and **#14** (where the screen lands in the slate;
+proposed as **#4's milestone 4, after #1**, because #1 is the round that builds the reconstruct-and-diverge
+machinery it wants). The slate itself is **unchanged**: #6's remainder is still the item that is up.
+
+**Docs touched:** `IDEAS.md` (#4's *Not built* rewritten with the measurement; #4's status line; #4's gotcha; #4's
+*Open questions*; **#9's status rewritten — live half dead, surviving half listed**; #9's experience items 2 and 3
+struck through; #9's **implementation sketch** — the race strip and ghost seat struck, the surviving bullets marked;
+#9's **dependencies, open questions and where-it-grows**; #9's gotcha reframed; **#3's and #6's "where it grows"**
+pointed at the two-replay screen instead of a race strip; decisions **#4 answered, #6 superseded, #13 and #14
+opened**; the Build order's postponed row and the round-scope bullet), `NEXT_STEPS.md` (the slate paragraph, the
+milestone 2b and milestone 3 *Next for #4* lines, and the triage table's 0.5 row — each corrected **in place with a
+dated strikethrough**, not silently rewritten), `CONTEXT.md` §5 (the decision, with what was rejected and why) and
+§13 (this entry), and **both prompt files** (the ghost bullet in the state block, the prefill table's #4 and
+postponed rows, the "do not build ahead of a postponed idea" guardrail strengthened to name the dead surface, and
+`handoff_prompt.md`'s Step 0 block).
 
 
 

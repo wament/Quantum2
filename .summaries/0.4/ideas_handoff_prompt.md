@@ -34,7 +34,7 @@ blackjack teaching simulator. Phase 0.4 (QA hardening) is closed; this is featur
   `test_support::ProcessHomeIsolation` covers every process, and the developer's real profile md5 is stable
   across a suite run (`859525be0995ce94fab3fb52946b9017`, 1,442,174 bytes, unchanged across the round).
 - **#4 Shoe Codes is a SHIPPED FEATURE** (milestones 1, 2a, 2b all landed 2026-11-13; **the #4 slate item is DONE** —
-  only the comparison half remains, and it needs the postponed #9's ghost). A player pauses, presses **C**, and
+  only the comparison half remains, and **it is NOT blocked on #9** — see the ghost bullet below). A player pauses, presses **C**, and
   sends a 26-character token; a friend pastes it under **Load Shoe Code** (the menu's 11th row) and plays the same
   shoe — same decks,
   same seed, same rules, same seats, same counting style. The loaded shoe is a **guest**: `ShoeMode::Imported`
@@ -60,6 +60,20 @@ blackjack teaching simulator. Phase 0.4 (QA hardening) is closed; this is featur
   defect on arrival** — `getProfile()` returns BY VALUE, and the Daily's new screens paid **4.0 ms per copy, twice a
   frame = 481 ms of CPU per second at 60 fps** on a full Daily history. Read it **once at the screen's entry point**
   and cache; the test that ships with a cache is the **staleness** one (#276), never a timing assertion.
+- **THE LIVE GHOST IS DEAD (decided 2026-11-13, by the user) — and #4's comparison half was never blocked on it.**
+  The user's words: *"once they diverge from the actions I take, our gameplay will be totally different… adding a
+  ghost during gameplay would not work and lead to confusion."* The reason is arithmetic: **a shoe is a function of
+  the actions taken on it**, so the first divergence makes the two lines **two different shoes** — a ghost seat
+  beside the felt is a second table the player reads as one. **The comparison is now post-hoc: two replays side by
+  side**, divergence points marked, each opening that round in Replay. Consequences: **#9's live half is dead**
+  (ghost seat, race strip, anything drawn beside the felt during play — do not build a "ghost" type for it), its
+  surviving half (recorded action stream, divergence detection, the end-of-shoe comparison) is now **#4's**
+  comparison half, and **the Daily's comparison belongs to #4, not #9**. **The real blocker is a transfer format,
+  measured:** a code is **115 bits** and carries a shoe's *identity*; a shoe's *line* is **~190,000 bits** (a
+  54-round recorded Daily shoe = 23,928 compact JSON bytes) — **~1,700×**. Do **not** widen the code; the friend case
+  needs a second artifact (a distilled action stream, ~0.5–2 KB/shoe, untrusted input, its own idea). **Buildable
+  with zero new transfer:** two **local** records side by side (your Daily vs your best Daily, the same code played
+  twice, your shoe vs a locally generated reference line). Open: `IDEAS.md` decisions **#13** and **#14**.
 - **`IDEAS.md` is the single feature ledger and the source of truth for it** — ten ideas, the rules every idea
   inherits (1–8), the Build order, the Verified reference table, and the Open decisions. It absorbed the 2026-11-12
   review of itself, so there is no second layer to read. Its citations were checked at HEAD `8a1ae19` / **416/416**.
@@ -142,7 +156,7 @@ replace it. "Rules" are the `IDEAS.md` rules that constrain this idea, at minimu
 
 | # | `Feature this round:` | Rules it inherits | Blocked by (Open decisions) | First red test (see that idea's §Headless test surface) | Draws anything? |
 |---|---|---|---|---|---|
-| **4** | `#4 Shoe Codes` — **BUILT, all four milestones (2026-11-13): the codec `1629c0e`, the import layer `d37a47f`, the surface `40bcc9b`, the Daily's one-and-done screens `66dbd4d` + B28 `b8663a6` + `e0dbffd`.** | 1, 2, 3, 5, 6, 8 | **#2** and **#3** are ANSWERED (codes leave the app by paste; a distilled payload, not a seed dump) | — nothing left that is buildable: the only remaining half is **"play the same shoe as your friend and see the difference"**, which needs the postponed **#9's ghost**. **Do not start it, and do not build a ghost type ahead of #9** | shipped — the code display, the entry screen, the summary, the past-dailies list, the replay row |
+| **4** | `#4 Shoe Codes` — **BUILT, all four milestones (2026-11-13): the codec `1629c0e`, the import layer `d37a47f`, the surface `40bcc9b`, the Daily's one-and-done screens `66dbd4d` + B28 `b8663a6` + `e0dbffd`.** | 1, 2, 3, 5, 6, 8 | **#2** and **#3** are ANSWERED (codes leave the app by paste; a distilled payload, not a seed dump) | — nothing left that is buildable: the only remaining half is **"play the same shoe as your friend and see the difference"**, which is **NOT blocked on #9** (the live ghost is DEAD, 2026-11-13 — divergence makes two lines two different shoes); the design is **two replays side by side**, and its blocker is a **line-transfer format** (`IDEAS.md` #13). **Do not build a ghost type, a ghost seat, or a race strip** | shipped — the code display, the entry screen, the summary, the past-dailies list, the replay row |
 | **6** | `#6 remainder — the chart hit-test layer (S)` — **FIRST UP NOW: #4 is done** | 4, 7 | **#11** what does a chart click do? | a pure hit-test over a **downsampled** series returns the nearest point in **world** units, at 1600×900 / 1280×800 / 900×560; the deep-link names the **mode** it came from | yes — the inspect overlay + the edge series |
 | **3** | `#3 Leak Report — EV-priced mistakes (M)` — approved, 3rd | 4, 6, 7 | none | the EV table prices a known deviation list to the cent, over the **named** history; the report's numbers derive from the same table the HUD reads | yes — the report screen |
 | **1** | `#1 Decision Fork — what would have happened (L)` — approved, 4th | 1, 2, 5, 8 | rule 8's label (study, never in a Daily) | reconstruct a recorded shoe from its seed, fork at a real decision point, assert the alternative line's outcome; **refuses to fork past a reshuffle**; a run leaves the profile byte-identical | yes — the fork screen |
@@ -150,7 +164,7 @@ replace it. "Rules" are the `IDEAS.md` rules that constrain this idea, at minimu
 | **2** | `#2 Simulation Lab — Monte Carlo (L)` — approved, 6th | 1, 3, 5, 8 | **#5** a mode or a dashboard panel? | `BetPolicy` extracted from `BettingHandler` and asserted pure; N runs on a **pinned** seed are deterministic, and any distribution assertion is seeded, never OS-RNG | yes — the lab surface |
 | **8** | `#8 Practice Tool — Counting / Basic Strategy (S)` — re-scoped, 7th | 5, 7 | **#10** a state inside the tool, or a new `AppMode`? | the chooser **lands**, advances to exactly one branch, cannot be skipped, and **deals no shoe while it is up**; the mask populates exactly the expected `HUDState` fields; a practice run leaves the profile **byte-identical** in **both** branches; the row key is still `StrategyTrainer` at the same world Y | yes — the chooser and the drill screen |
 | **7** | `#7 Achievements and Challenges (M)` — re-scoped, 8th | 4, 6, 7 | **#7** pay out? · **#8** do constraint shoes feed the aggregates? · **#9** how many active, chosen where? | the **12 achievements unchanged** (a profile with only `unlockedAchievementIds` loads all 12 in the right state); a challenge completes **exactly once** and a failed attempt zeroes the streak; **the constraint reaches the table** — the game refuses the disallowed action; no un-completable (constraint, predicate) pair is constructible; the Daily refuses a constraint | yes — the two lists, the shoe banner, the summary |
-| **5, 9, 10** | **POSTPONED 2026-11-13 — not in the slate.** Their designs stay in `IDEAS.md`; **do not build their plumbing ahead of them** (no `BetPolicy` before #2, no importable shoe / ghost type before #9, no tutorial-objective hooks before #10) | — | — | — | — |
+| **5, 9, 10** | **POSTPONED 2026-11-13 — not in the slate.** Their designs stay in `IDEAS.md`; **do not build their plumbing ahead of them** (no `BetPolicy` before #2, no importable shoe / ghost type before #9, no tutorial-objective hooks before #10). **And #9's live half is DEAD, not postponed: no ghost seat, no race strip, nothing drawn beside the felt during play** | — | — | — | — |
 
 **The slate, in order:** `#4 → #6's remainder → #3 → #1 → determinism harness → #2 → #8 → #7`.
 **One feature per round** — #1, #2 and #3 are each large enough to be a whole round on their own.
@@ -313,6 +327,10 @@ are inserted (the suite is at 452; §13's older entries cite pre-shift IDs) — 
 - **Do not build ahead of a postponed idea.** #5, #9 and #10 are postponed (2026-11-13): no `BetPolicy` extraction
   before #2, no importable shoe / ghost type before #9, no tutorial-objective hooks before #10. A seam gets written by
   the round that needs it, which is the same rule that keeps the continuation-shoe reconstruction unwritten.
+  **And #9's LIVE half is dead outright (2026-11-13), not postponed: no ghost seat, no race strip, nothing drawn
+  beside the felt during play** — a shoe is a function of the actions taken on it, so two diverging lines are two
+  different shoes. The comparison is **post-hoc: two replays side by side** (`IDEAS.md` #4's comparison half,
+  decisions #4/#13/#14).
 - **One feature per round, and #1 / #2 / #3 are each a whole round.** Merging two features into one pass is how 0.4
   got its defect list; it also makes the on-screen check meaningless, because a failure names two suspects.
 - **Do not revive Feature 6** (KO / Wong Halves / Omega II). **Do not widen `GameRules`** — reuse existing fields as
