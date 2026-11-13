@@ -376,11 +376,15 @@ class Game
     // session in hand (entering from the menu on a scored day) it resolves the NEWEST run, which is
     // what the player means by "the one I played". Not const: Player::getProfile() is a non-const
     // accessor (it returns by value), and making it const for this would touch every seat consumer.
+    // B28: it returns a CACHE built at the screen's entry points, not a fresh read -- see
+    // rebuildDailySummaryCache_() for why a per-frame read is a defect, not an implementation detail.
     Daily::SummaryData dailySummaryData();
     // The past-dailies rows, built from the career file by the pure model in DailyHistoryRows.hpp.
     // The renderer draws them, the hit-test indexes them, the keyboard selects them and the layout
-    // dump prints their keys -- one list, four consumers.
-    std::vector<dailyhistory::Row> dailyHistoryRows();
+    // dump prints their keys -- one list, four consumers. Returned by CONST REFERENCE into the cache
+    // for the same B28 reason; a caller that acts on a row must copy the dateKey out first, because
+    // booking a run rebuilds the list.
+    const std::vector<dailyhistory::Row>& dailyHistoryRows();
     int dailyHistoryScroll() const { return dailyHistoryScroll_; }
     void setDailyHistoryScroll(int top) { dailyHistoryScroll_ = top < 0 ? 0 : top; }
     // The keyboard cursor on the summary screen's three rows (Copy / History / Menu).
@@ -555,8 +559,27 @@ class Game
     int dailyHistorySelection_ = 0;
     // The first visible row of that list's window (the list is longer than the screen).
     int dailyHistoryScroll_ = 0;
-    // The keyboard cursor on the Daily summary screen's rows.
+    // The keyboard cursor on the summary screen's rows.
     int dailySummarySelection_ = 0;
+    // ---- B28: the two Daily screens' data, CACHED ------------------------------------
+    // The screens draw every frame, and the row list is read by the hover hit-test in the SAME frame,
+    // so a per-frame read means TWO profile copies per frame. Measured on a full Daily history (30
+    // recorded shoes x 300 rounds, a 3.55 MB profile): 4.0 ms per copy, 8.0 ms per frame, 481 ms of
+    // CPU per second at 60 fps -- on a screen that shows ten short rows. Cached, the read happens once
+    // per screen ENTRY (4.1 ms) and the frame costs 0.000005 ms. The renderer already treats
+    // getProfile()'s by-value copy as a per-frame hazard (see the dailyStreak() comment in
+    // GameRenderer.cpp); these two caches are the same rule applied to the new screens.
+    //
+    // The caches are built at the screens' ENTRY POINTS (openDailySummary / openDailyHistory) and
+    // invalidated by the only thing that changes the data while they are up: a booked run
+    // (finishDailyShoe). A screen that opens by way of those functions therefore always reads fresh
+    // data, and the staleness test is the one that matters: book a run, reopen the list, see the new row.
+    void rebuildDailySummaryCache();
+    void rebuildDailyHistoryCache();
+    Daily::SummaryData dailySummaryCache_;
+    bool dailySummaryCacheValid_ = false;
+    std::vector<dailyhistory::Row> dailyHistoryCache_;
+    bool dailyHistoryCacheValid_ = false;
     // The --load-shoe-code seam, consumed once by run() (see queueStartupShoeCode).
     std::optional<shoeimport::Setup> startupShoeCode_;
 

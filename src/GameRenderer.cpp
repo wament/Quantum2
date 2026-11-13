@@ -1565,7 +1565,7 @@ void GameRenderer::drawDailyHistory(Game& game)
 
     center("PAST DAILY CHALLENGES", 36, sf::Color(255, 215, 0), 0.16f * world.y);
 
-    const std::vector<dailyhistory::Row> rows = game.dailyHistoryRows();
+    const std::vector<dailyhistory::Row>& rows = game.dailyHistoryRows();
     const int total = static_cast<int>(rows.size());
     if (total == 0)
     {

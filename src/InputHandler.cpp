@@ -687,7 +687,7 @@ void InputHandler::openDailyReplay(const std::string& dateKey)
 
 void InputHandler::processDailyHistoryEvents(const sf::Event& event)
 {
-    const std::vector<dailyhistory::Row> rows = game.dailyHistoryRows();
+    const std::vector<dailyhistory::Row>& rows = game.dailyHistoryRows();
     const int total = static_cast<int>(rows.size());
     const int visible = std::min(kDailyHistoryVisibleRows, total);
 
@@ -702,7 +702,10 @@ void InputHandler::processDailyHistoryEvents(const sf::Event& event)
         if (index < 0 || index >= total)
             return;
         game.setDailyHistorySelection(index);
-        const dailyhistory::Row& row = rows[static_cast<std::size_t>(index)];
+        // The row list is a reference into Game's cache (B28), and acting on a row can rebuild it, so
+        // the row's data is COPIED out before the action -- the same reason the header says a caller
+        // must not hold a Row& across an action.
+        const dailyhistory::Row row = rows[static_cast<std::size_t>(index)];
         if (row.kind == dailyhistory::Row::Kind::Replay)
             openDailyReplay(row.dateKey);
         else
@@ -737,13 +740,15 @@ void InputHandler::processDailyHistoryEvents(const sf::Event& event)
         scroll += visible;
         break;
     case sf::Keyboard::Key::Escape:
-        game.appMode = AppMode::DailySummary;
+        // Back through the summary's own entry point, so its cache is rebuilt on the way (B28) -- the
+        // list's rows and the summary's numbers come from the same read of the career file.
+        game.openDailySummary();
         return;
     case sf::Keyboard::Key::Enter:
     case sf::Keyboard::Key::Space:
         if (sel >= 0 && sel < total)
         {
-            const dailyhistory::Row& row = rows[static_cast<std::size_t>(sel)];
+            const dailyhistory::Row row = rows[static_cast<std::size_t>(sel)];
             if (row.kind == dailyhistory::Row::Kind::Replay)
                 openDailyReplay(row.dateKey);
             else

@@ -371,6 +371,11 @@ void Game::finishDailyShoe(const ShoeRecord& finishedShoe)
     dailyComplete_ = true;
     // One shoe per day, and the run ends ON THE SUMMARY. The player who finishes the shoe sees what
     // they did, with the copy button, rather than sitting on the felt with a banner and no door.
+    // The booking is the ONLY thing that changes this screen's data while it is up, so it is also the
+    // point where the caches are rebuilt (B28) -- the summary shows the run just booked, and the
+    // past-dailies list gains its row.
+    rebuildDailySummaryCache();
+    dailyHistoryCacheValid_ = false;
     appMode = AppMode::DailySummary;
     Logger::info() << "Daily " << dailyDateKey_ << " complete: net " << dailyNet_
                    << (finishedShoe.isContinuation ? " (continued shoe)" : "") << ". No further shoe.";
@@ -379,6 +384,7 @@ void Game::finishDailyShoe(const ShoeRecord& finishedShoe)
 void Game::openDailySummary()
 {
     Logger::info() << "Opening the Daily summary" << (dailyDateKey_.empty() ? "" : " for " + dailyDateKey_) << ".";
+    rebuildDailySummaryCache();
     appMode = AppMode::DailySummary;
 }
 
@@ -386,13 +392,24 @@ void Game::openDailyHistory()
 {
     Logger::info() << "Opening the list of past Daily challenges.";
     dailyHistorySelection_ = 0;
+    dailyHistoryScroll_ = 0;
+    rebuildDailyHistoryCache();
     appMode = AppMode::DailyHistory;
 }
 
-Daily::SummaryData Game::dailySummaryData()
+// B28: the profile read happens HERE, once per entry, not once per frame. The seat's profile is a
+// by-value copy of a structure that carries up to Constants::Daily::MAX_HISTORY_SHOES shoes with their
+// full round records -- measured at 4.0 ms per copy on a full Daily history (the hidden [.bench] test
+// below reproduces it), and the screens asked for it twice a frame: the draw, and the hover hit-test
+// sizing its bands.
+void Game::rebuildDailySummaryCache()
 {
     if (players.empty())
-        return Daily::summaryFor({}, 0, 0, dailyDateKey_, 0, 0);
+    {
+        dailySummaryCache_ = Daily::summaryFor({}, 0, 0, dailyDateKey_, 0, 0);
+        dailySummaryCacheValid_ = true;
+        return;
+    }
 
     // The profile on the seat is a by-value copy; after finishDailyShoe() it is the SYNCED one (the
     // booking re-loads it), and from the menu it is the persisted one. Either way the career file is
@@ -417,15 +434,37 @@ Daily::SummaryData Game::dailySummaryData()
         }
     }
 
-    return Daily::summaryFor(profile.dailyHistory, profile.dailyStreak, profile.dailyBest, key, hands, decks);
+    dailySummaryCache_ =
+        Daily::summaryFor(profile.dailyHistory, profile.dailyStreak, profile.dailyBest, key, hands, decks);
+    dailySummaryCacheValid_ = true;
 }
 
-std::vector<dailyhistory::Row> Game::dailyHistoryRows()
+void Game::rebuildDailyHistoryCache()
 {
     if (players.empty())
-        return {};
-    const PlayerProfile profile = players[0].getProfile();
-    return dailyhistory::rowsFor(profile.dailyHistory, profile.getDailyShoes());
+    {
+        dailyHistoryCache_.clear();
+    }
+    else
+    {
+        const PlayerProfile profile = players[0].getProfile();
+        dailyHistoryCache_ = dailyhistory::rowsFor(profile.dailyHistory, profile.getDailyShoes());
+    }
+    dailyHistoryCacheValid_ = true;
+}
+
+Daily::SummaryData Game::dailySummaryData()
+{
+    if (!dailySummaryCacheValid_)
+        rebuildDailySummaryCache();
+    return dailySummaryCache_;
+}
+
+const std::vector<dailyhistory::Row>& Game::dailyHistoryRows()
+{
+    if (!dailyHistoryCacheValid_)
+        rebuildDailyHistoryCache();
+    return dailyHistoryCache_;
 }
 
 void Game::startNewGame()

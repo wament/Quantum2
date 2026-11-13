@@ -12,6 +12,8 @@
 
 #include <catch2/catch_all.hpp>
 
+#include <chrono>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -224,6 +226,138 @@ TEST_CASE("A booked Daily lands on the summary screen, and its rows reach the pa
     REQUIRE(rows.size() == 2); // the run, and its Replay row -- paired by dateKey, not by index
     CHECK(rows[0].key() == "2026-11-12");
     CHECK(rows[1].key() == "replay:2026-11-12");
+}
+
+// A hidden benchmark ([.bench]): ctest does NOT discover it (catch_discover_tests lists visible tests
+// only), so it never runs in the suite and never makes a timing assertion. Run it by name to reproduce
+// the B28 measurement:
+//   ./out/build/'GCC 13.3.0 x86_64-linux-gnu'/Blackjack2Tests \
+//       "BENCH: per-frame cost of the daily screens' data reads"
+// It builds the worst case the caps allow (30 recorded Daily shoes x 300 rounds, a 3.55 MB profile) and
+// prints BOTH sides of B28: the raw profile copy the pre-cache draw path paid twice per frame, and the
+// cached path's rebuild-per-entry plus cache-hit-per-frame. Measured 2026-11-13: the copy is 4.0 ms, so
+// the pre-cache path cost 8.0 ms per frame = 481 ms of CPU per second at 60 fps. Cached, the rebuild is
+// one 4.1 ms hit per screen ENTRY and the frame costs 0.000005 ms -- 0.3 ms per second, ~1000x less.
+TEST_CASE("BENCH: per-frame cost of the daily screens' data reads", "[.bench]")
+{
+    test_support::IsolatedHome home("daily_bench");
+    Game game(true);
+    test_support::seed_deck(game, neutral_shoe());
+    game.startTestRound(); // seats the human, so there is a profile to read
+    auto& seats = game.playersForTest();
+    REQUIRE(!seats.empty());
+
+    PlayerProfile p("Tester");
+    for (int s = 0; s < 30; ++s)
+    {
+        ShoeRecord rec;
+        rec.mode = ShoeMode::DailyChallenge;
+        rec.dateKey = "2026-11-" + std::string(s < 9 ? "0" : "") + std::to_string(s + 1);
+        rec.shoeDecks = 6;
+        rec.shuffleSeed = 7;
+        rec.shoeCardCount = 313;
+        for (int r = 0; r < 300; ++r)
+        {
+            RoundRecord rr;
+            rr.dealerCards = {test_support::make_card(10, Suit::Spades), test_support::make_card(7, Suit::Hearts)};
+            HandOutcome h;
+            h.cards = {test_support::make_card(10, Suit::Clubs), test_support::make_card(7, Suit::Diamonds)};
+            h.actions = {"hit", "stand"};
+            h.wager = 25;
+            h.payout = 50;
+            h.playerName = "Tester";
+            rr.playerHands.push_back(h);
+            rr.cardsRemaining = 300 - r;
+            rec.rounds.push_back(rr);
+        }
+        p.dailyShoes.push_back(rec);
+        p.dailyHistory.push_back(Daily::DailyResult{rec.dateKey, 100 - 7 * s, false, false});
+    }
+    seats[0].updateProfile(p);
+    const fs::path benchPath = test_support::temp_path("daily", "bench_profile");
+    p.save(benchPath.string());
+    const std::size_t profileBytes = fs::file_size(benchPath);
+
+    // (a) The raw profile copy -- what the pre-cache draw path paid TWICE PER FRAME (the draw, and the
+    // hover hit-test sizing its bands from the same list). This is the B28 defect's size.
+    const auto t0 = std::chrono::steady_clock::now();
+    std::size_t shoeCount = 0;
+    for (int i = 0; i < 100; ++i)
+        shoeCount += seats[0].getProfile().getDailyShoes().size();
+    const auto t1 = std::chrono::steady_clock::now();
+    const double copyMs = std::chrono::duration<double, std::milli>(t1 - t0).count() / 100.0;
+
+    // (b) The cached path: ONE rebuild per screen entry (openDailyHistory), then cache hits for every
+    // frame after that. The per-frame cost is the hit; the per-entry cost is the rebuild.
+    const auto t2 = std::chrono::steady_clock::now();
+    game.openDailyHistory();
+    const auto t3 = std::chrono::steady_clock::now();
+    const std::size_t firstRows = game.dailyHistoryRows().size();
+    const auto t4 = std::chrono::steady_clock::now();
+    std::size_t rows = 0;
+    for (int i = 0; i < 99; ++i)
+        rows += game.dailyHistoryRows().size(); // cache hits
+    const auto t5 = std::chrono::steady_clock::now();
+    const double rebuildMs = std::chrono::duration<double, std::milli>(t3 - t2).count();
+    const double hitMs = std::chrono::duration<double, std::milli>(t5 - t4).count() / 99.0;
+
+    std::printf("BENCH profile_bytes=%zu dailyShoes=%zu rows=%zu\n", profileBytes, shoeCount, firstRows);
+    std::printf("BENCH pre-cache profile copy = %.3f ms  -> x2 per frame = %.3f ms -> %.0f ms CPU per second at 60 fps\n",
+                copyMs, copyMs * 2.0, copyMs * 2.0 * 60.0);
+    std::printf("BENCH cached: rebuild = %.3f ms per screen entry, cache hit = %.6f ms per frame -> %.1f ms CPU per second\n",
+                rebuildMs, hitMs * 2.0, hitMs * 2.0 * 60.0);
+    CHECK(rows > 0);
+}
+
+TEST_CASE("The screens' caches rebuild at the entry points: book a run, see the new row",
+          "[Daily][Summary][Cache]")
+{
+    // The risk a cache introduces is staleness, so this is the test the cache ships with. The ONLY
+    // thing that changes these screens' data while they are up is a booked run, so the run boundary is
+    // where the rebuild must happen -- a cache that survived finishDailyShoe() would show the player a
+    // list missing the run they just played.
+    test_support::IsolatedHome home("daily_summary_cache");
+
+    Game game(true);
+    test_support::seed_deck(game, neutral_shoe());
+    game.startTestRound();
+
+    ShoeRecord first;
+    first.mode = ShoeMode::DailyChallenge;
+    first.dateKey = "2026-11-11";
+    first.shoeDecks = 6;
+    first.shuffleSeed = 42;
+    first.shoeCardCount = 313;
+    game.setDailyDateKeyForTest("2026-11-11");
+    game.finishDailyShoeForTest(first);
+
+    CHECK(game.dailySummaryData().dateKey == "2026-11-11");
+    CHECK(game.dailyHistoryRows().size() == 2); // the run, and its Replay row
+
+    // The next day's run. A stale cache reports the OLD screen: dateKey 2026-11-11, two rows.
+    ShoeRecord second;
+    second.mode = ShoeMode::DailyChallenge;
+    second.dateKey = "2026-11-12";
+    second.shoeDecks = 8;
+    second.shuffleSeed = 43;
+    second.shoeCardCount = 417;
+    game.setDailyDateKeyForTest("2026-11-12");
+    game.finishDailyShoeForTest(second);
+
+    const Daily::SummaryData d = game.dailySummaryData();
+    CHECK(d.dateKey == "2026-11-12");
+    CHECK(d.decks == 8); // paired with the SECOND shoe, not the first
+    CHECK(d.runsPlayed == 2);
+    const std::vector<Row>& rows = game.dailyHistoryRows();
+    REQUIRE(rows.size() == 4); // newest first: the 12th's run, its Replay, then the 11th's pair
+    CHECK(rows[0].key() == "2026-11-12");
+
+    // Reopening the list rebuilds it from the career file, so the entry point is the guarantee, not a
+    // lucky invalidation.
+    game.openDailyHistory();
+    CHECK(game.dailyHistoryRows().size() == 4);
+    CHECK(game.dailyHistorySelection() == 0);
+    CHECK(game.dailyHistoryScroll() == 0);
 }
 
 TEST_CASE("The summary and past-runs rows are in the layout dump, so a harness can resolve them",
