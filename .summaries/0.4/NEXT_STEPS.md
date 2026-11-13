@@ -125,7 +125,8 @@ count than you started.
 | B16 | 🟡 Medium | `reconstructDeckAtRound()` is dead code and reconstructs from the wrong end | `include/GameRecord.hpp:307-329` | 5 | ✅ Resolved `5f81d48` (dead-code deletion; no dedicated regression test) |
 | B20 | 🟡 Medium | Test **#175** flaked under `ctest -j8`: `startNewShoeForTest()` → `startNewShoe()` discards the test's seeded deck and shuffles from the **OS RNG**, so post-boundary rounds varied per process | `tests/test_analytics.cpp` (U12 session-accumulator case) | 2 | ✅ Resolved 2026-11-12 — B18 pattern: re-seed the deterministic deck after the shoe boundary. Measured **12/120 → 0/120** over 120 single-test runs; baseline confirmed pre-existing on a clean `HEAD` worktree. Test-only |
 | B27 | 🟠 High | A `v*` release **failed to publish**: the Windows job built every target, and `tests/test_support.hpp`'s POSIX-only HOME isolation (`<unistd.h>`, `::getpid`, `::setenv`) broke `Blackjack2Tests` with `C1083` — while `Blackjack2.exe` itself built fine and the job runs **no tests** | `.github/workflows/release.yml` + `tests/test_support.hpp` | 0 (build-only; suite unchanged at 416/416) | ✅ Resolved 2026-11-12 — both release jobs now build `--target Blackjack2` only, and the suite's three POSIX calls sit behind `_WIN32` shims (`process_id`/`env_set`/`env_unset`/`env_get`), verified by compiling the extracted shim block with `x86_64-w64-mingw32-g++`. **Stated limitation:** the suite is hermetic on POSIX only — `Player::getSavePath()` reads `$HOME` and falls back to a *relative* path on Windows, so `ctest` stays on the Linux job. See CONTEXT §11 + §13 |
-| **0.5** | 🟢 Feature | The 0.5 slate's shipped items (features, not defects): **#4 Shoe Codes** and **the Daily's one-and-done screens** | `include/ShoeCode.hpp` · `include/ShoeImport.hpp` · `include/DailyChallenge.hpp` · `include/DailyHistoryRows.hpp` | 0.5 | ✅ Shipped 2026-11-13 — codec `1629c0e` (#425–#435), import `d37a47f`, surface `40bcc9b` (#436–#444), Daily screens `66dbd4d` (#270–#277). Suite 416 → **452**. On screen: `check_shoe_code.py` **11/11**, `check_daily_summary.py` **18/18** (9 go red when the old defect is restored). **Only #4's comparison half remains — and it does NOT need the postponed #9's ghost (corrected 2026-11-13): the live ghost is DEAD, the design is two replays side by side. Its two open questions are ANSWERED: the transfer is the `ShoeRecord` on the clipboard (#13), and the screen lands after #1 as milestone 4 (#14); milestone 4a (two Copy-shoe buttons + a guarded guest import) is buildable now.** The defect these features surfaced is **B28** (row below) |
+| **0.5** | 🟢 Feature | The 0.5 slate's shipped items (features, not defects): **#4 Shoe Codes**, **the Daily's one-and-done screens**, and **milestone 4a, the shoe-record share** | `include/ShoeCode.hpp` · `include/ShoeImport.hpp` · `include/ShoeShare.hpp` · `include/DailyChallenge.hpp` · `include/DailyHistoryRows.hpp` | 0.5 | ✅ Shipped 2026-11-13 — codec `1629c0e` (#425–#435), import `d37a47f`, surface `40bcc9b` (#436–#444), Daily screens `66dbd4d` (#270–#277), **shoe-record share `b59d7de` (#453–#457)**. Suite 416 → **457**. On screen: `check_shoe_code.py` **11/11**, `check_daily_summary.py` **20/20**, `check_shoe_share.py` **7/7**. **Only #4's comparison half remains — and it does NOT need the postponed #9's ghost (corrected 2026-11-13): the live ghost is DEAD, the design is two replays side by side. Its two open questions are ANSWERED: the transfer is the `ShoeRecord` on the clipboard (#13, built as 4a), and the screen lands after #1 as milestone 4b (#14).** The defect these features surfaced is **B28** (row below) |
+| **#6** | ⚪ Shelved | **The whole of `IDEAS.md` #6 — the Bankroll Chart tab, including the Progress tab that shipped 2026-11-12** | `include/ChartPrimitives.hpp` (built, tested, **no consumer** — its only caller is `drawProgressTab()`) | 0.5 | ⛔ **SHELVED 2026-11-13 on the user's read**, checked against the screen and upheld: the charts carry a title and a y-**range** caption and **nothing else** — no axis values, ticks, gridlines, base line, units or legend, so no value can be read off; the dominant shape is unlabelled drawdown shading. The bottom chart plots `game.shoe_.bankrollSeries`, the shoe **in play**, which the dashboard can only be reached by leaving. **Shelved with it: the chart hit-test layer, hover-to-inspect, the `edgeSeries` overlay, and decision #11 (recorded MOOT, with the finding that made it moot).** **OPEN ITEM: the tab is still on screen** — leave / hide / remove is the user's call, and the shelving is not a licence to delete shipped code. **What survives: the U14 fix, the Source-vs-Scope vocabulary decision, and `HistoryBrowser` reuse** |
 | B28 | 🟠 High | The Daily's new summary and past-dailies screens **copied the whole career profile twice per frame** — `drawDailyHistory()` built the row list from `players[0].getProfile()` (by value) and `getHoveredDailyHistoryIndex()` rebuilt it **again in the same frame**, off `getDailyShoes()`, up to 30 shoes **with their full round records** | `src/GameRenderer.cpp` (both readers) → cached in `src/Game.cpp` | 0.5 | ✅ Resolved 2026-11-13 (`b8663a6`, test **#276**) — **measured, not inferred**: 4.0 ms per copy → **8.0 ms per frame = 481 ms of CPU per second at 60 fps** on a 3.55 MB profile (a hidden `[.bench]` case reproduces it; ctest does not discover it). Caches rebuild at the screens' **entry points** and at the run boundary; `dailyHistoryRows()` returns a **const reference**. The shipped test is the **staleness** one, not a timing one. **Rule: a per-frame consumer of `Player::getProfile()` is a defect on arrival** — read shoe history **once at entry**. See CONTEXT §11 + §13 |
 
 **Every "Primary site" above was re-checked against `96fd416` on 2026-11-06 and is correct**, as is every
@@ -951,22 +952,35 @@ say which mode it reads** (rule 4 — `getLongHistory()` alone silently omits Da
 `file:line` citations have a half-life of one feature** — they drift within a day, so re-verify against source before
 building on any of them.
 
-**The 0.5 slate, set 2026-11-13 (from `IDEAS.md`'s Build order).** The sequence is
-**#4 Shoe Codes (the code half) → #6's remainder (the chart hit-test layer) → #3 Leak Report → #1 Decision Fork →
-the determinism harness → #2 Simulation Lab → #8 Practice Tool → #7 Achievements and Challenges**.
+**The 0.5 slate, set 2026-11-13 and re-sequenced the same day (from `IDEAS.md`'s Build order).** The sequence is
+**#3 Leak Report → #1 Decision Fork → the determinism harness → #2 Simulation Lab → #8 Practice Tool → #7
+Achievements and Challenges**. It read *#4 → #6's remainder → #3 → …* an hour ago; **#4 is BUILT** and **#6 is
+SHELVED**, so **#3 is now first up**.
 **#4 is BUILT (2026-11-13, all four milestones — the codec, the import, the surface, and the Daily's one-and-done
-screens)**, so **#6's remainder is the item that is up**; the only piece of #4 left is the comparison half —
-**corrected 2026-11-13: it does NOT need the postponed #9's ghost.** The live ghost is **dead** (a shoe is a function
-of the actions taken on it, so two diverging lines are two different shoes, and a seat playing the other line during
-play is confusion). The design is **two replays side by side**, post-hoc. **Both open questions on it are now
-ANSWERED (2026-11-13):** the transfer artifact is the **`ShoeRecord` itself, copied to the clipboard** (decision
-**#13** — the record carries the cards, so it replays with no seed; ~24 KB), and the screen lands **after #1
-Decision Fork as #4's milestone 4** (decision **#14**), because the fork builds the divergence machinery it reuses.
-**Milestone 4a — BUILT the same day (2026-11-13): the two Copy-shoe buttons (Daily summary `X`, Replay list `C`),
-the guarded guest import (`V`), and a fourth `Shared` history source that is session-only.** Suite 452 → **457**;
-on screen `check_shoe_share.py` **7/7** and `check_daily_summary.py` **18 → 20**. So **#6's remainder is the item
-that is up**, and the only piece of #4 left is **4b, the side-by-side screen, which waits on #1** because the fork
-builds the divergence machinery it reuses.
+screens)**, and its **milestone 4a** shipped the same day: the two Copy-shoe buttons (Daily summary `X`, Replay list
+`C`), the guarded guest import (`V`), and a fourth `Shared` history source that is session-only. Suite 452 → **457**;
+on screen `check_shoe_share.py` **7/7** and `check_daily_summary.py` **18 → 20**. The only piece of #4 left is **4b,
+the side-by-side comparison screen, which waits on #1** because the fork builds the divergence machinery it reuses.
+The live ghost is **dead** (a shoe is a function of the actions taken on it, so two diverging lines are two
+different shoes, and a seat playing the other line during play is confusion); the design is **two replays side by
+side**, post-hoc, and both of its open questions are **ANSWERED** — the transfer artifact is the **`ShoeRecord`
+itself, copied to the clipboard** (decision **#13**, now built as 4a), and the screen lands **after #1 as #4's
+milestone 4b** (decision **#14**).
+
+**#6 IS SHELVED — 2026-11-13, the whole entry, including the Progress tab that shipped.** The user's words:
+*"The graphs in the progress tabs don't work properly to begin with. I can't tell what they're trying to convey
+because there are no axis labels or anything to indicate what the graph represents. The bottom chart is also a poor
+choice because it relies on a live shoe in play that must be abandoned to go into the stats dashboard view. I think
+we should shelve the entire part 6, including the current progress tab."* The report was checked against the screen
+and it holds: the charts have a title and a 13px caption giving a y **range**, and **no axis values, no ticks, no
+gridlines, no base line, no units and no legend** — the dominant shape is unlabelled drawdown shading. The bottom
+chart plots `game.shoe_.bankrollSeries`, the shoe **in play**, which the dashboard can only be reached by leaving.
+**The chart hit-test layer, the hover-to-inspect, the `edgeSeries` overlay and decision #11 all go with it.**
+**OPEN ITEM, deliberately not taken silently: the Progress tab is still on screen today.** "Shelve" is recorded as
+*off the roadmap, stop investing*, which is not *delete shipped UI*. The three options are **leave it**, **hide the
+tab** (drop `Tab::Progress` from `advanceTab()`'s cycle and the label table — the tab enum stays, so the existing
+tabs keep their indices), or **remove it** (which also strands `ChartPrimitives` as dead code, its only caller being
+`drawProgressTab()`). Ask before acting; do not treat the shelving as a licence to delete shipped code.
 **#5, #9 and #10 are postponed** — their designs stay in `IDEAS.md` unchanged, and nothing in the slate needs their
 plumbing, so building any of that early is scope creep with a nice name (no `BetPolicy` ahead of #2, no importable
 shoe ahead of #9, no tutorial hooks ahead of #10). **#1, #2 and #3 are approved and are built one at a time**: each is
@@ -1117,7 +1131,10 @@ shoes). *Next for #4:* the comparison half, **which does not need a ghost** — 
 side**, post-hoc; ~~its blocker is a line-transfer format~~ — **answered the same day: the transfer is the
 `ShoeRecord` itself, copied to the clipboard** (`IDEAS.md` decisions #4/#13/#14). Nothing else outstanding.
 
-**First idea built: `IDEAS.md` #6, the Progress dashboard tab — 2026-11-12.** A fourth tab (`Tab::Progress`, appended)
+**First idea built: `IDEAS.md` #6, the Progress dashboard tab — 2026-11-12. SHELVED 2026-11-13: the whole entry,
+including this tab** (see the slate above and `IDEAS.md` #6 in place — the charts have no axis values, ticks,
+gridlines, units or legend, and the bottom chart plots the shoe in play, which the dashboard is reached by leaving).
+**What survives this section is the U14 finding and its fix, not the feature.** A fourth tab (`Tab::Progress`, appended)
 drawing bankroll-at-shoe-end across shoes with drawdown shaded from the **running peak**, and the live per-round curve
 below it, on a pure geometry module (`ChartPrimitives.hpp/cpp`) so the maths is headless-testable. **§G #6 is closed by
 this**: Source (Career / Daily / Tournament, `Up`/`Down`) and Scope (Shoe / Session, `S`) are **separate controls**,

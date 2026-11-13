@@ -69,13 +69,15 @@ Why these resist tests: every one needs an SDL window context and a screenshot/X
 ## Step 0 — this iteration
 Branch:            3.1   <- edit if different
 Focus this round:  <phase 0.5 feature work — use `ideas_handoff_prompt.md` for that; the slate is
-  #4 Shoe Codes (code half) -> #6's remainder (chart hit-test) -> #3 Leak Report -> #1 Decision Fork ->
-  the determinism harness -> #2 Simulation Lab -> #8 Practice Tool -> #7 Achievements and Challenges,
-  one feature per round. #5/#9/#10 are postponed. If this IS a defect round, name the ID.>
-Already done:      0.4 is closed. Code HEAD e0dbffd = 5ec2ff7 + the #4 shoe-code codec (1629c0e) + the import
+  #3 Leak Report -> #1 Decision Fork -> the determinism harness -> #2 Simulation Lab -> #8 Practice Tool
+  -> #7 Achievements and Challenges, one feature per round. #4 is BUILT, **#6 is SHELVED (2026-11-13 —
+  the whole entry, Progress tab included; do not do chart work)**, and #5/#9/#10 are postponed. If this
+  IS a defect round, name the ID.>
+Already done:      0.4 is closed. Code HEAD b59d7de = 5ec2ff7 + the #4 shoe-code codec (1629c0e) + the import
   layer (d37a47f) + the surface (40bcc9b) + the Daily's one-and-done screens (66dbd4d, B28 b8663a6, the
-  on-screen check e0dbffd), suite **452/452**, clean configure and a fresh-directory build verified. The #6
-  Progress tab, the persistsProgress() seam, MS1 per-mode history, B26 and B27 have all landed, and on
+  on-screen check e0dbffd) + **the shoe-record share, milestone 4a (b59d7de)**, suite **457/457**, clean
+  configure and a fresh-directory build verified. The persistsProgress() seam, MS1 per-mode history, B26 and
+  B27 have all landed; **the #6 Progress tab landed and is now SHELVED**, and on
   2026-11-13 the U3/U11 on-screen evidence was re-derived: `Blackjack2 --print-layout` +
   `include/LayoutDump.hpp` + `tests/test_layout_dump.cpp` (#417–#424) +
   `tools/visual_check/check_u3_u11.py` (38/38).
@@ -108,6 +110,16 @@ Already done:      0.4 is closed. Code HEAD e0dbffd = 5ec2ff7 + the #4 shoe-code
   `tools/visual_check/retired/` (banner each + acceptance criteria in that README), so the on-screen evidence for
   U1/U2/U6/U12p1/MS1/#6 is **retired, not green**; `harness.py` and `check_u3_u11.py` stay live and were re-run
   green after the move, and `check_shoe_code.py` (added the same day) is the name-driven, asserting template.
+  **`IDEAS.md` #6 is SHELVED (2026-11-13) — the whole entry, including the Progress tab that shipped 2026-11-12.**
+  The user's read: the charts convey nothing, and the bottom chart plots the shoe in play, which the dashboard is
+  reached by leaving. Checked against the screen and upheld — a title plus a 13px y-**range** caption, and **no axis
+  values, ticks, gridlines, base line, units or legend** (`tools/visual_check/shots/shelved_2_progress_tab.png`).
+  **The ledger's claim that "both charts are labelled with the axis they show" is struck: true of the source, false
+  on the screen.** Shelved with it: the chart hit-test layer, hover-to-inspect, the `edgeSeries` overlay, and
+  decision **#11** (recorded **MOOT**, with the finding that made it moot). `ChartPrimitives` is built, tested, and
+  has **no consumer** (all 10 call sites are in `drawProgressTab()`). **The tab is still on screen** — leave / hide /
+  remove is the user's call; "shelve" is not a licence to delete shipped UI. **Lesson: green geometry tests and a
+  passing ink-luma probe do not prove a chart communicates.**
 Anything I should know: IDEAS.md is the single feature ledger (it absorbed the review of itself — there is no
   separate review layer). Its reference table was checked at 8a1ae19 / 416/416; re-check any file:line before
   building on it. Any surface reading shoe history must state WHICH MODE it reads (IDEAS.md rule 4).

@@ -88,21 +88,25 @@ blackjack teaching simulator. Phase 0.4 (QA hardening) is closed; this is featur
   validates card ranges (`from_json(Card&)` has NO range check; the sprite sheet is indexed by value/suit), and
   stamps `mode = Imported` + clears `dateKey`. **The paste's success path is NOT measured on screen** — no
   xclip/xsel here, so nothing outside the app can fill the clipboard. **4b (the side-by-side screen) is what
-  waits on #1.** The slate now: **#6's remainder is up**, then #3 → #1 → harness → #2 → #8 → #7.
+  waits on #1.** **And #6 is SHELVED (2026-11-13) — the whole entry, Progress tab included** (see the shelving
+  section below). The slate now: **#3 Leak Report is up**, then #1 → harness → #2 → #8 → #7.
 - **`IDEAS.md` is the single feature ledger and the source of truth for it** — ten ideas, the rules every idea
   inherits (1–8), the Build order, the Verified reference table, and the Open decisions. It absorbed the 2026-11-12
   review of itself, so there is no second layer to read. Its citations were checked at HEAD `8a1ae19` / **416/416**.
-- **Built already, so do not rebuild it:** `#6` ships as the dashboard's **Progress** tab; `#4` ships **both** the
-  shoe-code feature **and** the Daily's one-and-done screens (the code, the import, the summary, the past-dailies
-  list, the replay from it). The seams below exist, are tested, and are the shared wins the list depends on:
+- **Built already, so do not rebuild it:** `#4` ships **both** the shoe-code feature **and** the Daily's
+  one-and-done screens (the code, the import, the summary, the past-dailies list, the replay from it, and the
+  shoe-record share). **`#6` shipped as the dashboard's Progress tab and is SHELVED — do not extend it.** The seams
+  below exist, are tested, and are the shared wins the list depends on:
   `Game::persistsProgress()` (rule 5) · `include/HistoryBrowser.hpp` (rule 4's source model) ·
-  `include/ChartPrimitives.hpp` (chart geometry) · `include/PresentationLayout.hpp` (menu/list/hand layout, world
+  `include/PresentationLayout.hpp` (menu/list/hand layout, world
   units) · `include/LayoutDump.hpp` + `Blackjack2 --print-layout` (the row geometry the renderer draws, for the
   harness) · `Deck::shuffleWithSeed` / `shuffleShoe` (rule 3's portable seed) · `test_support::IsolatedHome` ·
-  `tools/visual_check/` (**three** live measuring scripts — `check_u3_u11.py` 38, `check_shoe_code.py` 11,
-  `check_daily_summary.py` 18 — driven by `harness.py`; the five hard-coded-pixel ones are in `retired/`).
-- **The 0.5 slate is set (2026-11-13), and it is a sequence:** `#4 → #6's remainder → #3 → #1 → determinism harness →
-  #2 → #8 → #7`, **one feature per round**. **#5, #9 and #10 are postponed** — their designs stay in `IDEAS.md`, and
+  `tools/visual_check/` (**four** live measuring scripts — `check_u3_u11.py` 38, `check_shoe_code.py` 11,
+  `check_daily_summary.py` 20, `check_shoe_share.py` 7 — driven by `harness.py`; the five hard-coded-pixel ones are
+  in `retired/`). **`include/ChartPrimitives.hpp` is on that list's history, not on it: built and headless-tested,
+  with no consumer since #6 was shelved (all 10 call sites are in `drawProgressTab()`).**
+- **The 0.5 slate, re-sequenced 2026-11-13:** `#3 → #1 → determinism harness → #2 → #8 → #7`, **one feature per
+  round**, with **#4 BUILT** and **#6 SHELVED**. **#5, #9 and #10 are postponed** — their designs stay in `IDEAS.md`, and
   building their plumbing early (`BetPolicy` ahead of #2, an importable shoe ahead of #9, tutorial hooks ahead of #10)
   is scope creep with a nice name. Two entries were re-scoped: **#7 is "Achievements *and* Challenges"** (the twelve
   achievements stay untouched; a challenge is a **chosen constraint played under**, **all-or-nothing**, no progress
@@ -133,35 +137,49 @@ Open decisions answered this round: <IDEAS.md Open decisions #… — the answer
 Anything I should know: <optional>
 ```
 
-### The round that is next — paste-ready (#6's remainder; the Progress tab already landed)
+### The round that is next — paste-ready (#3 Leak Report; #6 is SHELVED)
 
 ```
 Branch:              3.1
-Feature this round:  #6's remainder — the chart hit-test layer (S)
-Effort:              S
-Already done:        the Progress tab (Tab::Progress, appended) and the pure geometry it draws on,
-                     include/ChartPrimitives.hpp (frame/range/scaleY/polyline/runningPeaks/
-                     drawdownBands/bucketExtremes), headless-tested including the flat-range case
-                     and the two-band disjointness at 1600x900 / 1280x720 / 900x560. The tab has a
-                     Source (Career/Daily/Tournament) and a Scope (Shoe/Session) control, and the
-                     source model is HistoryBrowser's.
-Open decisions answered this round: #11 what does a chart click do? - proposed: hover INSPECTS on
-                     both charts (a small overlay naming the x, the value and the axis); a click on
-                     the TOP chart deep-links into that shoe's Replay, and the Replay source switch
-                     is set FROM THE CHART'S OWN SOURCE (rule 4 - a career shoe, a Daily shoe and a
-                     tournament shoe are three sources). The BOTTOM chart is a live curve, so in a
-                     scope with no record behind it the click is REFUSED with a printed reason, not
-                     a silent no-op.
-Anything I should know: the hit-test is a PURE module (no window, no Game&, no StatsDashboard&) -
-                     nearest point in a DOWNSAMPLED series, in WORLD units, at 1600x900 / 1280x800 /
-                     900x560, off StatsDashboard::worldDrawSize, never window.getSize(). Hit-test the
-                     DOWNSAMPLED series the chart draws, not the full one: a nearest point that is
-                     not on screen is a click that lies. bankrollAtShoeEnd reads 0 for a shoe whose
-                     value was never recorded and 0 means UNKNOWN, not broke - the overlay must not
-                     price an unknown. The tab's rows are a NEW section in LayoutDump, so the harness
-                     can resolve them BY NAME; do NOT hard-code a pixel. Do NOT build the counting
-                     model for the edgeSeries overlay - it draws the edge the HUD already computes.
+Feature this round:  #3 Leak Report — EV-priced mistakes (M)
+Effort:              M
+Already done:        the deviation data this feature prices. DeviationRecord captures playerValue,
+                     dealerUpValue, wasSoft, wasPair, pairValue, actionTaken, correctAction, bet and
+                     won; the advisor computes correctAction, and the HUD already shows deviations.
+                     Nothing new has to be plumbed into the round path.
+Open decisions answered this round: none — #3 has no open decision blocking it. (IDEAS.md #11 is
+                     MOOT as of 2026-11-13: it was about chart clicks, and #6 is shelved.)
+Anything I should know: the EV table is a PURE module (no window, no Game&) and the report's numbers
+                     must come from the SAME table the HUD reads, so the screen and the HUD cannot
+                     disagree — that is the whole point of the feature and the test that ships with
+                     it. Price a KNOWN deviation list to the cent. Read over the NAMED history
+                     (rule 4: career / Daily / tournament are three sources, and HistoryBrowser is
+                     the source model — do not invent a fourth). A deviation's cost is an EXPECTED
+                     value, so label it as one: "you lost an expected $12.40", never a plain dollar
+                     figure that reads as a realised loss. Rule 6: any aggregate over history is a
+                     measure over a CAPPED WINDOW, and the caps (30 Daily / 20 tournament) mean
+                     "this month" is not a stable denominator. Rule 7: extract the table and the
+                     ranking, then test them headlessly. The report screen's rows go in a NEW
+                     LayoutDump section so the harness resolves them BY NAME — never a pixel.
+                     Do NOT start the round by touching StatsDashboard: #6 is SHELVED (see below).
 ```
+
+### #6 IS SHELVED — 2026-11-13, the whole entry, Progress tab included
+
+The user's read, checked against the screen and upheld: the Progress tab's charts convey nothing — a title and a
+13px caption giving a y **range**, and **no axis values, no ticks, no gridlines, no base line, no units, no
+legend** — and the bottom chart plots `game.shoe_.bankrollSeries`, the shoe **in play**, which the dashboard is
+only reachable by leaving. Evidence: `tools/visual_check/shots/shelved_2_progress_tab.png`.
+
+**Shelved with it:** the chart hit-test layer, hover-to-inspect, the `edgeSeries` overlay, log-vs-linear, and
+decision **#11** (recorded **MOOT**, with the finding that made it moot — see `IDEAS.md` #6 in place).
+**Struck:** the ledger's claim that "both charts are labelled with the axis they show". It was true of the source
+and false on the screen.
+**Left behind:** `ChartPrimitives` is built, headless-tested, and has **no consumer** — all 10 of its call sites are
+inside `drawProgressTab()`. It is not the shared win the ledger said it was.
+**Survives:** the U14 fix, the Source-vs-Scope vocabulary decision, and `HistoryBrowser` reuse.
+**OPEN, and not to be taken silently:** the tab is **still on screen**. Leave / hide (`advanceTab()`'s cycle + the
+label table) / remove (strands `ChartPrimitives` as dead code) is the user's call. "Shelve" ≠ "delete shipped UI".
 
 ### Prefill per idea — copy one row into Step 0
 
@@ -172,8 +190,8 @@ replace it. "Rules" are the `IDEAS.md` rules that constrain this idea, at minimu
 | # | `Feature this round:` | Rules it inherits | Blocked by (Open decisions) | First red test (see that idea's §Headless test surface) | Draws anything? |
 |---|---|---|---|---|---|
 | **4** | `#4 Shoe Codes` — **BUILT, all four milestones (2026-11-13): the codec `1629c0e`, the import layer `d37a47f`, the surface `40bcc9b`, the Daily's one-and-done screens `66dbd4d` + B28 `b8663a6` + `e0dbffd`.** | 1, 2, 3, 5, 6, 8 | **#2** and **#3** are ANSWERED (codes leave the app by paste; a distilled payload, not a seed dump) | — nothing left that is buildable: the only remaining half is **"play the same shoe as your friend and see the difference"**, which is **NOT blocked on #9** (the live ghost is DEAD, 2026-11-13 — divergence makes two lines two different shoes); the design is **two replays side by side**. Its transfer question is **ANSWERED (#13) and BUILT as milestone 4a (2026-11-13): the `ShoeRecord` on the clipboard** — `ShoeShare.hpp/.cpp`, Copy-shoe on the Daily summary (`X`) and on the Replay list (`C`), paste (`V`), a session-only `Shared` source. Suite 452 → **457**, `check_shoe_share.py` **7/7**. **4b (the side-by-side screen) lands after #1 (#14)**. **Do not build a ghost type, a ghost seat, or a race strip** | shipped — the code display, the entry screen, the summary, the past-dailies list, the replay row, **the shoe-record share** |
-| **6** | `#6 remainder — the chart hit-test layer (S)` — **FIRST UP NOW: #4 is done** | 4, 7 | **#11** what does a chart click do? | a pure hit-test over a **downsampled** series returns the nearest point in **world** units, at 1600×900 / 1280×800 / 900×560; the deep-link names the **mode** it came from | yes — the inspect overlay + the edge series |
-| **3** | `#3 Leak Report — EV-priced mistakes (M)` — approved, 3rd | 4, 6, 7 | none | the EV table prices a known deviation list to the cent, over the **named** history; the report's numbers derive from the same table the HUD reads | yes — the report screen |
+| **6** | **`#6` — SHELVED 2026-11-13, the whole entry, including the Progress tab that shipped 2026-11-12.** Do NOT build the chart hit-test layer, the hover-to-inspect, the `edgeSeries` overlay, or any chart work. | — | **#11 is MOOT** (it asked what a chart click does; there is no chart to click) | — (the tab is on screen today; leave / hide / remove is the user's call — see the shelving section above) | the tab draws today; **`ChartPrimitives` has no consumer** (all 10 call sites are in `drawProgressTab()`) |
+| **3** | `#3 Leak Report — EV-priced mistakes (M)` — **NOW FIRST UP** (#4 built, #6 shelved) | 4, 6, 7 | none | the EV table prices a known deviation list to the cent, over the **named** history; the report's numbers derive from the same table the HUD reads | yes — the report screen |
 | **1** | `#1 Decision Fork — what would have happened (L)` — approved, 4th | 1, 2, 5, 8 | rule 8's label (study, never in a Daily) | reconstruct a recorded shoe from its seed, fork at a real decision point, assert the alternative line's outcome; **refuses to fork past a reshuffle**; a run leaves the profile byte-identical | yes — the fork screen |
 | — | `Determinism harness (infrastructure, S)` — 5th | 3 | none | every seed-dependent test pins its shoe through `Deck::shuffleWithSeed`; a pinned shoe reproduces a hard-coded card order | no |
 | **2** | `#2 Simulation Lab — Monte Carlo (L)` — approved, 6th | 1, 3, 5, 8 | **#5** a mode or a dashboard panel? | `BetPolicy` extracted from `BettingHandler` and asserted pure; N runs on a **pinned** seed are deterministic, and any distribution assertion is seeded, never OS-RNG | yes — the lab surface |
@@ -181,9 +199,10 @@ replace it. "Rules" are the `IDEAS.md` rules that constrain this idea, at minimu
 | **7** | `#7 Achievements and Challenges (M)` — re-scoped, 8th | 4, 6, 7 | **#7** pay out? · **#8** do constraint shoes feed the aggregates? · **#9** how many active, chosen where? | the **12 achievements unchanged** (a profile with only `unlockedAchievementIds` loads all 12 in the right state); a challenge completes **exactly once** and a failed attempt zeroes the streak; **the constraint reaches the table** — the game refuses the disallowed action; no un-completable (constraint, predicate) pair is constructible; the Daily refuses a constraint | yes — the two lists, the shoe banner, the summary |
 | **5, 9, 10** | **POSTPONED 2026-11-13 — not in the slate.** Their designs stay in `IDEAS.md`; **do not build their plumbing ahead of them** (no `BetPolicy` before #2, no importable shoe / ghost type before #9, no tutorial-objective hooks before #10). **And #9's live half is DEAD, not postponed: no ghost seat, no race strip, nothing drawn beside the felt during play** | — | — | — | — |
 
-**The slate, in order:** `#4 → #6's remainder → #3 → #1 → determinism harness → #2 → #8 → #7`.
+**The slate, in order (re-sequenced 2026-11-13 when #6 was shelved):** `#3 → #1 → determinism harness → #2 → #8 →
+#7`, with **#4 BUILT** and **#6 SHELVED**.
 **One feature per round** — #1, #2 and #3 are each large enough to be a whole round on their own.
-If only three get built: `#4 → #6's remainder → #3`.
+If only three get built: `#4 → #3 → #1`.
 
 ---
 

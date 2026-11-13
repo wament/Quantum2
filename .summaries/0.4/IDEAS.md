@@ -11,16 +11,16 @@ code these would build on, and `NEXT_STEPS.md` for what is actually scheduled, p
 citation in these documents has a **half-life of one feature** — prefer naming the function over the line, and
 re-verify before building on any of them. §Verified reference table is where that drift shows up.
 
-**Built already.** Two entries are no longer proposals: **#6** ships as the dashboard's **Progress** tab, and **#4**
-ships **both** halves that are buildable — the **shoe code** (codec, import, surface) and the **Daily's one-and-done
-screens** (the gate, the summary, the copy button, the past-dailies list, the replay from it). Both are marked in
-place, with the work that remains stated as the idea.
+**Built already, and one entry shelved.** **#4** ships **both** halves that are buildable — the **shoe code**
+(codec, import, surface) and the **Daily's one-and-done screens** (the gate, the summary, the copy buttons, the
+past-dailies list, the replay from it, and the shoe-record share). **#6 is SHELVED (2026-11-13)** — the whole entry,
+**including the Progress tab that shipped with it**, on the user's read that the charts do not convey anything:
+see #6 in place for the evidence and what it leaves behind.
 
-**Round scope, set 2026-11-13 (the 0.5 slate).**
+**Round scope, set 2026-11-13 (the 0.5 slate), re-sequenced the same day.**
 
-- **#4 and #6 go first** — both are already partly built, so they are the cheapest real screens on the list: #4's shoe
-  code, and #6's chart hit-test layer (hover a point → that round's cards, click → Replay, the `edgeSeries` overlay).
-  **#4 is now BUILT (2026-11-13, all four milestones)**, so #6's remainder is the item that is up.
+- **#4 is BUILT (2026-11-13, all four milestones, plus milestone 4a).** **#6 is SHELVED**, so the slate's next item
+  is **#3 Leak Report**. The chart hit-test layer that was "second up" is shelved with the entry.
 - **#1, #2 and #3 are approved**, and are **one at a time** — each is large enough to be its own round, with its own
   `NEXT_STEPS.md` section, its own commits and its own verification. Two of them in one pass is not "efficient", it is
   an untestable merge.
@@ -50,10 +50,10 @@ functions. The expensive ones (2, 5) point the headless engine at a question, wh
 | 3 | Leak Report — EV-priced mistakes | M | **approved · 3rd** | No — one EV table | nothing |
 | 4 | Shoe Codes + Daily Challenge | **S** remaining | **first up** | No — needs no new engine | nothing. **The Daily ships**; the code and comparison halves remain |
 | 5 | Bet Spread Designer | L | **postponed 2026-11-13** | No — needs #2 | #2 |
-| 6 | Bankroll Chart tab | **S** remaining | **second up (its remainder)** | — | **Built** as the Progress tab; what remains is a chart hit-test layer |
+| 6 | Bankroll Chart tab | — | **SHELVED 2026-11-13 — the whole entry, incl. the shipped Progress tab** | — | — (the tab is on screen today; see #6 in place for what removing it would take) |
 | 7 | Achievements **and** Challenges | M | **re-scoped 2026-11-13 · 8th** | No — a second table beside the first | nothing |
 | 8 | **Practice Tool** — counting *or* basic strategy | **S** | **re-scoped 2026-11-13 · 7th** | No — a HUD filter + a chooser | nothing |
-| 9 | Ghost Rival | M | **postponed 2026-11-13** | No — replays a recorded shoe | #4's codes, #2's policies, #6's primitives (built) |
+| 9 | Ghost Rival | M | **postponed 2026-11-13** | No — replays a recorded shoe | #4's codes, #2's policies, ~~#6's primitives~~ (built, **no consumer since #6 was shelved the same day**) |
 | 10 | Onboarding Campaign | L | **postponed 2026-11-13** | No — a scripted mode | nothing |
 
 Runners-up are at the end, along with what was deliberately left out and why.
@@ -94,7 +94,8 @@ Daily and tournament shoes live in their own capped vectors (`PlayerProfile.hpp:
 and routed by `PlayerProfile::addShoeRecord()`. A view over `getLongHistory()` alone silently omits Daily and
 tournament play. Do not invent a second source model: `include/HistoryBrowser.hpp` is the pure, tested source-switch
 (Career / Daily / Tournament, empty-skipping, labelled) and both `Replay` and the Progress tab consume it — reuse it
-and a chart and the browser cannot drift apart. The caps (30 Daily / 20 tournament / 20 multiplayer shoes,
+(and a chart and the browser cannot drift apart). **2026-11-13: with #6 shelved, `Replay` is the live consumer; the
+rule and the module stand.** The caps (30 Daily / 20 tournament / 20 multiplayer shoes,
 `Constants.hpp`) mean a measure taken "over history" is a measure over a **window**: evaluate at the moment the shoe
 is booked, and keep any aggregate incremental so a peak survives eviction.
 
@@ -783,54 +784,106 @@ The natural home for insurance as a toggleable policy and for count-playing devi
 
 ---
 
-## 6. Bankroll Chart tab — **built: the dashboard's Progress tab**
+## 6. Bankroll Chart tab — **SHELVED 2026-11-13: the whole entry, including the Progress tab that shipped**
 
-**Status: FIRST UP in the 0.5 slate (as of 2026-11-13, now that #4 is done) — for its remainder, which is one thing:
-a chart hit-test layer.** The tab
-itself shipped; what remains is the "what is this point?" half, described under *What remains* below. It is a
-small, self-contained round: a pure hit-test (nearest point in a downsampled series, in world units) plus the
-three interactions, and it is the primitive every later chart feature (#2's convergence, #5's race, and the
-**two-replay comparison screen** that replaces #9's race strip — dead 2026-11-13) will want, which is why it is
-cheap to do now.
+**The decision, in the user's words:** *"The graphs in the progress tabs don't work properly to begin with. I
+can't tell what they're trying to convey because there are no axis labels or anything to indicate what the graph
+represents. The bottom chart is also a poor choice because it relies on a live shoe in play that must be abandoned
+to go into the stats dashboard view. I think we should shelve the entire part 6, including the current progress
+tab."*
 
-**Shipped, and the shared win it was meant to be.** The dashboard has a fourth tab, `Tab::Progress` (appended, so the
-existing tabs keep their indices), drawing:
+**The report was checked against the screen, not argued with, and it is right.** A driver photographed the tab with
+a real 12-shoe career in it (`tools/visual_check/shots/shelved_2_progress_tab.png`). What is on it: a title
+("Bankroll at shoe end - Career"), a jagged shape, and a 13px gray caption reading
+`x: shoes (oldest left)  y: bankroll 4780 to 6690`. That is the whole of the labelling. **There are no y-axis
+values on an axis, no x ticks (no shoe numbers, no dates), no gridlines, no base line, no units, and no legend.**
+The shape that dominates the chart is the **drawdown shading**, and nothing on screen says so — a reader sees a red
+blob. The two strokes over it are the **max and min of each downsampling bucket**, a rendering device, and they read
+as two unexplained data series. So the claim this entry used to make — "both charts are labelled with the axis they
+show, and the x-axes are named" — was **true of the source and false in practice**: a range statement in a caption
+is not an axis, and a chart you cannot read a value off is not a chart. **That is a ledger error being corrected
+here, in the direction of what the screen shows.**
+
+**The second defect is structural, not cosmetic, and it is the one that kills the bottom chart.** Its series is
+`game.shoe_.bankrollSeries` / `game.session_.bankrollSeries` — the shoe/session **currently in play**. Reaching the
+dashboard means leaving the table, so by the time the curve is on screen the shoe it describes has been abandoned,
+and the honest state of that chart on a fresh launch is `Nothing played in this window yet.` (visible in the
+photograph). A chart of the thing you had to stop doing in order to look at it is not a polish problem.
+
+**What this closes.**
+- **The chart hit-test layer is shelved with the entry** — hover a point → that round's cards, click → Replay, the
+  `edgeSeries` overlay. All three were consumers of a chart worth reading; none is worth building on this one.
+- **Decision #11 ("what does a chart click do?") is MOOT, not answered.** It is recorded below with the finding
+  that made it moot, because the finding is the useful part: **the two charts' points are not the same kind of
+  thing.** A top-chart point is a recorded `ShoeRecord` the dashboard holds, so a Replay deep-link was fully
+  available and rule 4's "land on the right mode" was satisfied by construction (the tab's source switch *is*
+  `HistoryBrowser::Source`). A bottom-chart point is a round of the shoe **in play** — its rounds exist in
+  `game.currentShoeRecord`, so it is recordable, but opening it means leaving the table mid-shoe. Any future chart
+  that wants a click should start from that asymmetry.
+
+**What is left behind, stated exactly.** `include/ChartPrimitives.hpp` / `src/ChartPrimitives.cpp` is used by
+**`StatsDashboard.cpp` and nothing else**, and **every one of its 10 call sites is inside `drawProgressTab()`**.
+So if the tab is taken out, the module becomes **dead production code — compiled, tested
+(`tests/test_chart_primitives.cpp`), consumed by nothing.** This entry used to call it "the shared win" that #2's
+convergence, #5's race and the two-replay comparison screen would inherit; **with #6 shelved it has no consumer**,
+and that is the honest description. It is small, pure, headless-tested and harmless; deleting it is not required
+by the shelving, and re-inheriting it is only sensible for a feature that first solves the axis problem.
+
+**The tab is on screen today.** "Shelve" is recorded as *take it off the roadmap and stop investing in it*, which
+is not the same as *delete shipped UI* — that is a separate, destructive call, and it is listed as an open item in
+`NEXT_STEPS.md` rather than taken silently.
+
+**The trap to keep documenting.** `bankrollAtShoeEnd` reads 0 for a shoe whose value was never recorded, and 0 means
+*unknown*, not *broke*. Every shoe written by the current schema carries a real value, so this is not a live hazard —
+it is a forward one for any future profile-import feature, which must be able to say "no value here" without drawing
+a crash to zero. (Milestone 4a's guarded `shoeshare::parse` is exactly the shape that would have to answer it.)
+
+**As built (kept as the record of what shipped, and corrected where it overclaimed).** The dashboard has a fourth
+tab, `Tab::Progress` (appended, so the existing tabs keep their indices), drawing:
 
 - **Top chart** — bankroll at shoe end across shoes, for the selected history, with the drawdown shaded below the
   **running peak**, the same base as `ComputedStats::maxDrawdown`, so the chart and the Overview number cannot
   disagree on screen.
-- **Bottom chart** — the live per-round curve of the current shoe or session.
-- Both charts are **labelled with the axis they show**, and the x-axes are named (shoes vs rounds), because an
-  unlabelled pair reads as one continuous story.
+- **Bottom chart** — the live per-round curve of the current shoe or session. **This is the chart the shelving
+  kills on principle**: its data is the shoe/session in play, and the dashboard is only reachable by leaving it.
+- ~~Both charts are **labelled with the axis they show**, and the x-axes are named (shoes vs rounds), because an
+  unlabelled pair reads as one continuous story.~~ **CORRECTED 2026-11-13: each chart has a title and a 13px gray
+  caption stating its x-axis name and its y RANGE. There are no axis values, no ticks, no gridlines, no base line,
+  no units and no legend, so no value can be read off either chart.** The sentence above is what the ledger used to
+  say, and it is the reason this entry needs re-reading before anyone trusts its self-description.
 - **Downsampling** to a fixed 240-point pixel budget using per-bucket maxima *and* minima, so spikes survive and a
-  long career cannot slow the tab.
+  long career cannot slow the tab. **The cost nobody wrote down:** drawing the per-bucket max AND min as two
+  polylines makes a rendering device look like two data series, and at 12 shoes the buckets are 1 shoe wide, so the
+  two lines are the same line — visible in the photograph as a shape with no legend.
 - **Pure geometry** in `include/ChartPrimitives.hpp` / `src/ChartPrimitives.cpp`: `frame`, `range`, `scaleY`,
-  `polyline`, `runningPeaks`, `drawdownBands`, `bucketExtremes`. No window type, no `Game&`, so scaling,
-  downsampling and layout bounds are headless-testable — including the flat-range case (a constant series draws level
-  at the frame's centre rather than dividing by zero) and the disjointness of the two chart bands at 1600×900,
-  1280×720 and 900×560.
+  `polyline`, `runningPeak`, `drawdowns`, `drawdownBands`, `bucketExtremes`, `careerSeries`. No window type, no
+  `Game&`, so scaling, downsampling and layout bounds are headless-testable — including the flat-range case (a
+  constant series draws level at the frame's centre rather than dividing by zero) and the disjointness of the two
+  chart bands at 1600×900, 1280×720 and 900×560. **The tests are green and the screen is unreadable, which is the
+  exact gap this project's rule 7 exists to close: geometry tests prove the rectangles do not overlap, not that the
+  chart says anything.**
 
 **The two axes, and why they are separate controls.** **Source** (Career / Daily / Tournament — a recorded history,
 `Up`/`Down`) and **Scope** (Shoe / Session — one open play window, `S`) are on independent keys, and the tab bar
 never offers them as siblings: a recorded history and an open play window are incommensurable things. Each chart's
 title strip names its own axis, and the hint line prints both keys — a control that is not printed is a control that
 is never found. The source switch reuses `HistoryBrowser`'s source model, so the chart and the Replay browser cannot
-disagree about what "Daily" means.
+disagree about what "Daily" means. **This part survives the shelving**: the vocabulary decision (CONTEXT §5) and the
+reuse of `HistoryBrowser` are right, and any future chart inherits them. What did not survive is the claim that the
+resulting charts communicate.
 
-**What remains.** Hover a point → that round's cards; click a point → jump into that round's Replay; the
-`edgeSeries` overlay on the live chart, so a player can see the moment the count turned and what they did about it.
-All three need a chart hit-test layer, which is the idea that is left. Log-vs-linear y-axis is unexplored: drawdown
-reads better on log, linear shows "you lost half your roll" honestly.
+**What remains — SHELVED with the entry.** Hover a point → that round's cards; click a point → jump into that
+round's Replay; the `edgeSeries` overlay on the live chart, so a player can see the moment the count turned and what
+they did about it. All three need a chart hit-test layer, and the hit-test layer is shelved. **Log-vs-linear y-axis
+stays unexplored** (drawdown reads better on log, linear shows "you lost half your roll" honestly) — and it is one
+of several questions a rebuilt chart has to answer alongside the axis labelling, not ahead of it.
 
-**The trap to keep documenting.** `bankrollAtShoeEnd` reads 0 for a shoe whose value was never recorded, and 0 means
-*unknown*, not *broke*. Every shoe written by the current schema carries a real value, so this is not a live hazard —
-it is a forward one for any future profile-import feature, which must be able to say "no value here" without drawing
-a crash to zero.
-
-**Where it grows.** Every later feature here draws a line — #2's convergence, #5's three-way race, and the
-**two-replay comparison screen** (#4's comparison half) with its two bankroll lines — and all of them inherit
-`ChartPrimitives` for free. ~~#9's race strip~~ is **dead 2026-11-13**: a race strip beside the felt compares two
-lines that stopped being the same shoe the moment they diverged.
+**Where it grows — VOID as written.** This entry used to say every later feature here (#2's convergence, #5's
+three-way race, the two-replay comparison screen) inherits `ChartPrimitives` for free. **With #6 shelved, the module
+has no consumer** — its only caller is `drawProgressTab()`. Inheriting it is on the table again only for a feature
+that first solves what a chart here has to say and how a reader reads a value off it. ~~#9's race strip~~ is
+**dead 2026-11-13**: a race strip beside the felt compares two lines that stopped being the same shoe the moment
+they diverged.
 
 ---
 
@@ -1272,8 +1325,10 @@ on disk a year later.
 
 ### Dependencies
 #4's codes (the shared shoe), #2's policy abstraction (to generate bot ghosts). ~~#6's chart primitives are built and
-ready for the race strip~~ — the race strip is **dead 2026-11-13**; `ChartPrimitives` is built and ready for the
-**two bankroll lines of the post-hoc comparison screen**, which is what replaces it.
+ready for the race strip~~ — the race strip is **dead 2026-11-13**. **And as of the same day, #6 is shelved**:
+`ChartPrimitives` is built, tested, and has **no consumer** (its only caller is `drawProgressTab()`), so the
+**two bankroll lines of the post-hoc comparison screen** inherit it only if that feature first solves the axis
+labelling #6's charts never had.
 
 ### Open questions
 ~~Is it a race (competitive) or a comparison (study)?~~ — **closed 2026-11-13 by the death of the live ghost.** A
@@ -1443,8 +1498,8 @@ pass is how 0.4 got its defect list.
 | Order | Item | Size | Why here |
 |---|---|---|---|
 | 1 | **#4 Shoe Codes** (the code half only) — **BUILT 2026-11-13** (`1629c0e` codec · `d37a47f` import · `40bcc9b` surface · `66dbd4d`+`b8663a6`+`e0dbffd` the Daily's one-and-done screens) | **S** | Encode / decode + checksum, and nothing else. A Daily needs no code — the date *is* the seed. Cheapest thing with the longest tail, and it is the postponed #9's shared shoe. **Done; the slate moves to 2** |
-| 2 | **#6's remainder — the chart hit-test layer** — **FIRST UP NOW** | **S** | The Progress tab shipped; this is the "what is this point?" half: hover → that round's cards, click → Replay, then the `edgeSeries` overlay. One pure hit-test over a downsampled series, in world units, and every later chart feature wants it |
-| 3 | **#3 Leak Report** | M | Self-contained, no prerequisite, and it makes tracking the app already does legible. Best value-to-effort on the list |
+| 2 | ~~**#6's remainder — the chart hit-test layer**~~ | — | **SHELVED 2026-11-13 with the whole of #6, including the Progress tab that shipped.** The user's read: the charts convey nothing (no axis values, ticks, gridlines, units or legend — checked against the screen, see #6 in place), and the bottom chart plots the shoe in play, which must be abandoned to view the dashboard. The hit-test, the hover-to-inspect and the `edgeSeries` overlay are shelved with it |
+| 3 | **#3 Leak Report** | M | **NOW FIRST UP.** Self-contained, no prerequisite, and it makes tracking the app already does legible. Best value-to-effort on the list |
 | 4 | **#1 Decision Fork** | L | The reconstruction it depends on is built and tested; what is left is the wiring, the cut-card replay, and the UI. The flagship, and the largest of the approved three — hence fourth, once the cheap ones have paid for the seams |
 | 5 | **The determinism harness** (idea 4 in *Ideas the seed makes possible*) | S | Infrastructure, not a feature: it retires the shuffle-related flake class for the whole suite, and it is cheap while the seam is fresh |
 | 6 | **#2 Simulation Lab** | L | Needs the `BetPolicy` extraction, which is also what the postponed #5 and #9 want. The counterfactual screen lives here |
@@ -1454,10 +1509,11 @@ pass is how 0.4 got its defect list.
 
 ## If you only build three
 
-**#4 → #6's remainder → #3.** A shoe code is a day and opens the social door; the chart hit-test is a day and makes
-the tab you already have answer questions; #3 makes the deviation tracking you already have finally mean something.
-All three are small, none depends on a postponed idea, and each leaves a seam the approved big ones (#1, #2) will
-use.
+**#4 → #3 → #1** (was *#4 → #6's remainder → #3*; **#6 is SHELVED 2026-11-13**, so its chart hit-test drops out).
+A shoe code is a day and opens the social door; #3 makes the deviation tracking you already have finally mean
+something; #1 is the feature nobody else in this genre has. All three leave a seam the rest of the list uses.
+~~The chart hit-test is a day and makes the tab you already have answer questions~~ — **it makes the tab you already
+have answer questions only if the tab is readable, and it is not** (see #6 in place).
 
 ## The pattern worth noticing
 
@@ -1466,19 +1522,21 @@ That is `Game::persistsProgress()` — one predicate consulted by the save path,
 path, with a byte-identical-profile test per feature. Build one of those five without it and you write that
 conditional by hand, and the next feature writes it again, and one of them is wrong.
 
-Three shared seams carry the rest of the list, and two of them already exist: **chart primitives**
-(`ChartPrimitives`, built, reused by #2/#5/#9) and **the extract-the-helper-then-test-it pattern** (rule 7, needed by
+Three shared seams carry the rest of the list: **chart primitives** (`ChartPrimitives`, built — **and since
+2026-11-13 shelved with #6: its only caller is `drawProgressTab()`, so it has no consumer and is not the reuse
+story this paragraph used to tell**), and **the extract-the-helper-then-test-it pattern** (rule 7, needed by
 #3, #5, #7, #10). The third is **the mode rule** (rule 4): every surface that reads shoe history reuses
-`HistoryBrowser`'s source model, so the browser, the chart and any future report agree about what they are showing.
+`HistoryBrowser`'s source model, so the browser, any chart and any future report agree about what they are showing.
+**That one survives the shelving** — `Replay` and the Replay browser are live consumers of it.
 All three are cheap. All three get cheaper the earlier they exist, and all three are the difference between these
 features being testable and them becoming the next defect list.
 
-**With #5, #9 and #10 postponed (2026-11-13), the slate's shared seams are four, and three already exist:**
-`persistsProgress()` (needed by #1, #2, #4, #8 — built), **chart primitives plus the hit-test layer #6's remainder
-adds** (needed by #6, then #2 — the first half built), **the extract-the-helper pattern** (rule 7, needed by #3, #7,
-#8), and **the mode rule** (rule 4, needed by #3, #6, #7 — `HistoryBrowser` built). The fifth is new and is the one
-that makes every one of these verifiable: **the row-geometry seam** — `--print-layout` prints the table the renderer
-draws, so a new screen's on-screen check resolves its targets from the binary instead of from a screenshot's memory.
+**With #5, #9 and #10 postponed (2026-11-13), and #6 shelved the same day, the slate's shared seams are four, and
+three already exist:** `persistsProgress()` (needed by #1, #2, #4, #8 — built), **the extract-the-helper pattern**
+(rule 7, needed by #3, #7, #8), **the mode rule** (rule 4, needed by #3, #7 — `HistoryBrowser` built, and `Replay`
+live on it), and **the row-geometry seam** — `--print-layout` prints the table the renderer draws, so a new screen's
+on-screen check resolves its targets from the binary instead of from a screenshot's memory. **The fifth entry this
+list used to carry — "chart primitives plus the hit-test layer #6's remainder adds" — is shelved with #6.**
 
 ## Verified reference table
 
@@ -1521,9 +1579,10 @@ before building on any of these.
 These need an answer before the relevant feature starts; none of them blocks reading this document. Statuses are as
 of 2026-11-13.
 
-1. **Which feature is the flagship?** — **ANSWERED.** The slate is set and sequenced: **#4 → #6's remainder → #3 →
-   #1 → the determinism harness → #2 → #8 → #7**, with **#5, #9, #10 postponed**. #1 is still the flagship by
-   ambition (the feature nobody else in this genre has); it is fourth by sequence because it is the largest of the
+1. **Which feature is the flagship?** — **ANSWERED, re-sequenced 2026-11-13.** The slate is
+   **#4 → #3 → #1 → the determinism harness → #2 → #8 → #7**, with **#5, #9, #10 postponed** and **#6 SHELVED**
+   (the whole entry, including the Progress tab that shipped — see #6 in place). #1 is still the flagship by
+   ambition (the feature nobody else in this genre has); it is third by sequence because it is the largest of the
    approved three and it inherits seams the cheap ones build.
    **Harness note (2026-11-13):** U15's five hard-coded-pixel visual-check scripts were **retired** by the user, so
    no on-screen script is a prerequisite for any round below — and every new on-screen check (each of these rounds
@@ -1562,9 +1621,16 @@ of 2026-11-13.
 10. **Is the Practice Tool's counting branch a state inside the tool, or a new `AppMode`?** — **NEW, OPEN, #8.** A
     state is smaller and keeps the row's identity stable; a mode is what the project's rule prefers for a thing with
     its own machine. Answer before the first commit, not during it.
-11. **What does a chart click do?** — **NEW, OPEN, #6's remainder.** Deep-link into that round's Replay means the
-    Replay source switch has to land on the **right mode** (rule 4) — a career shoe, a Daily shoe and a tournament
-    shoe are three different sources. And is hover-to-inspect offered on both charts, or only the live one?
+11. **What does a chart click do?** — **MOOT, 2026-11-13 — shelved with #6, and NOT recorded as answered.** The
+    question was about deep-linking a chart point into that round's Replay, and #6's Progress tab is shelved, so
+    there is no chart to click. **The finding that made it moot is the part worth keeping, for the next chart this
+    app builds:** the two charts' points were never the same kind of thing. A **top-chart** point is a recorded
+    `ShoeRecord` the dashboard already holds, so a Replay deep-link was fully available and rule 4's "land on the
+    right mode" was satisfied **by construction** — the tab's source switch *is* `HistoryBrowser::Source`. A
+    **bottom-chart** point is a round of the shoe **in play** (`game.shoe_.bankrollSeries`); its rounds do exist in
+    `game.currentShoeRecord`, so it is recordable, but opening it means leaving the table mid-shoe — which is the
+    defect that killed the chart. **Any future chart with a click starts from that asymmetry, and from the axis
+    labelling this one never had.**
 12. **Six tutorial hands or twelve?** — **DEFERRED with the postponed #10.** Six is a feature; twelve is a campaign,
     and campaigns need writing.
 13. **How does a friend's LINE get here? — ANSWERED 2026-11-13: the `ShoeRecord` itself, copied to the clipboard.
@@ -1599,7 +1665,7 @@ of 2026-11-13.
     #4's milestone 4.** The user confirmed the reasoning. The comparison screen and the fork are the same machine:
     reconstruct a shoe, walk its steps, **align two lines and mark where they diverge** — the one piece that does
     **not** exist — then deep-link a divergence into the Replay at that round. #1 builds that machinery, so the
-    comparison reuses it instead of paying for it twice. **The slate is unchanged**: #6's remainder → #3 → #1 → the
+    comparison reuses it instead of paying for it twice. **The slate, re-sequenced the same day**: #3 → #1 → the
     determinism harness → #2 → #8 → #7, with the comparison as **#4 milestone 4, after #1**.
     **One half is not blocked at all:** the **copy-a-shoe-to-the-clipboard + import-it-as-a-guest** work (the two
     buttons above) needs **no divergence machinery** and can ship as **milestone 4a** whenever a round is spare.
