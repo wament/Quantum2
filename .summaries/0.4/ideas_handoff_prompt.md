@@ -178,8 +178,10 @@ and false on the screen.
 **Left behind:** `ChartPrimitives` is built, headless-tested, and has **no consumer** — all 10 of its call sites are
 inside `drawProgressTab()`. It is not the shared win the ledger said it was.
 **Survives:** the U14 fix, the Source-vs-Scope vocabulary decision, and `HistoryBrowser` reuse.
-**OPEN, and not to be taken silently:** the tab is **still on screen**. Leave / hide (`advanceTab()`'s cycle + the
-label table) / remove (strands `ChartPrimitives` as dead code) is the user's call. "Shelve" ≠ "delete shipped UI".
+**The tab stays, DECIDED 2026-11-13:** asked leave / hide (`advanceTab()`'s cycle + the label table) / remove
+(strands `ChartPrimitives` as dead code), the user chose **leave it exactly as it is** — shelved on the roadmap,
+visible, **nothing touched**. Zero code change. **Closed — do not re-open it, and do not read "shelve" as licence
+to delete shipped UI.**
 
 ### Prefill per idea — copy one row into Step 0
 
@@ -190,7 +192,7 @@ replace it. "Rules" are the `IDEAS.md` rules that constrain this idea, at minimu
 | # | `Feature this round:` | Rules it inherits | Blocked by (Open decisions) | First red test (see that idea's §Headless test surface) | Draws anything? |
 |---|---|---|---|---|---|
 | **4** | `#4 Shoe Codes` — **BUILT, all four milestones (2026-11-13): the codec `1629c0e`, the import layer `d37a47f`, the surface `40bcc9b`, the Daily's one-and-done screens `66dbd4d` + B28 `b8663a6` + `e0dbffd`.** | 1, 2, 3, 5, 6, 8 | **#2** and **#3** are ANSWERED (codes leave the app by paste; a distilled payload, not a seed dump) | — nothing left that is buildable: the only remaining half is **"play the same shoe as your friend and see the difference"**, which is **NOT blocked on #9** (the live ghost is DEAD, 2026-11-13 — divergence makes two lines two different shoes); the design is **two replays side by side**. Its transfer question is **ANSWERED (#13) and BUILT as milestone 4a (2026-11-13): the `ShoeRecord` on the clipboard** — `ShoeShare.hpp/.cpp`, Copy-shoe on the Daily summary (`X`) and on the Replay list (`C`), paste (`V`), a session-only `Shared` source. Suite 452 → **457**, `check_shoe_share.py` **7/7**. **4b (the side-by-side screen) lands after #1 (#14)**. **Do not build a ghost type, a ghost seat, or a race strip** | shipped — the code display, the entry screen, the summary, the past-dailies list, the replay row, **the shoe-record share** |
-| **6** | **`#6` — SHELVED 2026-11-13, the whole entry, including the Progress tab that shipped 2026-11-12.** Do NOT build the chart hit-test layer, the hover-to-inspect, the `edgeSeries` overlay, or any chart work. | — | **#11 is MOOT** (it asked what a chart click does; there is no chart to click) | — (the tab is on screen today; leave / hide / remove is the user's call — see the shelving section above) | the tab draws today; **`ChartPrimitives` has no consumer** (all 10 call sites are in `drawProgressTab()`) |
+| **6** | **`#6` — SHELVED 2026-11-13, the whole entry, including the Progress tab that shipped 2026-11-12.** Do NOT build the chart hit-test layer, the hover-to-inspect, the `edgeSeries` overlay, or any chart work. | — | **#11 is MOOT** (it asked what a chart click does; there is no chart to click) | — (the tab **stays**, decided 2026-11-13 — leave it exactly as it is, nothing touched; see the shelving section above) | the tab draws today; **`ChartPrimitives` has no consumer** (all 10 call sites are in `drawProgressTab()`) |
 | **3** | `#3 Leak Report — EV-priced mistakes (M)` — **NOW FIRST UP** (#4 built, #6 shelved) | 4, 6, 7 | none | the EV table prices a known deviation list to the cent, over the **named** history; the report's numbers derive from the same table the HUD reads | yes — the report screen |
 | **1** | `#1 Decision Fork — what would have happened (L)` — approved, 4th | 1, 2, 5, 8 | rule 8's label (study, never in a Daily) | reconstruct a recorded shoe from its seed, fork at a real decision point, assert the alternative line's outcome; **refuses to fork past a reshuffle**; a run leaves the profile byte-identical | yes — the fork screen |
 | — | `Determinism harness (infrastructure, S)` — 5th | 3 | none | every seed-dependent test pins its shoe through `Deck::shuffleWithSeed`; a pinned shoe reproduces a hard-coded card order | no |

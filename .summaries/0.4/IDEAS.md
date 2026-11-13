@@ -829,9 +829,12 @@ convergence, #5's race and the two-replay comparison screen would inherit; **wit
 and that is the honest description. It is small, pure, headless-tested and harmless; deleting it is not required
 by the shelving, and re-inheriting it is only sensible for a feature that first solves the axis problem.
 
-**The tab is on screen today.** "Shelve" is recorded as *take it off the roadmap and stop investing in it*, which
-is not the same as *delete shipped UI* — that is a separate, destructive call, and it is listed as an open item in
-`NEXT_STEPS.md` rather than taken silently.
+**The tab stays, DECIDED 2026-11-13.** Asked what to do with the shipped UI — **leave it** / **hide the tab**
+(drop `Tab::Progress` from `advanceTab()`'s cycle and the label table; the enum stays, so the existing tabs keep
+their indices) / **remove it** (which strands `ChartPrimitives` as dead code) — the user chose **leave it exactly
+as it is**: shelved on the roadmap, tab stays visible, **nothing touched**. Zero code change. **This is closed —
+do not re-open it, and do not read the shelving as licence to delete shipped UI.** The tab is reachable and
+unreadable on purpose; the day a chart is rebuilt is the day that changes.
 
 **The trap to keep documenting.** `bankrollAtShoeEnd` reads 0 for a shoe whose value was never recorded, and 0 means
 *unknown*, not *broke*. Every shoe written by the current schema carries a real value, so this is not a live hazard —

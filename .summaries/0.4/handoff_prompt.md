@@ -117,9 +117,10 @@ Already done:      0.4 is closed. Code HEAD b59d7de = 5ec2ff7 + the #4 shoe-code
   **The ledger's claim that "both charts are labelled with the axis they show" is struck: true of the source, false
   on the screen.** Shelved with it: the chart hit-test layer, hover-to-inspect, the `edgeSeries` overlay, and
   decision **#11** (recorded **MOOT**, with the finding that made it moot). `ChartPrimitives` is built, tested, and
-  has **no consumer** (all 10 call sites are in `drawProgressTab()`). **The tab is still on screen** — leave / hide /
-  remove is the user's call; "shelve" is not a licence to delete shipped UI. **Lesson: green geometry tests and a
-  passing ink-luma probe do not prove a chart communicates.**
+  has **no consumer** (all 10 call sites are in `drawProgressTab()`). **The tab stays, DECIDED 2026-11-13** — asked
+  leave / hide / remove, the user chose **leave it exactly as it is**: shelved on the roadmap, visible, **nothing
+  touched**. Closed; do not re-open it, and do not read "shelve" as licence to delete shipped UI. **Lesson: green
+  geometry tests and a passing ink-luma probe do not prove a chart communicates.**
 Anything I should know: IDEAS.md is the single feature ledger (it absorbed the review of itself — there is no
   separate review layer). Its reference table was checked at 8a1ae19 / 416/416; re-check any file:line before
   building on it. Any surface reading shoe history must state WHICH MODE it reads (IDEAS.md rule 4).
