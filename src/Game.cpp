@@ -369,8 +369,63 @@ void Game::finishDailyShoe(const ShoeRecord& finishedShoe)
         players[0].updateProfile(PlayerProfile::load(Player::savePath()));
 
     dailyComplete_ = true;
+    // One shoe per day, and the run ends ON THE SUMMARY. The player who finishes the shoe sees what
+    // they did, with the copy button, rather than sitting on the felt with a banner and no door.
+    appMode = AppMode::DailySummary;
     Logger::info() << "Daily " << dailyDateKey_ << " complete: net " << dailyNet_
                    << (finishedShoe.isContinuation ? " (continued shoe)" : "") << ". No further shoe.";
+}
+
+void Game::openDailySummary()
+{
+    Logger::info() << "Opening the Daily summary" << (dailyDateKey_.empty() ? "" : " for " + dailyDateKey_) << ".";
+    appMode = AppMode::DailySummary;
+}
+
+void Game::openDailyHistory()
+{
+    Logger::info() << "Opening the list of past Daily challenges.";
+    dailyHistorySelection_ = 0;
+    appMode = AppMode::DailyHistory;
+}
+
+Daily::SummaryData Game::dailySummaryData()
+{
+    if (players.empty())
+        return Daily::summaryFor({}, 0, 0, dailyDateKey_, 0, 0);
+
+    // The profile on the seat is a by-value copy; after finishDailyShoe() it is the SYNCED one (the
+    // booking re-loads it), and from the menu it is the persisted one. Either way the career file is
+    // the source, which is the point: the Daily seat is ephemeral.
+    const PlayerProfile profile = players[0].getProfile();
+
+    std::string key = dailyDateKey_;
+    if (key.empty() && !profile.dailyHistory.empty())
+        key = profile.dailyHistory.front().dateKey; // entering from the menu: the newest run
+
+    // Pair the run with its recorded shoe BY DATE. dailyHistory and dailyShoes are capped
+    // independently, so index correspondence is not a pairing that survives a dropped entry.
+    int hands = 0;
+    int decks = 0;
+    for (const ShoeRecord& shoe : profile.getDailyShoes())
+    {
+        if (shoe.dateKey == key)
+        {
+            hands = static_cast<int>(shoe.rounds.size());
+            decks = shoe.shoeDecks;
+            break;
+        }
+    }
+
+    return Daily::summaryFor(profile.dailyHistory, profile.dailyStreak, profile.dailyBest, key, hands, decks);
+}
+
+std::vector<dailyhistory::Row> Game::dailyHistoryRows()
+{
+    if (players.empty())
+        return {};
+    const PlayerProfile profile = players[0].getProfile();
+    return dailyhistory::rowsFor(profile.dailyHistory, profile.getDailyShoes());
 }
 
 void Game::startNewGame()

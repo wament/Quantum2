@@ -17,6 +17,7 @@
 // writes the clipboard. Both are the only places a code enters or leaves this machine.
 #include "ShoeImport.hpp"
 #include <SFML/Window/Clipboard.hpp>
+#include <algorithm> // std::min on the past-dailies window
 
 InputHandler::InputHandler(Game& game) : game(game) {}
 
@@ -67,12 +68,19 @@ void InputHandler::activateMainMenuOption(Game &game, MenuOption option)
         {
             // Today is scored: no second scored attempt, so offer yesterday's shoe as PRACTICE --
             // labelled, recorded in history, and it never moves the streak. Without an escape hatch a
-            // loss is punitive and players stop playing the Daily.
+            // loss is punitive and players stop playing the Daily. The GATE no longer routes here (a
+            // scored day opens the summary); this is the action the summary's list of past dailies
+            // fires, with the day the PLAYER chose.
             const std::string yesterday = Daily::previousDateKey(today);
             Logger::info() << "Daily already scored today; starting " << yesterday << " as practice.";
             game.startDailySession(yesterday, /*practice=*/true);
             break;
         }
+        case Daily::GateAction::ShowSummary:
+            // One shoe per day: a scored day shows the run, it does not deal another one.
+            Logger::info() << "Daily already scored today; showing the summary.";
+            game.openDailySummary();
+            break;
         case Daily::GateAction::StartToday:
             Logger::info() << "Entering daily challenge.";
             game.startDailySession(today, /*practice=*/false);
@@ -325,6 +333,12 @@ void InputHandler::processEvents()
         case AppMode::ShoeCodeEntry:
             processShoeCodeEntryEvents(event.value());
             break;
+        case AppMode::DailySummary:
+            processDailySummaryEvents(event.value());
+            break;
+        case AppMode::DailyHistory:
+            processDailyHistoryEvents(event.value());
+            break;
         case AppMode::ReplayHistory:
         case AppMode::ReplayPlaying:
         {
@@ -554,6 +568,207 @@ void InputHandler::processShoeCodeEntryEvents(const sf::Event& event)
     }
 }
 
+// =============================================================================
+// The Daily's one-and-done screens.
+//
+// The summary is where a scored day leads: the run, the copy button, and the door to the past runs.
+// The past-runs list is where practice and replay live -- a run row plays that day as practice (the
+// escape hatch the Daily has always had, now with the player choosing WHICH day), and its Replay row
+// opens the recorded shoe in the replay. Keyboard and click share the activation path, as they do for
+// the main menu.
+// =============================================================================
+
+void InputHandler::copyDailySummaryToClipboard()
+{
+    const Daily::SummaryData data = game.dailySummaryData();
+    const std::string text = Daily::summaryText(data);
+    sf::Clipboard::setString(sf::String(text));
+    Logger::info() << "Daily summary copied to the clipboard.";
+}
+
+void InputHandler::activateDailySummaryOption(int index)
+{
+    const auto& rows = dailySummaryRows();
+    if (index < 0 || index >= static_cast<int>(rows.size()))
+        return;
+
+    switch (rows[static_cast<std::size_t>(index)].option)
+    {
+    case DailySummaryOption::Copy:
+        copyDailySummaryToClipboard();
+        break;
+    case DailySummaryOption::History:
+        game.openDailyHistory();
+        break;
+    case DailySummaryOption::Menu:
+        returnToMainMenu(game, "daily summary");
+        break;
+    }
+}
+
+void InputHandler::processDailySummaryEvents(const sf::Event& event)
+{
+    if (auto clicked = event.getIf<sf::Event::MouseButtonPressed>())
+    {
+        if (clicked->button == sf::Mouse::Button::Left)
+        {
+            const int hovered = game.renderer.getHoveredDailySummaryIndex(game);
+            if (hovered >= 0)
+            {
+                game.setDailySummarySelection(hovered);
+                activateDailySummaryOption(hovered);
+            }
+        }
+        return;
+    }
+
+    auto pressed = event.getIf<sf::Event::KeyPressed>();
+    if (!pressed)
+        return;
+
+    const int n = static_cast<int>(dailySummaryRows().size());
+    switch (pressed->code)
+    {
+    case sf::Keyboard::Key::Up:
+    case sf::Keyboard::Key::W:
+        game.setDailySummarySelection((game.dailySummarySelection() - 1 + n) % n);
+        break;
+    case sf::Keyboard::Key::Down:
+    case sf::Keyboard::Key::S:
+        game.setDailySummarySelection((game.dailySummarySelection() + 1) % n);
+        break;
+    case sf::Keyboard::Key::Enter:
+    case sf::Keyboard::Key::Space:
+        activateDailySummaryOption(game.dailySummarySelection());
+        break;
+    case sf::Keyboard::Key::C:
+        copyDailySummaryToClipboard();
+        break;
+    case sf::Keyboard::Key::Escape:
+        returnToMainMenu(game, "daily summary");
+        break;
+    default:
+        break;
+    }
+}
+
+// Open the RECORDED shoe for a date in the replay. The pairing is by ShoeRecord::dateKey, not by
+// index: dailyHistory and dailyShoes are capped independently, so index correspondence drifts the
+// moment one list drops an entry. The starting bankroll is the Daily's fixed stack, so the replayed
+// bankroll curve matches the run the player actually played.
+void InputHandler::openDailyReplay(const std::string& dateKey)
+{
+    if (!game.replay)
+    {
+        Logger::info() << "Replay is not available here.";
+        return;
+    }
+    if (game.players.empty())
+        return;
+
+    const PlayerProfile profile = game.players[0].getProfile();
+    const std::vector<ShoeRecord>& shoes = profile.getDailyShoes();
+    for (std::size_t i = 0; i < shoes.size(); ++i)
+    {
+        if (shoes[i].dateKey != dateKey)
+            continue;
+
+        game.replay->loadHistory(profile.getLongHistory(), profile.getDailyShoes(),
+                                 profile.getTournamentShoes(), Replay::HistorySource::Daily);
+        game.replay->setStartingBankroll(Daily::kStartingBankroll);
+        game.replay->loadShoe(shoes[i], static_cast<int>(i));
+        game.appMode = AppMode::ReplayPlaying;
+        Logger::info() << "Replaying the Daily shoe for " << dateKey << ".";
+        return;
+    }
+
+    Logger::info() << "No recorded shoe for " << dateKey << "; nothing to replay.";
+}
+
+void InputHandler::processDailyHistoryEvents(const sf::Event& event)
+{
+    const std::vector<dailyhistory::Row> rows = game.dailyHistoryRows();
+    const int total = static_cast<int>(rows.size());
+    const int visible = std::min(kDailyHistoryVisibleRows, total);
+
+    if (auto clicked = event.getIf<sf::Event::MouseButtonPressed>())
+    {
+        if (clicked->button != sf::Mouse::Button::Left)
+            return;
+        const int hovered = game.renderer.getHoveredDailyHistoryIndex(game);
+        if (hovered < 0)
+            return;
+        const int index = game.dailyHistoryScroll() + hovered;
+        if (index < 0 || index >= total)
+            return;
+        game.setDailyHistorySelection(index);
+        const dailyhistory::Row& row = rows[static_cast<std::size_t>(index)];
+        if (row.kind == dailyhistory::Row::Kind::Replay)
+            openDailyReplay(row.dateKey);
+        else
+            game.startDailySession(row.dateKey, /*practice=*/true);
+        return;
+    }
+
+    auto pressed = event.getIf<sf::Event::KeyPressed>();
+    if (!pressed)
+        return;
+
+    int sel = game.dailyHistorySelection();
+    int scroll = game.dailyHistoryScroll();
+    switch (pressed->code)
+    {
+    case sf::Keyboard::Key::Up:
+    case sf::Keyboard::Key::W:
+        if (sel > 0)
+            --sel;
+        break;
+    case sf::Keyboard::Key::Down:
+    case sf::Keyboard::Key::S:
+        if (sel < total - 1)
+            ++sel;
+        break;
+    case sf::Keyboard::Key::PageUp:
+        sel -= visible;
+        scroll -= visible;
+        break;
+    case sf::Keyboard::Key::PageDown:
+        sel += visible;
+        scroll += visible;
+        break;
+    case sf::Keyboard::Key::Escape:
+        game.appMode = AppMode::DailySummary;
+        return;
+    case sf::Keyboard::Key::Enter:
+    case sf::Keyboard::Key::Space:
+        if (sel >= 0 && sel < total)
+        {
+            const dailyhistory::Row& row = rows[static_cast<std::size_t>(sel)];
+            if (row.kind == dailyhistory::Row::Kind::Replay)
+                openDailyReplay(row.dateKey);
+            else
+                game.startDailySession(row.dateKey, /*practice=*/true);
+        }
+        return;
+    default:
+        return;
+    }
+
+    // Keep the cursor inside the list, and the list's window around the cursor.
+    if (sel < 0)
+        sel = 0;
+    if (sel > total - 1)
+        sel = total > 0 ? total - 1 : 0;
+    if (sel < scroll)
+        scroll = sel;
+    if (visible > 0 && sel >= scroll + visible)
+        scroll = sel - visible + 1;
+    if (scroll > total - visible)
+        scroll = total > visible ? total - visible : 0;
+    game.setDailyHistorySelection(sel);
+    game.setDailyHistoryScroll(scroll);
+}
+
 // the achievements list is a read-only view. There are no live controls beyond returning to
 // the main menu with Escape, so this mirrors processTrainerEvents()'s escape path only.
 void InputHandler::processAchievementEvents(const sf::Event& event)
@@ -725,10 +940,11 @@ void InputHandler::processGameEvents(const sf::Event& event)
             {
                 if (game.dailyComplete())
                 {
-                    // A finished Daily has no next shoe: one shoe per day is the feature. R returns to
-                    // the menu, where the streak is shown, instead of silently dealing a second shoe.
-                    Logger::info() << "Daily complete: returning to the main menu.";
-                    returnToMainMenu(game, "daily challenge");
+                    // A finished Daily has no next shoe: one shoe per day is the feature. R opens the
+                    // summary of the run -- the screen with the copy button -- instead of silently
+                    // dealing a second shoe.
+                    Logger::info() << "Daily complete: opening the summary.";
+                    game.openDailySummary();
                 }
                 else
                 {

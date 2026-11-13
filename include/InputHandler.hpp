@@ -25,6 +25,15 @@ public:
     // The shoe-code entry screen (IDEAS.md #4 milestone 2b): typing, Ctrl+V paste, Enter to decode and
     // start the guest shoe, Escape to cancel.
     void processShoeCodeEntryEvents(const sf::Event& event);
+    // The Daily's one-and-done screens: the summary (copy / past runs / menu) and the past-runs list
+    // (play as practice / replay the recorded shoe).
+    void processDailySummaryEvents(const sf::Event& event);
+    void processDailyHistoryEvents(const sf::Event& event);
+    // The summary screen's rows and the past-runs list's actions, shared by keyboard and click so both
+    // agree, exactly like activateMainMenuOption() does for the main menu.
+    void activateDailySummaryOption(int index);
+    void copyDailySummaryToClipboard();
+    void openDailyReplay(const std::string& dateKey);
     void processAchievementEvents(const sf::Event& event);
     void processRulesEvents(const sf::Event& event);
 

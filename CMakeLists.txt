@@ -191,6 +191,7 @@ add_executable(Blackjack2Tests
     tests/test_replay_layout.cpp
     tests/test_session_lifecycle.cpp
     tests/test_daily_challenge.cpp
+    tests/test_daily_summary.cpp
     tests/test_hud_layout.cpp
     tests/test_profile_settings.cpp
     tests/test_sound_manager.cpp

@@ -211,6 +211,13 @@ struct ShoeRecord
     unsigned long long shuffleSeed = 0;
     int shoeDecks = Constants::NUM_DECKS;
 
+    // The day this shoe belongs to, for the modes keyed on a date ("YYYY-MM-DD"; empty for ordinary
+    // play, which has none). Added for the Daily's summary screen: a run's result (dateKey + net) and
+    // its recorded shoe must pair by DATE, not by index -- the two lists are capped independently, so
+    // index correspondence drifts the moment one of them drops an entry. Additive per the JSON rule:
+    // a profile written before this field loads with an empty date and is otherwise unchanged.
+    std::string dateKey;
+
     // The shoe's real card count as dealt, captured from Deck::size() at shoe creation. For a FRESH shoe this is
     // derivable -- shoeDecks*52 + 1 for the cut card -- and the seed above reproduces the order exactly. For a
     // CONTINUATION shoe it is NOT derivable: reshuffleWithRemaining() shuffles the full deck MINUS every card already

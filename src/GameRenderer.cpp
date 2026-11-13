@@ -69,6 +69,12 @@ const std::map<AppMode, ModeEntry>& GameRenderer::modeTable()
     // from the menu (IDEAS.md #4 milestone 2b).
     table[AppMode::ShoeCodeEntry] = {std::nullopt, [=](Game& g)
                                      { drawShoeCodeEntry(g); }};
+    // The Daily's one-and-done screens: a scored day lands on the summary, never on another shoe, and
+    // the summary's list is where past runs (and their replays) live.
+    table[AppMode::DailySummary] = {std::nullopt, [=](Game& g)
+                                    { drawDailySummary(g); }};
+    table[AppMode::DailyHistory] = {std::nullopt, [=](Game& g)
+                                    { drawDailyHistory(g); }};
     // Shared felt table + HUD + betting/side-bet/summary/achievement readouts, shared by Playing and Tournament (so a tournament
     // renders exactly like an ordinary game with no duplicate rendering). Drawn once per frame by whichever mode is active.
     table[AppMode::Playing] = {std::nullopt, [=](Game& g)
@@ -1446,6 +1452,146 @@ void GameRenderer::drawShoeCodeEntry(Game& game)
         game.window.draw(statusText);
         y += 28.0f;
     }
+}
+
+// The Daily summary / past-dailies rows under the cursor. Same shape as hoveredPauseRowAt: the
+// renderer draws at dailySummaryRowYAt()/dailyHistoryRowYAt(), and the hit-test bands are built from
+// the SAME functions, so a drawn row and its click target cannot separate at any window size.
+int GameRenderer::hoveredDailySummaryRowAt(const sf::Vector2f& worldCursor, const sf::Vector2f& worldSize) const
+{
+    const int n = static_cast<int>(dailySummaryRows().size());
+    std::vector<RowBand> bands;
+    bands.reserve(static_cast<std::size_t>(n));
+    for (int i = 0; i < n; ++i)
+        bands.push_back(RowBand{dailySummaryRowYAt(i, worldSize.y), 22.f, 250.f});
+
+    return hitTestRowBand(worldCursor, worldSize.x / 2.f, bands);
+}
+
+int GameRenderer::hoveredDailyHistoryRowAt(const sf::Vector2f& worldCursor, const sf::Vector2f& worldSize,
+                                            int visibleRows) const
+{
+    std::vector<RowBand> bands;
+    bands.reserve(static_cast<std::size_t>(visibleRows > 0 ? visibleRows : 0));
+    for (int i = 0; i < visibleRows; ++i)
+        bands.push_back(RowBand{dailyHistoryRowYAt(i, worldSize.y), 22.f, 300.f});
+
+    return hitTestRowBand(worldCursor, worldSize.x / 2.f, bands);
+}
+
+int GameRenderer::getHoveredDailySummaryIndex(Game& game) const
+{
+    const sf::Vector2f world = worldSizeOf(game);
+    const sf::Vector2f cursor = game.window.mapPixelToCoords(sf::Mouse::getPosition(game.window));
+    return hoveredDailySummaryRowAt(cursor, world);
+}
+
+int GameRenderer::getHoveredDailyHistoryIndex(Game& game) const
+{
+    const sf::Vector2f world = worldSizeOf(game);
+    const sf::Vector2f cursor = game.window.mapPixelToCoords(sf::Mouse::getPosition(game.window));
+    const int rows = static_cast<int>(game.dailyHistoryRows().size());
+    const int visible = std::min(kDailyHistoryVisibleRows, rows - game.dailyHistoryScroll());
+    return hoveredDailyHistoryRowAt(cursor, world, visible < 0 ? 0 : visible);
+}
+
+void GameRenderer::drawDailySummary(Game& game)
+{
+    // The run the player just finished. The numbers come from game.dailySummaryData(), which reads the
+    // CAREER FILE -- the Daily seat is ephemeral, and B23 is the defect of a consumer reading a value
+    // nothing syncs. The rows are the shared table, so drawing / hover / click / keyboard and the
+    // layout dump all index the same three rows. Text is placed in WORLD units like drawMainMenu, so
+    // the title, the numbers and the rows stay aligned at every window size.
+    game.window.clear(sf::Color(20, 20, 30));
+    const sf::Vector2f world = worldSizeOf(game);
+    const float cx = world.x / 2.0f;
+    auto center = [&](const std::string& label, unsigned int size, sf::Color color, float yWorld)
+    {
+        sf::Text t(FontManager::get(), label, size);
+        t.setFillColor(color);
+        sf::FloatRect b = t.getLocalBounds();
+        t.setOrigin(sf::Vector2f(b.size.x / 2.0f, b.size.y / 2.0f));
+        t.setPosition(sf::Vector2f(cx, yWorld));
+        game.window.draw(t);
+    };
+
+    const Daily::SummaryData d = game.dailySummaryData();
+    center(d.practice ? "DAILY CHALLENGE (PRACTICE)" : "DAILY CHALLENGE", 36, sf::Color(255, 215, 0),
+           0.16f * world.y);
+
+    const std::string net = (d.net >= 0 ? "+" : "") + std::to_string(d.net);
+    const std::string best = (d.best >= 0 ? "+" : "") + std::to_string(d.best);
+    center(d.dateKey.empty() ? "No daily challenge booked yet" : d.dateKey, 30, sf::Color(240, 240, 240),
+           0.27f * world.y);
+    center("Net   " + net + "        Streak   " + std::to_string(d.streak) + "        Best   " + best, 30,
+           sf::Color(240, 240, 240), 0.35f * world.y);
+    if (d.found)
+        center(std::to_string(d.decks) + "-deck shoe, " + std::to_string(d.hands) + " hands" +
+                   (d.isContinuation ? ", continued shoe" : "") + ", " + std::to_string(d.runsPlayed) +
+                   (d.runsPlayed == 1 ? " daily" : " dailies") + " played",
+               20, sf::Color(180, 180, 180), 0.43f * world.y);
+
+    const int hovered = getHoveredDailySummaryIndex(game);
+    for (int i = 0; i < static_cast<int>(dailySummaryRows().size()); ++i)
+    {
+        const DailySummaryItem& item = dailySummaryRows()[static_cast<std::size_t>(i)];
+        drawMenuItem(game, item.label, game.dailySummarySelection() == i, dailySummaryRowYAt(i, world.y),
+                     i == hovered);
+    }
+
+    center("Up/Down: navigate   Enter: select   C: copy the summary   Esc: main menu", 14,
+           sf::Color(140, 140, 140), 0.88f * world.y);
+}
+
+void GameRenderer::drawDailyHistory(Game& game)
+{
+    // The list of past runs. Each run contributes a row (Enter plays that day as PRACTICE) and a
+    // Replay row (Enter opens the recorded shoe in the replay). The list is the pure
+    // dailyhistory::rowsFor() model, so the screen, the hit-test, the keyboard and the layout dump all
+    // index one list. The profile keeps up to 30 runs (60 rows), so the screen draws a WINDOW of the
+    // newest rows and PageUp/PageDown move it.
+    game.window.clear(sf::Color(20, 20, 30));
+    const sf::Vector2f world = worldSizeOf(game);
+    const float cx = world.x / 2.0f;
+    auto center = [&](const std::string& label, unsigned int size, sf::Color color, float yWorld)
+    {
+        sf::Text t(FontManager::get(), label, size);
+        t.setFillColor(color);
+        sf::FloatRect b = t.getLocalBounds();
+        t.setOrigin(sf::Vector2f(b.size.x / 2.0f, b.size.y / 2.0f));
+        t.setPosition(sf::Vector2f(cx, yWorld));
+        game.window.draw(t);
+    };
+
+    center("PAST DAILY CHALLENGES", 36, sf::Color(255, 215, 0), 0.16f * world.y);
+
+    const std::vector<dailyhistory::Row> rows = game.dailyHistoryRows();
+    const int total = static_cast<int>(rows.size());
+    if (total == 0)
+    {
+        center("No daily challenges booked yet.", 22, sf::Color(200, 200, 200), 0.40f * world.y);
+    }
+    else
+    {
+        const int scroll = game.dailyHistoryScroll();
+        const int visible = std::min(kDailyHistoryVisibleRows, total - scroll);
+        const int hovered = getHoveredDailyHistoryIndex(game);
+        for (int w = 0; w < visible; ++w)
+        {
+            const int index = scroll + w;
+            const dailyhistory::Row& row = rows[static_cast<std::size_t>(index)];
+            drawMenuItem(game, row.label(), game.dailyHistorySelection() == index,
+                         dailyHistoryRowYAt(w, world.y), w == hovered);
+        }
+
+        if (total > visible)
+            center("rows " + std::to_string(scroll + 1) + "-" + std::to_string(scroll + visible) + " of " +
+                       std::to_string(total) + "   (PageUp / PageDown to scroll)",
+                   16, sf::Color(180, 180, 180), 0.84f * world.y);
+    }
+
+    center("Up/Down: navigate   Enter: play as practice, or replay a shoe   Esc: summary", 14,
+           sf::Color(140, 140, 140), 0.88f * world.y);
 }
 
 void GameRenderer::drawMainMenu(Game& game)

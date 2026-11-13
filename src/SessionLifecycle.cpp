@@ -391,6 +391,10 @@ void SessionLifecycle::startDailySession(const std::string& dateKey, bool practi
     game.currentShoeRecord.shoeCardCount = static_cast<int>(game.deck.size());
     game.currentShoeRecord.rounds.clear();
     game.currentShoeRecord.mode = ShoeMode::DailyChallenge;
+    // The date this shoe belongs to, so the recorded shoe pairs with the run's RESULT by date. The two
+    // lists (dailyHistory, dailyShoes) are capped independently, so index correspondence is not a
+    // pairing that survives a dropped entry.
+    game.currentShoeRecord.dateKey = dateKey;
 
     game.resetShoeAnalytics();
     game.sessionCumulativeWinLoss = 0;

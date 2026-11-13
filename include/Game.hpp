@@ -20,7 +20,13 @@ enum class AppMode
     NameEntry,
     // The shoe-code entry screen (IDEAS.md #4 milestone 2b): a text field that collects a pasted or
     // typed code, decodes it, and starts the shoe it describes as a GUEST session.
-    ShoeCodeEntry
+    ShoeCodeEntry,
+    // The Daily's one-and-done summary: the run that was played, with a copy button for the share text
+    // and the door to the list of past dailies. A scored day opens THIS, never another shoe.
+    DailySummary,
+    // The list of past Daily runs: each row plays that day as practice, and its Replay button opens the
+    // recorded shoe in the replay.
+    DailyHistory
 };
 enum class MenuOption
 {
@@ -56,6 +62,7 @@ enum class PauseOption
 #include "Player.hpp"
 #include "GameRecord.hpp"
 #include "ShoeImport.hpp" // shoeimport::Setup in startImportedShoe(); pure, no window
+#include "DailyHistoryRows.hpp" // the past-dailies row model (see dailyHistoryRows())
 #include "HUD.hpp"
 // Forward-declared: unique_ptr<Replay> needs only an incomplete type here. Game's destructor is
 // defined in Game.cpp (which includes Replay.hpp) where the type is complete.
@@ -171,6 +178,8 @@ class Game
     // dealt through the round machine, which is what the B18 seeded tests do at length; this hook lets
     // the Daily's OWN behaviour -- book the result, deal no further shoe -- be asserted on its own.
     void finishDailyShoeForTest(const ShoeRecord& finishedShoe) { finishDailyShoe(finishedShoe); }
+    // The Daily's date key, for booking a run headlessly (the boundary reads it off the session).
+    void setDailyDateKeyForTest(const std::string& key) { dailyDateKey_ = key; }
     // The tournament's symmetric hook. A real stage boundary needs a whole shoe dealt through the round
     // machine; this lets the boundary's OWN durable write -- commitTournamentShoe, the run's only one --
     // be asserted on its own. `finishedShoe` is what dealerTurn captures before resetting the record.
@@ -351,6 +360,33 @@ class Game
     // isContinuation and rounds -- the router sends it to the Daily history, never to the career one.
     void commitDailyResult(const Daily::DailyResult& result, const ShoeRecord& shoe);
 
+    // ---- The Daily's one-and-done door -------------------------------------
+    // A scored day opens the SUMMARY of the run that was played. It never deals a shoe: one shoe per
+    // day is the feature, and the previous behaviour -- routing a scored day into yesterday's shoe as
+    // "practice" -- is what a player reported as "it starts playing another". The numbers on this
+    // screen are read from the CAREER FILE, not from the seat: the Daily seat is ephemeral, and B23 is
+    // exactly the defect of a consumer reading a value nothing syncs.
+    void openDailySummary();
+    // The list of past Daily runs, newest first. The row plays that day as practice; the row's Replay
+    // button opens the recorded shoe in the replay.
+    void openDailyHistory();
+    int dailyHistorySelection() const { return dailyHistorySelection_; }
+    void setDailyHistorySelection(int index) { dailyHistorySelection_ = index; }
+    // The numbers the summary shows, read from the CAREER FILE (the seat is ephemeral -- B23). With no
+    // session in hand (entering from the menu on a scored day) it resolves the NEWEST run, which is
+    // what the player means by "the one I played". Not const: Player::getProfile() is a non-const
+    // accessor (it returns by value), and making it const for this would touch every seat consumer.
+    Daily::SummaryData dailySummaryData();
+    // The past-dailies rows, built from the career file by the pure model in DailyHistoryRows.hpp.
+    // The renderer draws them, the hit-test indexes them, the keyboard selects them and the layout
+    // dump prints their keys -- one list, four consumers.
+    std::vector<dailyhistory::Row> dailyHistoryRows();
+    int dailyHistoryScroll() const { return dailyHistoryScroll_; }
+    void setDailyHistoryScroll(int top) { dailyHistoryScroll_ = top < 0 ? 0 : top; }
+    // The keyboard cursor on the summary screen's three rows (Copy / History / Menu).
+    int dailySummarySelection() const { return dailySummarySelection_; }
+    void setDailySummarySelection(int index) { dailySummarySelection_ = index; }
+
     // ---- Shoe codes (IDEAS.md #4) ------------------------------------------
     // Start the shoe a decoded code describes, as a GUEST session. `setup` comes from
     // shoeimport::prepare() (include/ShoeImport.hpp), which is where every decision is made and
@@ -515,6 +551,12 @@ class Game
     // session cannot persist, and the record is tagged Imported, so no guest state can reach disk.
     bool importedActive_ = false;
     std::string importedCode_;
+    // The selected row on the past-dailies list (see openDailyHistory).
+    int dailyHistorySelection_ = 0;
+    // The first visible row of that list's window (the list is longer than the screen).
+    int dailyHistoryScroll_ = 0;
+    // The keyboard cursor on the Daily summary screen's rows.
+    int dailySummarySelection_ = 0;
     // The --load-shoe-code seam, consumed once by run() (see queueStartupShoeCode).
     std::optional<shoeimport::Setup> startupShoeCode_;
 

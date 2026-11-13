@@ -612,8 +612,10 @@ TEST_CASE("Daily gate: fresh day starts today's shoe; a scored day does not", "[
     CHECK(Daily::gateFor("2026-11-12", false, "", "") == Daily::GateAction::StartToday);
     CHECK(Daily::gateFor("2026-11-12", false, "", "2026-11-11") == Daily::GateAction::StartToday);
 
-    // Today already scored: no second scored attempt.
-    CHECK(Daily::gateFor("2026-11-12", false, "", "2026-11-12") == Daily::GateAction::PracticeYesterday);
+    // Today already scored: no second scored attempt, and no shoe at all -- the Daily is one-and-done,
+    // so the door opens on the summary of the run that was played. (Routing a scored day into
+    // yesterday's shoe is what a player reported as "it starts playing another".)
+    CHECK(Daily::gateFor("2026-11-12", false, "", "2026-11-12") == Daily::GateAction::ShowSummary);
 }
 
 TEST_CASE("Daily gate: an unfinished shoe outranks a scored day", "[Daily][Gate]")
@@ -631,15 +633,16 @@ TEST_CASE("Daily gate: an unfinished shoe outranks a scored day", "[Daily][Gate]
     CHECK(Daily::gateFor("2026-11-12", true, "", "") == Daily::GateAction::StartToday);
 }
 
-TEST_CASE("Daily gate: practice replays yesterday, never today", "[Daily][Gate]")
+TEST_CASE("Daily gate: practice is the summary list's action, never the gate's", "[Daily][Gate]")
 {
-    // Scored today -> yesterday's shoe as practice.
-    const Daily::GateAction action = Daily::gateFor("2026-11-12", false, "", "2026-11-12");
-    REQUIRE(action == Daily::GateAction::PracticeYesterday);
+    // The gate no longer routes a scored day into a practice shoe: that is what made the Daily look
+    // like it "started another one". Practice survives as the past-runs list's action, with the day
+    // the PLAYER picks -- asserted in tests/test_daily_summary.cpp.
+    CHECK(Daily::gateFor("2026-11-12", false, "", "2026-11-12") == Daily::GateAction::ShowSummary);
     CHECK(Daily::previousDateKey("2026-11-12") == "2026-11-11");
 
-    // A malformed today key has no yesterday, so there is nothing to replay: refuse rather than start
-    // a session with a garbage date key (which would seed a shoe from "garbage").
+    // A malformed today key is refused outright: starting a session from it would seed a shoe from
+    // garbage.
     CHECK(Daily::gateFor("garbage", false, "", "garbage") == Daily::GateAction::Nothing);
 }
 

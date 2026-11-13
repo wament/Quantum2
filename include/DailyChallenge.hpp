@@ -113,8 +113,15 @@ enum class GateAction
 {
     StartToday,        // nothing in progress and today unscored: deal today's shoe, scored
     ResumeActive,      // a shoe was started and not finished: resume it, whatever day it belongs to
-    PracticeYesterday, // today is scored: no second scored attempt, offer the previous day as practice
-    Nothing            // today is scored and there is no previous day to replay
+    PracticeYesterday, // today is scored: play the previous day as practice (reachable from the summary's list)
+    Nothing,           // the day key is unusable (malformed): refuse rather than seed a shoe from garbage
+    // Today is already scored. The Daily is ONE SHOE PER DAY, so the door opens on the SUMMARY of the
+    // run that was played -- never on a second shoe. This action exists because the previous behaviour
+    // was the defect a player reported: clicking the Daily row again after finishing dealt yesterday's
+    // shoe, which reads as "it started another one". Practice did not disappear; it moved into the
+    // summary's list of past dailies, where the player chooses WHICH day. Appended, never inserted:
+    // the enum's values are asserted by number in tests and must not shift.
+    ShowSummary
 };
 
 // `hasActiveShoe` / `activeDateKey` / `lastPlayedKey` come straight off the profile. The active shoe
@@ -137,6 +144,35 @@ struct DailyResult
     bool isContinuation = false; // the shoe ran out mid-hand and continued (B22): kept so comparisons stay honest
     bool practice = false;       // a replay of a past Daily: never counts toward the streak
 };
+
+// -----------------------------------------------------------------------------
+// The summary of a finished run: what the screen shows, and what the copy button puts on the
+// clipboard. Pure data built from the profile, so the screen is a RENDERING of this and the share
+// text is a FUNCTION of it -- neither is a second source of truth, and both are assertable without a
+// window. (The numbers come from the CAREER FILE: the Daily seat is ephemeral, and B23 is exactly the
+// defect of a consumer reading a value nothing syncs.)
+// -----------------------------------------------------------------------------
+struct SummaryData
+{
+    std::string dateKey;
+    int net = 0;
+    int streak = 0;
+    int best = 0;
+    bool practice = false;
+    bool isContinuation = false;
+    int hands = 0;        // rounds in the recorded shoe
+    int decks = 0;        // decks the shoe was built from
+    int runsPlayed = 0;   // every Daily booked so far, scored and practice
+    bool found = false;   // false when the history holds no run for `dateKey`
+};
+
+// The NEWEST run for `dateKey` in a newest-first history. A day has at most one SCORED run; practice
+// runs repeat a day, and the newest entry is the one the player just played.
+SummaryData summaryFor(const std::vector<DailyResult>& history, int streak, int best,
+                       const std::string& dateKey, int hands, int decks);
+
+// The share text: three ASCII lines, safe for sf::Text (U13) and for the clipboard.
+std::string summaryText(const SummaryData& data);
 
 // JSON hooks, found by ADL (same pattern as GameRules). Written unconditionally inside the history
 // array; read additively, so a profile without dailyHistory loads unchanged.

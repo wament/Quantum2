@@ -2,6 +2,7 @@
 
 #include <cstdio>
 #include <ctime>
+#include <sstream> // summaryText()
 
 namespace Daily
 {
@@ -148,11 +149,62 @@ GateAction gateFor(const std::string& todayKey,
     if (hasActiveShoe && !activeDateKey.empty())
         return GateAction::ResumeActive;
 
-    // Today already scored: no second scored attempt. Practice yesterday if there is a yesterday.
+    // A day key this function cannot parse is refused outright. The summary path needs no key, but
+    // the START path would seed a shoe from garbage, and the gate's contract is that it never
+    // produces a session from a key it cannot read. previousDateKey() is the well-formedness probe:
+    // it returns "" for anything that is not a real YYYY-MM-DD.
+    if (previousDateKey(todayKey).empty())
+        return GateAction::Nothing;
+
+    // Today already scored: the Daily is one-and-done. No second scored attempt, and NO shoe at all --
+    // the door opens on the summary of the run that was played. (Dealing yesterday's shoe from here was
+    // the reported defect: a player who had finished today clicked the row again and watched "another
+    // one" start.) Practice is still available, one level deeper, on the summary's list of past
+    // dailies, where the player picks the day they want.
     if (!lastPlayedKey.empty() && lastPlayedKey == todayKey)
-        return previousDateKey(todayKey).empty() ? GateAction::Nothing : GateAction::PracticeYesterday;
+        return GateAction::ShowSummary;
 
     return GateAction::StartToday;
+}
+
+SummaryData summaryFor(const std::vector<DailyResult>& history, int streak, int best,
+                       const std::string& dateKey, int hands, int decks)
+{
+    SummaryData d;
+    d.dateKey = dateKey;
+    d.streak = streak;
+    d.best = best;
+    d.hands = hands;
+    d.decks = decks;
+    d.runsPlayed = static_cast<int>(history.size());
+    for (const DailyResult& r : history) // newest first
+    {
+        if (r.dateKey == dateKey)
+        {
+            d.net = r.net;
+            d.practice = r.practice;
+            d.isContinuation = r.isContinuation;
+            d.found = true;
+            break;
+        }
+    }
+    return d;
+}
+
+std::string summaryText(const SummaryData& data)
+{
+    if (!data.found)
+        return "Blackjack Daily " + data.dateKey + ": no run recorded.";
+
+    const std::string net = (data.net >= 0 ? "+" : "") + std::to_string(data.net);
+    const std::string best = (data.best >= 0 ? "+" : "") + std::to_string(data.best);
+    std::ostringstream out;
+    out << "Blackjack Daily " << data.dateKey << (data.practice ? " (practice)" : "") << "\n"
+        << "Net " << net << "   Streak " << data.streak << "   Best " << best << "\n"
+        << data.decks << "-deck shoe, " << data.hands << " hands"
+        << (data.isContinuation ? ", continued shoe" : "") << ", " << data.runsPlayed
+        << (data.runsPlayed == 1 ? " daily" : " dailies") << " played";
+    return out.str();
 }
 
 } // namespace Daily

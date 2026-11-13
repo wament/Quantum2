@@ -50,6 +50,18 @@ inline const char *menuOptionName(MenuOption option)
     return "Unknown";
 }
 
+// The Daily summary screen's rows, keyed for the harness.
+inline const char *dailySummaryOptionName(DailySummaryOption option)
+{
+    switch (option)
+    {
+    case DailySummaryOption::Copy:    return "Copy";
+    case DailySummaryOption::History: return "History";
+    case DailySummaryOption::Menu:    return "Menu";
+    }
+    return "Unknown";
+}
+
 inline const char *pauseOptionName(PauseOption option)
 {
     switch (option)
@@ -82,6 +94,19 @@ inline std::string dump(float worldW, float worldH)
     for (std::size_t i = 0; i < pauseRows.size(); ++i)
         out << "pause\t" << i << '\t' << pauseOptionName(pauseRows[i].option) << '\t'
             << pauseRows[i].yFrac * worldH << '\n';
+
+    // The Daily's one-and-done screens. The summary's three rows are a fixed table, keyed by option.
+    const std::vector<DailySummaryItem> &summaryRows = dailySummaryRows();
+    for (std::size_t i = 0; i < summaryRows.size(); ++i)
+        out << "dailysummary\t" << i << '\t' << dailySummaryOptionName(summaryRows[i].option) << '\t'
+            << dailySummaryRowYAt(static_cast<int>(i), worldH) << '\n';
+
+    // The past-dailies list is a WINDOW of the newest rows, and the dump has no profile to read, so it
+    // emits the window's GEOMETRY: slot 0..kDailyHistoryVisibleRows-1 at the y the renderer draws
+    // them at. A harness resolves a slot by index, clicks it, and reads what the app put there --
+    // which is the point: the geometry comes from the app, the content comes from the screen.
+    for (int i = 0; i < kDailyHistoryVisibleRows; ++i)
+        out << "dailyhistory\t" << i << '\t' << "slot" << i << '\t' << dailyHistoryRowYAt(i, worldH) << '\n';
 
     const std::vector<GameRuleRow> &rules = gameRuleRows();
     const PresentationLayout::ListLayout L =

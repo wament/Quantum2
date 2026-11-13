@@ -176,7 +176,10 @@ inline void to_json(json& j, const ShoeRecord& s)
         {"mode", static_cast<int>(s.mode)},
         {"rounds", s.rounds},
         {"completed", s.completed},
-        {"bankrollAtShoeEnd", s.bankrollAtShoeEnd}
+        {"bankrollAtShoeEnd", s.bankrollAtShoeEnd},
+        // The day a date-keyed mode's shoe belongs to (the Daily). Additive: an old file has no key and
+        // loads with an empty date.
+        {"dateKey", s.dateKey}
     };
 }
 
@@ -197,10 +200,16 @@ inline void from_json(const json& j, ShoeRecord& s)
     // B22: this was declared and set in Game.cpp but never serialized, so a saved continuation shoe came back
     // marked as an ordinary one. It is the only marker of the seed-reconstruction boundary, so it has to persist.
     s.isContinuation = j.value("isContinuation", false);
+    // The day a date-keyed mode's shoe belongs to. Additive: a file without the key loads with an
+    // empty date, and the Daily's summary/list pairing simply finds no shoe for that date.
+    s.dateKey = j.value("dateKey", std::string{});
     // The session kind. Read as a bounded int: an out-of-range value falls back to Regular rather than
     // producing a mode no producer writes, which would silently route a shoe into the wrong history.
+    // The upper bound is the LAST mode in the enum (Imported) -- a range check that stops short of the
+    // newest value silently rewrites a saved record's mode on load, which is the trap every new
+    // ShoeMode value has to be checked against.
     const int modeValue = j.value("mode", static_cast<int>(ShoeMode::Regular));
-    s.mode = (modeValue >= static_cast<int>(ShoeMode::Regular) && modeValue <= static_cast<int>(ShoeMode::Multiplayer))
+    s.mode = (modeValue >= static_cast<int>(ShoeMode::Regular) && modeValue <= static_cast<int>(ShoeMode::Imported))
                  ? static_cast<ShoeMode>(modeValue)
                  : ShoeMode::Regular;
     if (j.contains("completed"))

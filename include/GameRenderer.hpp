@@ -110,6 +110,54 @@ struct ModeEntry {
     std::function<void(Game&)> render;
 };
 
+// The Daily's one-and-done screens.
+//
+// SUMMARY ROWS: one table drives drawing, hover, click and `--print-layout`, the pattern
+// mainMenuItems()/pauseMenuItems() follow -- a new row is a one-line edit, and the harness resolves
+// it by name. yFrac * world height, like the pause rows.
+enum class DailySummaryOption
+{
+    Copy,    // put the share text on the clipboard
+    History, // the list of past runs
+    Menu     // back to the main menu
+};
+
+struct DailySummaryItem
+{
+    DailySummaryOption option;
+    float yFrac;
+    const char* label;
+};
+
+inline const std::vector<DailySummaryItem> &dailySummaryRows()
+{
+    static const std::vector<DailySummaryItem> rows = {
+        {DailySummaryOption::Copy, 0.56f, "Copy summary   (C)"},
+        {DailySummaryOption::History, 0.63f, "Previous daily challenges"},
+        {DailySummaryOption::Menu, 0.70f, "Main menu   (Esc)"},
+    };
+    return rows;
+}
+
+inline float dailySummaryRowYAt(int index, float worldH)
+{
+    return dailySummaryRows()[static_cast<std::size_t>(index)].yFrac * worldH;
+}
+
+// The past-dailies list draws a WINDOW of the newest rows: the profile keeps up to
+// Constants::Daily::MAX_HISTORY_RESULTS runs and each contributes two rows (the run, and its Replay
+// row), so the list is far longer than the screen. The window's top and pitch are fixed fractions of
+// the world height, so a row's y is a function of its position IN THE WINDOW -- which is what the
+// renderer draws, what the hit-test uses, and what `--print-layout` prints for page 0. The last
+// visible row clears the hint line by construction (0.30 + 0.055*9 = 0.795, hint at 0.88) -- U3 was
+// a fixed pitch overrunning the footer as a list grew, so the pitch is checked against the window.
+inline constexpr int kDailyHistoryVisibleRows = 10;
+
+inline float dailyHistoryRowYAt(int windowIndex, float worldH)
+{
+    return (0.30f + 0.055f * static_cast<float>(windowIndex)) * worldH;
+}
+
 class GameRenderer
 {
 public:
@@ -124,6 +172,14 @@ public:
     int getHoveredMenuItemIndex(Game &game) const;
     // Same table pattern as the main menu.
     int getHoveredPauseMenuItemIndex(Game &game) const;
+    // The Daily summary / past-dailies rows under the cursor, or -1. Same shared-source-of-truth
+    // pattern: the drawn row, the hover highlight, the click and the keyboard selection all index
+    // these, and the layout dump prints the same y.
+    int getHoveredDailySummaryIndex(Game &game) const;
+    int getHoveredDailyHistoryIndex(Game &game) const;
+    int hoveredDailySummaryRowAt(const sf::Vector2f &worldCursor, const sf::Vector2f &worldSize) const;
+    int hoveredDailyHistoryRowAt(const sf::Vector2f &worldCursor, const sf::Vector2f &worldSize,
+                                 int visibleRows) const;
     // rules-row index under the cursor, or -1 -- shared source of truth with input hover so
     // pointing at a rule selects it, exactly like getHoveredMenuItemIndex() does for the main menu.
     int getHoveredGameRulesRowIndex(Game &game) const;
@@ -207,6 +263,10 @@ private:
     void drawMenuItem(Game &game, const std::string &label, bool selected, float y, bool hovered = false);
     void drawMainMenu(Game &game);
     void drawNameEntry(Game &game);
+    // The Daily's one-and-done screens: the run's summary (with the copy row) and the list of past
+    // runs (each with its Replay row).
+    void drawDailySummary(Game &game);
+    void drawDailyHistory(Game &game);
     // The shoe-code entry screen (IDEAS.md #4 milestone 2b): prompt, in-progress text with cursor,
     // the paste/typing hint, and the last rejection reason in red.
     void drawShoeCodeEntry(Game &game);
