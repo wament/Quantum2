@@ -1,0 +1,116 @@
+// The row geometry the renderer draws, emitted for the on-screen verification harness.
+//
+// WHY THIS EXISTS. tools/visual_check/ drives the real binary under Xvfb and has to click the row the
+// renderer draws. Its first version hard-coded those pixels ("y=460 is Achievements"), and the menu grew:
+// Daily Challenge and Tournament landed in mainMenuItems(), so 460 became Tournament and the screenshots
+// labelled `achievements_900x560` were photographing the *tournament* screen. A harness whose coordinates
+// are guessed from an old screenshot verifies nothing -- tools/visual_check/README.md rule 2 is exactly
+// this ("derive crop regions from the layout constants; never guess them"). This seam makes the binary
+// print the table it actually draws, so the harness asks for a row BY NAME and resolves its y at run time.
+//
+// Pure: no window, no font, no render target. It reads the same tables the drawing code and the hover
+// hit-tests read -- mainMenuItems()/mainMenuRowYAt(), pauseMenuItems(), gameRuleRows()/gameRulesLayout()
+// -- so the harness, the renderer and tests/test_layout_dump.cpp cannot drift apart.
+
+#pragma once
+
+#include <algorithm>
+#include <sstream>
+#include <string>
+
+// Include order matters: Game.hpp owns AppMode/MenuOption/PauseOption and includes GameRenderer.hpp from
+// inside its own guard, so GameRenderer.hpp must not be the first of the pair (repo convention, see
+// test_rendering.cpp / test_presentation_layout.cpp).
+#include "Game.hpp"
+#include "GameRenderer.hpp"
+#include "GameRules.hpp"
+#include "Achievement.hpp"
+#include "PresentationLayout.hpp"
+
+namespace layoutdump
+{
+// Stable key for one main-menu row. Deliberately NOT the label: labels are state-dependent ("Players: 5",
+// the Daily streak), so a harness key must never be built from rendered text.
+inline const char *menuOptionName(MenuOption option)
+{
+    switch (option)
+    {
+    case MenuOption::PlayGame:        return "PlayGame";
+    case MenuOption::PlayerCount:     return "PlayerCount";
+    case MenuOption::GameSpeed:       return "GameSpeed";
+    case MenuOption::ReviewHistory:   return "ReviewHistory";
+    case MenuOption::StrategyTrainer: return "StrategyTrainer";
+    case MenuOption::Tournament:      return "Tournament";
+    case MenuOption::Achievements:    return "Achievements";
+    case MenuOption::GameRules:       return "GameRules";
+    case MenuOption::Statistics:      return "Statistics";
+    case MenuOption::DailyChallenge:  return "DailyChallenge";
+    }
+    return "Unknown";
+}
+
+inline const char *pauseOptionName(PauseOption option)
+{
+    switch (option)
+    {
+    case PauseOption::Resume:     return "Resume";
+    case PauseOption::Restart:    return "Restart";
+    case PauseOption::QuitToMenu: return "QuitToMenu";
+    }
+    return "Unknown";
+}
+
+// One tab-separated line per drawn row:  section \t index \t key \t y-in-world-units
+//
+// `worldW`/`worldH` is the view rect the renderer draws into (Game::gameView, a fixed 1600x900 whose
+// viewport is letterboxed into the OS window by resizeView) -- NOT the OS window size. A caller that has
+// a window size must map world -> screen with the same viewport math resizeView applies; that transform
+// lives in tools/visual_check/harness.py:world_to_screen and is what the old harness got wrong.
+inline std::string dump(float worldW, float worldH)
+{
+    std::ostringstream out;
+    out.setf(std::ios::fixed);
+    out.precision(2);
+
+    const std::vector<MainMenuItem> &mainRows = mainMenuItems();
+    for (std::size_t i = 0; i < mainRows.size(); ++i)
+        out << "main\t" << i << '\t' << menuOptionName(mainRows[i].option) << '\t'
+            << mainMenuRowYAt(static_cast<int>(i), worldH) << '\n';
+
+    const std::vector<PauseMenuItem> &pauseRows = pauseMenuItems();
+    for (std::size_t i = 0; i < pauseRows.size(); ++i)
+        out << "pause\t" << i << '\t' << pauseOptionName(pauseRows[i].option) << '\t'
+            << pauseRows[i].yFrac * worldH << '\n';
+
+    const std::vector<GameRuleRow> &rules = gameRuleRows();
+    const PresentationLayout::ListLayout L =
+        PresentationLayout::gameRulesLayout(worldW, worldH, static_cast<int>(rules.size()));
+    for (std::size_t i = 0; i < rules.size(); ++i)
+        out << "rules\t" << i << '\t' << rules[i].label << '\t'
+            << L.startRowY + static_cast<float>(i) * L.rowHeight << '\n';
+    // U3's second half: the Game Rules list and its instruction line were the same defect (fixed 46px pitch,
+    // instruction at h*0.78). The harness measures the gap between the LAST drawn row and that line, so the
+    // line's y has to come out of the same layout the renderer obeys -- index -1 marks a non-row marker.
+    out << "rules\t-1\ttitle\t" << L.titleY << '\n';
+    out << "rules\t-1\tfooter\t" << L.footerY << '\n';
+
+    // The Achievements list -- U3's screen. Row pitch is DERIVED from the space between header and
+    // footer, and the list is clipped to the rows that fit, so the harness must read the same derived
+    // values rather than assume twelve rows of a fixed pitch. `visibleRows` is the clip the renderer
+    // obeys; `footer` is the line the rows must never reach. Default-constructing the manager builds the
+    // static 12-row table and touches no window.
+    const AchievementManager manager;
+    const int achCount = static_cast<int>(manager.all().size());
+    const PresentationLayout::ListLayout A =
+        PresentationLayout::achievementListLayout(worldW, worldH, achCount);
+    const int achDrawn = std::min(achCount, A.visibleRows);
+    for (int i = 0; i < achDrawn; ++i)
+        out << "ach\t" << i << "\trow" << i << '\t'
+            << A.startRowY + static_cast<float>(i) * A.rowHeight << '\n';
+    out << "ach\t-1\ttitle\t" << A.titleY << '\n';
+    out << "ach\t-1\tfooter\t" << A.footerY << '\n';
+
+    return out.str();
+}
+
+} // namespace layoutdump

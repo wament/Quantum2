@@ -123,6 +123,65 @@ def shot(tag):
     return path
 
 
+def layout(spec="1600x900"):
+    """The rows the binary draws, read from the binary itself: `--print-layout` prints
+    mainMenuItems() / pauseMenuItems() / gameRuleRows() / achievementListLayout() (include/LayoutDump.hpp).
+
+    NEVER hard-code a row pixel in this file. Every literal y it used to carry was authored against an
+    8-row menu; mainMenuItems() gained Daily Challenge and Tournament and each one went stale in silence.
+    The worst of them: `460` was Achievements, is Tournament now, so the screenshots labelled
+    `12a_achievements_900x560` were photographing the tournament screen while claiming to verify U3.
+    Returns [(section, index, key, y_in_world_units)].
+    """
+    p = subprocess.run([BIN, "--print-layout=" + spec], capture_output=True, text=True, timeout=30)
+    rows = []
+    for line in p.stdout.splitlines():
+        parts = line.split("\t")
+        if len(parts) == 4:
+            rows.append((parts[0], int(parts[1]), parts[2], float(parts[3])))
+    if not rows:
+        raise RuntimeError("no layout rows from `%s --print-layout=%s`: %r" % (BIN, spec, p.stderr))
+    return rows
+
+
+def row_y(rows, section, key):
+    """World-space y of one row, looked up BY NAME. Raises rather than clicking a guess."""
+    for s, _i, k, y in rows:
+        if s == section and k == key:
+            return y
+    raise AssertionError("no %s row %r in the layout dump" % (section, key))
+
+
+WORLD_W, WORLD_H = 1600.0, 900.0
+
+
+def world_to_screen(win_w, win_h, world_w=WORLD_W, world_h=WORLD_H):
+    """world -> window pixels, mirroring GameRenderer::resizeView EXACTLY: the view SIZE never changes,
+    only its viewport, letterboxed into the window.
+
+    The old harness used `y * win_h / 900`, which treats the world as the window. That is right at
+    1600x900 only, and at 900x560 it is ~14px high for the top row against a 22px on-screen row pitch --
+    most of a row. It landed on the intended row for row 6 by arithmetic coincidence and on the wrong row
+    for most others.
+    """
+    wr, vr = float(win_w) / float(win_h), world_w / world_h
+    if wr > vr:
+        vx, vy = (1.0 - vr / wr) / 2.0, 0.0
+        vw, vh = vr / wr, 1.0
+    else:
+        vx, vy = 0.0, (1.0 - wr / vr) / 2.0
+        vw, vh = 1.0, wr / vr
+
+    def project(wx, wy):
+        return ((vx + wx / world_w * vw) * win_w, (vy + wy / world_h * vh) * win_h)
+    return project
+
+
+def win_size(w):
+    g = w.get_geometry()
+    return int(g.width), int(g.height)
+
+
 def main():
     seed_profile()
     env = dict(os.environ)
@@ -142,27 +201,51 @@ def main():
 
         # Navigation is CLICK-driven: keyboard Up/Down wraps, so a fixed number of presses is not
         # deterministic. Clicking a row activates exactly the row drawn at that y, which also exercises
-        # the U11 hit-test on every transition.
-        def menuRowY(index, worldH):
-            return 460.0 * worldH / 900.0 if index == 6 else None
+        # the U11 hit-test on every transition. Row y comes from the binary's own table via
+        # `--print-layout`, never from a literal -- see harness.layout()'s docstring for what literals
+        # did here (they photographed the tournament screen while claiming to verify U3's Achievements).
+        ROWS = layout()
+        CX = WORLD_W / 2.0
+
+        def at(key, section="main"):
+            """Window-pixel (x, y) of the row the renderer draws, at the window's CURRENT size."""
+            Wp, Hp = win_size(w)
+            return world_to_screen(Wp, Hp)(CX, row_y(ROWS, section, key))
+
+        def hover(key, section="main"):
+            x, y = at(key, section)
+            motion(w, int(round(x)), int(round(y)))
+            return x, y
+
+        def clickrow(key, section="main"):
+            x, y = at(key, section)
+            click(w, int(round(x)), int(round(y)))
+            return x, y
 
         # ============ U1: keyboard-selected row and hovered row on screen together ============
         shot("10a_menu_no_hover_1600x900")
-        motion(w, 800, 460)          # hover "Achievements" (row 6, drawn y=460 at world 900)
+        hover("Achievements")        # whatever row the table says Achievements is
         time.sleep(0.5)
         shot("10b_menu_hover_achievements_1600x900")
 
         # ============ U11: hover must follow the DRAWN row after a resize ==================
         resize(w, 900, 560)
-        motion(w, 450, 286)          # drawn Achievements row = 460*560/900 = 285.6
+        x, y = hover("Achievements")
+        print("  U11: Achievements world y=%.1f -> window pixel (%d, %d) at 900x560"
+              % (row_y(ROWS, "main", "Achievements"), x, y))
         time.sleep(0.5)
         shot("11a_menu_hover_after_resize_900x560")
-        motion(w, 450, 460)          # where the OLD absolute-pixel row sat: must highlight nothing
+        # The OLD basis, verbatim: the pre-U11 hit-test compared a raw WINDOW pixel against world row
+        # y, so "row 6" was window pixel 460. At 900x560 that pixel is world y 770 -- below every row,
+        # so it highlights nothing. (The old harness's own mapping, 460*Hp/900, was a THIRD basis
+        # again; check_u3_u11.py measures the real one and reports where it lands.)
+        Wp, _Hp = win_size(w)
+        motion(w, int(round(Wp / 2.0)), 460)
         time.sleep(0.4)
         shot("11b_menu_hover_old_basis_900x560")
 
         # ============ U3: Achievements at the squashed world (the overlap case) =============
-        click(w, 450, 286)
+        clickrow("Achievements")
         time.sleep(0.9)
         shot("12a_achievements_900x560")
 
@@ -172,14 +255,14 @@ def main():
         resize(w, 1600, 900)
         time.sleep(0.5)
         shot("12b_menu_1600x900")
-        click(w, 800, 460)           # Achievements
+        clickrow("Achievements")
         time.sleep(0.9)
         shot("13b_achievements_1600x900")
 
         # ============ U2: pause panel over the live table ===================================
         key(w, "Escape")
         time.sleep(0.5)
-        click(w, 800, 220)           # Play Game (row 0, drawn y=220)
+        clickrow("PlayGame")
         time.sleep(2.0)
         shot("14a_table_1600x900")
         key(w, "Escape")
@@ -192,7 +275,7 @@ def main():
         shot("15_pause_panel_900x560")
         resize(w, 1600, 900)
         time.sleep(0.6)
-        click(w, 800, 360)           # Resume (pause row 0 = 0.40*900)
+        clickrow("Resume", "pause")
         time.sleep(0.8)
         shot("15b_resumed_table_1600x900")
 

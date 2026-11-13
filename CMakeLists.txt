@@ -209,6 +209,7 @@ add_executable(Blackjack2Tests
     tests/test_persists_progress.cpp
     tests/test_chart_primitives.cpp
     tests/test_progress_tab.cpp
+    tests/test_layout_dump.cpp
 )
 
 target_include_directories(Blackjack2Tests PRIVATE include)

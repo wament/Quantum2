@@ -206,6 +206,11 @@ struct ListLayout
     bool fits = true;     // rowCount <= visibleRows
 };
 
+// The breathing room both list layouts promise between the LAST drawn row and their footer line.
+// Namespace-scope so the on-screen harness can assert the MEASURED gap honours the promise, rather than
+// only that it is non-negative (U3's defect was the footer landing *inside* the list).
+inline constexpr float kListFooterGap = 12.f;
+
 // Achievements list. Previously: y = 96 fixed, rowH = 60 fixed, footer at window-pixel h-28 -- the same screen
 // reading two different spaces, so at a squashed world the footer landed in the middle of the list (12 rows of
 // 60px from y=96 run to 816 while the footer sat at 532). Row height is now derived from the space between
@@ -216,7 +221,6 @@ inline ListLayout achievementListLayout(float worldW, float worldH, int rowCount
     constexpr float kTitleY = 40.f;
     constexpr float kHeaderBottom = 96.f;  // top of the first row
     constexpr float kFooterFromBottom = 28.f;
-    constexpr float kFooterGap = 12.f;     // breathing room between last row and footer
     constexpr float kMaxRowH = 60.f;       // the original spacing, kept as the upper bound
     constexpr float kMinRowH = 26.f;       // below this a name + description line stops being readable
 
@@ -225,7 +229,7 @@ inline ListLayout achievementListLayout(float worldW, float worldH, int rowCount
     L.footerY = worldH - kFooterFromBottom;
     L.startRowY = kHeaderBottom;
 
-    const float available = L.footerY - kFooterGap - kHeaderBottom;
+    const float available = L.footerY - kListFooterGap - kHeaderBottom;
     const int n = std::max(0, rowCount);
 
     float rowH = (n > 0) ? available / static_cast<float>(n) : kMaxRowH;
@@ -245,7 +249,6 @@ inline ListLayout gameRulesLayout(float worldW, float worldH, int rowCount)
     constexpr float kTitleFrac = 0.12f;
     constexpr float kStartFrac = 0.22f;
     constexpr float kFooterFrac = 0.86f;
-    constexpr float kFooterGap = 12.f;
     constexpr float kMaxSpacing = 46.f;  // the original spacing, kept as the upper bound
     constexpr float kMinSpacing = 22.f;
 
@@ -254,7 +257,7 @@ inline ListLayout gameRulesLayout(float worldW, float worldH, int rowCount)
     L.startRowY = worldH * kStartFrac;
     L.footerY = worldH * kFooterFrac;
 
-    const float available = L.footerY - kFooterGap - L.startRowY;
+    const float available = L.footerY - kListFooterGap - L.startRowY;
     const int n = std::max(0, rowCount);
 
     float spacing = (n > 0) ? available / static_cast<float>(n) : kMaxSpacing;
