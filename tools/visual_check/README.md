@@ -20,6 +20,7 @@ DISPLAY=:97 python3 tools/visual_check/check_menu.py  # hover marker glyph at tw
 DISPLAY=:97 python3 tools/visual_check/check_u12_click.py  # per-graph click toggle + 'G' bulk switch (prints PASS/FAIL)
 DISPLAY=:97 python3 tools/visual_check/check_mode_history.py  # MS1: per-mode history browser + mode rows (prints PASS/FAIL)
 DISPLAY=:97 python3 tools/visual_check/check_progress_tab.py  # Progress tab: two axes, disjoint bands, world-unit layout (prints PASS/FAIL)
+DISPLAY=:97 python3 tools/visual_check/check_u3_u11.py   # U3 + U11, measured from the binary's own row table (prints PASS/FAIL)
 ```
 
 Screenshots land in `tools/visual_check/shots/` (git-ignored). Override with `BJ_SHOTS`, `BJ_REPO`, `BJ_BIN`.
@@ -35,12 +36,13 @@ passed 100% when re-run alone. A parallel-launcher (or a backgrounded `&`) turns
 
 | Script | Proves |
 |---|---|
-| `harness.py` | **U1** selected ≠ hovered; **U11** hover follows the *drawn* row after a resize (and the old pixel position highlights nothing); **U3** Achievements list vs. footer at 900×560 and 1600×900; **U2** pause panel at both sizes |
+| `harness.py` | **U1** selected ≠ hovered; **U2** pause panel at both sizes; captures the U3/U11 shots. Its navigation is now row-name driven (`--print-layout`) — the literals it used to carry are what voided its own U3/U11 evidence (see the `--print-layout` section), and the *measuring* of U3/U11 lives in `check_u3_u11.py` |
 | `check_u6.py` | **U6** 3+ card fan is centred on the seat and shows more than a sliver of each card; hand totals sit on dark pills that stay legible over the felt |
 | `check_menu.py` | The hover marker glyph actually renders (see the font rule below) at 1600×900 and 900×560 |
 | `check_u12_click.py` | **U12 part 1** per-graph view toggle: one click on the Bankroll pane changes **only** that pane's title strip (measured AE 947 / 0 / 0), and `G` changes the two still-per-shoe panes while leaving the already-session pane at 0. Proves the pane hit-test and the per-pane draw selection, not just the flag |
 | `check_progress_tab.py` | **Progress tab (IDEAS #6)** two charts render, each labelled with the axis it shows; `Up`/`Down` moves the **Source** title and leaves the **Scope** title at AE 0, and `S` moves the Scope title and leaves Source at AE 0 — the two axes are independent controls, measured, not asserted; the two chart bands stay **disjoint** at 1600×900, 1280×720 and 900×560 (gap strip = 1 unique colour); four tab labels fit at every size; and the panel lays out in **world units** (footer hint at world `h − 24`). Found **U14**. 21 checks, all verified non-vacuous |
 | `check_mode_history.py` | **MS1** per-mode history: the main-menu rows carry their aggregates (`Daily Challenge (streak 5)`, `Tournament Mode (2 runs, best stage 4)`), the history-list title strip names the source, and `Tab` switches **which history the list shows** — measured on the title strip: Career→Daily 4101, Daily→Tournament 4391, Tournament→Career 3626, and a no-key re-capture of one state diffs **0** (the stability control that makes those non-zeros mean something). The third `Tab` lands on a frame pixel-identical to the first Career frame, proving the cycle wraps rather than drifting |
+| `check_u3_u11.py` | **U3 + U11, measured** — 38 checks, all from the binary's own row table. **U11**: hovering a row changes pixels inside that row's slot and **0 px** in every neighbour's, at 1600×900 / 1280×800 / 900×560; the pill's measured centre lands on the clicked row centre (offset −0.6…−1.1 world px); the pill is 37–38 px on a 40 px pitch, so it fits its slot; and the OLD basis (raw window pixel 460, written to mean Achievements) lands on world y 525 at 1280×800 and lights **GameRules** (AE 6247) and on world y 770 at 900×560, where it lights **nothing** — the drift control. **U3**: on the Achievements list (12 rows, last at world y 756) and the Custom Game Rules list (7 rows, last at 474) the ink gap to the footer is 78–85 px and 279 px against a layout promise of 12, with the footer's own ink within 3–7 px of the layout's world y — measured at both 900×560 and 1600×900 windows. Baseline-ink guard on every size, so a dead window cannot pass |
 
 ## A fifth trap: a hand-authored profile must write EVERY nested required key
 
@@ -110,6 +112,41 @@ makes a broken check look like a passing one:
 
 Also: standing settles a round but leaves it in `Cleanup` — **`R` is required to reach the next round.** A round loop
 without `R` runs exactly one round, so the graphs stay near-empty and a data-dependent assertion is silently vacuous.
+
+## Ask the binary which row is which — `--print-layout`
+
+**Rule: a harness script must never contain a row pixel.** It must ask the running binary for the row
+geometry and look rows up **by name**.
+
+```bash
+./out/build/'GCC 13.3.0 x86_64-linux-gnu'/Blackjack2 --print-layout=1600x900
+# main	7	Achievements	500.00      <- section, index, KEY, y in WORLD units
+# rules	-1	footer	774.00          <- index -1 is a non-row marker (title / footer)
+```
+
+`include/LayoutDump.hpp` prints the same tables the renderer draws from and the hit-tests read
+(`mainMenuItems()`/`mainMenuRowYAt()`, `pauseMenuItems()`, `gameRuleRows()`/`gameRulesLayout()`,
+`achievementListLayout()`), and `tests/test_layout_dump.cpp` locks the dump to those tables, so the
+harness, the renderer and the suite cannot drift apart. `harness.py:layout()` parses it, `row_y()`
+resolves a row by name and raises rather than clicking a guess.
+
+Why: the first version of `harness.py` carried literals — `460` was Achievements in the 8-row menu it
+was written against. `mainMenuItems()` gained Daily Challenge and Tournament, `460` became Tournament,
+and the screenshots named `12a_achievements_900x560` **photographed the tournament screen while claiming
+to verify U3's Achievements reflow**. Every U3/U11 on-screen claim built on those shots was void; the
+re-verification is `check_u3_u11.py` (38/38). The title-strip gold-pixel probe on the new `12a` shot
+(389 px, identical to the verified Achievements shot) is what proves the navigation lands now.
+
+Two more rules from the same pass:
+
+* **Measure a row's SLOT, not its hover BAND.** The band is `RowBand{y, 30, 250}` — 60px tall on a 40px
+  pitch, overlapping its neighbours **by design** (nearest centre wins, so clicking stays unambiguous).
+  Cropping the band for "only this row changed" makes the hovered row's own pill (measured 38px) count as
+  neighbour damage: 9 false failures. Crop `pitch/2` about the centre, with the pitch read from the dump.
+* **A diff of two shots needs a third check: is the window alive?** Every U11 number is a diff, so a dead,
+  occluded or *someone else's* window produces a wall of zeros — which is what happened when a second
+  instance of the script ran against the same display. `check_u3_u11.py` asserts the baseline carries
+  menu ink (5,092–13,524 non-backdrop px) before trusting any zero.
 
 ## Four lessons that cost time — read before writing a new scenario
 

@@ -46,9 +46,21 @@ cmake --build 'out/build/GCC 13.3.0 x86_64-linux-gnu' --parallel
 ctest --test-dir 'out/build/GCC 13.3.0 x86_64-linux-gnu' -j8 --output-on-failure
 ```
 
-Baseline: **316/316 pass**, HEAD `7a19af3` + this round's work. Configure and build are clean — warnings only (the
+Baseline: **424/424 pass**, HEAD `7b70367` (the layout-dump seam) + this round's work — the suite grew
+316 → 378 → 395 → 416 → **424**, and the tests `test_layout_dump.cpp` added on 2026-11-13 are **#417–#424**.
+Configure and build are clean — warnings only (the
 pre-existing `=` implicit-`this` deprecation in `GameRenderer.cpp`'s `modeTable()` lambdas). Never commit with a lower
 count than you started.
+
+> **Anything that only shows up on screen gets measured, not looked at.** `tools/visual_check/` runs the real binary
+> under Xvfb and prints PASS/FAIL from pixel measurements. Two rules, both learned from a verification pass that had
+> silently verified the wrong screen (see CONTEXT §13, 2026-11-13): **never hard-code a row pixel** — resolve rows by
+> name from `Blackjack2 --print-layout` — and **crop a row's slot, not its hover band**. Run the scripts **one at a
+> time**; two instances on one display capture each other and every diff reports 0.
+>
+> ```bash
+> DISPLAY=:97 python3 tools/visual_check/check_u3_u11.py       # U3 + U11, 38 checks
+> ```
 
 > **A single `-j8` run proves almost nothing. Run the soak.** Until B17 (2026-11-09) the suite was **not hermetic**:
 > five test files redirected `HOME` to a *fixed* `/tmp` directory, and ctest + Catch2 run each `TEST_CASE` in its own
@@ -105,7 +117,7 @@ count than you started.
 | B10 | 🟡 Medium | `maxSplitHands` is dead config (no UI row, not serialized) | `src/GameRules.cpp:15-27` / `include/GameRules.hpp` `to_json` | 3 | ✅ Resolved `69cd9e8` (#280/#282) |
 | B11 | 🟡 Medium | Startup control banner mislabels Left/Right | `src/Game.cpp:162-163` | 3 | ✅ Resolved `140e9b5` (#295) |
 | B12 | 🟡 Medium | Save-schema typo `resplitTentsAllowed` ("Tens") | `include/GameRules.hpp` | 3 | ✅ Resolved `31a3703` (#241–243) |
-| U1–U12 | 🟡 Medium | UI/UX defects (see Phase 4) | various | 4 | ✅ Resolved this phase: U4 (#307–#308), U5 (#309–#311), U7 (#287 + #289–#291), U8 (#70), U9 (#312–#315), U10 (#282/#283), **U1 (#317), U2 (#318), U3 (#319–#320), U6 (#321–#322), U11 (#323–#325)** — the last five verified on screen with the Xvfb harness — and **U12 (#301–#304, #175/#176, #241–#244) on 2026-11-12**, closing the UI set. **U13** (non-ASCII → SFML mojibake, found by screenshot) #326 Resolved. **Open UI: none.** |
+| U1–U12 | 🟡 Medium | UI/UX defects (see Phase 4) | various | 4 | ✅ Resolved this phase: U4 (#307–#308), U5 (#309–#311), U7 (#287 + #289–#291), U8 (#70), U9 (#312–#315), U10 (#282/#283), **U1 (#317), U2 (#318), U3 (#319–#320), U6 (#321–#322), U11 (#323–#325)** — the last five verified on screen with the Xvfb harness — and **U12 (#301–#304, #175/#176, #241–#244) on 2026-11-12**, closing the UI set. **U13** (non-ASCII → SFML mojibake, found by screenshot) #326 Resolved. **Open UI: none.** *Caveat added 2026-11-13:* the "verified on screen" evidence for **U3** and **U11** was void — the harness navigated by hard-coded row pixels and clicked the Tournament screen — and has been re-derived by `check_u3_u11.py` (**38/38**) off the binary's own `--print-layout` table, locked by **#417–#424**. The fixes stood; the instrument was broken. |
 | T1–T2 | 🟢 Low | Save-write amplification; unbounded history | `src/HandEvaluator.cpp:297` | 5 | ✅ Resolved `1abda8f`,`fbaea91` (#302/#303 / #298) |
 | B16 | 🟡 Medium | `reconstructDeckAtRound()` is dead code and reconstructs from the wrong end | `include/GameRecord.hpp:307-329` | 5 | ✅ Resolved `5f81d48` (dead-code deletion; no dedicated regression test) |
 | B20 | 🟡 Medium | Test **#175** flaked under `ctest -j8`: `startNewShoeForTest()` → `startNewShoe()` discards the test's seeded deck and shuffles from the **OS RNG**, so post-boundary rounds varied per process | `tests/test_analytics.cpp` (U12 session-accumulator case) | 2 | ✅ Resolved 2026-11-12 — B18 pattern: re-seed the deterministic deck after the shoe boundary. Measured **12/120 → 0/120** over 120 single-test runs; baseline confirmed pre-existing on a clean `HEAD` worktree. Test-only |
@@ -727,6 +739,7 @@ hard-coded pixel offsets; at 900×560 the footer hint overlaps list rows. The **
 that pattern: derive start-Y and row spacing from `window.getSize()`. Add a `*ForTest()` layout accessor and
 assert no rect overlap at both 1600×900 and 900×560.
 **Status — RESOLVED 2026-11-09:** Achievements and Game Rules now derive their geometry from `GameRenderer::worldSizeOf(game)` instead of hard-coded offsets, so the list can no longer run under the footer at 900×560. Note for the record: `drawGameRules`'s `startY = h*0.30f` was already fractional and its 7 rows **do** fit at 900×560 — **Achievements is the screen that provably overlaps** (`y=96`, `rowH=60`, footer at `h-28`). Verified on screen at both sizes. Regressions #319–#320.
+**Re-verified 2026-11-13 — the 2026-11-09 "verified on screen" was void.** The harness that claimed it navigated by hard-coded row pixels, and `460` (Achievements when the script was written) is **Tournament** in the 10-row menu: the `12a_achievements_900x560` shot photographed the tournament screen. The geometry accessors the item asked for exist (`achievementListLayoutForTest` / `gameRulesLayoutForTest`, plus `include/LayoutDump.hpp`'s `--print-layout` dump, locked by **#417–#424**), and `tools/visual_check/check_u3_u11.py` measures the real thing: Achievements 12 rows, last at world y 756, footer 872, ink gap **78–85 px** (layout promise 12, `PresentationLayout::kListFooterGap`), footer ink within **4–7 px** of the layout's world y; Game Rules 7 rows, last at 474, footer 774, gap **279 px** — at 900×560 **and** 1600×900 windows.
 
 **U4 — Hint clutter.** Five hint strings in three rows at ~10px, in two competing formats
 (`Up/Down: set bet` vs `[Up/Down | Adjust Bet]`), and every action is shown even when irrelevant — H/S/D/P/Y are
@@ -783,6 +796,7 @@ same space its row positions are computed in, and confirm resize reflows consist
 a range of window sizes with live mouse input; no headless unit test asserts "cursor X → drawn row Y" without an SDL view + a
 real mouse position — needs on-screen verification while resizing.
 **Status — RESOLVED 2026-11-09:** the three hit-tests ran on three coordinate bases (the pause one used desktop-space `sf::Mouse::getPosition()`), while drawing used `gameView` **world** units — equal to window pixels only at exactly 1600×900. Unified through one accessor, `GameRenderer::worldSizeOf(const Game&)`, used by **both** drawing and hit-testing, so every hover/click resolves the row the renderer draws. Verified on screen: after 1600×900 → 900×560 the pill+marker land on the drawn row, and hovering the *old* pixel position highlights nothing. Regressions #323–#325 (the last asserts the renderer's accessors agree with the pure helpers).
+**Re-verified 2026-11-13, measured** (`tools/visual_check/check_u3_u11.py`, rows resolved by name from `--print-layout`): hovering a row changes 2,430–10,075 px inside that row's slot and **0 px** inside every neighbour's, at 1600×900 / 1280×800 / 900×560; the pill's measured centre lands on the clicked row centre (offset **−0.6…−1.1 world px**) and is **37–38 px** tall on a **40 px** pitch, so it fits its slot; clicking Achievements **by name** at 900×560 opens Achievements (title ink 675 px). The drift control, stated correctly this time: raw window pixel 460 — the value the pre-U11 code wrote to mean Achievements — is world y **525** at 1280×800 and lights **GameRules** (AE 6247), and world y **770** at 900×560, where it lights **nothing**. The old harness's "highlights nothing" claim was measured against its own wrong mapping, not the code's basis.
 
 **U13 — Non-ASCII text passed to SFML as `std::string` renders as mojibake/tofu.** 🟡 Found by screenshot on 2026-11-09.
 `sf::String(const std::string&, const std::locale& = {})` is an **ANSI** string converted through the locale
@@ -900,10 +914,15 @@ stale test IDs; each correction is noted inline.
 - [x] Persistence round-trip + renderer-string extraction tests exist. (#257–#261 cover the shoe-record round trip,
       seed→shoe reconstruction and the compact writer; #13–#16 cover the shuffle-seed property. The ASCII-only
       renderer-string test is #343.)
-- [x] Full suite green — **395/395** (the old text said "currently **277/277**", then **378/378**), at or above
-      baseline and growing as each fix adds its regression test. Verified clean at `-j4` and `-j8`, and verified from a
-      **clean configure into a fresh directory** on 2026-11-12 (the incremental build had been hiding a
+- [x] Full suite green — **424/424** (the old text said "currently **277/277**", then **378/378**, then **395/395**),
+      at or above baseline and growing as each fix adds its regression test. Verified clean at `-j4` and `-j8`, and
+      verified from a **clean configure into a fresh directory** on 2026-11-12 (the incremental build had been hiding a
       non-compiling header — see §13's sixth round).
+- [x] The vision-critical set is **measured** on screen, not eyeballed, and its instrument is locked: `--print-layout`
+      (`include/LayoutDump.hpp`) + `tests/test_layout_dump.cpp` **#417–#424**, and `tools/visual_check/check_u3_u11.py`
+      at **38/38** (2026-11-13). The 2026-11-09 U3/U11 "verified on screen" claim was void — the harness clicked
+      hard-coded pixels and landed on the Tournament screen — so a screenshot claim is only evidence when the script
+      resolves its targets from the binary and asserts the window is alive.
 - [x] `.summaries/0.4/CONTEXT.md` §11 status table and §10 decisions updated before handoff. (§10 rows 1–6 were
       missing their Resolved markers, and row 3's stated default of $1,000 contradicted the shipped
       `STARTING_BANKROLL = 10000`; both corrected 2026-11-12.)
