@@ -18,18 +18,18 @@ TEST_CASE("Main menu arrow keys reach every option in order", "[MenuNavigation][
     Game game(true); // headless
     InputHandler input(game);
 
-    const std::array<MenuOption, 10> expected = {
+    const std::array<MenuOption, 11> expected = {
         MenuOption::PlayGame,        MenuOption::DailyChallenge,   MenuOption::PlayerCount,
         MenuOption::GameSpeed,       MenuOption::ReviewHistory,    MenuOption::StrategyTrainer,
         MenuOption::Tournament,      MenuOption::Achievements,     MenuOption::GameRules,
-        MenuOption::Statistics};
+        MenuOption::Statistics,      MenuOption::LoadShoeCode};
 
     // The table and this list must agree, or the test below is asserting a stale order.
     REQUIRE(mainMenuItems().size() == expected.size());
     for (int i = 0; i < static_cast<int>(expected.size()); ++i)
         REQUIRE(mainMenuItems()[static_cast<std::size_t>(i)].option == expected[static_cast<std::size_t>(i)]);
 
-    // Forward (Down) from PlayGame must visit all ten options in order and wrap back to the top.
+    // Forward (Down) from PlayGame must visit all eleven options in order and wrap back to the top.
     game.setMenuSelectionForTest(MenuOption::PlayGame);
     for (int step = 1; step <= static_cast<int>(expected.size()); ++step)
     {
@@ -46,10 +46,12 @@ TEST_CASE("Main menu arrow keys reach every option in order", "[MenuNavigation][
     input.navigateMenu(true);
     REQUIRE(game.menuSelectionForTest() == MenuOption::Statistics);
 
-    // Backward (Up) from the first option must wrap to the last option (Statistics), then step back through all rows.
+    // Backward (Up) from the first option must wrap to the LAST option in the table, then step back
+    // through every row. The last row is Load Shoe Code (appended to mainMenuItems() by IDEAS.md #4) --
+    // this assertion is the one that fails when a row is added to the table and the test is not told.
     game.setMenuSelectionForTest(MenuOption::PlayGame);
     input.navigateMenu(false); // Up -> wraps to last
-    REQUIRE(game.menuSelectionForTest() == MenuOption::Statistics);
+    REQUIRE(game.menuSelectionForTest() == MenuOption::LoadShoeCode);
 
     for (int step = 1; step <= static_cast<int>(expected.size()); ++step)
     {

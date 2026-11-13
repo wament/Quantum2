@@ -16,7 +16,17 @@ this machine — that is why input is raw XTEST via python-xlib. The app itself 
 Xvfb :97 -screen 0 1600x1024x24 >/dev/null 2>&1 &     # if no X server is running
 DISPLAY=:97 python3 tools/visual_check/harness.py     # menu, hover, resize, achievements, pause (row-name driven)
 DISPLAY=:97 python3 tools/visual_check/check_u3_u11.py   # U3 + U11, measured from the binary's own row table (prints PASS/FAIL)
+DISPLAY=:97 python3 tools/visual_check/check_shoe_code.py  # #4 shoe codes: entry row, guest shoe, code line, profile untouched (11 checks)
 ```
+
+**Two app seams make the shoe-code check possible** (both exit before any window, and neither reads nor
+writes a profile): `Blackjack2 --print-shoe-code=6x1234` prints a real 26-character token for a fresh
+shoe, so the harness never re-implements the codec in Python (a second codec is a second table to keep
+in step); `Blackjack2 --load-shoe-code=TOKEN` starts the guest shoe the code describes, which is the
+only way to drive the import path under Xvfb — SFML cannot create an X input context there, so
+`TextEntered` never carries unicode and the entry screen's typing cannot be driven synthetically (the
+same limit `harness.seed_profile()` records for the name entry). The typing path is locked headlessly
+in `tests/test_shoe_import.cpp` (`[ShoeImport][entry]`).
 
 **Five scripts were retired on 2026-11-13** (U15) and now live in [`retired/`](retired/README.md):
 `check_menu.py`, `check_u6.py`, `check_u12_click.py`, `check_mode_history.py`, `check_progress_tab.py`.
@@ -39,6 +49,7 @@ passed 100% when re-run alone. A parallel-launcher (or a backgrounded `&`) turns
 | Script | Proves |
 |---|---|
 | `harness.py` | **U1** selected ≠ hovered; **U2** pause panel at both sizes; captures the U3/U11 shots. Its navigation is now row-name driven (`--print-layout`) — the literals it used to carry are what voided its own U3/U11 evidence (see the `--print-layout` section), and the *measuring* of U3/U11 lives in `check_u3_u11.py` |
+| `check_shoe_code.py` | **#4 shoe codes (milestone 2b)** — 11 checks, every row resolved BY NAME from `--print-layout`, no row pixel in the file. The dump resolves `LoadShoeCode`; clicking it opens the entry screen (row-slot AE **1483**, with a no-input re-capture at AE **0** as the stability control) and Escape returns it (AE **8539**); a real token from `--print-shoe-code` starts a GUEST shoe on the felt (band mean rgb **0.063 / 0.297 / 0.196** — green dominates); the pause panel's code line is measured as band luma **0.1806** for the guest against the **Daily's 0.1278** with AE **4998** — the Daily is the drift control, so a probe that reports ink on every screen cannot pass; the saved profile is **byte-identical** across the guest run (1873 → 1873 bytes); and a corrupted code exits **2** with the decoder's reason and opens no window |
 | `retired/` (5 scripts, retired 2026-11-13) | **Retired, not green.** U1, U2, U6, U12 part 1, MS1 and the Progress tab (IDEAS #6) lose their on-screen evidence until the post-slate suite revamp. Each script's hard-coded literals and what to keep in the rewrite are listed in [retired/README.md](retired/README.md) |
 | `check_u3_u11.py` | **U3 + U11, measured** — 38 checks, all from the binary's own row table. **U11**: hovering a row changes pixels inside that row's slot and **0 px** in every neighbour's, at 1600×900 / 1280×800 / 900×560; the pill's measured centre lands on the clicked row centre (offset −0.6…−1.1 world px); the pill is 37–38 px on a 40 px pitch, so it fits its slot; and the OLD basis (raw window pixel 460, written to mean Achievements) lands on world y 525 at 1280×800 and lights **GameRules** (AE 6247) and on world y 770 at 900×560, where it lights **nothing** — the drift control. **U3**: on the Achievements list (12 rows, last at world y 756) and the Custom Game Rules list (7 rows, last at 474) the ink gap to the footer is 78–85 px and 279 px against a layout promise of 12, with the footer's own ink within 3–7 px of the layout's world y — measured at both 900×560 and 1600×900 windows. Baseline-ink guard on every size, so a dead window cannot pass |
 

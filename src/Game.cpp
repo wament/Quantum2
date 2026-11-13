@@ -234,6 +234,15 @@ void Game::run()
     // set the AppMode directly.
     if (needsNameEntry())
         appMode = AppMode::NameEntry;
+    else if (startupShoeCode_)
+    {
+        // The --load-shoe-code seam: start the guest shoe straight away. Consumed exactly once, so a
+        // shoe is never re-loaded on a later frame, and it lands AFTER the name gate because the guest
+        // table's seat 0 adopts the persisted name.
+        const shoeimport::Setup setup = *startupShoeCode_;
+        startupShoeCode_.reset();
+        startImportedShoe(setup);
+    }
 
     while (window.isOpen())
     {
@@ -367,6 +376,61 @@ void Game::finishDailyShoe(const ShoeRecord& finishedShoe)
 void Game::startNewGame()
 {
     sessionLifecycle_.startNewGame();
+}
+
+void Game::startImportedShoe(const shoeimport::Setup& setup)
+{
+    sessionLifecycle_.startImportedSession(setup);
+}
+
+// The code for the shoe the player is standing in; "" when it cannot be encoded (a continuation shoe
+// -- rule 2 --, a Daily -- rule 8 --, or a guest shoe, which is not a source).
+std::string Game::currentShoeCode() const
+{
+    // The shoe's ORIGINAL card count comes from the record, not from deck.size(), which shrinks as
+    // cards are dealt: a code describes the SHOE, not the state.
+    // The starting stack is the app's standard one, deliberately NOT the seat's career bankroll --
+    // the code is the shoe and the rules, the sender's money never leaves the machine, and the token
+    // stays stable for a given shoe instead of changing every hand.
+    return shoeimport::codeFor(deck, currentShoeRecord.shoeCardCount, currentShoeRecord.mode, gameRules_,
+                               playerCount, static_cast<int>(countingStyle), GameConfig::STARTING_BANKROLL,
+                               currentShoeRecord.isContinuation);
+}
+
+void Game::shoeCodeEntryAppendChar(char c)
+{
+    // Hard clamp, same shape as nameEntryAppendChar: the buffer can never exceed
+    // Constants::MAX_SHOE_CODE_INPUT. The clamp is above the 26-character token on purpose, so a
+    // pasted code that arrives with spaces and newlines still decodes (shoecode::normalize strips them).
+    if (shoeCodeEntryText_.size() < Constants::MAX_SHOE_CODE_INPUT)
+        shoeCodeEntryText_.push_back(c);
+}
+
+void Game::shoeCodeEntryBackspace()
+{
+    if (!shoeCodeEntryText_.empty())
+        shoeCodeEntryText_.pop_back();
+}
+
+void Game::shoeCodeEntryClear()
+{
+    shoeCodeEntryText_.clear();
+    shoeCodeEntryStatus_.clear();
+}
+
+const std::string& Game::shoeCodeEntryText() const
+{
+    return shoeCodeEntryText_;
+}
+
+void Game::setShoeCodeEntryStatus(const std::string& status)
+{
+    shoeCodeEntryStatus_ = status;
+}
+
+const std::string& Game::shoeCodeEntryStatus() const
+{
+    return shoeCodeEntryStatus_;
 }
 
 void Game::nameEntryAppendChar(char c)

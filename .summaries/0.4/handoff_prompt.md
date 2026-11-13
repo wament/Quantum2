@@ -72,15 +72,21 @@ Focus this round:  <phase 0.5 feature work — use `ideas_handoff_prompt.md` for
   #4 Shoe Codes (code half) -> #6's remainder (chart hit-test) -> #3 Leak Report -> #1 Decision Fork ->
   the determinism harness -> #2 Simulation Lab -> #8 Practice Tool -> #7 Achievements and Challenges,
   one feature per round. #5/#9/#10 are postponed. If this IS a defect round, name the ID.>
-Already done:      0.4 is closed. Code HEAD 5ec2ff7 + the #4 shoe-code codec (1629c0e), suite **435/435**, clean
-  configure and a fresh-directory build verified. The #6 Progress tab, the
-  persistsProgress() seam, MS1 per-mode history, B26 and B27 have all landed, and on 2026-11-13 the U3/U11 on-screen
-  evidence was re-derived: `Blackjack2 --print-layout` + `include/LayoutDump.hpp` + `tests/test_layout_dump.cpp`
-  (#417–#424) + `tools/visual_check/check_u3_u11.py` (38/38). **§11's one item, U15, is DEACTIVATED (2026-11-13),
+Already done:      0.4 is closed. Code HEAD 5ec2ff7 + the #4 shoe-code codec (1629c0e) + the import layer
+  (d37a47f) + the surface, suite **444/444**, clean configure and a fresh-directory build verified. The #6 Progress
+  tab, the persistsProgress() seam, MS1 per-mode history, B26 and B27 have all landed, and on 2026-11-13 the
+  U3/U11 on-screen evidence was re-derived: `Blackjack2 --print-layout` + `include/LayoutDump.hpp` +
+  `tests/test_layout_dump.cpp` (#417–#424) + `tools/visual_check/check_u3_u11.py` (38/38).
+  **#4 Shoe Codes is a shipped feature** (milestones 1/2a/2b, #425–#444): pause → **C** copies a 26-character
+  token; a friend pastes it under **Load Shoe Code** (the menu's 11th row) and plays the same shoe under the
+  sender's rules. The loaded shoe is a **guest** — `ShoeMode::Imported` routed to nothing, `persistsProgress()`
+  false, ephemeral seat, and `beginExclusiveSession()` restores the flag (B25). Measured on screen by
+  `tools/visual_check/check_shoe_code.py` (11/11). Only the comparison half remains, and it needs #9's ghost.
+  **§11's one item, U15, is DEACTIVATED (2026-11-13),
   not fixed:** five visual-check scripts that navigate by hard-coded row pixels are parked in
   `tools/visual_check/retired/` (banner each + acceptance criteria in that README), so the on-screen evidence for
   U1/U2/U6/U12p1/MS1/#6 is **retired, not green**; `harness.py` and `check_u3_u11.py` stay live and were re-run
-  green after the move.
+  green after the move, and `check_shoe_code.py` (added the same day) is the name-driven, asserting template.
 Anything I should know: IDEAS.md is the single feature ledger (it absorbed the review of itself — there is no
   separate review layer). Its reference table was checked at 8a1ae19 / 416/416; re-check any file:line before
   building on it. Any surface reading shoe history must state WHICH MODE it reads (IDEAS.md rule 4).

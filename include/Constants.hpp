@@ -129,6 +129,12 @@ constexpr unsigned WINDOW_HEIGHT = 900;
 // renderer's "n chars" hint read from one value instead of two magic numbers.
 constexpr unsigned MAX_PLAYER_NAME_LENGTH = 24;
 
+// Max characters the shoe-code entry screen accepts (IDEAS.md #4 milestone 2b). Deliberately larger
+// than the 26-character token: a pasted code arrives with spaces and newlines when a chat client
+// wraps it, and shoecode::normalize() strips whitespace before decoding. Clamping to the token length
+// would reject a paste that is perfectly valid.
+constexpr unsigned MAX_SHOE_CODE_INPUT = 64;
+
 // The neutral display name for a human seat that has not been named yet. It is a PLACEHOLDER only: the name-entry
 // screen (AppMode::NameEntry) replaces it on first startup, and Player's loading constructor adopts the persisted
 // profile name on every later launch. No production site may hard-code a personal name -- the seat label at

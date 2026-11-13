@@ -26,19 +26,22 @@ blackjack teaching simulator. Phase 0.4 (QA hardening) is closed; this is featur
 
 ## State right now (edit the two numbers at the top of every round)
 
-- Suite **440/440** green (~12s serial; clean at `-j4`/`-j8`, 10-run `-j8` soak 10 clean / 0 failing), code HEAD
-  `5ec2ff7` + the shoe-code codec (`1629c0e`) + the import layer; configure + build clean (warnings only — the
-  pre-existing implicit-`this` deprecation in `GameRenderer.cpp`'s `modeTable()` lambdas), and a **fresh-directory**
-  clean build exits 0. The suite is hermetic: `test_support::ProcessHomeIsolation` covers every process, and the
-  developer's real profile md5 is stable across a suite run.
-- **#4 is in flight — milestones 1 and 2a landed; milestone 2b (the surface) is the round to run.** The codec
-  (`#425–#435`) and the import layer (`#436–#440`) are built and locked: a 26-character copy-paste token carrying
-  decks + seed + shoe card count + the rule set + mode + seats + counting style + starting bankroll, seed scrambled in
-  (never raw); `shoeimport::prepare()` maps a code to a `Setup` whose record is tagged **`ShoeMode::Imported`** (routed
-  to nothing by `addShoeRecord()`) and whose session cannot persist. **Neither has a call site** — the app does not
-  encode or decode a code yet. Milestone 2b: `Game::startImportedShoe()`, the `MenuOption::LoadShoeCode` row +
-  `AppMode::ShoeCodeEntry` text screen (paste via `sf::Clipboard::getString()`), the code's display + copy on the shoe
-  summary, and `check_shoe_code.py` with rows resolved **by name** from `--print-layout`.
+- Suite **444/444** green (~12s serial; clean at `-j4`/`-j8`, 10-run `-j8` soak 10 clean / 0 failing), code HEAD
+  `5ec2ff7` + the codec (`1629c0e`) + the import layer (`d37a47f`) + the surface (this round); configure + build
+  clean (warnings only — the pre-existing implicit-`this` deprecation in `GameRenderer.cpp`'s `modeTable()`
+  lambdas), and a **fresh-directory** clean build exits 0. The suite is hermetic:
+  `test_support::ProcessHomeIsolation` covers every process, and the developer's real profile md5 is stable
+  across a suite run.
+- **#4 Shoe Codes is a SHIPPED FEATURE** (milestones 1, 2a, 2b all landed 2026-11-13; only the comparison half
+  remains, and it needs the postponed #9's ghost). A player pauses, presses **C**, and sends a 26-character
+  token; a friend pastes it under **Load Shoe Code** (the menu's 11th row) and plays the same shoe — same decks,
+  same seed, same rules, same seats, same counting style. The loaded shoe is a **guest**: `ShoeMode::Imported`
+  is routed to nothing by `addShoeRecord()`, the session runs with `persistsProgress()` false on an ephemeral
+  seat, and `beginExclusiveSession()` restores the flag so it cannot outlive the session (B25). Locked by
+  `#425–#444` and measured on screen by `tools/visual_check/check_shoe_code.py` (**11/11**, no row pixel in the
+  file, the Daily as the drift control, the saved profile byte-identical). Two seams make the on-screen check
+  possible: `--print-shoe-code=6x1234` (a real token; no Python codec) and `--load-shoe-code=TOKEN` (drives the
+  import under Xvfb, where SFML's `TextEntered` carries no unicode).
 - **`IDEAS.md` is the single feature ledger and the source of truth for it** — ten ideas, the rules every idea
   inherits (1–8), the Build order, the Verified reference table, and the Open decisions. It absorbed the 2026-11-12
   review of itself, so there is no second layer to read. Its citations were checked at HEAD `8a1ae19` / **416/416**.

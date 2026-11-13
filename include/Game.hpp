@@ -17,7 +17,10 @@ enum class AppMode
     Achievements,
     GameRules,
     StatsDashboard,
-    NameEntry
+    NameEntry,
+    // The shoe-code entry screen (IDEAS.md #4 milestone 2b): a text field that collects a pasted or
+    // typed code, decodes it, and starts the shoe it describes as a GUEST session.
+    ShoeCodeEntry
 };
 enum class MenuOption
 {
@@ -34,7 +37,10 @@ enum class MenuOption
     // InputHandler::navigateMenu()'s step-back fallback, so inserting mid-list would silently
     // renumber every option. Menu DISPLAY order comes from mainMenuItems(), which is the source of
     // truth for rows, hover bands and clicks -- navigation is index-driven off that table.
-    DailyChallenge
+    DailyChallenge,
+    // Load a shoe from a copy-pasted shoe code (IDEAS.md #4). Appended for the same reason as
+    // DailyChallenge; its row position comes from mainMenuItems().
+    LoadShoeCode
 };
 enum class PauseOption
 {
@@ -49,6 +55,7 @@ enum class PauseOption
 #include "SideBet.hpp"
 #include "Player.hpp"
 #include "GameRecord.hpp"
+#include "ShoeImport.hpp" // shoeimport::Setup in startImportedShoe(); pure, no window
 #include "HUD.hpp"
 // Forward-declared: unique_ptr<Replay> needs only an incomplete type here. Game's destructor is
 // defined in Game.cpp (which includes Replay.hpp) where the type is complete.
@@ -344,6 +351,29 @@ class Game
     // isContinuation and rounds -- the router sends it to the Daily history, never to the career one.
     void commitDailyResult(const Daily::DailyResult& result, const ShoeRecord& shoe);
 
+    // ---- Shoe codes (IDEAS.md #4) ------------------------------------------
+    // Start the shoe a decoded code describes, as a GUEST session. `setup` comes from
+    // shoeimport::prepare() (include/ShoeImport.hpp), which is where every decision is made and
+    // headless-tested; this call only applies it. The session is the Daily's shape with the Daily's
+    // bookkeeping removed: the SENDER's rules, seats, counting style and starting stack, an EPHEMERAL
+    // seat (setPersistable(false) -- rememberTableSettings() stamps gameRules_ into the profile at
+    // every save point, so a persisting guest seat would silently replace the player's own rules),
+    // persistsProgress() false (rule 5), and a record tagged ShoeMode::Imported, which
+    // PlayerProfile::addShoeRecord() routes to NOTHING. It therefore reaches no history list, feeds
+    // no career stat, and can never be booked as a Daily attempt.
+    void startImportedShoe(const shoeimport::Setup& setup);
+    // A shoe code to load as soon as the window is up (main.cpp's --load-shoe-code seam). Set before
+    // run(); consumed exactly once, AFTER the name-entry gate, because a guest shoe plays at a table
+    // whose seat 0 is the named human.
+    void queueStartupShoeCode(const shoeimport::Setup& setup) { startupShoeCode_ = setup; }
+    bool importedActive() const { return importedActive_; }
+    // The canonical code of the guest shoe in play, for the pause panel to show and copy. Empty when
+    // no imported shoe is running.
+    const std::string& importedCode() const { return importedCode_; }
+    // The code for the shoe the player is standing in, "" when it cannot be encoded (a continuation
+    // shoe, a Daily, an imported shoe). Rule 2 / rule 8.
+    std::string currentShoeCode() const;
+
     // Name-entry screen (U7): editing state + commit/gate. m_nameBuffer_ holds the text currently being typed; append/backspace
     // mutate it with a hard max-length clamp so both headless tests and InputHandler share one source of truth, and GameRenderer
     // reads nameEntryText() to draw it. needsNameEntry() gates the automatic "enter your name before the main menu" prompt on
@@ -353,6 +383,20 @@ class Game
     const std::string& nameEntryText() const;
     bool needsNameEntry();
     void commitPlayerName(const std::string& name);
+
+    // Shoe-code entry screen (IDEAS.md #4 milestone 2b): the same clamped-buffer pattern as the name
+    // entry above, so InputHandler edits and GameRenderer draws from ONE source of truth. The clamp is
+    // Constants::MAX_SHOE_CODE_INPUT, deliberately larger than the 26-character token: a pasted code
+    // can arrive with spaces and newlines (a chat client wraps it), and shoecode::normalize() strips
+    // whitespace before decoding -- clamping to 26 would reject a paste that is perfectly valid.
+    // shoeCodeEntryStatus() carries the last rejection reason so the screen can print WHY a code was
+    // refused instead of silently doing nothing.
+    void shoeCodeEntryAppendChar(char c);
+    void shoeCodeEntryBackspace();
+    void shoeCodeEntryClear();
+    const std::string& shoeCodeEntryText() const;
+    void setShoeCodeEntryStatus(const std::string& status);
+    const std::string& shoeCodeEntryStatus() const;
     // headless count of rounds fed to the dashboard through the real startStatsSession ->
     // feed path (mirrors the *ForTest() convention). Exposed as a plain int
     // exactly once without needing the incomplete StatsDashboard type in Game.hpp. nullptr-guarded for headless builds.
@@ -373,6 +417,9 @@ class Game
     // Text currently being typed on the NameEntry screen (U7). Appended/backspaced by InputHandler via nameEntryAppendChar/
     // nameEntryBackspace and read by GameRenderer via nameEntryText(); clamped to Constants::MAX_PLAYER_NAME_LENGTH.
     std::string m_nameBuffer_;
+    // The shoe-code entry screen's buffer and its last rejection reason (see shoeCodeEntry* above).
+    std::string shoeCodeEntryText_;
+    std::string shoeCodeEntryStatus_;
     std::unique_ptr<Replay> replay;
     // its own AppMode state machine. Constructed in the full mode only; headless
     // tests drive the trainer directly. unique_ptr with an incomplete type is fine here (like Replay) because ~Game
@@ -463,6 +510,13 @@ class Game
     bool dailyPractice_ = false;
     std::string dailyDateKey_;
     int dailyNet_ = 0;
+
+    // Shoe-code guest session (IDEAS.md #4). Nothing here is durable: the seat is ephemeral, the
+    // session cannot persist, and the record is tagged Imported, so no guest state can reach disk.
+    bool importedActive_ = false;
+    std::string importedCode_;
+    // The --load-shoe-code seam, consumed once by run() (see queueStartupShoeCode).
+    std::optional<shoeimport::Setup> startupShoeCode_;
 
     int playerCount = GameConfig::DEFAULT_PLAYER_COUNT;
 

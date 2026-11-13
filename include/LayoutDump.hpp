@@ -45,6 +45,7 @@ inline const char *menuOptionName(MenuOption option)
     case MenuOption::GameRules:       return "GameRules";
     case MenuOption::Statistics:      return "Statistics";
     case MenuOption::DailyChallenge:  return "DailyChallenge";
+    case MenuOption::LoadShoeCode:    return "LoadShoeCode";
     }
     return "Unknown";
 }

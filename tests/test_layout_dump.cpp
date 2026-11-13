@@ -101,7 +101,8 @@ TEST_CASE("the layout dump covers every MenuOption exactly once, so a new row ca
                               MenuOption::GameSpeed,       MenuOption::ReviewHistory,
                               MenuOption::StrategyTrainer, MenuOption::Tournament,
                               MenuOption::Achievements,    MenuOption::GameRules,
-                              MenuOption::Statistics,      MenuOption::DailyChallenge};
+                              MenuOption::Statistics,      MenuOption::DailyChallenge,
+                              MenuOption::LoadShoeCode};
 
     std::set<std::string> keys;
     for (const MenuOption o : all)

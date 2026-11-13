@@ -13,6 +13,10 @@
 // processRulesEvents edits the in-game rules-config panel's selected row via applyGameRuleEdit,
 // so it needs these helpers. Pure-logic header, no include cycle.
 #include "GameRules.hpp"
+// The shoe-code entry screen decodes through the pure import layer, and the pause panel's copy key
+// writes the clipboard. Both are the only places a code enters or leaves this machine.
+#include "ShoeImport.hpp"
+#include <SFML/Window/Clipboard.hpp>
 
 InputHandler::InputHandler(Game& game) : game(game) {}
 
@@ -125,6 +129,15 @@ void InputHandler::activateMainMenuOption(Game &game, MenuOption option)
         Logger::info() << "Entering statistics dashboard.";
         game.startStatsSession();
         game.appMode = AppMode::StatsDashboard;
+        break;
+    }
+    case MenuOption::LoadShoeCode:
+    {
+        // The entry screen, not a session: a shoe cannot start until a code decodes. The buffer and any
+        // previous rejection reason are cleared on entry, so the screen always opens clean.
+        Logger::info() << "Entering shoe-code entry.";
+        game.shoeCodeEntryClear();
+        game.appMode = AppMode::ShoeCodeEntry;
         break;
     }
     }
@@ -309,6 +322,9 @@ void InputHandler::processEvents()
         case AppMode::NameEntry:
             processNameEntryEvents(event.value());
             break;
+        case AppMode::ShoeCodeEntry:
+            processShoeCodeEntryEvents(event.value());
+            break;
         case AppMode::ReplayHistory:
         case AppMode::ReplayPlaying:
         {
@@ -471,6 +487,70 @@ void InputHandler::processNameEntryEvents(const sf::Event& event)
         default:
             break;
         }
+    }
+}
+
+// The shoe-code entry screen (IDEAS.md #4 milestone 2b). TextEntered appends printable ASCII, so a
+// typed code works; Ctrl+V appends the clipboard in one go, because hand-typing a 26-character token
+// is the thing players will not do. Enter decodes: a code that decodes starts the GUEST shoe, and a
+// code that is REFUSED stays on the screen with the reason printed and the text kept, so one mistyped
+// character is correctable. The decoder never repairs, so the reason IS the interface. Escape clears
+// the buffer and leaves, exactly like the name entry above.
+void InputHandler::processShoeCodeEntryEvents(const sf::Event& event)
+{
+    if (auto pressed = event.getIf<sf::Event::KeyPressed>())
+    {
+        if (pressed->control && pressed->code == sf::Keyboard::Key::V)
+        {
+            // Paste. Printable ASCII only, and the buffer's clamp (Constants::MAX_SHOE_CODE_INPUT)
+            // bounds the result, so a clipboard holding a paragraph cannot overflow the field.
+            const std::string pasted = sf::Clipboard::getString().toAnsiString();
+            for (unsigned char c : pasted)
+                if (c >= 32 && c < 127)
+                    game.shoeCodeEntryAppendChar(static_cast<char>(c));
+            game.setShoeCodeEntryStatus({});
+            return;
+        }
+
+        switch (pressed->code)
+        {
+        case sf::Keyboard::Key::Enter:
+        case sf::Keyboard::Key::Space:
+        {
+            const shoeimport::ImportResult result = shoeimport::prepare(game.shoeCodeEntryText());
+            if (!result.ok)
+            {
+                // Refused. Nothing has been built, so no session state and no profile byte has moved;
+                // the reason goes to the screen and the text stays for editing.
+                game.setShoeCodeEntryStatus(result.error);
+                Logger::info() << "Shoe code refused: " << result.error;
+                return;
+            }
+            Logger::info() << "Shoe code accepted: " << result.setup.decks << "-deck shoe, seed "
+                           << result.setup.seed << ".";
+            game.shoeCodeEntryClear();
+            game.startImportedShoe(result.setup);
+            return;
+        }
+        case sf::Keyboard::Key::Escape:
+            game.shoeCodeEntryClear(); // cancel: drop any in-progress text (nothing is loaded)
+            returnToMainMenu(game, "shoe-code entry");
+            return;
+        case sf::Keyboard::Key::Backspace:
+            game.shoeCodeEntryBackspace();
+            game.setShoeCodeEntryStatus({});
+            return;
+        default:
+            return;
+        }
+    }
+
+    if (auto text = event.getIf<sf::Event::TextEntered>())
+    {
+        // Printable ASCII only. Spaces a player types stay in the buffer: shoecode::normalize()
+        // strips whitespace before decoding, which is why the clamp sits above the token length.
+        if (text->unicode >= 32 && text->unicode < 127)
+            game.shoeCodeEntryAppendChar(static_cast<char>(text->unicode));
     }
 }
 
@@ -853,5 +933,24 @@ void InputHandler::processPauseEvents(const sf::Event& event)
     case sf::Keyboard::Key::Escape:
         game.appMode = AppMode::Playing;
         break;
+    case sf::Keyboard::Key::C:
+    {
+        // IDEAS.md #4: copy the shoe's code to the clipboard, so a friend can paste it under Load Shoe
+        // Code. An empty code means this shoe cannot be encoded at all -- a continuation shoe (rule 2)
+        // or a Daily (rule 8) -- and then the clipboard is left exactly as it was rather than cleared,
+        // because losing what the player had copied is worse than a key that does nothing.
+        const std::string code = game.importedActive() ? game.importedCode() : game.currentShoeCode();
+        if (!code.empty())
+        {
+            sf::Clipboard::setString(sf::String(code)); // SFML 3's setter (getString() is its pair)
+            Logger::info() << "Shoe code copied to the clipboard.";
+        }
+        else
+        {
+            Logger::info() << "This shoe has no code to copy: a continued shoe's order is not "
+                              "reproducible from a seed.";
+        }
+        break;
+    }
     }
 }

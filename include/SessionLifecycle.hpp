@@ -2,6 +2,7 @@
 
 #include "DailyChallenge.hpp"  // Daily::DailyResult + dailyRules() + seedForDateKey(); no Game dependency
 #include "Tournament.hpp"  // for Tournament::TournamentConfig in startTournamentSession(). Tournament.hpp has no Game dep
+#include "ShoeImport.hpp"  // shoeimport::Setup in startImportedSession(); pure, no window
 
 // Feature (Game.cpp god-class split: Follow-up #8 "Session lifecycle" stage): the session entry points and table-settings
 // persistence moved out of the Game god class. Game owns one as a value member and delegates startNewGame()/startTrainerSession/
@@ -55,6 +56,13 @@ class SessionLifecycle
     // stamps gameRules_ onto the profile at every save point, so a persisting Daily seat would
     // overwrite the player's CUSTOM rules with the Daily's fixed ones.
     void startDailySession(const std::string& dateKey, bool practice);
+
+    // Begin a GUEST shoe from a decoded shoe code (IDEAS.md #4 milestone 2b). The Daily's shape with
+    // the Daily's bookkeeping removed: the SENDER's rules/seats/counting style/starting stack, one
+    // EPHEMERAL seat, persistsProgress() false, and a record tagged ShoeMode::Imported -- which
+    // PlayerProfile::addShoeRecord() routes to NOTHING. Unlike the Daily there is NO commit path: a
+    // guest shoe books nothing anywhere, which is why the whole feature can touch no profile.
+    void startImportedSession(const shoeimport::Setup& setup);
 
     // Book a finished Daily on the career profile ON DISK: load it, commit the result, append the shoe
     // record, save it. This is a read-modify-write of the real file, deliberately not a seat save --

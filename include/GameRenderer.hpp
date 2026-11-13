@@ -32,6 +32,9 @@ inline const std::vector<MainMenuItem> &mainMenuItems()
         {MenuOption::Achievements, 500.f},
         {MenuOption::GameRules, 540.f},
         {MenuOption::Statistics, 580.f},
+        // Load a shoe from a pasted code (IDEAS.md #4). Last row, appended: the menu grows downward
+        // and mainMenuRowYAt() scales it, so the last row keeps clearing the hint line below it.
+        {MenuOption::LoadShoeCode, 620.f},
     };
     return items;
 }
@@ -204,6 +207,9 @@ private:
     void drawMenuItem(Game &game, const std::string &label, bool selected, float y, bool hovered = false);
     void drawMainMenu(Game &game);
     void drawNameEntry(Game &game);
+    // The shoe-code entry screen (IDEAS.md #4 milestone 2b): prompt, in-progress text with cursor,
+    // the paste/typing hint, and the last rejection reason in red.
+    void drawShoeCodeEntry(Game &game);
     void drawPauseMenu(Game &game);
     void drawSummaryOverlay(Game &game);
     // browse-only list of every achievement with its unlocked/locked state, and a brief

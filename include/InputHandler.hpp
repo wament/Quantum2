@@ -22,6 +22,9 @@ public:
     void processTournamentEvents(const sf::Event& event);
     void processStatsDashboardEvents(const sf::Event& event);
     void processNameEntryEvents(const sf::Event& event);
+    // The shoe-code entry screen (IDEAS.md #4 milestone 2b): typing, Ctrl+V paste, Enter to decode and
+    // start the guest shoe, Escape to cancel.
+    void processShoeCodeEntryEvents(const sf::Event& event);
     void processAchievementEvents(const sf::Event& event);
     void processRulesEvents(const sf::Event& event);
 

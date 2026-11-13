@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <functional>
 #include <optional>
+#include <sstream> // wrap_status_lines() on the shoe-code entry screen
 #include <string>
 #include "SideBet.hpp"
 
@@ -64,6 +65,10 @@ const std::map<AppMode, ModeEntry>& GameRenderer::modeTable()
     // U7 name-entry screen: plain backdrop so the editor stands apart from the menu; rendered by drawNameEntry().
     table[AppMode::NameEntry] = {std::nullopt, [=](Game& g)
                                  { drawNameEntry(g); }};
+    // The shoe-code entry screen: same plain backdrop as the name entry, so both editors stand apart
+    // from the menu (IDEAS.md #4 milestone 2b).
+    table[AppMode::ShoeCodeEntry] = {std::nullopt, [=](Game& g)
+                                     { drawShoeCodeEntry(g); }};
     // Shared felt table + HUD + betting/side-bet/summary/achievement readouts, shared by Playing and Tournament (so a tournament
     // renders exactly like an ordinary game with no duplicate rendering). Drawn once per frame by whichever mode is active.
     table[AppMode::Playing] = {std::nullopt, [=](Game& g)
@@ -1365,6 +1370,84 @@ void GameRenderer::drawNameEntry(Game& game)
     game.window.draw(hint);
 }
 
+// Greedy word wrap in ASCII, for the rejection reason on the shoe-code screen. The reason strings come
+// from ShoeImport/ShoeCode and are plain ASCII (the font rule: sf::String decodes std::string as
+// ANSI, so non-ASCII arrives as mojibake); a fixed character budget keeps them inside the window at
+// any size, because the entry screen is drawn in window pixels like drawNameEntry above.
+static std::vector<std::string> wrap_status_lines(const std::string& text, std::size_t width)
+{
+    std::vector<std::string> lines;
+    std::string line;
+    std::istringstream words(text);
+    std::string word;
+    while (words >> word)
+    {
+        if (!line.empty() && line.size() + 1 + word.size() > width)
+        {
+            lines.push_back(line);
+            line.clear();
+        }
+        if (!line.empty())
+            line += ' ';
+        line += word;
+    }
+    if (!line.empty())
+        lines.push_back(line);
+    return lines;
+}
+
+void GameRenderer::drawShoeCodeEntry(Game& game)
+{
+    // The shoe-code entry screen (IDEAS.md #4 milestone 2b). Same shape as drawNameEntry: plain
+    // backdrop, prompt, in-progress text with a cursor, hint line. The difference is the status area:
+    // a refused code prints WHY in red and KEEPS the text, so the player can fix a mistyped character
+    // instead of retyping the whole token. A decoder that repairs would need no such line -- it
+    // refuses, so the reason is the interface.
+    game.window.clear(sf::Color(20, 20, 30));
+    const float cx = static_cast<float>(game.window.getSize().x) / 2.0f;
+
+    sf::Text prompt(FontManager::get(), "Load a shoe code", 36);
+    prompt.setFillColor(sf::Color(255, 215, 0));
+    sf::FloatRect pb = prompt.getLocalBounds();
+    prompt.setOrigin(sf::Vector2f(pb.size.x / 2.0f, 0));
+    prompt.setPosition(sf::Vector2f(cx, 150.0f));
+    game.window.draw(prompt);
+
+    const std::string current = game.shoeCodeEntryText();
+    sf::Text codeFont(FontManager::get(), current.empty() ? "_" : current + "_", 28);
+    codeFont.setFillColor(sf::Color(240, 240, 240));
+    sf::FloatRect cb = codeFont.getLocalBounds();
+    codeFont.setOrigin(sf::Vector2f(cb.size.x / 2.0f, 0));
+    codeFont.setPosition(sf::Vector2f(cx, 240.0f));
+    game.window.draw(codeFont);
+
+    const unsigned remaining = Constants::MAX_SHOE_CODE_INPUT - static_cast<unsigned>(current.size());
+    sf::Text hint(FontManager::get(),
+                  "Ctrl+V pastes   type to correct   Backspace edits   Enter loads   Esc cancels   " +
+                      std::to_string(remaining) + " characters left",
+                  18);
+    hint.setFillColor(sf::Color(180, 180, 180));
+    sf::FloatRect hb = hint.getLocalBounds();
+    hint.setOrigin(sf::Vector2f(hb.size.x / 2.0f, 0));
+    hint.setPosition(sf::Vector2f(cx, 310.0f));
+    game.window.draw(hint);
+
+    const std::string& status = game.shoeCodeEntryStatus();
+    if (status.empty())
+        return;
+    float y = 380.0f;
+    for (const std::string& line : wrap_status_lines(status, 52))
+    {
+        sf::Text statusText(FontManager::get(), line, 20);
+        statusText.setFillColor(sf::Color(255, 120, 120));
+        sf::FloatRect sb = statusText.getLocalBounds();
+        statusText.setOrigin(sf::Vector2f(sb.size.x / 2.0f, 0));
+        statusText.setPosition(sf::Vector2f(cx, y));
+        game.window.draw(statusText);
+        y += 28.0f;
+    }
+}
+
 void GameRenderer::drawMainMenu(Game& game)
 {
     game.window.clear(sf::Color(20, 20, 30));
@@ -1456,6 +1539,9 @@ void GameRenderer::drawMainMenu(Game& game)
             break;
         case MenuOption::Statistics:
             label = "Statistics Dashboard";
+            break;
+        case MenuOption::LoadShoeCode:
+            label = "Load Shoe Code";
             break;
         }
 
@@ -1562,4 +1648,27 @@ void GameRenderer::drawPauseMenu(Game& game)
     instr.setOrigin(sf::Vector2f(ib.size.x / 2.0f, 0));
     instr.setPosition(sf::Vector2f(cx, L.instrY));
     game.window.draw(instr);
+
+    // IDEAS.md #4: the shoe's code, shown while paused -- the one screen where the player has the time
+    // to read it and copy it. Drawn in WORLD units at the overlay's top-left, clear of the centred
+    // panel, so it lands on screen at every window size (the overlay itself is world-sized).
+    // A guest shoe shows the code it was LOADED from: copying that re-shares the original token, which
+    // is not the same act as encoding a guest shoe (refused -- a guest is not a source).
+    const std::string code = game.importedActive() ? game.importedCode() : game.currentShoeCode();
+    if (!code.empty())
+    {
+        sf::Text codeText(FontManager::get(), "Shoe code   " + code, 22);
+        codeText.setFillColor(sf::Color(255, 215, 0));
+        codeText.setPosition(sf::Vector2f(40.f, 40.f));
+        game.window.draw(codeText);
+
+        sf::Text codeHint(FontManager::get(),
+                          game.importedActive()
+                              ? "the code you loaded   C copies it to the clipboard"
+                              : "C copies it to the clipboard   a friend pastes it under Load Shoe Code",
+                          14);
+        codeHint.setFillColor(sf::Color(190, 190, 190));
+        codeHint.setPosition(sf::Vector2f(40.f, 70.f));
+        game.window.draw(codeHint);
+    }
 }

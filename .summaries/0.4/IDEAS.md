@@ -468,17 +468,57 @@ fails); restoring it goes green. The test also asserts the saved profile file is
 and that a `Regular` record from the same profile *does* append — so the assertions measure a router, not a profile
 that never writes.
 
-**Not built — milestone 2b, the surface.** `Game::startImportedShoe(const shoeimport::Setup&)` (the Daily's setup in
-`SessionLifecycle.cpp` is the template: overwrite `gameRules_`, an ephemeral seat with `setPersistable(false)` and the
-sender's bankroll, `deck.create(decks)` + `shuffleWithSeed(seed)`, stamp `currentShoeRecord` with
-`ShoeMode::Imported`, `setPersistsProgress(false)`); the menu row (`MenuOption::LoadShoeCode`, appended) and
-`AppMode::ShoeCodeEntry` with a text-entry screen modelled on NameEntry, paste via `sf::Clipboard::getString()`
-(available at `SFML/Window/Clipboard.hpp`); the code's display + copy (`sf::Clipboard::setText`) on the shoe summary;
-and `tools/visual_check/check_shoe_code.py` — **rows resolved by name from `--print-layout`**, asserting, per
-`tools/visual_check/retired/README.md` (the retired scripts are the cautionary example, and the new check must not
-repeat them).
+**Built — milestone 2b, the surface (2026-11-13).** The feature is now in front of the player, and the
+byte-identical-profile invariant has been measured **on screen**, not just headlessly.
 
-The Daily's comparison half is not in this round — it needs the postponed #9's ghost.
+* **The row**: `MenuOption::LoadShoeCode` (appended) + a `mainMenuItems()` row at world y 620 + a
+  `menuOptionName()` key, so `--print-layout` prints `main 10 LoadShoeCode 620.00` and the harness
+  resolves it **by name**. Navigation needed no change — it is index-driven off the table, which is the
+  design that made adding a row a one-line edit.
+* **The screen**: `AppMode::ShoeCodeEntry` + `drawShoeCodeEntry` (the NameEntry shape: prompt, text with
+  cursor, hint line) + a clamped buffer (`Constants::MAX_SHOE_CODE_INPUT = 64`, deliberately **above**
+  the 26-character token, because a paste arrives with the spaces and newlines a chat client adds and
+  `shoecode::normalize()` strips them). Typing appends printable ASCII; **Ctrl+V** appends the clipboard
+  (`sf::Clipboard::getString()`); Enter decodes; **a refused code keeps its text and prints the reason
+  in red** — the decoder never repairs, so the reason *is* the interface; Escape clears and leaves.
+* **The guest session**: `Game::startImportedShoe(setup)` → `SessionLifecycle::startImportedSession`,
+  the Daily's shape with the Daily's bookkeeping removed — the sender's rules/seats/counting style/stack,
+  an ephemeral seat (`setPersistable(false)`), `persistsProgress(false)`, a record tagged
+  `ShoeMode::Imported`, and **no commit path at all**. `beginExclusiveSession()` now clears the guest
+  flags **and restores `persistsProgress_`**, so the flag cannot outlive its session — the B25 failure
+  shape, one field over, and the reason the next ordinary game keeps saving.
+* **The code's display + copy**: the pause panel draws it at world (40, 40) (world units, so it lands on
+  screen at every window size) and **`C`** copies it (`sf::Clipboard::setString` — SFML 3's name;
+  `setText` does not exist). A guest shoe shows the code it was **loaded** from; copying that re-shares
+  the original token, which is not the same act as encoding a guest shoe (refused: a guest is not a
+  source). A continuation shoe has no code, and then the clipboard is left exactly as it was — losing
+  what the player copied is worse than a key that does nothing.
+* **Two tooling seams** (both exit before any window, neither reads nor writes a profile):
+  `--print-shoe-code=6x1234` prints a real token, so the harness never re-implements the codec in
+  Python; `--load-shoe-code=TOKEN` starts the guest shoe, which is the only way to drive the import
+  path under Xvfb — SFML cannot create an X input context there, so `TextEntered` carries no unicode and
+  the entry screen's typing cannot be driven synthetically (the limit `harness.seed_profile()` records
+  for the name entry). The typing path is locked headlessly instead.
+* **Tests**: `tests/test_shoe_import.cpp` grows to **9 cases / 709 assertions** (#436–#444): the wiring
+  test drives a whole imported run across the autosave cadence, a shoe boundary and the B7 exit choke
+  point and asserts the saved file is **byte-identical** and the guest seat's write counter never moves;
+  phase 3 asserts the flag dies with the session; the Daily-gate test asserts the one-attempt fields and
+  the file bytes are unchanged; the entry test asserts the clamp and that a wrapped paste decodes to the
+  canonical token; and the pause-panel test asserts the shoe in play encodes, is stable, and that a
+  Daily's shoe has no code. `tests/test_menu_navigation.cpp` and `tests/test_layout_dump.cpp` both went
+  red on the new row **before being updated** — the guards that catch a half-wired menu row did their
+  job. Suite 440 → **444**.
+* **On screen**: `tools/visual_check/check_shoe_code.py`, **11/11 checks**, no row pixel in the file —
+  the dump resolves `LoadShoeCode`; clicking it opens the entry screen (row-slot AE 1483, with a
+  no-input re-capture at AE 0 as the stability control) and Escape returns (AE 8539); a real token
+  starts a guest shoe on the felt (band mean rgb 0.063/0.297/0.196, green dominates); the pause panel's
+  code line measures band luma **0.1806** for the guest against the **Daily's 0.1278** (AE 4998) — the
+  Daily is the drift control, so a probe that reports ink on every screen cannot pass; the saved profile
+  is byte-identical across the guest run (1873 → 1873 bytes); a corrupted code exits 2 with the
+  decoder's reason and opens no window.
+
+**Not built — the comparison half.** "Play the same shoe as your friend and see the difference" needs the
+postponed #9's ghost. The codec carries everything it needs; the feature does not exist yet.
 
 **Status: the Daily ships.** `include/DailyChallenge.hpp` / `src/DailyChallenge.cpp` give one seeded shoe per
 calendar day: an FNV-1a 64-bit hash of a fixed salt plus `YYYY-MM-DD` (not `std::hash`, which is implementation-

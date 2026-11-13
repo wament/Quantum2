@@ -21,10 +21,16 @@
 
 #include "ShoeImport.hpp"
 #include "ShoeCode.hpp"
+#include "Card.hpp"
+#include "Constants.hpp"
 #include "Deck.hpp"
+#include "Game.hpp"
 #include "GameRecord.hpp"
+#include "Player.hpp"
 #include "PlayerProfile.hpp"
 #include "test_support.hpp"
+
+#include <vector>
 
 using shoecode::ShoeCode;
 using shoeimport::ImportResult;
@@ -214,4 +220,217 @@ TEST_CASE("ShoeImport: codeFor() encodes the live shoe, and refuses a continuati
     CHECK(shoeimport::codeFor(deck, static_cast<int>(deck.size()), ShoeMode::DailyChallenge, GameRules{}, 1, 1,
                               GameConfig::STARTING_BANKROLL, false)
               .empty());
+}
+
+// =============================================================================
+// The WIRING (milestone 2b): the same invariants, on the live Game.
+//
+// Everything above is pure mapping. These drive the real session startImportedShoe() builds, because
+// the danger was never the decode -- it is a session that WRITES. Three things must hold on the live
+// object: the saved profile is byte-identical across a whole imported run (rule 5); the guest's
+// non-persisting flag DIES with the session (the B25 shape -- a flag that outlives its session makes
+// the next ordinary game stop saving); and the Daily's one-attempt gate cannot be reached through
+// an import.
+// =============================================================================
+
+namespace {
+
+// The alternating 10/7 shoe from tests/test_persists_progress.cpp: the human's two cards are always a
+// hard 17, so exactly one hand settles per driven round and the write counts stay exact.
+std::vector<Card> neutral_shoe(int n = 240)
+{
+    const Suit suits[4] = {Suit::Spades, Suit::Hearts, Suit::Diamonds, Suit::Clubs};
+    std::vector<Card> shoe;
+    shoe.reserve(static_cast<std::size_t>(n));
+    for (int i = 0; i < n; ++i)
+        shoe.push_back(test_support::make_card((i % 2 == 0) ? 10 : 7, suits[i % 4]));
+    return shoe;
+}
+
+void drive_rounds(Game& game, int rounds)
+{
+    for (int r = 0; r < rounds; ++r)
+    {
+        game.nextRoundForTest();
+        game.confirmBet();
+        game.stand();
+        test_support::settleRound(game);
+    }
+}
+
+void seat_persisting_human(Game& game)
+{
+    test_support::seed_deck(game, neutral_shoe());
+    game.startTestRound();
+    game.testPlayer(0).setPersistable(true);
+}
+
+shoeimport::Setup guest_setup()
+{
+    const ImportResult r = shoeimport::prepare(shoecode::encode(sample()));
+    REQUIRE(r.ok);
+    return r.setup;
+}
+
+} // namespace
+
+TEST_CASE("The wiring: a whole imported run leaves the saved profile byte-identical, and the flag dies with the session",
+          "[ShoeImport][rule5][Golden]")
+{
+    test_support::IsolatedHome home("shoe_import_wiring");
+    const std::filesystem::path profilePath = home.profilePath();
+
+    Game game(true);
+    seat_persisting_human(game);
+
+    // Phase 1 -- ordinary play, so a real career file exists with rounds in it.
+    drive_rounds(game, static_cast<int>(Constants::AUTO_SAVE_EVERY_HANDS) + 1);
+    REQUIRE(game.testPlayer(0).saveWriteCount >= 1);
+    REQUIRE(std::filesystem::exists(profilePath));
+    const std::string before = read_whole_file(profilePath);
+    REQUIRE_FALSE(before.empty());
+    const int writesBefore = game.testPlayer(0).saveWriteCount;
+    REQUIRE(writesBefore >= 1);
+
+    // Phase 2 -- the guest shoe, driven across the autosave cadence, a shoe boundary and the B7 exit
+    // choke point: every write path the game owns.
+    game.startImportedShoe(guest_setup());
+    CHECK(game.importedActive());
+    CHECK_FALSE(game.importedCode().empty());
+    CHECK_FALSE(game.persistsProgress());
+    // The guest session builds its OWN table, like the Daily's -- so seat 0 is now a fresh ephemeral
+    // seat, and its write counter starts at zero. That is the point: the seat that would write is not
+    // the seat that owns the career.
+    CHECK_FALSE(game.testPlayer(0).isPersistable()); // ephemeral, like the Daily's
+    const int guestWritesAtStart = game.testPlayer(0).saveWriteCount;
+
+    drive_rounds(game, 12);
+    // A DETERMINISTIC boundary (B18/B20: no OS RNG). `startNewShoe()` shuffles from std::random_device,
+    // and a shoe whose order is random is a shoe whose round count is random -- an Ace up card parks a
+    // round in OfferInsurance, where H/S are ignored, and the driven rounds stop settling. That is how
+    // this test flaked 2 runs in 12 before this line existed.
+    game.startNewShoeWithSeedForTest(0xC0FFEEULL);
+    test_support::seed_deck(game, neutral_shoe());
+    drive_rounds(game, 6);
+    game.persistOnExit();
+
+    CHECK(game.testPlayer(0).saveWriteCount == guestWritesAtStart); // the guest seat never wrote
+    CHECK(read_whole_file(profilePath) == before);
+    CHECK(static_cast<int>(game.testPlayer(0).getProfile().getLongHistory().size()) == 0);
+
+    // Phase 3 -- the flag dies with the session. Every entry point calls beginExclusiveSession(),
+    // which restores persistsProgress_, so the NEXT ordinary game writes again. Without that, an
+    // import would leave the player's career silently unsaved -- the B25 shape, one field over.
+    game.startNewGame();
+    CHECK(game.persistsProgress());
+    CHECK_FALSE(game.importedActive());
+    CHECK(game.importedCode().empty());
+    game.testPlayer(0).setPersistable(true); // startNewGame builds fresh seats
+    test_support::seed_deck(game, neutral_shoe());  // deterministic hands (B18): no OS RNG
+    drive_rounds(game, static_cast<int>(Constants::AUTO_SAVE_EVERY_HANDS) + 1);
+    CHECK(game.testPlayer(0).saveWriteCount >= 1); // the ordinary seat writes again
+    CHECK(read_whole_file(profilePath) != before);
+}
+
+TEST_CASE("The wiring: an imported shoe is never bookable as a Daily attempt", "[ShoeImport][rule8][guard]")
+{
+    test_support::IsolatedHome home("shoe_import_daily_gate");
+    const std::filesystem::path profilePath = home.profilePath();
+
+    Game game(true);
+    seat_persisting_human(game);
+    drive_rounds(game, 3);
+    game.persistOnExit();
+    REQUIRE(std::filesystem::exists(profilePath));
+
+    PlayerProfile before = PlayerProfile::load(profilePath);
+    const std::string beforeBytes = read_whole_file(profilePath);
+    const bool hadActiveDaily = before.dailyHasActiveShoe();
+    const std::string activeKey = before.dailyActiveDateKey;
+    const std::string lastPlayed = before.dailyLastPlayed;
+    const int dailyShoes = static_cast<int>(before.dailyShoes.size());
+    const int streak = before.dailyStreak;
+    REQUIRE_FALSE(hadActiveDaily); // a fresh profile has no Daily in flight
+
+    // The guest shoe, played across a shoe boundary. Nothing about a Daily is touched: no shoe is ever
+    // stamped STARTED on the career file, so the one-attempt gate sees exactly what it saw before the
+    // import -- an imported shoe cannot be an attempt at anything.
+    game.startImportedShoe(guest_setup());
+    drive_rounds(game, 10);
+    game.startNewShoeWithSeedForTest(0xC0FFEEULL); // deterministic boundary (B18): no OS RNG
+    test_support::seed_deck(game, neutral_shoe());
+    drive_rounds(game, 4);
+    game.persistOnExit();
+
+    PlayerProfile after = PlayerProfile::load(profilePath);
+    CHECK(after.dailyHasActiveShoe() == hadActiveDaily);
+    CHECK(after.dailyActiveDateKey == activeKey);
+    CHECK(after.dailyLastPlayed == lastPlayed);
+    CHECK(static_cast<int>(after.dailyShoes.size()) == dailyShoes);
+    CHECK(after.dailyStreak == streak);
+    CHECK(read_whole_file(profilePath) == beforeBytes); // the Daily gate's bytes did not move at all
+}
+
+TEST_CASE("The entry screen: the buffer clamps, and a pasted code with spaces and newlines decodes",
+          "[ShoeImport][entry]")
+{
+    Game game(true);
+
+    // The clamp is Constants::MAX_SHOE_CODE_INPUT, ABOVE the 26-character token, so a paste that
+    // arrives wrapped by a chat client still fits and still decodes.
+    const std::string code = shoecode::encode(sample());
+    REQUIRE(code.size() == shoecode::kCodeLength);
+    const std::string pasted = code.substr(0, 13) + "\n" + code.substr(13) + "  ";
+    for (char c : pasted)
+        game.shoeCodeEntryAppendChar(c);
+    CHECK(game.shoeCodeEntryText().size() == pasted.size());
+
+    // The wrapped paste decodes to the same shoe: whitespace is the decoder's to strip, not the
+    // entry field's to reject.
+    const ImportResult r = shoeimport::prepare(game.shoeCodeEntryText());
+    REQUIRE(r.ok);
+    CHECK(r.setup.code == code); // the canonical token, which is what the screen shows back
+
+    // Overflow past the clamp is dropped, not appended: the field cannot grow without bound.
+    game.shoeCodeEntryClear();
+    for (int i = 0; i < 200; ++i)
+        game.shoeCodeEntryAppendChar('A');
+    CHECK(game.shoeCodeEntryText().size() == Constants::MAX_SHOE_CODE_INPUT);
+
+    // Backspace edits; clearing drops both the text and the last rejection reason.
+    game.shoeCodeEntryBackspace();
+    CHECK(game.shoeCodeEntryText().size() == Constants::MAX_SHOE_CODE_INPUT - 1);
+    game.setShoeCodeEntryStatus("some reason");
+    game.shoeCodeEntryClear();
+    CHECK(game.shoeCodeEntryText().empty());
+    CHECK(game.shoeCodeEntryStatus().empty());
+}
+
+TEST_CASE("The pause panel's code: the shoe in play has one, a Daily's shoe has none",
+          "[ShoeImport][rule8][entry]")
+{
+    // IsolatedHome for determinism, not safety: startDailySession() stamps the shoe STARTED on the
+    // career file (the Daily's one-attempt gate), and this test wants a known profile under it.
+    test_support::IsolatedHome home("shoe_import_pause_code");
+    Game game(true);
+    test_support::seed_deck(game, neutral_shoe());
+    game.startTestRound();
+
+    // Ordinary play: the shoe the player is standing in encodes, and the token round-trips to the same
+    // decks and seed. Loading it produces a GUEST -- the mode is not carried across.
+    game.startNewGame();
+    const std::string code = game.currentShoeCode();
+    REQUIRE_FALSE(code.empty());
+    const ImportResult r = shoeimport::prepare(code);
+    REQUIRE(r.ok);
+    // The code describes THIS shoe: its deck count is the live shoe's, and the shoe's card count is
+    // decks*52 + 1 (the cut card included), which is exactly the import's exactness guard.
+    CHECK(r.setup.decks * 52 + 1 == static_cast<int>(game.deckSizeForTest()));
+    CHECK(game.currentShoeCode() == code); // stable: the same shoe encodes to the same token
+    CHECK(r.setup.recordMode == ShoeMode::Imported); // loading it produces a GUEST, never a Regular
+
+    // A Daily's shoe has no code (rule 8): its seed IS the date, so sharing it invites a replay of a
+    // scored attempt. The pause panel shows no line, and the copy key leaves the clipboard alone.
+    game.startDailySession("2026-11-13", /*practice=*/true);
+    CHECK(game.currentShoeCode().empty());
 }

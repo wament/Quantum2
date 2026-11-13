@@ -1947,5 +1947,67 @@ copy on the shoe summary, and `tools/visual_check/check_shoe_code.py` — which 
 **Docs:** `IDEAS.md` #4 (milestone 2a recorded, 2b specified end to end); `NEXT_STEPS.md` (the milestone 2a section
 with its done-when); `CONTEXT.md` §5 (the guest-shoe decision, with what was rejected) and §13 (this entry).
 
+### 2026-11-13 (sixth round) — **#4 milestone 2b**: the surface. Shoe codes are a shipped feature
+
+**What landed.** The row, the screen, the session, the copy key, two tooling seams, four new test cases
+(**#436–#444**, suite 440 → **444**) and a new on-screen check (**11/11**). `MenuOption::LoadShoeCode` is
+appended and placed by `mainMenuItems()` at world y 620, so `--print-layout` prints
+`main 10 LoadShoeCode 620.00` and the harness resolves it by name; `navigateMenu()` needed **no change**,
+which is what index-driven navigation is for. `AppMode::ShoeCodeEntry` + `drawShoeCodeEntry` reuse the
+NameEntry shape; the buffer clamps at `Constants::MAX_SHOE_CODE_INPUT = 64`, deliberately **above** the
+26-character token, because a paste arrives with the spaces and newlines a chat client adds and
+`shoecode::normalize()` strips them — clamping to 26 would reject a valid paste. Enter decodes; a refused
+code **keeps its text and prints the reason in red**, because the decoder never repairs, so the reason *is*
+the interface; Escape clears and leaves.
+
+**The guest session is the Daily's shape with the Daily's bookkeeping removed.**
+`SessionLifecycle::startImportedSession` applies the sender's rules/seats/counting style/starting stack, builds
+an ephemeral seat (`setPersistable(false)`), sets `persistsProgress(false)`, stamps the record
+`ShoeMode::Imported`, and has **no commit path at all** — the Daily writes one narrow slice on purpose; a guest
+shoe writes nothing anywhere. The round's one structural addition: **`beginExclusiveSession()` now clears the
+guest flags and restores `persistsProgress_`**. Every entry point that builds a table calls it first, so the
+non-persisting flag cannot outlive the session that set it — that is the B25 failure shape with one field over,
+and the phase-3 assertion in #441 is what pins it (an ordinary game after an import must write again).
+
+**Two seams, both honest.** `--print-shoe-code=6x1234` prints a real token so the harness never re-implements
+the codec in Python — a second codec is a second table to keep in step, the exact mistake U15 retired this
+morning. `--load-shoe-code=TOKEN` starts the guest shoe, and it exists because **SFML under Xvfb cannot create
+an X input context, so `TextEntered` never carries unicode** and the entry screen's typing cannot be driven
+synthetically — the same limit `harness.seed_profile()`'s docstring records for the name entry. The typing path
+is locked headlessly instead (`[ShoeImport][entry]`), and the seam refuses a bad code with exit 2 and the
+decoder's reason, opening no window.
+
+**Measured on screen, with controls.** `tools/visual_check/check_shoe_code.py`, 11 checks, **no row pixel in the
+file** (it is the template the five retired scripts point at). Clicking the row by name opens the entry screen:
+row-slot AE **1483**, paired with a no-input re-capture at AE **0** so a frozen window cannot pass; Escape
+returns at AE **8539**. A real token starts a guest shoe on the felt (band mean rgb **0.063/0.297/0.196**). The
+pause panel's code line is band luma **0.1806** for the guest against the **Daily's 0.1278** (AE **4998**) — the
+Daily is the drift control, so a probe that reports "ink" on every screen cannot pass. The saved profile is
+**byte-identical** across the guest run (1873 → 1873 bytes), which is rule 5 measured on the real app, not only
+in a headless driver.
+
+**Two guards went red before being updated, and that is the point.** `test_menu_navigation.cpp` (Up from the
+first row must land on the last) and `test_layout_dump.cpp` (every `MenuOption` appears in the dump exactly
+once) both failed the moment the row was added. A menu row that is drawn but not navigable, or navigable but
+absent from the dump, is exactly what those tests exist to catch.
+
+**SFML fact worth recording:** the setter is `sf::Clipboard::setString`, not `setText` — SFML 3 renamed it, and
+the docs written this morning said `setText`.
+
+**A flake caught before the commit, and the rule it confirms.** The 10-run soak went red **2 runs in 12** on
+#441, the new wiring test. The cause was mine and it is the oldest rule in the file: the test crossed a shoe
+boundary with `startNewShoe()`, which shuffles from `std::random_device`. A shoe whose order is random is a shoe
+whose *round count* is random — an Ace up card parks a round in `OfferInsurance`, where H/S are ignored, so the
+driven rounds stop settling, the autosave cadence is not crossed, and the "the file changed" assertion has
+nothing to change. Fixed by pinning the boundary: `startNewShoeWithSeedForTest(0xC0FFEE)` +
+`test_support::seed_deck(game, neutral_shoe())`, exactly the pattern `tests/test_persists_progress.cpp` carries
+the comment for ("deterministic boundary (B18/B20: no OS RNG)"), applied to #441 and #442. **No OS RNG in a test
+that counts rounds.** The soak is what found it — a single run would have shipped it, and the user would have
+been chasing it next week, which is the exact disease U15's retirement was about.
+
+**Docs:** `IDEAS.md` #4 (milestone 2b recorded; only the #9-dependent comparison half remains);
+`NEXT_STEPS.md` (the milestone 2b section); `tools/visual_check/README.md` (the new script, its numbers, and the
+two seams it needs); `CONTEXT.md` §13 (this entry); both prompt files' state blocks.
+
 
 

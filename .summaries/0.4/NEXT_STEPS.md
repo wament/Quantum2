@@ -1032,6 +1032,34 @@ template — overwrite `gameRules_`, ephemeral seat with `setPersistable(false)`
 `tools/visual_check/check_shoe_code.py` with rows resolved **by name** from `--print-layout` — the retired scripts in
 `tools/visual_check/retired/` are the cautionary example, so the new check must not carry a single row literal.
 
+**#4 milestone 2b LANDED the same day: the surface. #4 is now a shipped feature** (except the comparison
+half, which needs the postponed #9's ghost). *Built:* `MenuOption::LoadShoeCode` + a `mainMenuItems()` row
+(world y 620) + the `menuOptionName()` key, so the dump prints `main 10 LoadShoeCode 620.00`;
+`AppMode::ShoeCodeEntry` + `drawShoeCodeEntry` (NameEntry's shape) with a clamp at
+`Constants::MAX_SHOE_CODE_INPUT = 64` — **above** the 26-char token, because a paste arrives with the
+spaces/newlines a chat client adds and `normalize()` strips them; typing appends printable ASCII, **Ctrl+V**
+appends `sf::Clipboard::getString()`, Enter decodes, a **refused code keeps its text and prints the reason in
+red** (the decoder never repairs, so the reason is the interface), Escape clears and leaves;
+`Game::startImportedShoe` → `SessionLifecycle::startImportedSession` (the Daily's shape, bookkeeping removed,
+**no commit path at all**); `beginExclusiveSession()` now clears the guest flags **and restores
+`persistsProgress_`** so the flag cannot outlive its session (the B25 shape); the pause panel draws the code at
+world (40,40) and **`C`** copies it via `sf::Clipboard::setString` (SFML 3 — `setText` does not exist), leaving
+the clipboard alone when the shoe has no code; two seams, `--print-shoe-code=6x1234` (a real token, so the
+harness never re-implements the codec) and `--load-shoe-code=TOKEN` (the only way to drive the import under
+Xvfb, where SFML cannot create an X input context so `TextEntered` carries no unicode).
+*Test:* `tests/test_shoe_import.cpp` → **9 cases / 709 assertions, #436–#444**, suite 440 → **444**: the wiring
+test drives a whole imported run across the autosave cadence, a shoe boundary and the B7 exit choke point,
+asserting the saved file is **byte-identical** and the guest seat's write counter never moves, then that the
+flag dies with the session; the Daily-gate test asserts the one-attempt fields and the file bytes are unchanged;
+the entry test asserts the clamp and that a wrapped paste decodes to the canonical token; the pause-panel test
+asserts the shoe in play encodes and is stable, and that a Daily's shoe has no code. `test_menu_navigation.cpp`
+and `test_layout_dump.cpp` both went **red on the new row before being updated** — the half-wired-row guards
+worked. *On screen:* `tools/visual_check/check_shoe_code.py` **11/11**, no row pixel in the file: entry row
+opens (AE 1483, stability control AE 0), Escape returns (AE 8539), a real token starts a guest shoe on the felt
+(rgb 0.063/0.297/0.196), the code line measures luma 0.1806 against the **Daily's 0.1278** drift control
+(AE 4998), the profile is byte-identical (1873 → 1873 bytes), a corrupted code exits 2 with the reason.
+*Next for #4:* the comparison half (needs #9's ghost) — nothing else is outstanding.
+
 **First idea built: `IDEAS.md` #6, the Progress dashboard tab — 2026-11-12.** A fourth tab (`Tab::Progress`, appended)
 drawing bankroll-at-shoe-end across shoes with drawdown shaded from the **running peak**, and the live per-round curve
 below it, on a pure geometry module (`ChartPrimitives.hpp/cpp`) so the maths is headless-testable. **§G #6 is closed by

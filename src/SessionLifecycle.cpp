@@ -208,6 +208,14 @@ void SessionLifecycle::beginExclusiveSession()
     game.dailyPractice_ = false;
     game.dailyDateKey_.clear();
     game.dailyNet_ = 0;
+    game.importedActive_ = false;
+    game.importedCode_.clear();
+    // A guest session's non-persisting flag is a SESSION KIND, and it dies with the session. Every
+    // entry point that builds a table calls this first, so an ordinary game started after an imported
+    // one cannot inherit persistsProgress() == false and silently stop saving the player's career --
+    // the B25 failure shape exactly, one field over. The Daily's seat is ephemeral for the same
+    // reason; this flag is the generalisation of it (rule 5).
+    game.persistsProgress_ = true;
 }
 
 void SessionLifecycle::startNewGame()
@@ -409,6 +417,85 @@ void SessionLifecycle::startDailySession(const std::string& dateKey, bool practi
     Logger::info() << "Daily Challenge " << dateKey << (practice ? " (practice)" : "") << ": "
                    << game.gameRules_.numDecks << "-deck shoe, seed " << seed << ", "
                    << Daily::kStartingBankroll << " chips.";
+}
+
+// =============================================================================
+// Shoe codes (IDEAS.md #4 milestone 2b)
+// =============================================================================
+
+// The Daily's shape with the Daily's bookkeeping removed. Every decision -- what a code may describe,
+// what a guest session may carry, what it may never touch -- is made in shoeimport::prepare() and
+// headless-tested there; this function only APPLIES the result. Compare startDailySession(): the
+// Daily overwrites gameRules_ with the fixed rule set and stamps the shoe STARTED on the career file
+// so the one-attempt gate can book the run. An import does the first (the sender's rules, not the
+// importer's -- comparison is meaningless otherwise) and must never do the second: a guest shoe is not
+// an attempt at anything, and it has no commit path at all.
+void SessionLifecycle::startImportedSession(const shoeimport::Setup& setup)
+{
+    Logger::info() << "Loading shoe code: " << setup.decks << "-deck shoe, seed " << setup.seed
+                   << ", " << setup.players << " seats, " << setup.startingBankroll << " chips.";
+
+    // Clears every session-kind flag and restores persistsProgress_ (B25 + rule 5), then this session
+    // sets the two it owns.
+    beginExclusiveSession();
+    game.importedActive_ = true;
+    game.importedCode_ = setup.code;
+
+    // Rule 5: a guest session cannot write. Gates the write path, the in-memory history path and the
+    // achievement path -- gating the write alone is not enough (see Game::persistsProgress()'s note).
+    game.setPersistsProgress(setup.persistsProgress);
+
+    // The SENDER's rule set, applied to live session rules. Safe to overwrite gameRules_ because the
+    // seat below is ephemeral: rememberTableSettings() stamps gameRules_ into the profile at every
+    // save point, and that in-memory profile is discarded with the seat, never written.
+    game.gameRules_ = setup.rules;
+    game.setPlayerCount(setup.players);
+    game.countingStyle = static_cast<BasicStrategy::CountingStyle>(setup.countingStyle);
+
+    game.players.clear();
+    // One seat for the human; the sender's seat count fills the rest with the ordinary NPC roster, so
+    // a 4-seat code plays at a 4-seat table. The name is a placeholder -- Player's loading constructor
+    // adopts the persisted profile name, exactly as in startNewGame -- and setPersistable(false) is
+    // what keeps all of it off disk.
+    game.players.push_back(Player(Constants::DEFAULT_PLAYER_NAME));
+    game.players[0].setPersistable(false);
+    game.players[0].setBankroll(setup.startingBankroll);
+    for (int i = 0; i < GameConfig::NPC_COUNT && i + 1 < game.playerCount; ++i)
+    {
+        const auto& cfg = GameConfig::NPC_CONFIGS[i];
+        game.players.push_back(Player(cfg.name, cfg.bankroll));
+        game.players[i + 1].setBettingStrategy(static_cast<BettingStrategy>(cfg.strategy), cfg.baseBet);
+    }
+
+    // The shoe, rebuilt from the code's decks + seed. Deck's shuffle is program-defined (CONTEXT.md
+    // "Shuffle determinism"), which is the entire premise of a code: same seed, same shoe, every
+    // machine. The record is stamped with the shoe's ORIGINAL card count, which is what a code
+    // describes -- a friend plays the same order from the start, not from the sender's third hand.
+    game.deck.create(setup.decks);
+    game.deck.shuffleWithSeed(setup.seed);
+    game.currentShoeRecord = {};
+    game.currentShoeRecord.shoeDecks = game.deck.shoeDecks();
+    game.currentShoeRecord.shuffleSeed = game.deck.shuffleSeed();
+    game.currentShoeRecord.shoeCardCount = static_cast<int>(game.deck.size());
+    game.currentShoeRecord.rounds.clear();
+    // The guest tag: PlayerProfile::addShoeRecord() routes ShoeMode::Imported to NOTHING, so this
+    // record can reach no history list and feed no stat -- including the Daily's, which is what makes
+    // an imported shoe structurally un-bookable as a Daily attempt.
+    game.currentShoeRecord.mode = setup.recordMode;
+
+    game.resetShoeAnalytics();
+    game.sessionCumulativeWinLoss = 0;
+    game.handActions.clear();
+    game.handActions.resize(1);
+    game.handDeviations_.clear();
+    game.handDeviations_.resize(1);
+    game.advisorFeedback = AdvisorFeedback::None;
+    game.advisorAction = 0;
+    game.dealer.clear();
+    game.players[0].resetRound(0);
+    game.nextRound();
+
+    game.appMode = AppMode::Playing;
 }
 
 void SessionLifecycle::commitDailyResult(const Daily::DailyResult& result, const ShoeRecord& shoe)
