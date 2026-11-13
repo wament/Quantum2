@@ -29,11 +29,22 @@ void ReplayView::drawHistoryList()
     title.setPosition({60.f, 30.f});
     window.draw(title);
 
-    const std::string instructionsText = "Up/Down navigate  *  Enter: replay  *  Tab: switch history  *  Esc: exit";
+    const std::string instructionsText = "Up/Down navigate  *  Enter: replay  *  Tab: switch history  *  C: copy shoe  *  V: paste shoe  *  Esc: exit";
     sf::Text instructions(font, instructionsText, 16);
     instructions.setString(instructionsText);
     instructions.setPosition({60.f, 70.f});
     window.draw(instructions);
+
+    // The last copy/paste outcome, on the line under the instructions. It is the visible half of the
+    // share path: a 24 KB paste that is refused for one bad field must SAY why, or it reads as a
+    // broken key. Cleared by the caller when it is shown once.
+    if (!replay.statusMessage().empty())
+    {
+        sf::Text status(font, replay.statusMessage(), 16);
+        status.setString(replay.statusMessage());
+        status.setPosition({60.f, 92.f});
+        window.draw(status);
+    }
 
     if (replay.historyEntries.empty())
     {

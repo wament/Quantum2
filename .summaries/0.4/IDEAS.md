@@ -590,14 +590,31 @@ sequence, and `Replay::loadShoe()` builds its steps from the record's **own card
 awkward in a chat message. The distilled action stream this entry proposed is **rejected**; the 1,700× gap it
 worried about is moot, because the cards ride in the record.
 
-**Milestone 4a — buildable today, needs nothing that does not exist:** a **Copy shoe** row on the **Daily summary**
-(`dailySummaryRows()` is one table for draw/hover/click/`--print-layout`, so a 4th row is one entry the harness
-resolves **by name**) and a copy action on the **Replay history list**, plus pasting a shared record in as a
-**guest**. Three constraints make it a real round, not a one-liner: **stamp `mode = Imported` on arrival** (the
-record's own `mode` is untrusted and `addShoeRecord()` *routes on it* — an unstamped Daily record would land in
-`dailyShoes` and pollute the streak); **parse it in a guarded path that cannot reach `PlayerProfile::load()`** (the
-nested `from_json` reads are strict `j.at()`, and that loader **relocates the whole profile** on a throw); and the
-**byte-identical-profile test** (rule 5).
+**Milestone 4a — BUILT 2026-11-13: the two Copy-shoe buttons and the guarded guest import.** What shipped:
+- **`include/ShoeShare.hpp` / `src/ShoeShare.cpp`** — `textFor(record)` (compact JSON, one line) and
+  `parse(text)`, which **never calls `get<ShoeRecord>()` and never throws**: it walks the JSON itself and
+  refuses the first thing it cannot vouch for, because the save path's nested readers use `j.at()` for
+  every field and `PlayerProfile::load()`'s recovery from a throw is to **relocate the whole profile**.
+  It validates card ranges (value 2..14, suit 0..3) because `from_json(Card&)` casts the suit with **no
+  range check** and `Graphics::makeCardSprite` indexes the sheet by `(value-1, suit)` — an unchecked suit
+  samples outside the sheet. **It stamps `mode = Imported` and clears `dateKey`**, never reading the
+  paste's own mode, because `addShoeRecord()` routes on it.
+- **Copy shoe (X)** on the **Daily summary** — a 4th row in `dailySummaryRows()`, resolved by name.
+- **Copy shoe (C)** and **paste shoe (V)** on the **Replay history list**, with a status line under the
+  instructions that states the outcome, including the refusal reason.
+- A **fourth history source, `Shared`** (`HistoryBrowser::Source::Shared`, `kCount` 3 → 4), holding shared
+  shoes **for the session only**, capped at 20, oldest out. It is deliberately not one of the three
+  recorded histories: a guest is never written to a profile and feeds no stat.
+Measured: **7662 bytes for a 12-round shoe** (the real Daily), on screen. Tests `#453–#457`
+(`tests/test_shoe_share.cpp`): round-trip, the stamp, the **truncated paste**, a battery of hostile
+fields, and the byte-identical-profile test. On screen: `check_shoe_share.py` **7/7**, and
+`check_daily_summary.py` **18 → 20** (C12 the row is drawn, C13 the key fires with a byte count).
+Mutations: dropping the stamp kills 2 tests; the throwing parse kills 3; widening the card ranges kills
+1; a dead `X` binding kills C13 and nothing else (so C12 measures the row and C13 measures the key).
+**Not measured, stated:** the paste's SUCCESS path cannot be driven from outside — no `xclip`/`xsel` on
+this machine means nothing can put a shoe on the clipboard. It is locked headlessly (parse + the
+`addShoeRecord` router) and on screen by the refusal, which proves the binding, the parse call, the
+status line and the message.
 **Milestone 4b — the side-by-side screen, after #1 Decision Fork** (decision #14), which builds the divergence
 machinery it reuses. The replay fills the window today, so the honest shape is **two synchronized timeline panels**
 (hand, cards, count, net, bankroll line) on a shared scrubber with divergence markers, and a button opening

@@ -16,6 +16,9 @@
 // The shoe-code entry screen decodes through the pure import layer, and the pause panel's copy key
 // writes the clipboard. Both are the only places a code enters or leaves this machine.
 #include "ShoeImport.hpp"
+// The Daily summary's Copy-shoe row writes a shoe RECORD (not a code) through the same guarded
+// format the Replay paste reads. IDEAS.md #4 milestone 4a.
+#include "ShoeShare.hpp"
 #include <SFML/Window/Clipboard.hpp>
 #include <algorithm> // std::min on the past-dailies window
 
@@ -586,6 +589,38 @@ void InputHandler::copyDailySummaryToClipboard()
     Logger::info() << "Daily summary copied to the clipboard.";
 }
 
+void InputHandler::copyDailyShoeToClipboard()
+{
+    // The RECORDED SHOE, not the shoe code. A code shares how to build a shoe; the record shares
+    // what happened on it, and it carries the cards -- so the receiver's Replay can play it with no
+    // seed and no code. Pairing is by dateKey, the same way the summary pairs a run to its shoe:
+    // dailyHistory and dailyShoes are capped independently, so index correspondence drifts.
+    const Daily::SummaryData data = game.dailySummaryData();
+    if (data.dateKey.empty() || game.players.empty())
+    {
+        Logger::info() << "No Daily run to copy a shoe for.";
+        return;
+    }
+
+    const PlayerProfile profile = game.players[0].getProfile();
+    const std::vector<ShoeRecord>& shoes = profile.getDailyShoes();
+    for (const auto& shoe : shoes)
+    {
+        if (shoe.dateKey != data.dateKey)
+            continue;
+
+        const std::string text = shoeshare::textFor(shoe);
+        sf::Clipboard::setString(sf::String(text));
+        // The byte count is the artifact a visual check can read: clipboard CONTENTS are not
+        // measurable under Xvfb (no xclip/xsel), so this line is what proves the copy ran.
+        Logger::info() << "Daily shoe copied to the clipboard (" << text.size() << " bytes, "
+                       << shoe.rounds.size() << " rounds).";
+        return;
+    }
+
+    Logger::info() << "No recorded shoe for " << data.dateKey << "; nothing to copy.";
+}
+
 void InputHandler::activateDailySummaryOption(int index)
 {
     const auto& rows = dailySummaryRows();
@@ -596,6 +631,9 @@ void InputHandler::activateDailySummaryOption(int index)
     {
     case DailySummaryOption::Copy:
         copyDailySummaryToClipboard();
+        break;
+    case DailySummaryOption::CopyShoe:
+        copyDailyShoeToClipboard();
         break;
     case DailySummaryOption::History:
         game.openDailyHistory();
@@ -643,6 +681,10 @@ void InputHandler::processDailySummaryEvents(const sf::Event& event)
         break;
     case sf::Keyboard::Key::C:
         copyDailySummaryToClipboard();
+        break;
+    case sf::Keyboard::Key::X:
+        // X, not S: S already moves the selection down on this screen (Up/W, Down/S).
+        copyDailyShoeToClipboard();
         break;
     case sf::Keyboard::Key::Escape:
         returnToMainMenu(game, "daily summary");

@@ -26,6 +26,9 @@ Checks:
   C5b  control: slot9 (no row there) carries NO ink -- makes the ink probe non-vacuous
   C6   Escape from the list returns to the summary (the date line regains ink)
   C7   pressing C fires the copy path (the run log carries the copy line)
+  C12  the Copy shoe row is DRAWN on the summary (its row slot carries label ink)
+  C13  pressing X fires the shoe-record copy path -- the log carries the line AND a non-zero byte
+       count and round count (milestone 4a: the record, not the code, goes on the clipboard)
   C8   clicking the Replay row (slot1, by name) opens the REPLAY -- the felt band goes dark green
   C9   Escape from the summary returns to the menu (the Daily row's label is back)
   C10  the visit books NOTHING: dailyHistory / dailyLastPlayed / dailyStreak / dailyShoes unchanged
@@ -46,6 +49,7 @@ screenshot would then measure the same unrelated screen.
 import datetime
 import json
 import os
+import re  # the copy path's log line: the readable artifact of a clipboard write
 import subprocess
 import sys
 import time
@@ -55,6 +59,7 @@ import harness as V  # noqa: E402
 from Xlib import X  # noqa: E402
 
 V.KEY["c"] = 0x63  # the summary's copy key (the harness's KEY table has no 'c')
+V.KEY["x"] = 0x78  # the summary's Copy-SHOE key (milestone 4a); 'x', because 's' moves the selection
 
 RESULTS = []
 TODAY = datetime.date.today().isoformat()
@@ -309,8 +314,8 @@ def main():
     # ---- C1: the dump resolves the new rows BY NAME -------------------------------------------
     summary_keys = [k for (s, _i, k, _y) in ROWS if s == "dailysummary"]
     history_slots = [k for (s, _i, k, _y) in ROWS if s == "dailyhistory"]
-    check("C1 the dump resolves Copy/History/Menu and 10 list slots by name",
-          summary_keys == ["Copy", "History", "Menu"] and len(history_slots) == 10,
+    check("C1 the dump resolves Copy/CopyShoe/History/Menu and 10 list slots by name",
+          summary_keys == ["Copy", "CopyShoe", "History", "Menu"] and len(history_slots) == 10,
           "summary=%s, history=%d slots" % (",".join(summary_keys), len(history_slots)))
 
     # ---- C2: a scored day opens the SUMMARY and deals NO shoe ----------------------------------
@@ -375,6 +380,25 @@ def main():
         logtext = f.read()
     check("C7 pressing C fires the copy path (the run log carries the copy line)",
           "copied to the clipboard" in logtext, "log=%d bytes" % len(logtext))
+
+    # ---- C12 / C13: the Copy SHOE row (IDEAS.md #4 milestone 4a) --------------------------------
+    # The row is resolved BY NAME from the dump, like every other row here. What it puts on the
+    # clipboard is the run's RECORDED SHOE (compact JSON, cards included), not the shoe code: a code
+    # shares how to build a shoe, the record shares what happened on one.
+    shoe_slot = row_slot(ox, oy, Wp, Hp, ROWS, "dailysummary", "CopyShoe")
+    shoe_shot = V.shot("ds_3c_copyshoe_row")
+    shoe_luma = mean_luma(shoe_shot, shoe_slot)
+    check("C12 the Copy shoe row is drawn on the summary (its row slot carries label ink)",
+          shoe_luma > INK, "row-slot luma=%.4f over %s" % (shoe_luma, shoe_slot))
+
+    V.key(w, "x")
+    time.sleep(0.8)
+    with open(LOG, "r", errors="replace") as f:
+        shoelog = f.read()
+    copy_line = re.search(r"Daily shoe copied to the clipboard \((\d+) bytes, (\d+) rounds\)", shoelog)
+    check("C13 pressing X copies the run's SHOE RECORD: the log names it with a non-zero byte count",
+          copy_line is not None and int(copy_line.group(1)) > 100 and int(copy_line.group(2)) > 0,
+          "line=%s" % (copy_line.group(0) if copy_line else "ABSENT"))
 
     # ---- C4 / C5: History opens the list, and its rows land at the dump's y --------------------
     V.click(w, hx, hy)

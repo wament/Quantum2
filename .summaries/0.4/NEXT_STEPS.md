@@ -962,8 +962,11 @@ play is confusion). The design is **two replays side by side**, post-hoc. **Both
 ANSWERED (2026-11-13):** the transfer artifact is the **`ShoeRecord` itself, copied to the clipboard** (decision
 **#13** — the record carries the cards, so it replays with no seed; ~24 KB), and the screen lands **after #1
 Decision Fork as #4's milestone 4** (decision **#14**), because the fork builds the divergence machinery it reuses.
-**Milestone 4a — the two Copy-shoe buttons (Daily summary, Replay list) plus a guarded guest import — needs nothing
-that does not exist** and can take a spare round; only 4b waits on #1.
+**Milestone 4a — BUILT the same day (2026-11-13): the two Copy-shoe buttons (Daily summary `X`, Replay list `C`),
+the guarded guest import (`V`), and a fourth `Shared` history source that is session-only.** Suite 452 → **457**;
+on screen `check_shoe_share.py` **7/7** and `check_daily_summary.py` **18 → 20**. So **#6's remainder is the item
+that is up**, and the only piece of #4 left is **4b, the side-by-side screen, which waits on #1** because the fork
+builds the divergence machinery it reuses.
 **#5, #9 and #10 are postponed** — their designs stay in `IDEAS.md` unchanged, and nothing in the slate needs their
 plumbing, so building any of that early is scope creep with a nice name (no `BetPolicy` ahead of #2, no importable
 shoe ahead of #9, no tutorial hooks ahead of #10). **#1, #2 and #3 are approved and are built one at a time**: each is

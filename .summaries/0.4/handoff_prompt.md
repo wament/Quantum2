@@ -90,9 +90,11 @@ Already done:      0.4 is closed. Code HEAD e0dbffd = 5ec2ff7 + the #4 shoe-code
   to the clipboard** — the record carries the cards, so a shared record replays with no seed and no code (~24 KB for
   a 54-round shoe). **Milestone 4a (Copy-shoe on the Daily summary + on the Replay list + a guarded guest import) is
   buildable now; 4b (the side-by-side screen) lands after #1 Decision Fork (#14).** Import constraints: stamp
-  `mode = Imported` on arrival (`addShoeRecord()` routes on `mode`), and never route a paste through
-  `PlayerProfile::load()` (strict `j.at()` reads; it **relocates the profile** on a throw). See IDEAS.md decisions
-  #4/#13/#14 and CONTEXT §5/§13.
+  a button opening **either** side in the full replay. **Milestone 4a is BUILT (2026-11-13): `ShoeShare.hpp/.cpp`
+  (a guarded, non-throwing parse that never reaches `PlayerProfile::load()`), Copy-shoe on the Daily summary
+  (`X`) and on the Replay list (`C`), paste (`V`), and a session-only `Shared` history source. Suite 452 → 457,
+  `check_shoe_share.py` 7/7, `check_daily_summary.py` 18 → 20.** The paste's success path is not measurable on
+  screen here (no xclip/xsel). See IDEAS.md decisions #4/#13/#14 and CONTEXT §5/§13.
   **The Daily is one-and-done** (milestone 3, #270–#277): a scored day opens the **summary** and deals
   **nothing** — the gate answers `GateAction::ShowSummary`; the summary carries the run, a **copy button** for
   the share text, and the door to the **past-dailies list**, where practice now lives and where each run's row

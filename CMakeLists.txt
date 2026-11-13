@@ -112,6 +112,7 @@ target_sources(Blackjack2 PRIVATE
     src/ChartPrimitives.cpp
     src/ShoeCode.cpp
     src/ShoeImport.cpp
+    src/ShoeShare.cpp
 
 
 )
@@ -169,6 +170,7 @@ add_executable(Blackjack2Tests
     src/ChartPrimitives.cpp
     src/ShoeCode.cpp
     src/ShoeImport.cpp
+    src/ShoeShare.cpp
 
 
     tests/test_card.cpp
@@ -221,6 +223,7 @@ add_executable(Blackjack2Tests
     tests/test_layout_dump.cpp
     tests/test_shoe_code.cpp
     tests/test_shoe_import.cpp
+    tests/test_shoe_share.cpp
 
 )
 

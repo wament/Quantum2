@@ -1,6 +1,9 @@
 #include "Replay.hpp"
 
 #include <algorithm>  // std::max for the reveal-clock reset detection in update() below
+#include <SFML/Window/Clipboard.hpp>  // shared shoes (IDEAS.md #4 milestone 4a): the copy and paste paths
+#include "ShoeShare.hpp"              // the guarded clipboard format: textFor()/parse(), never throws
+#include "Logger.hpp"                 // the copy/import log lines: the readable artifact of a clipboard write
 #include "Constants.hpp"  // DEAL_STAGGER_SECONDS: per-card reveal staggering for playback card-deal animation
 
 // Card-deal animation (-style, mirrored from GameRenderer): seed + return the reveal-start time for a card slot so
@@ -80,6 +83,8 @@ const std::vector<ShoeRecord> &Replay::shoesFor(HistorySource source) const
         return dailyShoes;
     case HistorySource::Tournament:
         return tournamentShoes;
+    case HistorySource::Shared:
+        return sharedShoes;
     case HistorySource::Career:
         break;
     }
@@ -104,7 +109,7 @@ void Replay::cycleHistorySource()
 // Which of the three recorded histories currently have shoes in them.
 historybrowser::Populated Replay::sourcePopulated() const
 {
-    return {!careerShoes.empty(), !dailyShoes.empty(), !tournamentShoes.empty()};
+    return {!careerShoes.empty(), !dailyShoes.empty(), !tournamentShoes.empty(), !sharedShoes.empty()};
 }
 
 void Replay::rebuildHistoryEntries()
@@ -192,8 +197,76 @@ void Replay::loadShoe(const ShoeRecord &shoe, int shoeIndex)
     mode = Mode::Playing;
 }
 
+// =============================================================================
+// SHARED SHOES (IDEAS.md #4, milestone 4a)
+//
+// A shoe CODE shares how to build a shoe; a shared ShoeRecord shares what happened on one. The record
+// carries the cards, so loadShoe() can render it with no seed and no code -- which is why there is no
+// new format here, only a clipboard.
+//
+// Both paths go through shoeshare, and the import path is the one that matters for safety: clipboard
+// text came off another machine, and the save path's nested readers throw on a missing field, and
+// PlayerProfile::load()'s recovery from a throw is to relocate the whole profile. shoeshare::parse
+// never throws and never touches a profile; the record it returns is stamped mode = Imported, which
+// addShoeRecord() routes to nothing. That is why a shared shoe lands in its own ephemeral list and
+// not in any of the three recorded histories above.
+// =============================================================================
+
+std::string Replay::importSharedShoeFromClipboard()
+{
+    const std::string text = sf::Clipboard::getString().toAnsiString();
+    const shoeshare::ShareResult parsed = shoeshare::parse(text);
+    if (!parsed.ok)
+    {
+        // The reason is shown, not swallowed: a silent no-op on a 24 KB paste reads as a broken button.
+        statusMessage_ = parsed.error;
+        Logger::warn() << "Shared shoe refused: " << parsed.error;
+        return parsed.error;
+    }
+
+    if (sharedShoes.size() >= kMaxSharedShoes)
+        sharedShoes.erase(sharedShoes.begin()); // oldest out
+    sharedShoes.push_back(parsed.record);
+
+    // Show it straight away: the player pasted a shoe to look at it.
+    allShoes = sharedShoes;
+    historySource_ = HistorySource::Shared;
+    rebuildHistoryEntries();
+
+    statusMessage_ = "Shared shoe loaded.";
+    Logger::info() << "Shared shoe loaded: " << parsed.record.rounds.size() << " rounds, "
+                   << text.size() << " bytes pasted.";
+    return std::string();
+}
+
+std::string Replay::copySelectedShoeToClipboard()
+{
+    if (historyEntries.empty() || selectedHistoryIndex < 0 ||
+        selectedHistoryIndex >= static_cast<int>(historyEntries.size()))
+    {
+        statusMessage_ = "Nothing selected to copy.";
+        return statusMessage_;
+    }
+
+    const int shoeIndex = historyEntries[static_cast<std::size_t>(selectedHistoryIndex)].index;
+    if (shoeIndex < 0 || shoeIndex >= static_cast<int>(allShoes.size()))
+    {
+        statusMessage_ = "The selected shoe is not available.";
+        return statusMessage_;
+    }
+
+    const std::string text = shoeshare::textFor(allShoes[static_cast<std::size_t>(shoeIndex)]);
+    sf::Clipboard::setString(sf::String(text));
+    statusMessage_ = "Shoe copied to the clipboard.";
+    // The size is the artifact a visual check can read: clipboard CONTENTS are not measurable under
+    // Xvfb (no xclip/xsel), so the log line is what proves the copy path ran and what it wrote.
+    Logger::info() << "Shoe record copied to the clipboard (" << text.size() << " bytes).";
+    return std::string();
+}
+
 void Replay::exitReplay()
 {
+
     mode = Mode::HistoryList;
     currentShoe = {};
     steps.clear();
@@ -816,6 +889,17 @@ void Replay::processEvents(sf::Event &event)
                     // Career -> Daily -> Tournament. Tab (not Left/Right) because Right already means
                     // "replay this shoe" here, and a mode switch must not shadow an existing binding.
                     cycleHistorySource();
+                    break;
+                case sf::Keyboard::Key::C:
+                    // Copy the selected shoe's RECORD (not the shoe code): the record carries the
+                    // cards, so the receiver can replay it without rebuilding the shoe. C matches the
+                    // Daily summary's copy row.
+                    copySelectedShoeToClipboard();
+                    break;
+                case sf::Keyboard::Key::V:
+                    // Paste a shoe record shared by someone else. It lands as a guest: shoeshare::parse
+                    // stamps mode = Imported, and the list switches to the Shared view to show it.
+                    importSharedShoeFromClipboard();
                     break;
                 default:
                     break;

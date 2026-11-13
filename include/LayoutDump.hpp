@@ -55,9 +55,10 @@ inline const char *dailySummaryOptionName(DailySummaryOption option)
 {
     switch (option)
     {
-    case DailySummaryOption::Copy:    return "Copy";
-    case DailySummaryOption::History: return "History";
-    case DailySummaryOption::Menu:    return "Menu";
+    case DailySummaryOption::Copy:     return "Copy";
+    case DailySummaryOption::CopyShoe: return "CopyShoe";
+    case DailySummaryOption::History:  return "History";
+    case DailySummaryOption::Menu:     return "Menu";
     }
     return "Unknown";
 }

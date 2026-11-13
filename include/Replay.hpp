@@ -155,6 +155,20 @@ public:
     // Start replaying a specific shoe from history
     void loadShoe(const ShoeRecord &shoe, int shoeIndex);
 
+    // --- Shared shoes (IDEAS.md #4, milestone 4a) ---
+    // Read the clipboard, and if it holds a shoe record, add it as a GUEST shoe and switch the list
+    // to it. Returns "" on success, and the refusal reason otherwise (ASCII, safe for sf::Text). The
+    // parse is shoeshare::parse: guarded, non-throwing, and it stamps mode = Imported, so a paste
+    // cannot reach a recorded history or a stat no matter what its own "mode" claims.
+    std::string importSharedShoeFromClipboard();
+
+    // Put the selected list row's shoe record on the clipboard, in the form shoeshare::parse reads.
+    // Returns "" on success, and the reason nothing was copied otherwise.
+    std::string copySelectedShoeToClipboard();
+
+    // The last copy/import outcome, for the list's status line. ASCII.
+    const std::string &statusMessage() const { return statusMessage_; }
+
     // Exit replay and return to live game
     void exitReplay();
 
@@ -234,6 +248,15 @@ private:
     std::vector<ShoeRecord> careerShoes;
     std::vector<ShoeRecord> dailyShoes;
     std::vector<ShoeRecord> tournamentShoes;
+    // Shoes shared in from another machine this session (IDEAS.md #4 milestone 4a). Deliberately NOT
+    // one of the three recorded histories above: a shared record is a guest, it is never written to a
+    // profile, and its mode is stamped Imported so addShoeRecord() drops it. Capped at
+    // kMaxSharedShoes, oldest out.
+    std::vector<ShoeRecord> sharedShoes;
+    std::string statusMessage_; // the last copy/import outcome, drawn under the list's instructions
+    // A shared shoe is ephemeral, so the list is capped: enough to compare a few friends' shoes, small
+    // enough that a session cannot grow it without bound. Oldest goes out first.
+    static constexpr std::size_t kMaxSharedShoes = 20;
     HistorySource historySource_ = HistorySource::Career;
 
     // Rebuild historyEntries from allShoes and select the newest shoe. Shared by loadHistory and

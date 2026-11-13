@@ -16,12 +16,15 @@ namespace historybrowser
     {
         Career = 0,
         Daily,
-        Tournament
+        Tournament,
+        // A shoe shared in from another machine (IDEAS.md #4 milestone 4a). It is a GUEST: it is not
+        // one of the three recorded histories, reaches no stats, and lives only for the session.
+        Shared
     };
 
-    constexpr int kCount = 3;
+    constexpr int kCount = 4;
 
-    // Which of the three histories currently have shoes in them, indexed by Source.
+    // Which of the histories currently have shoes in them, indexed by Source.
     using Populated = std::array<bool, kCount>;
 
     // Display name for the title strip. ASCII only -- it reaches sf::Text (U13: SFML 3 decodes
@@ -34,6 +37,8 @@ namespace historybrowser
             return "Daily Challenge";
         case Source::Tournament:
             return "Tournament";
+        case Source::Shared:
+            return "Shared shoe";
         case Source::Career:
             break;
         }

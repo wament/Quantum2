@@ -33,6 +33,9 @@ public:
     // agree, exactly like activateMainMenuOption() does for the main menu.
     void activateDailySummaryOption(int index);
     void copyDailySummaryToClipboard();
+    // The run's RECORDED SHOE, as compact JSON (IDEAS.md #4 milestone 4a). The record carries the
+    // cards, so whoever pastes it can replay the shoe in their own Replay with no code and no seed.
+    void copyDailyShoeToClipboard();
     void openDailyReplay(const std::string& dateKey);
     void processAchievementEvents(const sf::Event& event);
     void processRulesEvents(const sf::Event& event);

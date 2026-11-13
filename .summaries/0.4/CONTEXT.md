@@ -2205,5 +2205,59 @@ sketch* pointed at the record instead of a distilled stream), `NEXT_STEPS.md` (t
 table's 0.5 row), `CONTEXT.md` §5 (the decision, with what was rejected and why) and §13 (this entry), and **both
 prompt files** (the ghost bullet's "second artifact" claim replaced by the record, and the prefill table's #4 row).
 
+### 2026-11-13 (tenth round) — **milestone 4a BUILT**: a shoe record crosses the clipboard, guarded
+
+**What the user chose.** *"okay lets begin on 4a first and then do 6."* So the slate's next item moved: 4a now,
+#6's remainder after it. Code round, the first since the docs-only pair.
+
+**What shipped.** `include/ShoeShare.hpp` + `src/ShoeShare.cpp` (the format), a **Copy shoe** row on the Daily
+summary (`X`), **copy** (`C`) and **paste** (`V`) on the Replay history list with a status line that states the
+outcome, and a fourth `HistoryBrowser` source, **`Shared`**, which is session-only and capped at 20. Suite
+452 → **457**; on screen `check_shoe_share.py` **7/7** (new), `check_daily_summary.py` **18 → 20**,
+`check_shoe_code.py` 11/11 and `check_u3_u11.py` 38/38 unchanged. Measured on screen: **7662 bytes** for the
+seeded 12-round Daily shoe, and the refusal string `That record is not a shoe I can read.` drawn where the copy
+message had been.
+
+**The parse is the feature, and it is guarded in a specific way.** It never calls `get<ShoeRecord>()` and never
+throws: it walks the JSON and refuses the first thing it cannot vouch for. That is deliberate and load-bearing —
+the save path's nested readers (`from_json(HandOutcome&)`, `from_json(Card&)`) use `j.at()` for **every** field,
+and `PlayerProfile::load()`'s recovery from a throw is to **relocate the whole profile** to a dated
+`.corrupt.<ts>.json` and start fresh. A clipboard read is input from another machine; routing it through that
+path would let one truncated paste cost the player their career. The stamp is the other half: **`mode = Imported`
+and an empty `dateKey`, never reading the paste's own mode**, because `addShoeRecord()` routes on `mode` and a
+record claiming `DailyChallenge` would land in `dailyShoes` and pollute the streak.
+
+**Two findings worth keeping, both from reading source rather than assuming.**
+1. **`from_json(Card&)` has no range check at all** — `static_cast<Suit>(j.at("suit").get<int>())` — and
+   `Graphics::makeCardSprite` indexes the sheet at `((value-1)*CARD_WIDTH, suit*CARD_HEIGHT)`. So an out-of-range
+   suit is not a display glitch, it is a sample from outside the sheet. `shoeshare` validates value 2..14 and
+   suit 0..3 for exactly this reason.
+2. **`HandOutcome::actions` is a `vector<string>`, not a string** — `Game.cpp` pushes one token per decision.
+   The first version of `readHand` assigned a `std::string` to it and the build said so. A share format has to
+   match the record's real shape, not the shape the field name suggests.
+
+**The mutation battery, all four run and reverted:**
+
+| Mutation | Killed |
+|---|---|
+| Drop the `mode = Imported` stamp | tests #454, #457 (the router test fails because a `Regular` record lands in career history) |
+| Use the **throwing** `json::parse` (the pre-guard shape) | tests #455, #456, #457 |
+| Widen the card ranges (no range check) | test #456 |
+| A dead `X` binding (row drawn, key fires nothing) | **C13 only** — C12 stays green, so the two checks measure the row and the key separately |
+
+**What is NOT measured, said out loud.** The paste's **success** path cannot be driven from a harness: no
+`xclip`/`xsel` on this machine means nothing outside the app can put a shoe on the clipboard. It is locked
+headlessly (parse + the `addShoeRecord` router) and on screen by the refusal, which proves the binding, the parse
+call, the status line and the message. Anyone who wants the success path on screen needs a clipboard tool
+installed, and that is the honest gap rather than a claim.
+
+**One control that earned its keep.** The first run of `check_shoe_share.py` failed S3: the status band was
+already full of ink before the paste. Not a flaky probe — the copy in the previous check had *written* that
+line. The control now runs first, and the paste is measured as the message **changing** (AE 1866) rather than
+appearing. A control that fails is a check working, not a check to delete.
+
+**Real profile:** md5 `859525be0995ce94fab3fb52946b9017`, unchanged before and after (every harness runs under a
+temp `HOME`).
+
 
 

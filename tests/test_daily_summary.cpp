@@ -378,10 +378,12 @@ TEST_CASE("The summary and past-runs rows are in the layout dump, so a harness c
     CHECK(summaryRows == static_cast<int>(dailySummaryRows().size()));
     CHECK(historySlots == kDailyHistoryVisibleRows);
 
-    // The keys the harness resolves by name.
+    // The keys the harness resolves by name. CopyShoe is the row milestone 4a added (IDEAS.md #4):
+    // it puts this run's recorded shoe on the clipboard, so a friend can paste and replay it.
     CHECK(text.find("dailysummary\t0\tCopy\t") != std::string::npos);
-    CHECK(text.find("dailysummary\t1\tHistory\t") != std::string::npos);
-    CHECK(text.find("dailysummary\t2\tMenu\t") != std::string::npos);
+    CHECK(text.find("dailysummary\t1\tCopyShoe\t") != std::string::npos);
+    CHECK(text.find("dailysummary\t2\tHistory\t") != std::string::npos);
+    CHECK(text.find("dailysummary\t3\tMenu\t") != std::string::npos);
 
     // And the y is exactly what the renderer draws, from the one function drawing and hit-testing use.
     for (int i = 0; i < static_cast<int>(dailySummaryRows().size()); ++i)

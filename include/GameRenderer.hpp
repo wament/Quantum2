@@ -117,9 +117,10 @@ struct ModeEntry {
 // it by name. yFrac * world height, like the pause rows.
 enum class DailySummaryOption
 {
-    Copy,    // put the share text on the clipboard
-    History, // the list of past runs
-    Menu     // back to the main menu
+    Copy,     // put the share text on the clipboard
+    CopyShoe, // put this run's RECORDED SHOE on the clipboard, for someone else to replay (IDEAS.md #4 4a)
+    History,  // the list of past runs
+    Menu      // back to the main menu
 };
 
 struct DailySummaryItem
@@ -133,8 +134,9 @@ inline const std::vector<DailySummaryItem> &dailySummaryRows()
 {
     static const std::vector<DailySummaryItem> rows = {
         {DailySummaryOption::Copy, 0.56f, "Copy summary   (C)"},
-        {DailySummaryOption::History, 0.63f, "Previous daily challenges"},
-        {DailySummaryOption::Menu, 0.70f, "Main menu   (Esc)"},
+        {DailySummaryOption::CopyShoe, 0.63f, "Copy shoe   (X)"},
+        {DailySummaryOption::History, 0.70f, "Previous daily challenges"},
+        {DailySummaryOption::Menu, 0.77f, "Main menu   (Esc)"},
     };
     return rows;
 }
