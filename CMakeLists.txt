@@ -111,6 +111,8 @@ target_sources(Blackjack2 PRIVATE
     src/DailyChallenge.cpp
     src/ChartPrimitives.cpp
     src/ShoeCode.cpp
+    src/ShoeImport.cpp
+
 
 )
 
@@ -166,6 +168,8 @@ add_executable(Blackjack2Tests
     src/DailyChallenge.cpp
     src/ChartPrimitives.cpp
     src/ShoeCode.cpp
+    src/ShoeImport.cpp
+
 
     tests/test_card.cpp
     tests/test_deck.cpp
@@ -215,6 +219,8 @@ add_executable(Blackjack2Tests
     tests/test_progress_tab.cpp
     tests/test_layout_dump.cpp
     tests/test_shoe_code.cpp
+    tests/test_shoe_import.cpp
+
 )
 
 target_include_directories(Blackjack2Tests PRIVATE include)

@@ -181,7 +181,11 @@ enum class ShoeMode
     Regular = 0,       // ordinary play -- the only mode that contributes to career stats
     DailyChallenge,    // the day's seeded shoe
     Tournament,        // one stage of a tournament run
-    Multiplayer        // reserved; no producer exists yet
+    Multiplayer,       // reserved; no producer exists yet
+    // A shoe LOADED from a shoe code (IDEAS.md #4). Appended, never inserted: the persisted values
+    // must not shift. It is routed to NOTHING by PlayerProfile::addShoeRecord() -- an imported shoe is
+    // a guest, so it can reach no history list and no career stat. Locked by tests/test_shoe_import.cpp.
+    Imported
 };
 
 struct ShoeRecord

@@ -246,6 +246,18 @@ Serialisation round-trips it and clamps out-of-range stored values back into the
   rather than a description of a game); including the player name (privacy) and game speed (a preference, not a rule);
   clamping out-of-range fields (silently plays a different game than the sender sent).
 
+- **An imported shoe is a GUEST: `ShoeMode::Imported`, routed to nothing** (decided and shipped 2026-11-13,
+  `include/GameRecord.hpp` + `src/PlayerProfile.cpp`). The enum value is **appended** (a saved record's meaning must
+  never shift — the same rule that kept `Multiplayer` declared-but-unused), and `PlayerProfile::addShoeRecord()`
+  gives it its own `case` that **returns without appending**: an imported shoe reaches no history list and feeds no
+  stat, which is also what makes it structurally un-bookable as a Daily attempt (it can never land in the Daily's
+  list, so the one-attempt gate cannot be reached through it). The session is additionally marked
+  `persistsProgress = false` (rule 5), and the test proves the saved profile is **byte-identical** across an import.
+  Rejected: reusing `ShoeMode::Regular` with a flag (a flag is a convention; a switch case is a structure, and
+  `-Wswitch` is what will catch the next router); writing imported shoes into a separate "recent codes" list (a new
+  profile field for a feature that has not asked for one); and letting an Imported shoe encode (a guest is not a
+  source — a chain of re-imports would launder a shoe's provenance).
+
 - **The on-screen harness reads the row geometry from the binary: `Blackjack2 --print-layout`** (decided and shipped 2026-11-13). `tools/visual_check/` drives the real app under Xvfb, so it has to click the row the renderer draws; its first version hard-coded those pixels, the menu grew from 8 rows to 10, and every literal went stale in silence — `460` was Achievements, is Tournament now, so the screenshots that "verified U3's Achievements reflow at 900×560" were photographing the **tournament** screen. A harness whose coordinates are guessed from an old screenshot verifies nothing, and it fails *silently*: the crops land on a real, plausible screen. What shipped: `include/LayoutDump.hpp` emits one tab-separated line per drawn row (`section \t index \t key \t y-in-world-units`, `index -1` for the title/footer markers) from the same tables the drawing code and the hover hit-tests read; `main.cpp` answers `--print-layout[=WxH]` and exits **without opening a window**; `harness.py:layout()`/`row_y()` resolve rows **by name** and raise rather than clicking a guess; `tests/test_layout_dump.cpp` locks the dump to those tables (**#417–#424**) so the seam cannot drift the way the pixels did. Keys are the `MenuOption`/`PauseOption` enums, never the rendered label — labels carry state (`"Players: 5"`, the Daily streak). Rules that follow, for every script in that directory: **no row pixel literals**; crops come from the **WORLD** layout (1600×900, `gameView`) mapped through `resizeView`'s letterbox, because the app never draws a resized world; the per-row measurement box is the **slot** (`pitch/2`, pitch read from the dump), not the hover **band**, whose 60px height overlaps its neighbours by design; and a diff-based check must assert the window is alive (baseline ink) before trusting a zero. Rejected: (a) fixing only the harness literals — they stale again on the next menu row; (b) a fixed-viewpoint letterboxed window — a real windowing change, out of scope; (c) driving the app by arrow keys — `Up`/`Down` wrap, so a fixed press count is not deterministic (README lesson 1). No product behaviour changed: `--print-layout` is a tooling seam that returns before the window exists.
 
 ---
@@ -1893,6 +1905,47 @@ app's own tables, which is why they move with features *correctly* instead of go
 retirement record) and §13 (this entry); `NEXT_STEPS.md` (the U15 task rewritten as deactivated, with the post-slate
 revamp as the fix); `IDEAS.md` Open decision 1 (no on-screen script is a prerequisite for any slate round; every new
 check resolves rows by name); both prompt files' state blocks.
+
+### 2026-11-13 (fifth round) — **#4 milestone 2a**: the import layer, and the guest-shoe invariant made structural
+
+**What landed.** `include/ShoeImport.hpp` + `src/ShoeImport.cpp` + `tests/test_shoe_import.cpp` — **#436–#440**,
+5 cases / 669 assertions, 10-run soak 10 clean, suite 435 → **440**, real profile md5 unchanged across the run.
+`prepare(text)` decodes, maps and guards, returning a `Setup` that carries the sender's decks, seed, shoe card count,
+full rule set, seat count, counting style and starting bankroll — plus the two invariants **as data**:
+`recordMode = ShoeMode::Imported` and `persistsProgress = false`. `codeFor(deck, shoeCardCount, mode, …)` encodes the
+shoe the player is standing in.
+
+**One design fact worth the ink: a code describes the SHOE, not the state.** `Deck::size()` shrinks as cards are
+dealt, so encoding the live deck's size would produce a code that fails the import's exactness guard
+(`shoeCardCount == decks*52 + 1`). The shoe's **original** card count is therefore passed in — the value
+`currentShoeRecord.shoeCardCount` already holds — and the semantics are stated plainly: a friend who loads your code
+plays the same order **from the start**, not from your third hand.
+
+**The guest-shoe invariant is a switch case, not a convention.** `ShoeMode::Imported` is **appended** to the enum (a
+saved record's meaning must never shift — the same rule that keeps `Multiplayer` declared-but-unused), and
+`PlayerProfile::addShoeRecord()` gives it its own case that **returns without appending**: an imported record reaches
+no career, Daily, tournament or multiplayer list. That is also what makes an imported shoe *structurally*
+un-bookable as a Daily attempt — it can never land in the Daily's list, so the one-attempt gate is unreachable
+through it. Rejected alternatives, recorded in §5: reusing `ShoeMode::Regular` with a boolean flag (a flag is a
+convention; a case is a structure, and `-Wswitch` is what will catch the next router added over this enum), a
+"recent codes" profile list (a new profile field for a feature that has not asked for one), and letting an Imported
+shoe encode (a guest is not a source — a chain of re-imports launders provenance).
+
+**Non-vacuity proven, not asserted.** Making the `Imported` case fall through to `addCareerShoe` turns **#439 red on
+three assertions** — the career list grows, the saved bytes change, and the control check fails; restoring it returns
+the suite to green. The test also asserts the saved profile file is **byte-identical** across an import *and* that a
+`Regular` record from the same profile does append, so the assertions measure a router rather than a profile that
+never writes.
+
+**Honest state: #4 is still not shipped.** The codec and the import layer have **no call sites** — nothing in the app
+encodes or decodes a code yet. Milestone 2b is the surface: `Game::startImportedShoe(setup)` (the Daily's setup in
+`SessionLifecycle.cpp` is the template), the `MenuOption::LoadShoeCode` row + `AppMode::ShoeCodeEntry` text screen
+with paste via `sf::Clipboard::getString()` (confirmed present at `SFML/Window/Clipboard.hpp`), the code's display and
+copy on the shoe summary, and `tools/visual_check/check_shoe_code.py` — which must resolve every row **by name** from
+`--print-layout`, because the five scripts retired this morning are the cautionary example.
+
+**Docs:** `IDEAS.md` #4 (milestone 2a recorded, 2b specified end to end); `NEXT_STEPS.md` (the milestone 2a section
+with its done-when); `CONTEXT.md` §5 (the guest-shoe decision, with what was rejected) and §13 (this entry).
 
 
 

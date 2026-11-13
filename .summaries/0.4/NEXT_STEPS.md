@@ -1014,6 +1014,24 @@ with the **byte-identical-profile** test, and never bookable as a Daily attempt.
 `tools/visual_check/check_shoe_code.py` (rows resolved from `--print-layout`). The codec touches no profile, no window,
 no filesystem; the surface is where the risk lives.
 
+**#4 milestone 2a LANDED the same day: the import layer.** *Fix:* `include/ShoeImport.hpp` / `src/ShoeImport.cpp` —
+`prepare(text)` decodes + maps + guards, returning a `Setup` with the sender's decks, seed, shoe card count, rule set,
+seats, counting style, starting bankroll, and the invariants **as data**: `recordMode = ShoeMode::Imported`,
+`persistsProgress = false`. `codeFor(deck, shoeCardCount, mode, …)` encodes the shoe you are standing in — the
+shoe's **original** card count is passed in, because `Deck::size()` shrinks as cards are dealt: **a code describes the
+shoe, not the state.** *Test:* `tests/test_shoe_import.cpp` — **#436–#440**, 5 cases / 669 assertions, 10-run soak
+10 clean, suite 435 → **440**. The guest-shoe invariant is **structural**: `ShoeMode::Imported` is appended (persisted
+values never shift) and `PlayerProfile::addShoeRecord()` routes it to **nothing** — career, Daily, tournament and
+multiplayer lists all unchanged, saved profile **byte-identical**. **Non-vacuity proven:** making that case fall
+through to `addCareerShoe` turns **#439 red on 3 assertions**; restoring it goes green.
+*Done-when (milestone 2b, open):* `Game::startImportedShoe(setup)` (the Daily's setup in `SessionLifecycle.cpp` is the
+template — overwrite `gameRules_`, ephemeral seat with `setPersistable(false)` + the sender's bankroll,
+`deck.create` + `shuffleWithSeed`, stamp the record `ShoeMode::Imported`, `setPersistsProgress(false)`); the menu row
+`MenuOption::LoadShoeCode` (appended) + `AppMode::ShoeCodeEntry` + a NameEntry-style text screen with paste via
+`sf::Clipboard::getString()`; the code shown + copied (`sf::Clipboard::setText`) on the shoe summary; and
+`tools/visual_check/check_shoe_code.py` with rows resolved **by name** from `--print-layout` — the retired scripts in
+`tools/visual_check/retired/` are the cautionary example, so the new check must not carry a single row literal.
+
 **First idea built: `IDEAS.md` #6, the Progress dashboard tab — 2026-11-12.** A fourth tab (`Tab::Progress`, appended)
 drawing bankroll-at-shoe-end across shoes with drawdown shaded from the **running peak**, and the live per-round curve
 below it, on a pure geometry module (`ChartPrimitives.hpp/cpp`) so the maths is headless-testable. **§G #6 is closed by

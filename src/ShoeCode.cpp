@@ -99,6 +99,7 @@ const char* modeName(ShoeMode mode)
     case ShoeMode::DailyChallenge: return "Daily Challenge";
     case ShoeMode::Tournament: return "Tournament";
     case ShoeMode::Multiplayer: return "Multiplayer";
+    case ShoeMode::Imported: return "Imported";
     }
     return "Unknown";
 }
@@ -112,8 +113,11 @@ std::string validate(const ShoeCode& c)
         return "A continuation shoe cannot be shared: its exact order is not reproducible from a seed.";
     if (c.mode == ShoeMode::DailyChallenge)
         return "Daily shoes cannot be shared: the date is the seed, so a Daily code is a solved puzzle.";
-    if (static_cast<int>(c.mode) < 0 || static_cast<int>(c.mode) > static_cast<int>(ShoeMode::Multiplayer))
+    if (static_cast<int>(c.mode) < 0 || static_cast<int>(c.mode) > static_cast<int>(ShoeMode::Imported))
         return "Unknown game mode in the shoe code.";
+    if (c.mode == ShoeMode::Imported)
+        return "That code came from an imported shoe. A guest shoe is not a source: codes describe "
+               "shoes that were played.";
     if (c.decks < 1 || c.decks > kMaxDecks)
         return "Deck count out of range in the shoe code.";
     if (c.shoeCardCount < 1 || c.shoeCardCount > c.decks * 52 + 1)

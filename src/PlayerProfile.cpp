@@ -105,6 +105,12 @@ void PlayerProfile::addShoeRecord(const ShoeRecord& record)
     case ShoeMode::Multiplayer:
         addModeShoe(multiplayerShoes, multiplayerStats, record, Constants::MultiplayerHistory::MAX_HISTORY_SHOES);
         return;
+    case ShoeMode::Imported:
+        // A shoe loaded from a shoe code is a GUEST: it reaches NO history list and feeds NO stat.
+        // This is the structural half of IDEAS.md #4's safety story -- an imported shoe cannot become
+        // career progress, cannot land in the Daily's list (so it can never be bookable as a Daily
+        // attempt), and cannot reach the tournament list. Locked by tests/test_shoe_import.cpp.
+        return;
     case ShoeMode::Regular:
         break;
     }

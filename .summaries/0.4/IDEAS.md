@@ -449,11 +449,34 @@ FNV-1a checksum. `describe()` renders one ASCII line naming what the code carrie
   the code, and the "not the seed" test caught it. The stride-7 scramble scatters it; the test now asserts that no
   8-digit window of the seed's plain base-32 rendering appears anywhere in the code, forwards or reversed.
 
-**Not built — milestone 2.** The surface: the code's display on the shoe summary, the paste-in entry screen, and the
-import path that runs the decoded shoe as a **non-career session** (`persistsProgress()`, rule 5) with the
-byte-identical-profile test and the "never bookable as a Daily" guard. That milestone needs the on-screen check
-(`check_shoe_code.py`, rows resolved from `--print-layout`), and it is the half that can touch a profile — the codec
-itself touches nothing.
+**Built — milestone 2a, the import layer (2026-11-13).** `include/ShoeImport.hpp` + `src/ShoeImport.cpp` +
+`tests/test_shoe_import.cpp` (**#436–#440**, 5 cases / 669 assertions, 10-run soak 10 clean, suite 435 → **440**).
+`prepare(text)` decodes, maps and guards: it returns a `Setup` carrying the sender's decks, seed, shoe card count,
+full rule set, seat count, counting style and starting bankroll, plus the two invariants **as data** —
+`recordMode = ShoeMode::Imported` and `persistsProgress = false`. `codeFor(deck, shoeCardCount, mode, …)` encodes the
+shoe the player is standing in (the shoe's *original* card count is passed in, because `Deck::size()` shrinks as
+cards are dealt — **a code describes the shoe, not the state**: a friend who loads it plays the same order from the
+start). Guards: a corrupted code, an empty/whitespace code, a continuation shoe, a Daily, and **a code whose mode is
+`Imported`** — a guest shoe is not a source, so a chain of re-imports cannot launder a shoe's provenance.
+
+**The guest-shoe invariant is structural, not a convention.** `ShoeMode::Imported` is a new appended enum value
+(persisted values never shift) and `PlayerProfile::addShoeRecord()` gives it its own `case` that **routes to
+nothing** — an imported record cannot reach career, Daily, tournament or multiplayer history, which is also what makes
+it *structurally* un-bookable as a Daily attempt. **Non-vacuity proven:** turning that case into a fall-through to
+`addCareerShoe` turns #439 red on three assertions (the career list grows, the saved bytes change, the control check
+fails); restoring it goes green. The test also asserts the saved profile file is **byte-identical** across an import,
+and that a `Regular` record from the same profile *does* append — so the assertions measure a router, not a profile
+that never writes.
+
+**Not built — milestone 2b, the surface.** `Game::startImportedShoe(const shoeimport::Setup&)` (the Daily's setup in
+`SessionLifecycle.cpp` is the template: overwrite `gameRules_`, an ephemeral seat with `setPersistable(false)` and the
+sender's bankroll, `deck.create(decks)` + `shuffleWithSeed(seed)`, stamp `currentShoeRecord` with
+`ShoeMode::Imported`, `setPersistsProgress(false)`); the menu row (`MenuOption::LoadShoeCode`, appended) and
+`AppMode::ShoeCodeEntry` with a text-entry screen modelled on NameEntry, paste via `sf::Clipboard::getString()`
+(available at `SFML/Window/Clipboard.hpp`); the code's display + copy (`sf::Clipboard::setText`) on the shoe summary;
+and `tools/visual_check/check_shoe_code.py` — **rows resolved by name from `--print-layout`**, asserting, per
+`tools/visual_check/retired/README.md` (the retired scripts are the cautionary example, and the new check must not
+repeat them).
 
 The Daily's comparison half is not in this round — it needs the postponed #9's ghost.
 
