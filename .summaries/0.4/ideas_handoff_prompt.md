@@ -26,15 +26,17 @@ blackjack teaching simulator. Phase 0.4 (QA hardening) is closed; this is featur
 
 ## State right now (edit the two numbers at the top of every round)
 
-- Suite **444/444** green (~12s serial; clean at `-j4`/`-j8`, 10-run `-j8` soak 10 clean / 0 failing), code HEAD
-  `5ec2ff7` + the codec (`1629c0e`) + the import layer (`d37a47f`) + the surface (this round); configure + build
+- Suite **452/452** green (~12s serial; clean at `-j4`/`-j8`, 10-run `-j8` soak 10 clean / 0 failing), code HEAD
+  `e0dbffd` = `5ec2ff7` + the codec (`1629c0e`) + the import layer (`d37a47f`) + the surface (`40bcc9b`) + **the
+  Daily's one-and-done screens** (`66dbd4d`, B28 `b8663a6`, the on-screen check `e0dbffd`); configure + build
   clean (warnings only — the pre-existing implicit-`this` deprecation in `GameRenderer.cpp`'s `modeTable()`
   lambdas), and a **fresh-directory** clean build exits 0. The suite is hermetic:
   `test_support::ProcessHomeIsolation` covers every process, and the developer's real profile md5 is stable
-  across a suite run.
-- **#4 Shoe Codes is a SHIPPED FEATURE** (milestones 1, 2a, 2b all landed 2026-11-13; only the comparison half
-  remains, and it needs the postponed #9's ghost). A player pauses, presses **C**, and sends a 26-character
-  token; a friend pastes it under **Load Shoe Code** (the menu's 11th row) and plays the same shoe — same decks,
+  across a suite run (`859525be0995ce94fab3fb52946b9017`, 1,442,174 bytes, unchanged across the round).
+- **#4 Shoe Codes is a SHIPPED FEATURE** (milestones 1, 2a, 2b all landed 2026-11-13; **the #4 slate item is DONE** —
+  only the comparison half remains, and it needs the postponed #9's ghost). A player pauses, presses **C**, and
+  sends a 26-character token; a friend pastes it under **Load Shoe Code** (the menu's 11th row) and plays the same
+  shoe — same decks,
   same seed, same rules, same seats, same counting style. The loaded shoe is a **guest**: `ShoeMode::Imported`
   is routed to nothing by `addShoeRecord()`, the session runs with `persistsProgress()` false on an ephemeral
   seat, and `beginExclusiveSession()` restores the flag so it cannot outlive the session (B25). Locked by
@@ -42,16 +44,34 @@ blackjack teaching simulator. Phase 0.4 (QA hardening) is closed; this is featur
   file, the Daily as the drift control, the saved profile byte-identical). Two seams make the on-screen check
   possible: `--print-shoe-code=6x1234` (a real token; no Python codec) and `--load-shoe-code=TOKEN` (drives the
   import under Xvfb, where SFML's `TextEntered` carries no unicode).
+- **The Daily is ONE SHOE PER DAY, and a scored day opens the SUMMARY** (milestone 3, 2026-11-13: `66dbd4d` +
+  **B28** `b8663a6` + `e0dbffd`). A player reported *"after the first shoe is done, it starts playing another"* —
+  that was **two** defects: `Daily::gateFor()` routed a scored day into **yesterday's** shoe as practice, and the run
+  had **no end-of-run screen at all**. The gate now answers `GateAction::ShowSummary` (appended, never inserted) and a
+  scored day deals **nothing**; `finishDailyShoe()` ends the run **on** `AppMode::DailySummary`, which carries the
+  run's numbers, a **copy button** (`C`) for the share text, the door to the **past-dailies list**, and the menu.
+  Practice **moved one level deeper** — onto that list, where the player picks *which* day, and each run's row carries
+  a **Replay** row for its recorded shoe. A run and its recorded shoe pair by **`ShoeRecord::dateKey`**, because
+  `dailyHistory` and `dailyShoes` are capped **independently** (index correspondence dies at the first eviction).
+  Pure modules: `Daily::SummaryData` / `summaryFor()` / `summaryText()`, and **`include/DailyHistoryRows.hpp`** (no
+  `Game`, no window, no clock). Locked by **`#270–#277`** and measured on screen by
+  `tools/visual_check/check_daily_summary.py` (**18/18**; restoring the old defect turns **9 of 18 red**).
+- **B28's rule, for every screen that reads shoe history:** a **per-frame consumer of `Player::getProfile()` is a
+  defect on arrival** — `getProfile()` returns BY VALUE, and the Daily's new screens paid **4.0 ms per copy, twice a
+  frame = 481 ms of CPU per second at 60 fps** on a full Daily history. Read it **once at the screen's entry point**
+  and cache; the test that ships with a cache is the **staleness** one (#276), never a timing assertion.
 - **`IDEAS.md` is the single feature ledger and the source of truth for it** — ten ideas, the rules every idea
   inherits (1–8), the Build order, the Verified reference table, and the Open decisions. It absorbed the 2026-11-12
   review of itself, so there is no second layer to read. Its citations were checked at HEAD `8a1ae19` / **416/416**.
-- **Built already, so do not rebuild it:** `#6` ships as the dashboard's **Progress** tab; the **Daily Challenge** half
-  of `#4` ships. The seams below exist, are tested, and are the shared wins the list depends on:
+- **Built already, so do not rebuild it:** `#6` ships as the dashboard's **Progress** tab; `#4` ships **both** the
+  shoe-code feature **and** the Daily's one-and-done screens (the code, the import, the summary, the past-dailies
+  list, the replay from it). The seams below exist, are tested, and are the shared wins the list depends on:
   `Game::persistsProgress()` (rule 5) · `include/HistoryBrowser.hpp` (rule 4's source model) ·
   `include/ChartPrimitives.hpp` (chart geometry) · `include/PresentationLayout.hpp` (menu/list/hand layout, world
   units) · `include/LayoutDump.hpp` + `Blackjack2 --print-layout` (the row geometry the renderer draws, for the
   harness) · `Deck::shuffleWithSeed` / `shuffleShoe` (rule 3's portable seed) · `test_support::IsolatedHome` ·
-  `tools/visual_check/` (six measured scripts).
+  `tools/visual_check/` (**three** live measuring scripts — `check_u3_u11.py` 38, `check_shoe_code.py` 11,
+  `check_daily_summary.py` 18 — driven by `harness.py`; the five hard-coded-pixel ones are in `retired/`).
 - **The 0.5 slate is set (2026-11-13), and it is a sequence:** `#4 → #6's remainder → #3 → #1 → determinism harness →
   #2 → #8 → #7`, **one feature per round**. **#5, #9 and #10 are postponed** — their designs stay in `IDEAS.md`, and
   building their plumbing early (`BetPolicy` ahead of #2, an importable shoe ahead of #9, tutorial hooks ahead of #10)
@@ -67,8 +87,9 @@ blackjack teaching simulator. Phase 0.4 (QA hardening) is closed; this is featur
   **Consequence:** the on-screen evidence for U1, U2, U6, U12 part 1, MS1 and the Progress tab is **retired, not
   green**. Do NOT resurrect a retired script as evidence; new on-screen checks resolve rows **by name**
   (`harness.layout()` / `row_y()`) and assert. The rewrite of the five is a post-slate suite-revamp task. A feature
-  round that finds a defect gives it a new ID (B28, U16, …) and a row, and fixes it in its **own** commit — it does
-  not fold a defect into the feature commit.
+  round that finds a defect gives it a new ID (B29, U16, …) and a row, and fixes it in its **own** commit — it does
+  not fold a defect into the feature commit. (**B28 is used**, 2026-11-13: the Daily's new screens copying the whole
+  profile twice a frame.)
 
 ---
 
@@ -83,24 +104,34 @@ Open decisions answered this round: <IDEAS.md Open decisions #… — the answer
 Anything I should know: <optional>
 ```
 
-### The round that is next — paste-ready (#4 milestone 2; the codec already landed)
+### The round that is next — paste-ready (#6's remainder; the Progress tab already landed)
 
 ```
 Branch:              3.1
-Feature this round:  #4 Shoe Codes — the surface + the import path (S)
+Feature this round:  #6's remainder — the chart hit-test layer (S)
 Effort:              S
-Already done:        the codec, locked by #425-#435 (encode/decode, checksum, validation, the
-                     continuation and Daily refusals, describe()). It has NO call sites yet.
-Open decisions answered this round: #2 codes leave the app by paste - yes;
-                     #3 the format - a distilled 26-char payload (rules + mode + seats + style +
-                     bankroll + seed scrambled in), not a seed dump
-Anything I should know: the imported shoe runs as a NON-CAREER session - persistsProgress() false,
-                     and the byte-identical-profile test is the one that must go red first. It is
-                     NEVER bookable as a Daily attempt. The entry screen prints the decoder's
-                     rejection string (it is ASCII and already worded). Resolve every row by name
-                     from --print-layout; do NOT touch the shuffle algorithm (the format's seed
-                     portability is frozen). Do NOT build the comparison half: it needs the
-                     postponed #9's ghost.
+Already done:        the Progress tab (Tab::Progress, appended) and the pure geometry it draws on,
+                     include/ChartPrimitives.hpp (frame/range/scaleY/polyline/runningPeaks/
+                     drawdownBands/bucketExtremes), headless-tested including the flat-range case
+                     and the two-band disjointness at 1600x900 / 1280x720 / 900x560. The tab has a
+                     Source (Career/Daily/Tournament) and a Scope (Shoe/Session) control, and the
+                     source model is HistoryBrowser's.
+Open decisions answered this round: #11 what does a chart click do? - proposed: hover INSPECTS on
+                     both charts (a small overlay naming the x, the value and the axis); a click on
+                     the TOP chart deep-links into that shoe's Replay, and the Replay source switch
+                     is set FROM THE CHART'S OWN SOURCE (rule 4 - a career shoe, a Daily shoe and a
+                     tournament shoe are three sources). The BOTTOM chart is a live curve, so in a
+                     scope with no record behind it the click is REFUSED with a printed reason, not
+                     a silent no-op.
+Anything I should know: the hit-test is a PURE module (no window, no Game&, no StatsDashboard&) -
+                     nearest point in a DOWNSAMPLED series, in WORLD units, at 1600x900 / 1280x800 /
+                     900x560, off StatsDashboard::worldDrawSize, never window.getSize(). Hit-test the
+                     DOWNSAMPLED series the chart draws, not the full one: a nearest point that is
+                     not on screen is a click that lies. bankrollAtShoeEnd reads 0 for a shoe whose
+                     value was never recorded and 0 means UNKNOWN, not broke - the overlay must not
+                     price an unknown. The tab's rows are a NEW section in LayoutDump, so the harness
+                     can resolve them BY NAME; do NOT hard-code a pixel. Do NOT build the counting
+                     model for the edgeSeries overlay - it draws the edge the HUD already computes.
 ```
 
 ### Prefill per idea — copy one row into Step 0
@@ -111,8 +142,8 @@ replace it. "Rules" are the `IDEAS.md` rules that constrain this idea, at minimu
 
 | # | `Feature this round:` | Rules it inherits | Blocked by (Open decisions) | First red test (see that idea's §Headless test surface) | Draws anything? |
 |---|---|---|---|---|---|
-| **4** | `#4 Shoe Codes — the surface + import path (S)` — **FIRST UP; the codec is built (#425–#435), it has no call sites yet** | 1, 2, 3, 5, 6, 8 | **#2** and **#3** are ANSWERED (codes leave the app by paste; a distilled payload, not a seed dump) | a decoded code **rebuilds the shoe card for card** (already green, #430); the new red test is **an imported shoe leaves the saved profile byte-identical** and is **never bookable as a Daily attempt** | yes — the code display, the entry screen, the rejection line |
-| **6** | `#6 remainder — the chart hit-test layer (S)` — **SECOND UP** | 4, 7 | **#11** what does a chart click do? | a pure hit-test over a **downsampled** series returns the nearest point in **world** units, at 1600×900 / 1280×800 / 900×560; the deep-link names the **mode** it came from | yes — the inspect overlay + the edge series |
+| **4** | `#4 Shoe Codes` — **BUILT, all four milestones (2026-11-13): the codec `1629c0e`, the import layer `d37a47f`, the surface `40bcc9b`, the Daily's one-and-done screens `66dbd4d` + B28 `b8663a6` + `e0dbffd`.** | 1, 2, 3, 5, 6, 8 | **#2** and **#3** are ANSWERED (codes leave the app by paste; a distilled payload, not a seed dump) | — nothing left that is buildable: the only remaining half is **"play the same shoe as your friend and see the difference"**, which needs the postponed **#9's ghost**. **Do not start it, and do not build a ghost type ahead of #9** | shipped — the code display, the entry screen, the summary, the past-dailies list, the replay row |
+| **6** | `#6 remainder — the chart hit-test layer (S)` — **FIRST UP NOW: #4 is done** | 4, 7 | **#11** what does a chart click do? | a pure hit-test over a **downsampled** series returns the nearest point in **world** units, at 1600×900 / 1280×800 / 900×560; the deep-link names the **mode** it came from | yes — the inspect overlay + the edge series |
 | **3** | `#3 Leak Report — EV-priced mistakes (M)` — approved, 3rd | 4, 6, 7 | none | the EV table prices a known deviation list to the cent, over the **named** history; the report's numbers derive from the same table the HUD reads | yes — the report screen |
 | **1** | `#1 Decision Fork — what would have happened (L)` — approved, 4th | 1, 2, 5, 8 | rule 8's label (study, never in a Daily) | reconstruct a recorded shoe from its seed, fork at a real decision point, assert the alternative line's outcome; **refuses to fork past a reshuffle**; a run leaves the profile byte-identical | yes — the fork screen |
 | — | `Determinism harness (infrastructure, S)` — 5th | 3 | none | every seed-dependent test pins its shoe through `Deck::shuffleWithSeed`; a pinned shoe reproduces a hard-coded card order | no |
@@ -168,7 +199,7 @@ ctest --test-dir 'out/build/GCC 13.3.0 x86_64-linux-gnu' -j8 --output-on-failure
 ```
 
 Then report back, BEFORE writing any code:
-- current test count and pass/fail (baseline **424/424**; never finish with a lower count than you started);
+- current test count and pass/fail (baseline **452/452**; never finish with a lower count than you started);
 - **the reference-table rows your idea builds on, re-verified against source** — the table was checked at `8a1ae19`
   (suite 416) and a citation's half-life is one feature; name the function, not the line, in anything you write down;
 - which `IDEAS.md` **Open decisions** block this feature, and the answer you propose for each;
@@ -176,12 +207,13 @@ Then report back, BEFORE writing any code:
   first** — say what it asserts and why it fails before the code exists;
 - your milestone breakdown (each = one commit) and the on-screen check the feature needs, if it draws anything.
 
-Calibration: the suite grew 316 → 378 → 395 → 416 → **424** as tests landed with each change, and §11 has nothing Open,
-so any prompt text that still names B-series defects or U1–U14 as open is stale. Citations stay trustworthy until the
+Calibration: the suite grew 316 → 378 → 395 → 416 → 424 → 435 → 440 → 444 → **452** as tests landed with each change,
+and §11 has nothing Open (B28, found by the last feature, was closed in its own commit the same day), so any prompt
+text that still names B-series defects or U1–U14 as open is stale. Citations stay trustworthy until the
 **code** moves, not until the docs do — if `git status` is clean and `git log --oneline -- include src tests
 CMakeLists.txt` shows no code change since the state line above, trust the table and spend the effort on the idea's
 own design detail. If code has landed since, re-verify the sites you are about to touch. Test **IDs** shift when tests
-are inserted (the suite is at 424; §13's older entries cite pre-shift IDs) — use `ctest -N` for current numbers.
+are inserted (the suite is at 452; §13's older entries cite pre-shift IDs) — use `ctest -N` for current numbers.
 
 **Wait for my go-ahead.**
 

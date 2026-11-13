@@ -11,13 +11,16 @@ code these would build on, and `NEXT_STEPS.md` for what is actually scheduled, p
 citation in these documents has a **half-life of one feature** — prefer naming the function over the line, and
 re-verify before building on any of them. §Verified reference table is where that drift shows up.
 
-**Built already.** Two entries are no longer proposals: **#6** ships as the dashboard's **Progress** tab, and the
-**Daily Challenge** half of **#4** ships. Both are marked in place, with the work that remains stated as the idea.
+**Built already.** Two entries are no longer proposals: **#6** ships as the dashboard's **Progress** tab, and **#4**
+ships **both** halves that are buildable — the **shoe code** (codec, import, surface) and the **Daily's one-and-done
+screens** (the gate, the summary, the copy button, the past-dailies list, the replay from it). Both are marked in
+place, with the work that remains stated as the idea.
 
 **Round scope, set 2026-11-13 (the 0.5 slate).**
 
 - **#4 and #6 go first** — both are already partly built, so they are the cheapest real screens on the list: #4's shoe
   code, and #6's chart hit-test layer (hover a point → that round's cards, click → Replay, the `edgeSeries` overlay).
+  **#4 is now BUILT (2026-11-13, all four milestones)**, so #6's remainder is the item that is up.
 - **#1, #2 and #3 are approved**, and are **one at a time** — each is large enough to be its own round, with its own
   `NEXT_STEPS.md` section, its own commits and its own verification. Two of them in one pass is not "efficient", it is
   an untestable merge.
@@ -405,10 +408,12 @@ both lines 10,000 times and report the measured difference.
 
 ## 4. Shoe Codes + Daily Challenge
 
-**Effort S remaining · cheapest thing here with the longest tail · the real foundation for the postponed #9 (and,
-further out, #10)**
+**Effort: BUILT — nothing buildable remains (the one open half is S, and it is blocked on the postponed #9) ·
+the cheapest thing here with the longest tail · the real foundation for the postponed #9 (and, further out, #10)**
 
-**Status: FIRST UP in the 0.5 slate — and the two blocking decisions are ANSWERED (2026-11-13).**
+**Status: BUILT (2026-11-13) — milestones 1, 2a, 2b and 3 all landed; the 0.5 slate item is DONE, and the two
+blocking decisions are ANSWERED.** What remains is the **comparison half** only, and it needs the postponed #9's
+ghost — so there is nothing left here to build without building ahead of a postponed idea.
 
 - **Codes leave the app, and they are copy-pasted.** A friend types or pastes the code and plays the same shoe. That
   makes the seed's portability (rule 3) a **support promise**: `shuffleShoe` is program-defined, so the same seed must
@@ -516,6 +521,52 @@ byte-identical-profile invariant has been measured **on screen**, not just headl
   Daily is the drift control, so a probe that reports ink on every screen cannot pass; the saved profile
   is byte-identical across the guest run (1873 → 1873 bytes); a corrupted code exits 2 with the
   decoder's reason and opens no window.
+
+**Built — milestone 3, the Daily's one-and-done screens (2026-11-13).** A player reported *"after the first shoe is
+done, it starts playing another"*, and the report was two defects wearing one coat: the gate routed a scored day into
+**yesterday's** shoe as practice, and the run had **no end-of-run screen at all**.
+
+* **The gate.** `Daily::gateFor()` answers a new **`ShowSummary`** for a scored day (appended to `GateAction`, never
+  inserted — the values are asserted by number), and a scored day deals **nothing**. It also refuses a date key it
+  cannot parse **outright**, before the start path: the start path seeds a shoe from the key, so the gate's contract
+  is that it never produces a session from a key it cannot read.
+* **Practice moved, it did not die.** The escape hatch that stops a loss being punitive now lives on the **list of
+  past dailies**, where the player chooses **which** day — being handed yesterday with no way to see what you just
+  played was never the hatch, it was the defect.
+* **The summary.** `Daily::SummaryData` + `summaryFor()` + `summaryText()` are pure, so the screen is a rendering of
+  the data and the clipboard text a **function** of it — neither a second source of truth, both assertable without a
+  window; three ASCII lines (rule / U13). The numbers come from the **career file**, not the seat (the Daily seat is
+  ephemeral; B23 is the defect of a consumer reading a value nothing syncs). `finishDailyShoe()` ends the run **on**
+  `AppMode::DailySummary`; **`C`** and the Copy row put the share text on the clipboard; a scored day entered from the
+  menu opens the same screen.
+* **The pairing.** **`ShoeRecord::dateKey`** — a run's result and its recorded shoe join **by date**, because
+  `dailyHistory` and `dailyShoes` are capped **independently** and index correspondence dies the moment one list
+  drops an entry. A run whose shoe rolled off the cap gets **no** Replay row. Additive JSON (rule 6), locked by a test
+  that **deletes the key from the saved file**.
+* **The list.** `include/DailyHistoryRows.hpp` — the past-runs list as a pure row model (no `Game`, no window, no
+  clock). Two rows per run: the run (Enter = play that day as practice) and its **Replay** row (Enter = open the
+  recorded shoe in the replay at the Daily's fixed stack). Two rows, not a button inside a row, because a **row** is
+  what the row machinery can hover, click, keyboard-navigate and print in `--print-layout` — and geometry is what went
+  stale in U15.
+* **The surface.** `AppMode::DailySummary` / `AppMode::DailyHistory`, each with its own state machine;
+  `dailySummaryRows()` (Copy / History / Menu) is **one table** for draw, hover, click and the dump, and
+  `dailyHistoryRowYAt()` is called by the renderer, the hit-test and the dump alike. The list draws a **window** of
+  the newest rows (30 runs × 2 rows) with PageUp/PageDown.
+* **Tests**: `tests/test_daily_summary.cpp`, **8 cases / 258 assertions, #270–#277**; suite 444 → **452**. Red first
+  demonstrated by building the file against HEAD (no `ShowSummary`, no `SummaryData`, no `ShoeRecord::dateKey`, no
+  `dailyhistory::rowsFor`).
+* **On screen**: `tools/visual_check/check_daily_summary.py`, **18/18**, no row pixel in the file — the scored day
+  opens the summary (date-line luma **0.1186** against an empty-band control of **0.0813**) and the felt band reads
+  **not green** (rgb 0.078/0.078/0.118), which is the defect's own signature; the hover pill lands in the History
+  row's own slot (0.1113 → 0.1606); the list opens (slot0 0.0813 → 0.1167, AE 1612) with its rows at the dump's y and
+  **slot9 empty at 0.0813** as the control; the Replay row opens the recorded shoe (felt rgb 0.059/0.196/0.118); the
+  copy key fires; the visit books **nothing**; slot1 lands at 900×560 through the letterbox (0.1486). **Non-vacuity
+  proven by breaking the code:** restoring the old defect turns **9 of 18** red (felt rgb 0.063/0.297/0.196), and
+  stubbing the replay turns **C8 alone** red.
+* **The defect the feature surfaced: B28.** The new screens copied the whole career profile **twice a frame** —
+  measured **4.0 ms per copy → 481 ms of CPU per second at 60 fps** on a full Daily history — fixed by caching at the
+  screens' entry points (4.1 ms per entry, 0.000005 ms per frame), locked by the staleness test **#276**. See CONTEXT
+  §11.
 
 **Not built — the comparison half.** "Play the same shoe as your friend and see the difference" needs the
 postponed #9's ghost. The codec carries everything it needs; the feature does not exist yet.
@@ -680,7 +731,8 @@ The natural home for insurance as a toggleable policy and for count-playing devi
 
 ## 6. Bankroll Chart tab — **built: the dashboard's Progress tab**
 
-**Status: SECOND UP in the 0.5 slate — for its remainder, which is one thing: a chart hit-test layer.** The tab
+**Status: FIRST UP in the 0.5 slate (as of 2026-11-13, now that #4 is done) — for its remainder, which is one thing:
+a chart hit-test layer.** The tab
 itself shipped; what remains is the "what is this point?" half, described under *What remains* below. It is a
 small, self-contained round: a pure hit-test (nearest point in a downsampled series, in world units) plus the
 three interactions, and it is the primitive every later chart feature (#2's convergence, #5's race, #9's race strip
@@ -1301,8 +1353,8 @@ pass is how 0.4 got its defect list.
 
 | Order | Item | Size | Why here |
 |---|---|---|---|
-| 1 | **#4 Shoe Codes** (the code half only) | **S** | Encode / decode + checksum, and nothing else. A Daily needs no code — the date *is* the seed. Cheapest thing with the longest tail, and it is the postponed #9's shared shoe |
-| 2 | **#6's remainder — the chart hit-test layer** | **S** | The Progress tab shipped; this is the "what is this point?" half: hover → that round's cards, click → Replay, then the `edgeSeries` overlay. One pure hit-test over a downsampled series, in world units, and every later chart feature wants it |
+| 1 | **#4 Shoe Codes** (the code half only) — **BUILT 2026-11-13** (`1629c0e` codec · `d37a47f` import · `40bcc9b` surface · `66dbd4d`+`b8663a6`+`e0dbffd` the Daily's one-and-done screens) | **S** | Encode / decode + checksum, and nothing else. A Daily needs no code — the date *is* the seed. Cheapest thing with the longest tail, and it is the postponed #9's shared shoe. **Done; the slate moves to 2** |
+| 2 | **#6's remainder — the chart hit-test layer** — **FIRST UP NOW** | **S** | The Progress tab shipped; this is the "what is this point?" half: hover → that round's cards, click → Replay, then the `edgeSeries` overlay. One pure hit-test over a downsampled series, in world units, and every later chart feature wants it |
 | 3 | **#3 Leak Report** | M | Self-contained, no prerequisite, and it makes tracking the app already does legible. Best value-to-effort on the list |
 | 4 | **#1 Decision Fork** | L | The reconstruction it depends on is built and tested; what is left is the wiring, the cut-card replay, and the UI. The flagship, and the largest of the approved three — hence fourth, once the cheap ones have paid for the seams |
 | 5 | **The determinism harness** (idea 4 in *Ideas the seed makes possible*) | S | Infrastructure, not a feature: it retires the shuffle-related flake class for the whole suite, and it is cheap while the seam is fresh |

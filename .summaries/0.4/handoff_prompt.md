@@ -6,7 +6,7 @@ You are continuing work on Blackjack2 (C++17 game / C++20 tests, SFML 3, CMake, 
 
 ## State right now (read before Step 0)
 
-- Test suite is **424/424 green** (~15s serial; clean at `-j4` and `-j8`), code HEAD `7b70367` (the `--print-layout` layout-dump seam); configure + build clean (warnings only — the pre-existing implicit-this deprecation in GameRenderer.cpp's modeTable() lambdas). **A clean configure + build into a fresh directory was verified on 2026-11-12**, and the suite is hermetic (the developer's real profile mtime predates every run).
+- Test suite is **452/452 green** (~12s serial; clean at `-j4` and `-j8`), code HEAD `e0dbffd` (the Daily's one-and-done screens + B28; the `--print-layout` layout-dump seam landed at `7b70367`); configure + build clean (warnings only — the pre-existing implicit-this deprecation in GameRenderer.cpp's modeTable() lambdas). **A clean configure + build into a fresh directory was verified on 2026-11-13**, and the suite is hermetic (the developer's real profile md5 is unchanged across the round: `859525be0995ce94fab3fb52946b9017`, 1,442,174 bytes).
 - **B20 — the one `-j8` flake is FIXED.** Test **#175** ("U12: the session accumulator spans shoes…") failed 1 of the first 10 `-j8` runs. It passes in isolation, and a clean `HEAD` worktree with no U12 part-1 code showed the **same rate**, so it was **pre-existing, not a U12 regression**. Root cause = the **B18 class**: `startNewShoeForTest()` → `startNewShoe()` throws the test's seeded neutral deck away and shuffles from the **OS RNG**, so the rounds driven after the boundary varied per process. Re-seed after the boundary. **Measured: 120 single-test runs = 12/120 failing before, 0/120 after.** If you add a test that crosses a shoe boundary, it must re-seed the deck afterwards for the same reason.
 - §11 defect count: the **B-series is essentially done**. Only B9 remains, and it is ⚠️ **Partly** — Logger flush + summary-overlay bounds are fixed (#292–#294, #296/#297), but one unreproducible R-time crash still has no test.
 - UI/UX backlog (U1–U13): **CLOSED as of 2026-11-12.** **U12 is Resolved — all three parts** (per-graph view toggle #241–#244, session view #175/#176, axis bounds #301–#304), after §10 #8/#9 were decided on 2026-11-11. Note the accepted semantics: part 1 is a per-graph **view** toggle (click a pane → that pane flips per-shoe ↔ per-session; `G` = all three), **not** the per-series **visibility** toggle the original write-up proposed — see the §5 decision of 2026-11-12. U4/U5/U7/U8/U9/U10 landed earlier; **U1, U2, U3, U6, U11** were fixed on 2026-11-09 (`e7677fe`, tests #317–#325) and **verified on screen**, and **U13** (non-ASCII text reaching SFML → mojibake) was found by that screenshot pass and fixed too (#326). **Caveat (2026-11-13): the U3 and U11 halves of that on-screen verification were void** — the harness clicked hard-coded row pixels, and `460` is Tournament in the 10-row menu, so its "Achievements at 900×560" screenshots were the tournament screen. Both are re-verified by measurement now (`check_u3_u11.py`, 38/38; §13's 2026-11-13 entry). The fixes were real; the instrument was not.
@@ -72,16 +72,26 @@ Focus this round:  <phase 0.5 feature work — use `ideas_handoff_prompt.md` for
   #4 Shoe Codes (code half) -> #6's remainder (chart hit-test) -> #3 Leak Report -> #1 Decision Fork ->
   the determinism harness -> #2 Simulation Lab -> #8 Practice Tool -> #7 Achievements and Challenges,
   one feature per round. #5/#9/#10 are postponed. If this IS a defect round, name the ID.>
-Already done:      0.4 is closed. Code HEAD 5ec2ff7 + the #4 shoe-code codec (1629c0e) + the import layer
-  (d37a47f) + the surface, suite **444/444**, clean configure and a fresh-directory build verified. The #6 Progress
-  tab, the persistsProgress() seam, MS1 per-mode history, B26 and B27 have all landed, and on 2026-11-13 the
-  U3/U11 on-screen evidence was re-derived: `Blackjack2 --print-layout` + `include/LayoutDump.hpp` +
-  `tests/test_layout_dump.cpp` (#417–#424) + `tools/visual_check/check_u3_u11.py` (38/38).
+Already done:      0.4 is closed. Code HEAD e0dbffd = 5ec2ff7 + the #4 shoe-code codec (1629c0e) + the import
+  layer (d37a47f) + the surface (40bcc9b) + the Daily's one-and-done screens (66dbd4d, B28 b8663a6, the
+  on-screen check e0dbffd), suite **452/452**, clean configure and a fresh-directory build verified. The #6
+  Progress tab, the persistsProgress() seam, MS1 per-mode history, B26 and B27 have all landed, and on
+  2026-11-13 the U3/U11 on-screen evidence was re-derived: `Blackjack2 --print-layout` +
+  `include/LayoutDump.hpp` + `tests/test_layout_dump.cpp` (#417–#424) +
+  `tools/visual_check/check_u3_u11.py` (38/38).
   **#4 Shoe Codes is a shipped feature** (milestones 1/2a/2b, #425–#444): pause → **C** copies a 26-character
   token; a friend pastes it under **Load Shoe Code** (the menu's 11th row) and plays the same shoe under the
   sender's rules. The loaded shoe is a **guest** — `ShoeMode::Imported` routed to nothing, `persistsProgress()`
   false, ephemeral seat, and `beginExclusiveSession()` restores the flag (B25). Measured on screen by
   `tools/visual_check/check_shoe_code.py` (11/11). Only the comparison half remains, and it needs #9's ghost.
+  **The Daily is one-and-done** (milestone 3, #270–#277): a scored day opens the **summary** and deals
+  **nothing** — the gate answers `GateAction::ShowSummary`; the summary carries the run, a **copy button** for
+  the share text, and the door to the **past-dailies list**, where practice now lives and where each run's row
+  carries a **Replay** row for its recorded shoe (a run pairs with its shoe by `ShoeRecord::dateKey`, because
+  the two lists are capped independently). Measured by `tools/visual_check/check_daily_summary.py` (18/18;
+  restoring the old defect turns 9 of 18 red). **B28** is the defect it surfaced and closed: a per-frame
+  consumer of `Player::getProfile()` (by value) costs **481 ms of CPU per second at 60 fps** on a full Daily
+  history — read shoe history **once at the screen's entry point**.
   **§11's one item, U15, is DEACTIVATED (2026-11-13),
   not fixed:** five visual-check scripts that navigate by hard-coded row pixels are parked in
   `tools/visual_check/retired/` (banner each + acceptance criteria in that README), so the on-screen evidence for
