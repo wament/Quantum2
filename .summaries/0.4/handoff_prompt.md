@@ -1,3 +1,13 @@
+## Autonomous orchestration framework (how this run is executed)
+
+This plan is carried out by the **heterogeneous Cline orchestrator** (`hetero_orch.py`), not a single model:
+
+- **Planner** = Strata on GPU0 (`localhost:8080`) — `Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S`, 64k context + vision. Reads this prompt and the `IDEAS.md`/`NEXT_STEPS.md` ledger, runs in **plan mode** (`-p`), and writes a chunked `PLAN.md`. Screenshot/vision analysis happens here.
+- **Worker(s)** = LM Studio on GPU1 (`localhost:1234`) — `Qwen3.5-9B-The-Defiant-Fable…` (tool-calling). Runs in **act mode**, implements exactly one disjoint chunk of `PLAN.md`, and returns only its failures to the verify loop.
+- **Handoff is file-based**: planner writes `PLAN.md`; workers read it. No live model-to-model calls — this keeps the handoff inspectable, resumable and independent of context-window limits.
+
+Run sequence: start both servers → `./hetero_setup.py` (resolves served model ids) → `./hetero_healthcheck.py` (preflight) → `./hetero_orch.py "<task>" --workers 2 --verify --check-cmd "cmake -B build -S . && cmake --build build -j4 && ctest --test-dir build --output-on-failure"`. **Keep the suite green every round.**
+
 You are continuing work on Blackjack2 (C++17 game / C++20 tests, SFML 3, CMake, Catch2 v3.6.0), a desktop blackjack teaching simulator. Phase 0.4 is a QA-hardening pass: defect removal, not feature work.
 
 > **This is the DEFECT prompt.** For a **feature** round — building one of `IDEAS.md`'s ten ideas — paste

@@ -18,3 +18,4 @@ Thumbs.db
 
 # personal local files 
 .diary/
+__pycache__/

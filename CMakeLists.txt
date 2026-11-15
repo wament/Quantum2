@@ -224,6 +224,7 @@ add_executable(Blackjack2Tests
     tests/test_shoe_code.cpp
     tests/test_shoe_import.cpp
     tests/test_shoe_share.cpp
+    tests/test_hetero_smoke.cpp
 
 )
 

@@ -7,6 +7,16 @@ blackjack teaching simulator. Phase 0.4 (QA hardening) is closed; this is featur
 > **This is the FEATURE prompt** — the reusable twin of `handoff_prompt.md`, which serves the 0.4 **defect** ledger.
 > Same steps, same verification gate, same discipline, pointed at `IDEAS.md`. Fill in Step 0, paste, run. It is written
 > to serve any of the ten ideas without being rewritten: the per-idea table under Step 0 is where the round is chosen.
+## Autonomous orchestration framework (how this run is executed)
+
+This feature round is carried out by the **heterogeneous Cline orchestrator** (`hetero_orch.py`), not a single model:
+
+- **Planner** = Strata on GPU0 (`localhost:8080`) — `Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S`, 64k context + vision. Reads this prompt and the `IDEAS.md`/`NEXT_STEPS.md` ledger, runs in **plan mode** (`-p`), and writes a chunked `PLAN.md`. Screenshot/vision analysis happens here.
+- **Worker(s)** = LM Studio on GPU1 (`localhost:1234`) — `Qwen3.5-9B-The-Defiant-Fable…` (tool-calling). Runs in **act mode**, implements exactly one disjoint chunk of `PLAN.md`, and returns only its failures to the verify loop.
+- **Handoff is file-based**: planner writes `PLAN.md`; workers read it. No live model-to-model calls — this keeps the handoff inspectable, resumable and independent of context-window limits.
+
+Run sequence: start both servers → `./hetero_setup.py` (resolves served model ids) → `./hetero_healthcheck.py` (preflight) → `./hetero_orch.py "<task>" --workers 2 --verify --check-cmd "cmake -B build -S . && cmake --build build -j4 && ctest --test-dir build --output-on-failure"`. **One round = one feature; keep the suite green.**
+
 
 **The five principles this prompt carries** — the same ones the defect rounds earned, restated for feature work:
 

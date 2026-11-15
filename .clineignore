@@ -18,6 +18,14 @@ Thumbs.db
 
 # personal local files 
 .junk/
-.summaries/
 .continue/
 .diary/
+
+# Summaries: the 0.4 markdown IS the planner<->coder handoff medium, so it must stay
+# readable by both agents. The retired phases are history and only cost context, so they
+# stay ignored. (The previous blanket `.summaries/` rule made every handoff file invisible
+# to both agents, which is why the orchestrator appeared to "not work".)
+.summaries/0.0/
+.summaries/0.1/
+.summaries/0.2/
+.summaries/0.3/

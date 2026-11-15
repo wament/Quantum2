@@ -1,0 +1,304 @@
+#!/usr/bin/env python3
+"""Shared helpers for the heterogeneous Cline orchestrator (stdlib only).
+
+Roles and endpoints, verified live on this machine on 2026-11-15:
+
+  PLANNER / REASONER   Strata @8080   "swift-1.5-iq3_s"
+                       --max-context 262144, --vision + mmproj  -> text+image, tool-calling OK
+  CODER / WORKER       Strata @8989   "qwen3.8-flash-next-coder-iq1_m"
+                       --max-context 8192, no --vision          -> text only, tool-calling OK
+
+WHY THE PROVIDER TYPE IS "openai-native"
+  `clite` has no provider named after your server. The provider id meaning "any
+  OpenAI-compatible /v1 endpoint" is `openai-native` -- `clite auth openai -b <url>` writes
+  exactly that id. A providers.json entry whose "provider" field is the *map key* (e.g.
+  "strata-8080") names no provider type at all, and the CLI answers
+      Unknown or disabled provider "strata-8080"
+  which is precisely the string the old orchestrator left sitting in PLAN.md.
+
+WHY <role>/state/settings/providers.json
+  `--data-dir D` puts state at D (sessions/, db/, logs/) and settings at
+  D/settings/providers.json; `--config` must point AT that settings directory. The old
+  helper wrote D/data/settings/ and passed D itself, so Cline loaded no providers.json and
+  every role fell back to the global config.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+# The provider id `clite` understands for "OpenAI-compatible endpoint at baseUrl".
+PROVIDER_TYPE = "openai-native"
+
+# Endpoints as they actually run here (see strata-swift-iq3_s.json / strata-coder-iq1_m.json).
+PLANNER_URL = "http://localhost:8080"
+CODER_URL = "http://localhost:8989"
+
+# Provider *keys*. In `clite`'s providers.json the map key is NOT a free-form label -- it is
+# looked up in the built-in provider registry (`hasProvider`/`normalizeProviderId`), so a key
+# like "strata-8080" answers `Unknown or disabled provider "strata-8080"` no matter what the
+# inner "provider" field says. Both roles therefore use the real OpenAI-compatible id; they
+# stay isolated from each other by their own config dir, not by the key.
+PROVIDER_KEY = PROVIDER_TYPE
+PLANNER_KEY = PROVIDER_TYPE
+CODER_KEY = PROVIDER_TYPE
+
+# Role config roots.
+PLANNER_DIR = os.path.expanduser("~/.cline-planner")
+CODER_DIR = os.path.expanduser("~/.cline-worker")
+
+# Measured on this machine: Cline's system prompt + tool schemas cost this many tokens on
+# the FIRST iteration, before any task content. Anything near a server's n_ctx is a hard
+# fail -- llama.cpp/strata answers HTTP 400 and never truncates.
+CLINE_BASELINE_TOKENS = 4831
+
+
+def resolve_cline() -> str | None:
+    """Return a usable path to the Cline CLI binary (`clite` or `cline`), or None.
+
+    Preference order: explicit CLINE_BIN/CLI_BIN override, ~/.local/bin (where npm's
+    --prefix=~/.local install lands, and which is ABSENT from a non-login shell's PATH),
+    then fixed paths, then PATH. `clite` is the current npm-distributed Cline CLI
+    (@cline/cli); `cline` covers older /snap installs so both remain usable.
+    """
+    names = ("clite", "cline")
+    candidates = []
+    env_hint = os.environ.get("CLINE_BIN") or os.environ.get("CLI_BIN")
+    if env_hint:
+        candidates.append(env_hint)
+    local_bin = os.path.expanduser("~/.local/bin")
+    for name in names:
+        candidates.append(os.path.join(local_bin, name))
+    for name in names:
+        candidates.extend([f"/snap/bin/{name}", f"/usr/local/bin/{name}"])
+    for part in os.environ.get("PATH", "").split(os.pathsep):
+        for name in names:
+            candidates.append(os.path.join(part, name))
+    for cand in candidates:
+        if not cand:
+            continue
+        if os.path.isfile(cand) and os.access(cand, os.X_OK):
+            return cand
+        found = shutil.which(cand)
+        if found:
+            return found
+    return None
+
+
+def bootstrap_path() -> str | None:
+    """Put ~/.local/bin on PATH for this process so a bare `clite` resolves; return the binary."""
+    path = resolve_cline()
+    if path:
+        bindir = os.path.dirname(path)
+        parts = os.environ.get("PATH", "").split(os.pathsep)
+        if bindir and bindir not in parts:
+            os.environ["PATH"] = bindir + os.pathsep + os.environ.get("PATH", "")
+    return path
+
+
+def cline_version(cline_path: str | None) -> str | None:
+    path = cline_path or "cline"
+    try:
+        r = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=20)
+        out = (r.stdout + r.stderr).strip()
+        return out.splitlines()[0] if out else None
+    except Exception as exc:  # noqa: BLE001
+        return f"error: {exc}"
+
+
+def fetch_models(base_url: str, timeout: float = 5.0) -> tuple[str, list[str]]:
+    """Return (url_used, [ids]) from a server's /models listing (/v1/models then /models)."""
+    base = base_url.rstrip("/")
+    for path in ("/v1/models", "/models"):
+        url = base + path
+        try:
+            req = urllib.request.Request(url, headers={"Accept": "application/json"})
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        except Exception:  # noqa: BLE001 - try the next path
+            continue
+        items = data.get("data") or data.get("models") if isinstance(data, dict) else None
+        ids = [m.get("id") for m in (items or []) if isinstance(m, dict) and m.get("id")]
+        if ids:
+            return url, ids
+    raise RuntimeError(f"no reachable /models listing from {base}")
+
+
+def choose_model_id(ids: list[str], seed: str | None = None) -> str:
+    """Pick the best served id, preferring a match to the expected seed."""
+    if not ids:
+        return seed or ""
+    if seed and any(i == seed for i in ids):
+        return seed
+    clean = [i for i in ids if i and i != "default"]
+    return clean[0] if clean else ids[0]
+
+
+def _iso_now() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def fetch_model_meta(base_url: str, model_id: str, timeout: float = 5.0):
+    """Return (n_ctx, input_modalities) for one served model from the /v1/models meta block.
+
+    The strata server publishes both: `meta.n_ctx` (the hard ceiling -- requests over it are
+    rejected with HTTP 400, never truncated) and `architecture.input_modalities`
+    (["text","image"] for the vision planner, ["text"] for the coder).
+    Returns (None, None) when the server is unreachable or predates the meta block.
+    """
+    base = base_url.rstrip("/")
+    for path in ("/v1/models", "/models"):
+        try:
+            req = urllib.request.Request(base + path, headers={"Accept": "application/json"})
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        except Exception:  # noqa: BLE001
+            continue
+        for m in (data.get("data") or data.get("models") or []):
+            if isinstance(m, dict) and m.get("id") == model_id:
+                meta = m.get("meta") or {}
+                arch = m.get("architecture") or {}
+                return meta.get("n_ctx"), arch.get("input_modalities")
+    return None, None
+
+
+def context_headroom(base_url: str, model_id: str, baseline: int = CLINE_BASELINE_TOKENS):
+    """Return (n_ctx, room, ok, note): how much task context a role can actually carry.
+
+    `room` = n_ctx - baseline. ok is False when room is too small for Cline Act mode to do
+    real work (a source file plus a plan chunk needs several thousand tokens of headroom).
+    """
+    n_ctx, modalities = fetch_model_meta(base_url, model_id)
+    if not n_ctx:
+        return None, None, False, "n_ctx unknown (server down or no meta block)"
+    room = int(n_ctx) - int(baseline)
+    if room < 2048:
+        return n_ctx, room, False, (
+            f"only {room} tokens of task headroom after Cline's ~{baseline}-token system "
+            f"prompt; raise --max-context on this server"
+        )
+    return n_ctx, room, True, f"{room} tokens of task headroom; modalities={modalities}"
+
+
+def build_provider_payload(provider_id: str, base_url: str, model_id: str) -> dict:
+    """providers.json payload pinning one OpenAI-compatible local provider.
+
+    Shape is byte-for-byte what `clite auth openai -b <url> -m <id>` writes (verified on this
+    machine): the inner "provider" is the TYPE ("openai-native"), the key is only a label, and
+    baseUrl carries the /v1 suffix. Two traps this avoids:
+
+      * Cline's reader runs `safeParse` and, on failure, returns an EMPTY provider map -- so a
+        single stray key silently yields "Unknown or disabled provider <key>" with no hint that
+        the file was rejected. "modes": {} is exactly such a stray key.
+      * "provider": <key-name> (e.g. "strata-8080") names no provider type at all.
+    """
+    return {
+        "version": 1,
+        "lastUsedProvider": provider_id,
+        "providers": {
+            provider_id: {
+                "settings": {
+                    "provider": PROVIDER_TYPE,
+                    "apiKey": "not-needed",
+                    "model": model_id,
+                    "baseUrl": base_url.rstrip("/") + "/v1",
+                },
+                "updatedAt": _iso_now(),
+                "tokenSource": "manual",
+            }
+        },
+    }
+
+
+def write_role_config(role_dir: str, provider_id: str, base_url: str, model_id: str) -> Path:
+    """Write <role_dir>/state/settings/providers.json and mirror global-settings.json.
+
+    `--data-dir <role_dir>/state` pairs with `--config <role_dir>/state/settings`; that is the
+    layout Cline itself creates, so write there and nowhere else.
+    """
+    settings = Path(role_dir) / "state" / "settings"
+    settings.mkdir(parents=True, exist_ok=True)
+    (settings / "providers.json").write_text(
+        json.dumps(build_provider_payload(provider_id, base_url, model_id), indent=2) + "\n",
+        encoding="utf-8",
+    )
+    src = Path(os.path.expanduser("~/.cline/data/settings"))
+    if src.exists():
+        for name in ("global-settings.json", "cline_mcp_settings.json"):
+            candidate = src / name
+            if candidate.exists():
+                shutil.copy(candidate, settings / name)
+    return settings / "providers.json"
+
+
+def locate_settings_dir(base_dir: str) -> str:
+    """Return the directory under base_dir that actually holds providers.json.
+
+    `--config` must point AT the settings folder itself (the one containing providers.json),
+    not at the role root. Cline creates that folder at <role>/state/settings when you pass
+    `--data-dir <role>/state`; <role>/data/settings is what the VS Code-era layout used. The
+    old resolver checked only the latter two and fell back to the role ROOT, so Cline loaded
+    no providers.json and every role answered "Unknown or disabled provider ...".
+    """
+    base = Path(base_dir)
+    for cand in (base / "state" / "settings", base / "data" / "settings", base):
+        if (cand / "providers.json").exists():
+            return str(cand.resolve())
+    return str((base / "state" / "settings").resolve())
+
+
+def data_dir_for(base_dir: str) -> str:
+    """The `--data-dir` that pairs with locate_settings_dir(base_dir)."""
+    base = Path(base_dir)
+    for cand in (base / "state", base / "data", base):
+        if (cand / "settings" / "providers.json").exists():
+            return str(cand.resolve())
+    return str((base / "state").resolve())
+
+
+def refresh_env(env_path: str, planner_model_id: str, worker_model_id: str) -> tuple[bool, list[str]]:
+    """Update HETERO_PLANNER_MODEL / HETERO_WORKER_MODEL in the env file (append if missing)."""
+    p = Path(env_path)
+    if not p.exists():
+        p.write_text("# heterogeneous orchestrator env\n", encoding="utf-8")
+    text = p.read_text(encoding="utf-8")
+    changed = False
+    ensured: list[str] = []
+
+    def set_key(pattern: str, value: str) -> None:
+        nonlocal changed, text
+        line = f'export {pattern}="{value}"\n'
+        if re.search(rf"^\s*export\s+{re.escape(pattern)}=", text, flags=re.MULTILINE):
+            new_text, n = re.subn(
+                rf"^(export\s+{re.escape(pattern)}=).*", rf"\1'{value}'", text, count=1, flags=re.MULTILINE
+            )
+            if n:
+                text = new_text
+                changed = True
+        else:
+            text += line
+            changed = True
+        ensured.append(line.strip())
+
+    set_key("HETERO_PLANNER_MODEL", planner_model_id)
+    set_key("HETERO_WORKER_MODEL", worker_model_id)
+    # The provider key must be a registered provider id, so pin it here too -- a stale
+    # "strata-8080"/"lmstudio-1234" in the env file reproduces the original failure.
+    set_key("HETERO_PLANNER_PROVIDER", PLANNER_KEY)
+    set_key("HETERO_WORKER_PROVIDER", CODER_KEY)
+    set_key("HETERO_PLANNER_URL", PLANNER_URL)
+    set_key("HETERO_WORKER_URL", CODER_URL)
+    if changed:
+        p.write_text(text, encoding="utf-8")
+    return changed, ensured
+
+
+# Seeded best-guess ids; corrected automatically by hetero_setup when servers are up.
+SEED_PLANNER_ID = "swift-1.5-iq3_s"
+SEED_WORKER_ID = "qwen3.8-flash-next-coder-iq1_m"

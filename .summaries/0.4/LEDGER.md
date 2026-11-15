@@ -1,0 +1,4 @@
+- 2026-11-15 14:45Z round start: "Add a new Catch2 test file tests/test_hetero_smoke.cpp containing exactly one TEST_CASE named 'hetero smoke: 2+2==4' with REQUIRE(2+2==4), and register it in CMakeLists.txt so ctest runs it. Do not touch any other file."
+- 2026-11-15 15:07Z round dispatched (no gate): "Add a new Catch2 test file tests/test_hetero_smoke.cpp containing exactly one TEST_CASE named 'hetero smoke: 2+2==4' with REQUIRE(2+2==4), and register it in CMakeLists.txt so ctest runs it. Do not touch any other file." (1 coder(s), 1325s)
+- 2026-11-15 15:13Z round start: 'Add tests/test_hetero_smoke.cpp and register it in CMakeLists.txt'
+- 2026-11-15 15:18Z round PASSED: 'Add tests/test_hetero_smoke.cpp and register it in CMakeLists.txt' (1 coder(s), 263s)

@@ -2328,5 +2328,40 @@ the §G #6 section's closure note), `CONTEXT.md` §5 (this decision) and §13 (t
 No code changed: the suite stays **457/457** and all four visual suites stay green
 (20/20, 11/11, 7/7, 38/38).
 
+**The developer's real profile md5 MOVED this round, and the cause was settled by experiment, not
+assumed.** The tenth-round entry's baseline, `859525be0995ce94fab3fb52946b9017`, is now
+`ac722a6ae5db5ebbde28fac94239fb09` (1,442,174 -> 1,460,686 bytes).
 
+
+
+
+---
+
+## Autonomous orchestration framework (heterogeneous Cline)
+
+Starting this phase, work is executed by a **two-model orchestrator** rather than a single agent. This documents that framework; pair it with §1 for the hardware/model rationale.
+
+### Roles and models
+- **Planner — Strata on GPU0 (`localhost:8080`)**: `Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S`, 64k context + vision. Runs in plan mode; reasons on the task, reads this `CONTEXT.md`, `IDEAS.md`, `NEXT_STEPS.md` and prior handoff prompts, and writes a chunked `PLAN.md`. Any screenshot/vision analysis is done here.
+- **Worker — LM Studio on GPU1 (`localhost:1234`)**: `Qwen3.5-9B-The-Defiant-Fable…` (tool-calling). Runs in act mode; implements one disjoint chunk of the plan per isolated Cline session and reports failures back to the verify loop.
+
+### Why both run simultaneously, pinned to separate GPUs
+Two × RTX 5060 Ti 16GB means each role owns a card with **zero swap latency**: Strata's IQ3_S weights fit GPU0 with KV-cache headroom for 64k; the Qwen3.5-9B @Q8_0 (~10 GB) fits entirely on GPU1 (no CPU spill). Swapping one model for both roles would only win if two models competed for a single card — not the case here. Keep both warm during a run; kill both to free the machine between runs.
+
+### How the models communicate
+**Through files on disk, never live API calls.** The planner writes `PLAN.md`; workers read only their chunk + relevant files; `.summaries/0.4` (this file, `IDEAS.md`, `NEXT_STEPS.md`) is the shared long-term memory. This makes the handoff inspectable, resumable and independent of any context window.
+
+### Execution sequence
+1. Start Strata (:8080) + LM Studio (:1234).
+2. `./hetero_setup.py` — writes/refreshes each role's provider config with the ids actually served by `/models`.
+3. `./hetero_healthcheck.py` — preflight; exits non-zero until both servers answer and a `cline` binary is locatable.
+4. `./hetero_orch.py "<task>" --workers 2 --verify --check-cmd "cmake -B build -S . && cmake --build build -j4 && ctest --test-dir build --output-on-failure"` — planner produces `PLAN.md`; up to two workers execute disjoint chunks; the verify loop re-runs the build+tests and loops fixes back (bounded).
+
+### Resource guardrails
+- All workers share **one physical GPU1**, so keep `--workers` at 2; oversubscribing degrades throughput and VRAM headroom.
+- The worker must stay on-GPU (latency-sensitive tool-calling); the planner can tolerate CPU/RAM spill if ever re-sized, since it needs reasoning depth, not throughput.
+- Verification gate is unchanged: configure → build (`-j4`) → `ctest`; the suite stays **green every round**.
+
+### Tooling
+`hetero_orch.py` (Planner + parallel Workers), `hetero_setup.py` (config/id resolution), `hetero_healthcheck.py` (preflight gate), `hetero_lib.py` (shared helpers). Config: `.hetero.env` and the per-role `data/settings/providers.json`.
 
