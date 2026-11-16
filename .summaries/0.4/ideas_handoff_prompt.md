@@ -11,11 +11,13 @@ blackjack teaching simulator. Phase 0.4 (QA hardening) is closed; this is featur
 
 This feature round is carried out by the **heterogeneous Cline orchestrator** (`hetero_orch.py`), not a single model:
 
-- **Planner** = Strata on GPU0 (`localhost:8080`) — `Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S`, 64k context + vision. Reads this prompt and the `IDEAS.md`/`NEXT_STEPS.md` ledger, runs in **plan mode** (`-p`), and writes a chunked `PLAN.md`. Screenshot/vision analysis happens here.
-- **Worker(s)** = LM Studio on GPU1 (`localhost:1234`) — `Qwen3.5-9B-The-Defiant-Fable…` (tool-calling). Runs in **act mode**, implements exactly one disjoint chunk of `PLAN.md`, and returns only its failures to the verify loop.
-- **Handoff is file-based**: planner writes `PLAN.md`; workers read it. No live model-to-model calls — this keeps the handoff inspectable, resumable and independent of context-window limits.
-
-Run sequence: start both servers → `./hetero_setup.py` (resolves served model ids) → `./hetero_healthcheck.py` (preflight) → `./hetero_orch.py "<task>" --workers 2 --verify --check-cmd "cmake -B build -S . && cmake --build build -j4 && ctest --test-dir build --output-on-failure"`. **One round = one feature; keep the suite green.**
+- **Planner** = Strata on GPU0 (`localhost:8080`) — `swift-1.5-iq3_s`, 262,144 ctx, **vision** + mmproj, `--kv int8 --kv-resident 32768`, config `~/.cline-planner`. Reads this prompt and the `IDEAS.md`/`NEXT_STEPS.md` ledger, runs in **plan mode** (`-p`), and writes the work order **`.summaries/0.4/TASK.md`**. Screenshot/vision analysis happens here.
+- **Coder** = Strata on GPU1 (`localhost:8989`) — `qwen3.8-flash-next-coder-iq1_m`, **65,536 ctx, text-only** (no `--vision`), `--kv q4_0 --kv-resident 32768`, config `~/.cline-worker`. That is **~60,705 usable** after Cline's 4,831-token prompt, so it must read `.summaries/0.4/TASK.md` **first** — `CONTEXT.md` (~75k tokens) exceeds its whole window and the request dies HTTP 400; `NEXT_STEPS.md` (~24.5k) and `IDEAS.md` (~34.4k) fit but spend most of its room, so open them only when `TASK.md` says to. It writes `.summaries/0.4/RESULT.md` back to the planner.
+- **Handoff is file-based**: planner writes `TASK.md`; the coder reads it and answers in `RESULT.md`. No live model-to-model calls — this keeps the handoff inspectable, resumable and independent of context-window limits. **`--workers` defaults to 1** (`hetero_orch.py:437`); 2 only when `TASK.md` carries explicit `## Chunk N` headings.
+- **Measurement**: each round appends one JSON line to `.summaries/0.4/METRICS.jsonl` (`hetero_metrics.py`) — six hard checks: `gate_passed`, `test_count_not_lower`, `scope_respected`, `scope_complete`, `do_not_touch_clean`, `no_forbidden_reads`; `--strict` makes a failure change the exit code.
+- **`## Files in scope` is enforced in both directions.** `scope_respected` fails an edit outside the declared set; `scope_complete` fails a declared **literal** file that the round never changed — so name every file you expect to be written, one bullet each. Globs (`tests/**`) are satisfied by any matching edit and are never demanded by name.
+- Run sequence: `export PATH="$HOME/.local/bin:$PATH"` → `set -a; source .hetero.env; set +a` → `./hetero_setup.py` (resolves served model ids) → `./hetero_healthcheck.py` (preflight) → `./hetero_orch.py "<task>" --verify`; the default `--check-cmd` is `cmake --build build -j4 && ctest --test-dir build --output-on-failure`. Add `--brief ideas_handoff_prompt.md` for a feature round, `--vision "<script>"` for screenshots. **One round = one feature; keep the suite green.**
+- The five historical breaks this framework fixed are recorded once in `hetero_README.md` — read it rather than re-deriving them.
 
 
 **The five principles this prompt carries** — the same ones the defect rounds earned, restated for feature work:
@@ -36,13 +38,15 @@ Run sequence: start both servers → `./hetero_setup.py` (resolves served model 
 
 ## State right now (edit the two numbers at the top of every round)
 
-- Suite **452/452** green (~12s serial; clean at `-j4`/`-j8`, 10-run `-j8` soak 10 clean / 0 failing), code HEAD
-  `e0dbffd` = `5ec2ff7` + the codec (`1629c0e`) + the import layer (`d37a47f`) + the surface (`40bcc9b`) + **the
-  Daily's one-and-done screens** (`66dbd4d`, B28 `b8663a6`, the on-screen check `e0dbffd`); configure + build
-  clean (warnings only — the pre-existing implicit-`this` deprecation in `GameRenderer.cpp`'s `modeTable()`
-  lambdas), and a **fresh-directory** clean build exits 0. The suite is hermetic:
-  `test_support::ProcessHomeIsolation` covers every process, and the developer's real profile md5 is stable
-  across a suite run (`859525be0995ce94fab3fb52946b9017`, 1,442,174 bytes, unchanged across the round).
+- Suite **461/461** green, 0 failed at `-j8` in `build/` (~12s; the shipped default gate tests `build/`, and
+  `ctest --test-dir build -N` → **461** — the preset tree `out/build/GCC 13.3.0 x86_64-linux-gnu` is **stale at
+  458**, never quote its number), code HEAD `838ad65` (branch `3.1`; the last **gameplay** commit is `b59d7de` =
+  the shoe-record share, milestone 4a, which took the suite to 457; `838ad65` added only the orchestrator plus
+  `tests/test_hetero_smoke.cpp`, and the three uncommitted `[B9]` stream cases in `tests/test_logger.cpp` carry it
+  to 461); configure + build clean (warnings only — the pre-existing implicit-`this` deprecation in
+  `GameRenderer.cpp`'s `modeTable()` lambdas), and a **fresh-directory** clean build exits 0. The suite is
+  hermetic: `test_support::ProcessHomeIsolation` covers every process, and the developer's real profile md5 is
+  stable across a suite run (`ac722a6ae5db5ebbde28fac94239fb09`, 1,460,686 bytes, unchanged across the round).
 - **#4 Shoe Codes is a SHIPPED FEATURE** (milestones 1, 2a, 2b all landed 2026-11-13; **the #4 slate item is DONE** —
   only the comparison half remains, and **it is NOT blocked on #9** — see the ghost bullet below). A player pauses, presses **C**, and
   sends a 26-character token; a friend pastes it under **Load Shoe Code** (the menu's 11th row) and plays the same
@@ -55,7 +59,7 @@ Run sequence: start both servers → `./hetero_setup.py` (resolves served model 
   possible: `--print-shoe-code=6x1234` (a real token; no Python codec) and `--load-shoe-code=TOKEN` (drives the
   import under Xvfb, where SFML's `TextEntered` carries no unicode).
 - **The Daily is ONE SHOE PER DAY, and a scored day opens the SUMMARY** (milestone 3, 2026-11-13: `66dbd4d` +
-  **B28** `b8663a6` + `e0dbffd`). A player reported *"after the first shoe is done, it starts playing another"* —
+  **B28** `b8663a6` + the on-screen check that locked them). A player reported *"after the first shoe is done, it starts playing another"* —
   that was **two** defects: `Daily::gateFor()` routed a scored day into **yesterday's** shoe as practice, and the run
   had **no end-of-run screen at all**. The gate now answers `GateAction::ShowSummary` (appended, never inserted) and a
   scored day deals **nothing**; `finishDailyShoe()` ends the run **on** `AppMode::DailySummary`, which carries the
@@ -201,7 +205,7 @@ replace it. "Rules" are the `IDEAS.md` rules that constrain this idea, at minimu
 
 | # | `Feature this round:` | Rules it inherits | Blocked by (Open decisions) | First red test (see that idea's §Headless test surface) | Draws anything? |
 |---|---|---|---|---|---|
-| **4** | `#4 Shoe Codes` — **BUILT, all four milestones (2026-11-13): the codec `1629c0e`, the import layer `d37a47f`, the surface `40bcc9b`, the Daily's one-and-done screens `66dbd4d` + B28 `b8663a6` + `e0dbffd`.** | 1, 2, 3, 5, 6, 8 | **#2** and **#3** are ANSWERED (codes leave the app by paste; a distilled payload, not a seed dump) | — nothing left that is buildable: the only remaining half is **"play the same shoe as your friend and see the difference"**, which is **NOT blocked on #9** (the live ghost is DEAD, 2026-11-13 — divergence makes two lines two different shoes); the design is **two replays side by side**. Its transfer question is **ANSWERED (#13) and BUILT as milestone 4a (2026-11-13): the `ShoeRecord` on the clipboard** — `ShoeShare.hpp/.cpp`, Copy-shoe on the Daily summary (`X`) and on the Replay list (`C`), paste (`V`), a session-only `Shared` source. Suite 452 → **457**, `check_shoe_share.py` **7/7**. **4b (the side-by-side screen) lands after #1 (#14)**. **Do not build a ghost type, a ghost seat, or a race strip** | shipped — the code display, the entry screen, the summary, the past-dailies list, the replay row, **the shoe-record share** |
+| **4** | `#4 Shoe Codes` — **BUILT, all four milestones (2026-11-13): the codec `1629c0e`, the import layer `d37a47f`, the surface `40bcc9b`, the Daily's one-and-done screens `66dbd4d` + B28 `b8663a6` + the on-screen check that locked them.** | 1, 2, 3, 5, 6, 8 | **#2** and **#3** are ANSWERED (codes leave the app by paste; a distilled payload, not a seed dump) | — nothing left that is buildable: the only remaining half is **"play the same shoe as your friend and see the difference"**, which is **NOT blocked on #9** (the live ghost is DEAD, 2026-11-13 — divergence makes two lines two different shoes); the design is **two replays side by side**. Its transfer question is **ANSWERED (#13) and BUILT as milestone 4a (2026-11-13): the `ShoeRecord` on the clipboard** — `ShoeShare.hpp/.cpp`, Copy-shoe on the Daily summary (`X`) and on the Replay list (`C`), paste (`V`), a session-only `Shared` source. Suite 452 → **457**, `check_shoe_share.py` **7/7**. **4b (the side-by-side screen) lands after #1 (#14)**. **Do not build a ghost type, a ghost seat, or a race strip** | shipped — the code display, the entry screen, the summary, the past-dailies list, the replay row, **the shoe-record share** |
 | **6** | **`#6` — SHELVED 2026-11-13, the whole entry, including the Progress tab that shipped 2026-11-12.** Do NOT build the chart hit-test layer, the hover-to-inspect, the `edgeSeries` overlay, or any chart work. | — | **#11 is MOOT** (it asked what a chart click does; there is no chart to click) | — (the tab **stays**, decided 2026-11-13 — leave it exactly as it is, nothing touched; see the shelving section above) | the tab draws today; **`ChartPrimitives` has no consumer** (all 10 call sites are in `drawProgressTab()`) |
 | **3** | `#3 Leak Report — EV-priced mistakes (M)` — **NOW FIRST UP** (#4 built, #6 shelved) | 4, 6, 7 | none | the EV table prices a known deviation list to the cent, over the **named** history; the report's numbers derive from the same table the HUD reads | yes — the report screen |
 | **1** | `#1 Decision Fork — what would have happened (L)` — approved, 4th | 1, 2, 5, 8 | rule 8's label (study, never in a Daily) | reconstruct a recorded shoe from its seed, fork at a real decision point, assert the alternative line's outcome; **refuses to fork past a reshuffle**; a run leaves the profile byte-identical | yes — the fork screen |
@@ -259,7 +263,7 @@ ctest --test-dir 'out/build/GCC 13.3.0 x86_64-linux-gnu' -j8 --output-on-failure
 ```
 
 Then report back, BEFORE writing any code:
-- current test count and pass/fail (baseline **452/452**; never finish with a lower count than you started);
+- current test count and pass/fail (baseline **461/461**; never finish with a lower count than you started);
 - **the reference-table rows your idea builds on, re-verified against source** — the table was checked at `8a1ae19`
   (suite 416) and a citation's half-life is one feature; name the function, not the line, in anything you write down;
 - which `IDEAS.md` **Open decisions** block this feature, and the answer you propose for each;

@@ -2,11 +2,14 @@
 
 This plan is carried out by the **heterogeneous Cline orchestrator** (`hetero_orch.py`), not a single model:
 
-- **Planner** = Strata on GPU0 (`localhost:8080`) — `Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S`, 64k context + vision. Reads this prompt and the `IDEAS.md`/`NEXT_STEPS.md` ledger, runs in **plan mode** (`-p`), and writes a chunked `PLAN.md`. Screenshot/vision analysis happens here.
-- **Worker(s)** = LM Studio on GPU1 (`localhost:1234`) — `Qwen3.5-9B-The-Defiant-Fable…` (tool-calling). Runs in **act mode**, implements exactly one disjoint chunk of `PLAN.md`, and returns only its failures to the verify loop.
-- **Handoff is file-based**: planner writes `PLAN.md`; workers read it. No live model-to-model calls — this keeps the handoff inspectable, resumable and independent of context-window limits.
-
-Run sequence: start both servers → `./hetero_setup.py` (resolves served model ids) → `./hetero_healthcheck.py` (preflight) → `./hetero_orch.py "<task>" --workers 2 --verify --check-cmd "cmake -B build -S . && cmake --build build -j4 && ctest --test-dir build --output-on-failure"`. **Keep the suite green every round.**
+- **Planner** = Strata on GPU0 (`localhost:8080`) — `swift-1.5-iq3_s`, 262,144 ctx, **vision** + mmproj, `--kv int8 --kv-resident 32768`, config `~/.cline-planner`. Reads this prompt and the `IDEAS.md`/`NEXT_STEPS.md` ledger, runs in **plan mode** (`-p`), and writes the work order **`.summaries/0.4/TASK.md`**. Screenshot/vision analysis happens here.
+- **Coder** = Strata on GPU1 (`localhost:8989`) — `qwen3.8-flash-next-coder-iq1_m`, **65,536 ctx, text-only** (no `--vision`), `--kv q4_0 --kv-resident 32768`, config `~/.cline-worker`. That is **~60,705 usable** after Cline's 4,831-token prompt, so it must read `.summaries/0.4/TASK.md` **first** — `CONTEXT.md` (~75k tokens) exceeds its whole window and the request dies HTTP 400; `NEXT_STEPS.md` (~24.5k) and `IDEAS.md` (~34.4k) fit but spend most of its room, so open them only when `TASK.md` says to. It writes `.summaries/0.4/RESULT.md` back to the planner.
+- **Handoff is file-based**: planner writes `TASK.md`; the coder reads it and answers in `RESULT.md`. No live model-to-model calls — this keeps the handoff inspectable, resumable and independent of context-window limits. **`--workers` defaults to 1** (`hetero_orch.py:437`); 2 only when `TASK.md` carries explicit `## Chunk N` headings.
+- **Measurement**: each round appends one JSON line to `.summaries/0.4/METRICS.jsonl` (`hetero_metrics.py`) — six hard checks: `gate_passed`, `test_count_not_lower`, `scope_respected`, `scope_complete`, `do_not_touch_clean`, `no_forbidden_reads`; `--strict` makes a failure change the exit code.
+- **`## Files in scope` is enforced in both directions.** `scope_respected` fails an edit outside the declared set; `scope_complete` fails a declared **literal** file that the round never changed. So name every file you expect to be written, one bullet each — a two-file job that declares one file and writes one is a PASS, and a job that declares two and writes one is a FAIL. Globs (`tests/**`) are satisfied by any matching edit and are never demanded by name.
+- **Every path in `## Do NOT touch` must be a full repo-relative path that exists.** A guard naming a bare `ideas_handoff_prompt.md` while the real file is `.summaries/0.4/ideas_handoff_prompt.md` watches nothing: `git status --porcelain -- <nowhere>` prints nothing, so the vacuous guard votes CLEAN and inflates the `do_not_touch_clean` number. `do_not_touch_observable` reports how many guards are actually resolvable.
+- Run sequence: `export PATH="$HOME/.local/bin:$PATH"` → `set -a; source .hetero.env; set +a` → `./hetero_setup.py` (resolves served model ids) → `./hetero_healthcheck.py` (preflight) → `./hetero_orch.py "<task>" --verify`; the default `--check-cmd` is `cmake --build build -j4 && ctest --test-dir build --output-on-failure`. Add `--brief ideas_handoff_prompt.md` for a feature round, `--vision "<script>"` for screenshots. **Keep the suite green every round.**
+- The five historical breaks this framework fixed are recorded once in `hetero_README.md` — read it rather than re-deriving them.
 
 You are continuing work on Blackjack2 (C++17 game / C++20 tests, SFML 3, CMake, Catch2 v3.6.0), a desktop blackjack teaching simulator. Phase 0.4 is a QA-hardening pass: defect removal, not feature work.
 
@@ -16,7 +19,7 @@ You are continuing work on Blackjack2 (C++17 game / C++20 tests, SFML 3, CMake, 
 
 ## State right now (read before Step 0)
 
-- Test suite is **452/452 green** (~12s serial; clean at `-j4` and `-j8`), code HEAD `e0dbffd` (the Daily's one-and-done screens + B28; the `--print-layout` layout-dump seam landed at `7b70367`); configure + build clean (warnings only — the pre-existing implicit-this deprecation in GameRenderer.cpp's modeTable() lambdas). **A clean configure + build into a fresh directory was verified on 2026-11-13**, and the suite is hermetic (the developer's real profile md5 is unchanged across the round: `859525be0995ce94fab3fb52946b9017`, 1,442,174 bytes).
+- Test suite is **461/461 green** in `build/` (~12s serial; clean at `-j4` and `-j8`), code HEAD `838ad65` (branch `3.1`; the last **gameplay** commit is `b59d7de` — the Daily's one-and-done screens + B28 and the `--print-layout` layout-dump seam landed earlier, at `66dbd4d`/`b8663a6` and `7b70367`; `838ad65` added only the orchestrator plus `tests/test_hetero_smoke.cpp`); the suite count reads **458** in `out/build/GCC 13.3.0 x86_64-linux-gnu`, which is **stale** — it predates the three uncommitted `[B9]` stream cases in `tests/test_logger.cpp` (that file is dirty at +82 lines); **457** was the committed count at `b59d7de`. Configure + build clean (warnings only — the pre-existing implicit-this deprecation in GameRenderer.cpp's modeTable() lambdas). **A clean configure + build into a fresh directory was verified on 2026-11-13**, and the suite is hermetic (the developer's real profile md5 is unchanged across the round: `~/.local/share/blackjack/saves/player_profile.json` → `ac722a6ae5db5ebbde28fac94239fb09`, 1,460,686 bytes).
 - **B20 — the one `-j8` flake is FIXED.** Test **#175** ("U12: the session accumulator spans shoes…") failed 1 of the first 10 `-j8` runs. It passes in isolation, and a clean `HEAD` worktree with no U12 part-1 code showed the **same rate**, so it was **pre-existing, not a U12 regression**. Root cause = the **B18 class**: `startNewShoeForTest()` → `startNewShoe()` throws the test's seeded neutral deck away and shuffles from the **OS RNG**, so the rounds driven after the boundary varied per process. Re-seed after the boundary. **Measured: 120 single-test runs = 12/120 failing before, 0/120 after.** If you add a test that crosses a shoe boundary, it must re-seed the deck afterwards for the same reason.
 - §11 defect count: the **B-series is essentially done**. Only B9 remains, and it is ⚠️ **Partly** — Logger flush + summary-overlay bounds are fixed (#292–#294, #296/#297), but one unreproducible R-time crash still has no test.
 - UI/UX backlog (U1–U13): **CLOSED as of 2026-11-12.** **U12 is Resolved — all three parts** (per-graph view toggle #241–#244, session view #175/#176, axis bounds #301–#304), after §10 #8/#9 were decided on 2026-11-11. Note the accepted semantics: part 1 is a per-graph **view** toggle (click a pane → that pane flips per-shoe ↔ per-session; `G` = all three), **not** the per-series **visibility** toggle the original write-up proposed — see the §5 decision of 2026-11-12. U4/U5/U7/U8/U9/U10 landed earlier; **U1, U2, U3, U6, U11** were fixed on 2026-11-09 (`e7677fe`, tests #317–#325) and **verified on screen**, and **U13** (non-ASCII text reaching SFML → mojibake) was found by that screenshot pass and fixed too (#326). **Caveat (2026-11-13): the U3 and U11 halves of that on-screen verification were void** — the harness clicked hard-coded row pixels, and `460` is Tournament in the 10-row menu, so its "Achievements at 900×560" screenshots were the tournament screen. Both are re-verified by measurement now (`check_u3_u11.py`, 38/38; §13's 2026-11-13 entry). The fixes were real; the instrument was not.
@@ -85,7 +88,9 @@ Focus this round:  <phase 0.5 feature work — use `ideas_handoff_prompt.md` for
   IS a defect round, name the ID.>
 Already done:      0.4 is closed. Code HEAD b59d7de = 5ec2ff7 + the #4 shoe-code codec (1629c0e) + the import
   layer (d37a47f) + the surface (40bcc9b) + the Daily's one-and-done screens (66dbd4d, B28 b8663a6, the
-  on-screen check e0dbffd) + **the shoe-record share, milestone 4a (b59d7de)**, suite **457/457**, clean
+  on-screen check that locked them) + **the shoe-record share, milestone 4a (b59d7de)**, which took the suite to
+  **457**; the suite is **461/461** now — 457 → 458 when 838ad65 added the orchestrator plus tests/test_hetero_smoke.cpp
+  → 461 with the three uncommitted `[B9]` stream cases in tests/test_logger.cpp (HEAD is 838ad65, branch 3.1) — clean
   configure and a fresh-directory build verified. The persistsProgress() seam, MS1 per-mode history, B26 and
   B27 have all landed; **the #6 Progress tab landed and is now SHELVED**, and on
   2026-11-13 the U3/U11 on-screen evidence was re-derived: `Blackjack2 --print-layout` +
@@ -152,17 +157,22 @@ Key sections: CONTEXT §3 testing blind spot · §4 architecture map · §5 pers
 The docs were written at a point in time and may be stale. Before coding:
 
   git status && git --no-pager log --oneline -3
-  cmake --preset "GCC 13.3.0 x86_64-linux-gnu"
-  cmake --build 'out/build/GCC 13.3.0 x86_64-linux-gnu' --parallel
-  ctest --test-dir 'out/build/GCC 13.3.0 x86_64-linux-gnu' -j8 --output-on-failure
+  # the gate's directory is `build/` — that is what the shipped default --check-cmd tests, so count in the SAME
+  # directory the gate gates on. `ctest --test-dir build -N` → **461**; the older preset tree
+  # `out/build/GCC 13.3.0 x86_64-linux-gnu` is **stale at 458** (it predates the three uncommitted `[B9]` stream
+  # cases in tests/test_logger.cpp) — never quote its number as the suite count.
+  cmake --build build -j4 && ctest --test-dir build -j8 --output-on-failure
+  ctest --test-dir build -N | tail -1
+  # a fresh-directory clean configure + build is still a separate, required check (an incremental build hides a
+  # non-compiling header): cmake --preset "GCC 13.3.0 x86_64-linux-gnu" && cmake --build 'out/build/GCC 13.3.0 x86_64-linux-gnu' --parallel
 
 Then report back, BEFORE writing any code:
-  - current test count and pass/fail (baseline now 315/315; never finish with a lower count than you started)
+  - current test count and pass/fail (baseline now 461/461; never finish with a lower count than you started)
   - which §11 IDs are actually still open — verify against the source, don't trust the table
   - any doc claim that no longer matches the code
   - your proposed plan for this round's focus, and any open §10 decision that blocks it
 
-Calibration: every `file:line` citation has been re-checked against the current source and holds. The suite grew from the old 277/277 baseline to **326/326** as tests were added with each fix, and the whole B-series is essentially done except B9 — so the "open reds are B1,B5,B8,B9,B10,B11" line in these docs is stale, as is any list that still names U1/U2/U3/U6/U11 as open. Citations stay trustworthy until the **code** moves, not until the docs do — so if `git status` is clean and `git log --oneline -- include src tests CMakeLists.txt` shows no code change since `3c7236d`, trust the citations and spend your effort on the §11 **Evidence** column instead: several rows are marked code-only or "not re-run this pass", and those are the ones worth re-testing. If any code has landed since, re-verify the sites you're about to touch. Note that some historical §13 entries cite test IDs from before a +3 numbering shift (B13 was #270; it is now #273) — use the current IDs in §5, §6.10 and §11.
+Calibration: every `file:line` citation has been re-checked against the current source and holds. The suite grew from the old 277/277 baseline to **326/326** as tests were added with each fix, and the whole B-series is essentially done except B9 — so the "open reds are B1,B5,B8,B9,B10,B11" line in these docs is stale, as is any list that still names U1/U2/U3/U6/U11 as open. Citations stay trustworthy until the **code** moves, not until the docs do — so if `git status` is clean and `git log --oneline -- include src tests CMakeLists.txt` shows no code change since `b59d7de` (the last **gameplay** commit; HEAD is `838ad65`, which added only the orchestrator and `tests/test_hetero_smoke.cpp`), trust the citations and spend your effort on the §11 **Evidence** column instead: several rows are marked code-only or "not re-run this pass", and those are the ones worth re-testing. If any code has landed since, re-verify the sites you're about to touch. Note that some historical §13 entries cite test IDs from before a +3 numbering shift (B13 was #270; it is now #273) — use the current IDs in §5, §6.10 and §11.
 
 Wait for my go-ahead.
 

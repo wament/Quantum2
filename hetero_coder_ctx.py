@@ -1,30 +1,32 @@
 #!/usr/bin/env python3
-"""Raise the CODER server's context ceiling (Strata @8989) so Cline Act mode fits in it.
+"""Raise / tune the CODER server's context ceiling (Strata @8989) for Cline Act mode.
 
-Why this exists
-  Cline's system prompt + tool schemas cost 4831 tokens on the FIRST iteration (measured, and
-  confirmed in strata-coder-iq1_m.log: "prompt 4831 tokens"). The coder server runs
-  --max-context 8192, so only ~3.3k tokens remain for the actual job. The log shows a real
-  round climbing 4831 -> 7116 -> 7949 -> 8054 and stopping: 98% of the window, on a task that
-  had not read a source file yet. Strata answers HTTP 400 and NEVER truncates, so the next
-  token over the wall kills the run.
+Where this landed (2026-11-15, all measured on this box)
+  Cline's system prompt + tool schemas cost 4831 tokens on the FIRST iteration, before any
+  task content -- visible in strata-coder-iq1_m.log as "prompt 4831 tokens". Strata answers
+  HTTP 400 and NEVER truncates, so n_ctx is a hard wall, not a soft limit.
 
-The recipe (the planner already uses it at 262144, so it is proven on this box)
-  --kv int8          half the KV VRAM (int8 codes + fp16 scale per 64 values)
-  --kv-resident N    keep N cells of each QSA layer in VRAM, put the whole K/V in pinned RAM,
-                     and give the freed VRAM back to expert slots. Minimum N is 20480.
-  --max-context N    the new ceiling.
+  The coder shipped at --max-context 8192, leaving ~3.3k tokens for the entire job. A real
+  round climbed 4831 -> 7116 -> 7949 -> 8054 (98% of the window) and died having written no
+  files. It was raised to 32768, then to the current 65536, which leaves ~60.7k usable.
 
-That matters here because GPU1 is already ~94% full (15372/16311 MiB) while 96 GB of DDR5 sits
-mostly idle: moving K/V to RAM is what buys context without VRAM you do not have.
+The KV recipe that makes 65536 fit on a 16 GiB card that is already ~95% full
+  --kv q4_0            4-bit K/V after a Hadamard rotation: HALF of int8's memory
+  --kv-resident N      keep N cells of each QSA layer in VRAM, put the whole K/V in pinned
+                       RAM, and give the freed VRAM back to expert slots (min 20480)
+  --max-context N      the ceiling
+
+  History: fp16 (default) -> int8 at 32768 -> q4_0 at 65536. The planner uses int8 +
+  --kv-resident 32768 at 262144. With 96 GB of DDR5, moving K/V to RAM is how you buy
+  context on a GPU that has none left.
 
 This script EDITS THE CONFIG ONLY. It never touches a running server -- restarting drops a
 15 GB model load, so it prints the restart command and leaves the timing to you.
 
 Usage
   ./hetero_coder_ctx.py --dry-run                 # show what would change, write nothing
-  ./hetero_coder_ctx.py                           # apply 32768 (backs up the json first)
-  ./hetero_coder_ctx.py --max-context 65536
+  ./hetero_coder_ctx.py                           # apply 65536 / q4_0 / 32768 (backs up json)
+  ./hetero_coder_ctx.py --max-context 131072 --kv k8v4
   ./hetero_coder_ctx.py --restore                 # put the backup back
 """
 from __future__ import annotations
@@ -44,8 +46,8 @@ def flag(args_list: list[str], name: str):
     return args_list[args_list.index(name) + 1] if name in args_list else "?"
 
 
-def set_flags(args_list: list[str], max_context: int, resident: int) -> list[str]:
-    """Replace/insert --max-context, --kv int8, --kv-resident, dropping any prior copies."""
+def set_flags(args_list: list[str], max_context: int, kv: str, resident: int) -> list[str]:
+    """Replace/insert --max-context, --kv <mode>, --kv-resident, dropping any prior copies."""
     out: list[str] = []
     i = 0
     while i < len(args_list):
@@ -55,7 +57,7 @@ def set_flags(args_list: list[str], max_context: int, resident: int) -> list[str
             continue
         out.append(a)
         i += 1
-    out += ["--max-context", str(max_context), "--kv", "int8", "--kv-resident", str(resident)]
+    out += ["--max-context", str(max_context), "--kv", kv, "--kv-resident", str(resident)]
     dup = [a for a in ("--max-context", "--kv", "--kv-resident") if out.count(a) > 1]
     if dup:
         raise SystemExit(f"refusing to write duplicate flags: {dup}")
@@ -64,8 +66,11 @@ def set_flags(args_list: list[str], max_context: int, resident: int) -> list[str
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Raise the coder Strata server's context ceiling.")
-    ap.add_argument("--max-context", type=int, default=32768)
-    ap.add_argument("--kv-resident", type=int, default=20480,
+    ap.add_argument("--max-context", type=int, default=65536)
+    ap.add_argument("--kv", default="q4_0", choices=["fp16", "int8", "q4_0", "k8v4"],
+                    help="KV storage: q4_0 is half of int8's memory (Hadamard-rotated 4-bit); "
+                         "this box runs q4_0 to fit 65536 on a 16 GiB card")
+    ap.add_argument("--kv-resident", type=int, default=32768,
                     help="cells kept in VRAM; strata requires >= 20480")
     ap.add_argument("--config", default=str(CFG))
     ap.add_argument("--dry-run", action="store_true")
@@ -88,15 +93,18 @@ def main() -> int:
         return 1
     data = json.loads(cfg.read_text(encoding="utf-8"))
     before = list(data.get("args") or [])
-    after = set_flags(before, args.max_context, args.kv_resident)
+    after = set_flags(before, args.max_context, args.kv, args.kv_resident)
 
     room = args.max_context - CLINE_BASELINE
     print(f"[ctx] config        : {cfg}")
     print(f"[ctx] --max-context : {flag(before, '--max-context')} -> {args.max_context}")
     print(f"[ctx] task headroom : ~{room} tokens (n_ctx - Cline's {CLINE_BASELINE}-token baseline)")
-    print(f"[ctx] KV            : int8, {args.kv_resident} cells resident in VRAM, whole K/V in pinned RAM")
+    print(f"[ctx] KV            : {args.kv}, {args.kv_resident} cells resident in VRAM, whole K/V in pinned RAM")
     if args.kv_resident < 20480:
         print("[ctx] WARNING: strata's --kv-resident minimum is 20480")
+    if args.max_context > 65536 and args.kv in ("fp16", "int8"):
+        print(f"[ctx] WARNING: --kv {args.kv} at {args.max_context} will likely not fit on a "
+              f"16 GiB card that is already ~95% full; q4_0 is what makes 65536 fit here")
     if PLANNER_CFG.exists():
         pa = json.loads(PLANNER_CFG.read_text(encoding="utf-8")).get("args") or []
         if "--kv" in pa:

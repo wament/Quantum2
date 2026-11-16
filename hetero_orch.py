@@ -7,7 +7,8 @@ Roles (both are local Strata servers; see hetero_setup.py / hetero_healthcheck.p
             n_ctx 262144, VISION (mmproj). Runs plan mode (-p): reads, reasons, screenshots,
             decides. Writes the handoff. Edits no source.
   Coder   : GPU1, localhost:8989, "qwen3.8-flash-next-coder-iq1_m"
-            n_ctx 8192, text only. Runs act mode: edits files, builds, runs tests.
+            n_ctx 65536 (--kv q4_0 --kv-resident 32768), text only. Runs act mode: edits
+            files, builds, runs tests.
 
 Why two isolated config dirs
   Cline's -P/-m are run-level overrides and there is no per-agent model switch inside one CLI
@@ -23,9 +24,10 @@ The communication medium is MARKDOWN, in .summaries/0.4/
   EVIDENCE.md planner's vision findings + screenshot paths
   LEDGER.md   append-only round log
 
-Why file-based and not model-to-model: the handoff stays inspectable, resumable, and -- the
-decisive constraint -- the coder's 8192-token window cannot hold CONTEXT.md (302 KB). The
-planner's job is COMPRESSION: TASK.md must carry everything the coder needs in one screen.
+Why file-based and not model-to-model: the handoff stays inspectable, resumable, and auditable.
+Context is no longer the binding constraint (the coder has ~60.7k usable tokens), so the
+planner's job is now SELECTION rather than pure compression: TASK.md carries the decision, the
+constraints and the acceptance test, and leaves the coder room to read the source itself.
 
 Usage
   ./hetero_healthcheck.py && ./hetero_orch.py "Fix B9: Logger flush on summary overlay"
@@ -33,8 +35,8 @@ Usage
   ./hetero_orch.py "Fix the mojibake in U13" --vision tools/visual_check/check_u3_u11.py
   ./hetero_orch.py "..." --workers 2 --verify --check-cmd "cmake --build build -j4 && ctest --test-dir build -j4"
 
-Keep --workers at 1 (default). The coder is ONE 8192-context server on a GPU already ~94%
-full; N concurrent coders means N request streams against that one card.
+Keep --workers at 1 (default). The coder is ONE server on a GPU that is already ~95% full;
+N concurrent coders means N request streams against that one card.
 """
 from __future__ import annotations
 
@@ -50,6 +52,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import hetero_lib as H
+import hetero_metrics as M
 
 # Resolve the cline binary once, and put ~/.local/bin on PATH so a non-login shell works too.
 _CLINE_BIN = H.bootstrap_path()
@@ -69,11 +72,14 @@ RESULT_FILE = "RESULT.md"
 EVIDENCE_FILE = "EVIDENCE.md"
 LEDGER_FILE = "LEDGER.md"
 
-# The coder has n_ctx 8192 and Cline's system prompt costs ~4831, leaving ~3.3k. One tool
-# result (a source file) eats most of that, so TASK.md must be short and self-contained.
-TASK_TOKEN_BUDGET = 1100
-# Cap on the build/test log handed to the coder for a fix round, in characters.
-LOG_CHAR_BUDGET = 3500
+# The coder runs --max-context 65536 and Cline's system prompt costs ~4831, leaving ~60.7k.
+# TASK.md is capped well below that: a big task file crowds out the source files the coder
+# must read, and every token in it is re-sent on every iteration.
+TASK_TOKEN_BUDGET = 6000
+# Cap on the build/test log handed to the coder for a fix round, in characters. Raised from
+# 3500 alongside the context increase: at 8192 n_ctx a 3.5k-char extract was all the room
+# there was; at 65536 a bigger extract is affordable and far more useful.
+LOG_CHAR_BUDGET = 12000
 
 
 def _run(role_config: str, model: str, provider: str, prompt: str, cwd: str,
@@ -139,13 +145,38 @@ def looks_like_context_overflow(stdout: str, stderr: str) -> bool:
     return "exceeds the context" in blob or "context window" in blob
 
 
+def normalize_task_text(text: str) -> tuple[str, int]:
+    """Return (TASK.md body, chars of preamble stripped).
+
+    The planner model habitually NARRATES before it answers. The TASK.md on disk when this
+    was written opens with 667 characters of "I have everything I need. Verified state: ..."
+    ahead of its own `# TASK:` heading. planner() wrote that text verbatim, and main()'s
+    dispatch guard demands the plan start with '#', so four good rounds were logged in
+    LEDGER.md as "planner produced no usable TASK.md" and the coder never ran -- the planner
+    had in fact succeeded. Cut at the first line-level markdown heading (and unwrap a single
+    outer code fence, which models also emit), so the handoff is exactly the markdown.
+
+    Returns the text unchanged when there is no heading at all: that is a genuinely empty
+    plan, and the guard is supposed to fire on it.
+    """
+    body = text.strip()
+    fence = re.match(r"(?s)^```[a-zA-Z0-9_-]*[ \t]*\n(.*)\n[ \t]*```[ \t]*$", body)
+    if fence:
+        body = fence.group(1).strip()
+    head = re.search(r"(?m)^[ \t]{0,3}#{1,6}[ \t]+\S", body)
+    if not head:
+        return body, 0
+    return body[head.start():].strip(), head.start()
+
+
 def trim_log(text: str, budget: int = LOG_CHAR_BUDGET) -> str:
-    """Shrink a build/test log so it cannot blow the coder's 8k window.
+    """Shrink a build/test log so it cannot crowd out the coder's working set.
 
     Keeps the lines that actually explain a failure (error/FAILED/Assertion/capture) plus the
     tail, in original order, capped at `budget` characters. The old code pasted
-    `proc.stdout + proc.stderr` whole -- for a 452-test ctest run that is far past 8192 tokens,
-    and strata answers HTTP 400 before the coder sees anything.
+    `proc.stdout + proc.stderr` whole -- for a 452-test ctest run that is tens of thousands of
+    tokens, and strata answers HTTP 400 before the coder sees anything. The budget is now
+    generous (12k chars) because the coder's window is 65536, not 8192.
     """
     lines = text.splitlines()
     keep = set()
@@ -164,14 +195,21 @@ def trim_log(text: str, budget: int = LOG_CHAR_BUDGET) -> str:
 
 PLANNER_RULES = (
     "You are the PLANNER: the reasoning + vision model. The CODER is a separate, text-only "
-    "model with an 8192-token window that will read exactly ONE file, {task_rel}, and nothing "
-    "else. It cannot open CONTEXT.md, IDEAS.md or NEXT_STEPS.md -- they will not fit. Your job "
-    "is COMPRESSION: put into TASK.md everything the coder needs, and nothing it does not.\n\n"
+    "model with a 65,536-token window that will read exactly ONE file first, {task_rel}. "
+    "It has ~60.7k usable tokens: enough to read the source files it is pointed at, NOT enough "
+    "to absorb the project ledger. Your job is SELECTION: decide what matters, put that in "
+    "TASK.md, and let the coder read the code itself.\n\n"
     "You are in a read-only role: do NOT create, edit, delete or move any file, and do not run "
     "any build. Emit your answer as your final message text only.\n\n"
+    "Your final message's FIRST character must be '#'. Its first line is exactly "
+    "\"# TASK: <one line>\". The orchestrator dispatches your message verbatim to the coder and "
+    "refuses anything that does not open with a heading, so ANY preamble -- \"I have everything "
+    "I need\", a status recap, a restatement of this brief, a list of what you verified -- costs "
+    "the entire round. Put the state you verified INSIDE the template below (under '## Do "
+    "exactly' and '## Acceptance'), never in front of it.\n\n"
     "Read, in this order: {brief_rel} (the standing brief for this round), then the §11 status "
     "tracker and §5 decision list in CONTEXT.md, then the matching section of NEXT_STEPS.md. "
-    "Skim for the specific defect; never quote the ledger wholesale.\n\n"
+    "Target the specific defect with line ranges; never quote the ledger wholesale.\n\n"
     "Output ONLY the complete contents of TASK.md, in exactly this template:\n\n"
     "# TASK: <one line>\n"
     "## Files in scope\n- <paths the coder may touch; everything else is off-limits>\n"
@@ -183,11 +221,13 @@ PLANNER_RULES = (
 )
 
 CODER_RULES = (
-    "You are the CODER: a text-only model with an 8192-token window. Read {task_rel} and do "
-    "exactly that chunk. Never open CONTEXT.md, IDEAS.md or NEXT_STEPS.md -- they do not fit "
-    "and reading them is how runs die with a context overflow. Read only the source files "
-    "listed under 'Files in scope'. Keep each tool result small: read files by line range, not "
-    "whole, when a file is long.\n\n"
+    "You are the CODER: a text-only model with a 65,536-token window (~60.7k usable after "
+    "Cline's own prompt). Read {task_rel} and do exactly that chunk. You have room to read the "
+    "source files named in 'Files in scope' -- do that, and read by line range on long files.\n\n"
+    "Do NOT read .summaries/0.4/CONTEXT.md: at ~75k tokens it exceeds your whole window and "
+    "the request dies with HTTP 400. NEXT_STEPS.md (~24.5k) and IDEAS.md (~34.4k) now fit, but "
+    "reading one spends most of your room and defeats the handoff -- the planner already read "
+    "them and selected for you. Open them only if TASK.md explicitly tells you to.\n\n"
     "When done, write {result_rel} containing: what you changed (file:line), the test count "
     "before and after, the exact command you ran and its exit code, and anything still red. "
     "If you could not finish, say so plainly in RESULT.md rather than stopping silently."
@@ -199,7 +239,7 @@ def _est_tokens(text: str) -> int:
 
 
 def planner(role_config: str, task: str, provider: str, model: str, cwd: str,
-            brief: str, evidence: list[str], thinking: str, timeout: int) -> str:
+            brief: str, evidence: list[str], thinking: str, timeout: int) -> tuple[str, dict]:
     """Reasoning model on GPU0: read the ledger + screenshots, emit the TASK.md body.
 
     Runs in ACT mode on purpose. Plan mode refuses read_file in a non-TTY session, which is
@@ -221,17 +261,23 @@ def planner(role_config: str, task: str, provider: str, model: str, cwd: str,
 
     prompt = (PLANNER_RULES.format(task_rel=task_rel, brief_rel=brief_rel) + ev_block
               + f"\n\nOPERATOR TASK: {task}\n")
+    t_leg = time.time()
     out = _run(role_config, model, provider, prompt, cwd, plan=False,
                thinking=thinking, timeout=timeout)
+    secs = round(time.time() - t_leg, 1)
 
     text = parse_run_result(out.stdout) or ""
     finish, usage = run_status(out.stdout)
     if not text:
         print(f"[planner] NO run_result text (finish={finish})")
         print(f"          stderr: {out.stderr.strip()[:400]}")
-        return ""
+        return "", {"finish": finish, "secs": secs, "input": usage.get("inputTokens"),
+                    "output": usage.get("outputTokens")}
 
-    body = text.strip()
+    body, preamble = normalize_task_text(text)
+    if preamble:
+        print(f"[planner] stripped {preamble} chars of narration ahead of the first heading "
+              f"(the model recaps before it answers; only the markdown is the handoff)")
     task_path = handoff / TASK_FILE
     task_path.write_text(body + "\n", encoding="utf-8")
     est = _est_tokens(body)
@@ -239,31 +285,40 @@ def planner(role_config: str, task: str, provider: str, model: str, cwd: str,
           f"input={usage.get('inputTokens')} finish={finish})")
     if est > TASK_TOKEN_BUDGET:
         print(f"[planner] WARNING: TASK.md is ~{est} tokens, over the {TASK_TOKEN_BUDGET} "
-              f"budget. The coder has ~3.3k usable tokens; a long TASK.md starves it of room "
-              f"for source files. Re-run with a tighter task, or trim TASK.md by hand.")
-    return body
+              f"budget. The coder has ~{H.CODER_HEADROOM} usable tokens, so this is not fatal "
+              f"-- but every TASK.md token is re-sent on every iteration and crowds out the "
+              f"source files it must read. Tighten it if the coder starts thrashing.")
+    return body, {"finish": finish, "secs": secs,
+                  "input": usage.get("inputTokens"), "output": usage.get("outputTokens"),
+                  "chars": len(body), "est_tokens": est,
+                  "over_budget": est > TASK_TOKEN_BUDGET,
+                  "preamble_stripped": preamble}
 
 
 def coder(role_config: str, provider: str, model: str, cwd: str, extra: str = "",
-           timeout: int = 1800) -> tuple[str, str]:
+           timeout: int = 1800) -> tuple[str, str, dict]:
     """Text-only coder on GPU1: implement TASK.md, report into RESULT.md."""
     task_rel = str(HANDOFF_DIR / TASK_FILE)
     result_rel = str(HANDOFF_DIR / RESULT_FILE)
     prompt = CODER_RULES.format(task_rel=task_rel, result_rel=result_rel)
     if extra:
         prompt += "\n\n" + extra
+    t_leg = time.time()
     out = _run(role_config, model, provider, prompt, cwd, plan=False, timeout=timeout)
+    secs = round(time.time() - t_leg, 1)
     text = parse_run_result(out.stdout) or ""
     finish, usage = run_status(out.stdout)
     if not text:
         if looks_like_context_overflow(out.stdout, out.stderr):
-            print("[coder] CONTEXT OVERFLOW -- the task did not fit in 8192 tokens. "
-                  "Shrink TASK.md / read smaller line ranges, or raise --max-context on :8989.")
+            print(f"[coder] CONTEXT OVERFLOW -- the task did not fit in {H.CODER_N_CTX} tokens. "
+                  f"Shrink TASK.md / read smaller line ranges, or raise --max-context on :8989.")
         else:
             print(f"[coder] NO run_result text (finish={finish}); stderr: {out.stderr.strip()[:300]}")
     print(f"[coder] finished (finish={finish}, input={usage.get('inputTokens')}, "
           f"output={usage.get('outputTokens')})")
-    return text, finish
+    return text, finish, {"finish": finish, "secs": secs,
+                          "input": usage.get("inputTokens"),
+                          "output": usage.get("outputTokens")}
 
 
 
@@ -321,14 +376,14 @@ def vision_capture(script: str, cwd: str, timeout: int = 600) -> list[str]:
 
 
 def verify_loop(role_config: str, check_cmd: str, provider: str, model: str, cwd: str,
-                max_rounds: int, timeout: int) -> tuple[bool, str]:
+                max_rounds: int, timeout: int) -> tuple[bool, str, int, float]:
     """Run the gate; on failure hand the coder a TRIMMED log and let it fix, bounded.
 
     The previous version pasted `proc.stdout + proc.stderr` into the prompt. A 452-test ctest
-    run is tens of thousands of characters -- far past the coder's 8192-token ceiling -- so
+    run is tens of thousands of characters -- far past the coder's ceiling at the time -- so
     every verify round died with HTTP 400 and the loop reported a meaningless FAILED.
     """
-    ok, last = False, ""
+    ok, last, rnd, t_leg = False, "", 0, time.time()
     for rnd in range(1, max_rounds + 1):
         proc = subprocess.run(check_cmd, shell=True, cwd=cwd, text=True, capture_output=True)
         print(f"[verify] round {rnd}: exit={proc.returncode}")
@@ -342,8 +397,8 @@ def verify_loop(role_config: str, check_cmd: str, provider: str, model: str, cwd
                  f"single failing test yourself to see more):\n```\n{trimmed}\n```\n"
                  f"Fix ONLY these failures. Do not refactor, do not touch files outside the "
                  f"ones named above, and append what you did to {RESULT_FILE}.")
-        last, _ = coder(role_config, provider, model, cwd, extra=extra, timeout=timeout)
-    return ok, last
+        last, _fin, _meta = coder(role_config, provider, model, cwd, extra=extra, timeout=timeout)
+    return ok, last, rnd, round(time.time() - t_leg, 1)
 
 
 def ledger(cwd: str, line: str) -> None:
@@ -380,8 +435,8 @@ def main() -> int:
                     choices=["none", "low", "medium", "high", "xhigh"],
                     help="reasoning effort for the planner (default high)")
     ap.add_argument("--workers", type=int, default=1,
-                    help="concurrent coders. Keep 1: one 8192-context server on a GPU already "
-                         "~94%% full. >1 needs '## Chunk N' headings in TASK.md")
+                    help="concurrent coders. Keep 1: one server on a GPU already ~95%% full. "
+                         ">1 needs '## Chunk N' headings in TASK.md")
     ap.add_argument("--skip-plan", action="store_true",
                     help="dispatch the TASK.md already on disk (edit it by hand, then resume)")
     ap.add_argument("--force", action="store_true", help="dispatch even if TASK.md looks unusable")
@@ -391,6 +446,15 @@ def main() -> int:
                     help="command whose exit code gates the round")
     ap.add_argument("--max-rounds", type=int, default=3, help="max verify/fix rounds")
     ap.add_argument("--timeout", type=int, default=1800, help="per-agent timeout in seconds")
+    ap.add_argument("--build-dir", default=None,
+                    help="where to count tests; default: parsed out of --check-cmd, so the "
+                         "count is measured in the tree the gate actually gates on")
+    ap.add_argument("--no-metrics", dest="no_metrics", action="store_true",
+                    help="skip appending this round to .summaries/0.4/METRICS.jsonl")
+    ap.add_argument("--strict", action="store_true",
+                    help="make a failed acceptance check change the exit code, not just the "
+                         "LEDGER line. Off by default: the gate stays the authority, so "
+                         "enabling measurement cannot by itself break a CI chain")
     args = ap.parse_args()
 
     if _CLINE_BIN is None:
@@ -416,13 +480,26 @@ def main() -> int:
         evidence = vision_capture(args.vision, str(repo), timeout=min(args.timeout, 900))
 
     # 2. Plan: compress the ledger + evidence into one small TASK.md.
+    planner_meta: dict = {"skipped": True}
     if args.skip_plan:
         task_path = handoff / TASK_FILE
         plan = task_path.read_text(encoding="utf-8") if task_path.exists() else ""
         print(f"[planner] --skip-plan: using the TASK.md on disk ({len(plan)} chars)")
     else:
-        plan = planner(args.planner_config, args.task, args.provider, args.model, str(repo),
-                       args.brief, evidence, args.thinking, args.timeout)
+        plan, planner_meta = planner(args.planner_config, args.task, args.provider,
+                                     args.model, str(repo), args.brief, evidence,
+                                     args.thinking, args.timeout)
+
+    # The guard below demands a heading, and the planner narrates before it emits one. Cut
+    # the narration first: this is what made four good rounds abort with "planner produced no
+    # usable TASK.md" while a complete, well-formed TASK.md sat on disk. Applies to
+    # --skip-plan too, so a TASK.md edited by hand (or written by an older run) also clears.
+    plan, preamble = normalize_task_text(plan)
+    if preamble:
+        task_path = handoff / TASK_FILE
+        task_path.write_text(plan + "\n", encoding="utf-8")
+        print(f"[orchestrator] TASK.md re-written from its first heading "
+              f"({preamble} chars of preamble dropped); dispatching the markdown only")
 
     if not args.force and (len(plan.strip()) < 120 or not plan.strip().startswith("#")):
         print("[orchestrator] Planner produced no usable TASK.md -- refusing to dispatch a coder.")
@@ -432,36 +509,98 @@ def main() -> int:
         ledger(repo, "round aborted: planner produced no usable TASK.md")
         return 2
 
-    # 3. Dispatch. Chunks must be disjoint by file; the planner marks them '## Chunk N'.
+    # 3. Baseline. Snapshot the tree BEFORE the coder touches it: every acceptance number
+    #    below is a delta against this, which is what turns "one file changed" from a claim
+    #    in RESULT.md into a measurement. The build dir is read out of --check-cmd, because
+    #    counting tests in a tree the gate does not gate on is how a round "passes" at 458
+    #    while the suite that ran had 461.
+    build_dir = args.build_dir or M.build_dir_from_cmd(args.check_cmd)
+    watch, _partial = M.not_touch_from_task(plan)
+    # Hash the in-scope literals into the SAME baseline snapshot as the do-not-touch list.
+    # `scope_complete` has to prove a declared file's CONTENT moved, and the porcelain set
+    # difference cannot do that for a target that was already dirty when the round started --
+    # a further edit to a pre-dirty file never enters the touched set, so the round would be
+    # scored as having skipped a file it really did write.
+    scope_lit, _scope_glob = M.scope_required(str(repo), plan)
+    base = M.baseline(str(repo), build_dir, watch=sorted(set(watch) | set(scope_lit)))
+    print(f"[metrics] baseline: {base.get('tests')} tests in '{build_dir}', "
+          f"{len(base['porcelain'])} pre-dirty path(s), md5 {str(base.get('md5'))[:12]}..., "
+          f"{len(base['watch'])} path(s) hashed for the do-not-touch + in-scope checks "
+          f"({len(scope_lit)} in-scope file(s) must be delivered)")
+
+    # 4. Dispatch. Chunks must be disjoint by file; the planner marks them '## Chunk N'.
     chunks = split_plan_chunks(plan, args.workers)
     n_active = min(len(chunks), max(1, args.workers))
     print(f"[orchestrator] {len(chunks)} chunk(s) -> {n_active} coder(s)")
 
-    def _one(i: int, chunk: str) -> tuple[int, str]:
+    def _one(i: int, chunk: str) -> tuple[int, str, dict]:
         extra = "" if len(chunks) == 1 else (
             f"You are coder {i} of {len(chunks)} in the same tree. Do ONLY this chunk and "
             f"touch ONLY the files it names:\n=== CHUNK {i} ===\n{chunk}\n=== END ===")
-        text, _ = coder(args.coder_config, args.provider_coder, args.model_coder, str(repo),
-                        extra=extra, timeout=args.timeout)
-        return i, text
+        text, _fin, meta = coder(args.coder_config, args.provider_coder, args.model_coder,
+                                 str(repo), extra=extra, timeout=args.timeout)
+        meta["coder"] = i
+        return i, text, meta
 
+    coder_t0 = time.time()
     with ThreadPoolExecutor(max_workers=n_active) as pool:
         futs = [pool.submit(_one, i + 1, c) for i, c in enumerate(chunks)]
         results = sorted(f.result() for f in as_completed(futs))
+    coder_metas = [r[2] for r in results]
+    coder_secs = round(time.time() - coder_t0, 1)
 
-    # 4. Gate.
+    # 5. Gate.
+    gate = {"requested": bool(args.verify), "passed": True, "rounds": 0,
+            "check_cmd": args.check_cmd}
     if args.verify:
-        ok, _ = verify_loop(args.coder_config, args.check_cmd, args.provider_coder,
-                            args.model_coder, str(repo), args.max_rounds, args.timeout)
+        ok, _last, rounds, gate_secs = verify_loop(
+            args.coder_config, args.check_cmd, args.provider_coder, args.model_coder,
+            str(repo), args.max_rounds, args.timeout)
+        gate.update({"passed": ok, "rounds": rounds, "secs": gate_secs})
         print(f"[orchestrator] verification {'PASSED' if ok else 'FAILED'} "
               f"after <= {args.max_rounds} round(s)")
-        ledger(repo, f"round {'PASSED' if ok else 'FAILED'}: {args.task!r} "
-                     f"({len(results)} coder(s), {int(time.time() - t0)}s)")
-        return 0 if ok else 1
+    else:
+        print("[orchestrator] skipped verify (--verify to enable)")
 
-    print("[orchestrator] skipped verify (--verify to enable)")
-    ledger(repo, f"round dispatched (no gate): {args.task!r} "
+    # 6. Measure the round. The plan on disk is the contract, so the scope and the
+    #    do-not-touch list are read from it, not from what the coder says it did.
+    task_path = handoff / TASK_FILE
+    task_md = task_path.read_text(encoding="utf-8") if task_path.exists() else plan
+    reads = M.audit_reads(args.coder_config, coder_t0)
+    coder_summary = {"legs": coder_metas, "secs": coder_secs,
+                     "input": sum(int(m.get("input") or 0) for m in coder_metas),
+                     "output": sum(int(m.get("output") or 0) for m in coder_metas)}
+    acc = M.acceptance(str(repo), base, task_md, build_dir, gate, reads, coder=coder_summary)
+
+    for c in acc["checks"]:
+        print(f"[acceptance] {'ok  ' if c['ok'] else 'FAIL'} {c['name']:<23} {c['detail']}"
+              + ("" if c["hard"] else "  (soft)"))
+    print(f"[acceptance] >> {'PASS' if acc['ok'] else 'FAIL'} | touched by this round: "
+          f"{', '.join(acc['touched']) or 'nothing'}")
+    for f in reads["forbidden"]:
+        print(f"[reads] {f['severity'].upper()}: {f['file']} <- {f['evidence'][:110]}")
+
+    record = {
+        "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "secs": round(time.time() - t0, 1), "task": args.task, "brief": args.brief,
+        "workers": args.workers, "skip_plan": bool(args.skip_plan),
+        "thinking": args.thinking, "strict": bool(args.strict),
+        "models": {"planner": args.model, "coder": args.model_coder},
+        "planner": planner_meta,
+        "coder": coder_summary,
+        "gate": gate,
+        "reads": {k: v for k, v in reads.items() if k != "forbidden"},
+        "forbidden_reads": reads["forbidden"],
+        "acceptance": acc,
+    }
+    if not args.no_metrics:
+        print(f"[metrics] appended {M.write_metrics(str(repo), record)}")
+    ledger(repo, M.summary_line(acc))
+    ledger(repo, f"round {'PASSED' if gate['passed'] else 'FAILED'}: {args.task!r} "
                  f"({len(results)} coder(s), {int(time.time() - t0)}s)")
+
+    if args.verify:
+        return 0 if (gate["passed"] and (acc["ok"] or not args.strict)) else 1
     return 0
 
 

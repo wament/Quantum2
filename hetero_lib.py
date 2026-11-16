@@ -4,9 +4,13 @@
 Roles and endpoints, verified live on this machine on 2026-11-15:
 
   PLANNER / REASONER   Strata @8080   "swift-1.5-iq3_s"
-                       --max-context 262144, --vision + mmproj  -> text+image, tool-calling OK
+                       --max-context 262144, --kv int8 --kv-resident 32768, --vision + mmproj
+                       -> text+image, tool-calling OK
   CODER / WORKER       Strata @8989   "qwen3.8-flash-next-coder-iq1_m"
-                       --max-context 8192, no --vision          -> text only, tool-calling OK
+                       --max-context 65536, --kv q4_0 --kv-resident 32768, no --vision
+                       -> text only, tool-calling OK
+                       (raised from 8192; 8192 left only ~3.3k usable tokens and made real
+                       coding tasks impossible -- see hetero_README.md)
 
 WHY THE PROVIDER TYPE IS "openai-native"
   `clite` has no provider named after your server. The provider id meaning "any
@@ -57,6 +61,10 @@ CODER_DIR = os.path.expanduser("~/.cline-worker")
 # the FIRST iteration, before any task content. Anything near a server's n_ctx is a hard
 # fail -- llama.cpp/strata answers HTTP 400 and never truncates.
 CLINE_BASELINE_TOKENS = 4831
+
+# The coder's ceiling as configured now, and the task budget derived from it.
+CODER_N_CTX = 65536
+CODER_HEADROOM = CODER_N_CTX - CLINE_BASELINE_TOKENS   # 60,705 tokens
 
 
 def resolve_cline() -> str | None:

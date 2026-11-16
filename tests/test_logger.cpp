@@ -117,3 +117,85 @@ TEST_CASE("B9: warn and error records flush", "[Logger][B9]")
     REQUIRE(written.find("B9_WARN_MARKER_XYZ") != std::string::npos);
     REQUIRE(written.find("B9_ERROR_MARKER_XYZ") != std::string::npos);
 }
+
+// ---------------------------------------------------------------------------
+// B9, the STREAM half of the same contract: Logger::info() << "a" << 7; is what
+// the production call sites use. The temporary StreamLog dies at the semicolon,
+// its dtor hands the composed payload to Logger::log, and the flush-per-record
+// in Logger::log is what makes the record land in the sink synchronously.
+// Asserted through std::cout's streambuf only -- no production API change.
+// ---------------------------------------------------------------------------
+
+TEST_CASE("B9 stream: Logger::info() << ... flushes each record synchronously", "[Logger][B9]")
+{
+    TestScope scope; // default DEBUG level, so INFO fires
+
+    std::vector<char> sink;
+    FlushCaptureBuf buf(sink);
+    scope.coutOrig = std::cout.rdbuf(&buf); // re-arm: TestScope must restore the ORIGINAL buffer
+
+    Logger::info() << "B9_STREAM_MARKER_" << 7; // StreamLog dtor runs at the semicolon
+
+    // The statement has returned: a synchronous flush means the record is already
+    // in the sink. Without the flush in Logger::log the buffer never syncs.
+    std::string written(sink.begin(), sink.end());
+    REQUIRE(written.find("B9_STREAM_MARKER_7") != std::string::npos);
+}
+
+TEST_CASE("B9 stream: the level gate drops below-threshold and keeps at-threshold records", "[Logger][B9]")
+{
+    TestScope scope; // its dtor restores the level, so WARN never leaks out
+
+    Logger::setLevel(LogLevel::WARN);
+
+    std::vector<char> sink;
+    FlushCaptureBuf buf(sink);
+    scope.coutOrig = std::cout.rdbuf(&buf);
+
+    Logger::debug() << "B9_STREAM_SUPPRESSED" << 1; // DEBUG is below WARN -> dropped
+
+    std::string written(sink.begin(), sink.end());
+    REQUIRE(written.find("B9_STREAM_SUPPRESSED") == std::string::npos);
+
+    Logger::warn() << "B9_STREAM_AT_THRESHOLD" << 2; // WARN is AT WARN -> kept
+
+    // The boundary lock: red if the dtor's gate becomes a strict '<'.
+    written.assign(sink.begin(), sink.end());
+    REQUIRE(written.find("B9_STREAM_AT_THRESHOLD2") != std::string::npos);
+}
+
+TEST_CASE("B9 stream: each statement is one flushed record with its composed payload", "[Logger][B9]")
+{
+    TestScope scope; // default DEBUG level, so INFO and WARN both fire
+
+    std::vector<char> sink;
+    FlushCaptureBuf buf(sink);
+    scope.coutOrig = std::cout.rdbuf(&buf);
+
+    auto count = [](const std::string& text, const std::string& needle)
+    {
+        std::string::size_type hits = 0;
+        std::string::size_type pos = 0;
+        while ((pos = text.find(needle, pos)) != std::string::npos)
+        {
+            ++hits;
+            pos += needle.size();
+        }
+        return hits;
+    };
+
+    Logger::info() << "B9_STREAM_A " << 12 << " of " << 3;
+
+    std::string written(sink.begin(), sink.end());
+    // The chained payload arrives composed as ONE record, and it is already in the
+    // sink before the next statement runs.
+    REQUIRE(written.find("B9_STREAM_A 12 of 3") != std::string::npos);
+    REQUIRE(count(written, "[INFO] ") == 1);
+
+    Logger::warn() << "B9_STREAM_B";
+
+    written.assign(sink.begin(), sink.end());
+    REQUIRE(written.find("B9_STREAM_B") != std::string::npos);
+    REQUIRE(count(written, "[WARN] ") == 1);
+    REQUIRE(count(written, "[INFO] ") == 1); // the INFO record flushed exactly once
+}

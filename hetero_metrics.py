@@ -1,0 +1,537 @@
+#!/usr/bin/env python3
+"""Per-round MEASUREMENT for the heterogeneous orchestrator (stdlib only).
+
+The gate answers one question: "is the suite green?" RESULT.md answers a different one: "what
+does the coder CLAIM it did?" Neither answers the operator's question, which is: **was the
+round competent?** This module turns that into numbers, from evidence the coder cannot write
+its way into:
+
+  * `git status --porcelain` **before and after** the round -> the set difference is exactly
+    the files the round touched. "One file changed" becomes a measurement.
+  * `git diff --quiet -- <path>` for every path in the plan's `## Do NOT touch` -> the
+    "must be byte-identical to HEAD" clauses become machine-checked, not hoped for.
+  * `ctest -N` before and after -> the test-count delta. The 0.4 brief's rule ("never finish
+    with a lower count than you started") becomes an assertion.
+  * the profile md5 before and after -> B17's hermeticity rule, checked by the harness.
+  * the coder's own session log -> which files it ACTUALLY opened. Opening CONTEXT.md
+    (~75k tokens against a 65,536 window, and strata never truncates) is a HARD violation:
+    it kills the round with HTTP 400. NEXT_STEPS.md / IDEAS.md now *fit*, so they are SOFT:
+    reading one spends the working set the handoff exists to preserve.
+
+Two parsing hazards this module exists to avoid, both from the shipped TASK.md:
+
+  1. `## Files in scope` contains an **off-limits** bullet ("Everything else is off-limits:
+     CMakeLists.txt, include/Logger.hpp, ..."). A parser that harvests every backticked path
+     in that section marks the forbidden files ALLOWED -- a false PASS, the worst failure a
+     checker can have. Bullets matching NEGATIVE are skipped.
+  2. `## Do NOT touch` contains `tests/test_logger.cpp:23-71` -- a **line range** on a file
+     that is legitimately in scope (append-only). `git diff --quiet` on it is red by design,
+     so ranged entries are reported as PARTIAL (not machine-checkable) instead of failing a
+     good round.
+  3. `## Files in scope` is a promise in BOTH directions. "Did the coder touch anything it
+     should not have?" catches over-reach and is blind to under-delivery: a round that
+     declares two files and edits one produces a touched list with nothing wrong in it. The
+     first docs round scored `1 touched, 0 outside 'Files in scope'` -> PASS while leaving
+     `ideas_handoff_prompt.md` byte-identical to HEAD with 11 stale hits in it. So scope is
+     scored twice: `scope_check` for over-reach, `delivered_check` for the files that had to
+     change and did not.
+
+Everything here is read-only: no git mutation, no writes outside METRICS.jsonl.
+"""
+from __future__ import annotations
+
+import fnmatch
+import hashlib
+import json
+import re
+import subprocess
+from datetime import datetime, timezone
+from pathlib import Path
+
+import hetero_trace as T
+
+HANDOFF_DIR = Path(".summaries") / "0.4"
+METRICS_FILE = "METRICS.jsonl"
+
+# The hermeticity artifact named by NEXT_STEPS.md's verification gate.
+PROFILE = Path("~/.local/share/blackjack/saves/player_profile.json").expanduser()
+
+# basename -> severity. See the module docstring for why CONTEXT.md is hard and the others soft.
+FORBIDDEN_READS = {"CONTEXT.md": "hard", "NEXT_STEPS.md": "soft", "IDEAS.md": "soft"}
+
+# The handoff medium is never a scope violation: CODER_RULES *requires* the coder to write
+# RESULT.md, and the orchestrator itself writes TASK.md / LEDGER.md / METRICS.jsonl.
+ALWAYS_ALLOWED = (
+    ".summaries/0.4/RESULT.md",
+    ".summaries/0.4/TASK.md",
+    ".summaries/0.4/LEDGER.md",
+    ".summaries/0.4/EVIDENCE.md",
+    ".summaries/0.4/METRICS.jsonl",
+)
+
+# A bullet that names files to stay OUT of. See hazard 1.
+NEGATIVE = re.compile(
+    r"(off-?limits?|everything else|do not touch|don't touch|never touch|forbidden)", re.I)
+
+# `path:12-30` -> ("path", True). The range flag is what keeps hazard 2 from failing a good
+# round.
+RANGE_SUFFIX = re.compile(r":\d+(?:-\d+)?$")
+
+PATHISH = re.compile(r"^[\w.*-]+(?:/[\w.*-]+)*/?$")
+EXTS = (".cpp", ".hpp", ".h", ".cc", ".cxx", ".md", ".txt", ".py", ".json", ".cmake", ".sh")
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _git(repo: str, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", "-C", repo, *args], text=True, capture_output=True)
+
+
+# --------------------------------------------------------------------- tree state
+
+def porcelain(repo: str) -> set[str]:
+    """Every path dirty in the working tree (modified, staged, deleted, untracked)."""
+    proc = _git(repo, "status", "--porcelain")
+    out: set[str] = set()
+    for line in proc.stdout.splitlines():
+        if len(line) < 4:
+            continue
+        path = line[3:].strip()
+        if " -> " in path:                      # a rename reports "old -> new"
+            path = path.split(" -> ")[-1]
+        out.add(path.strip('"'))
+    return out
+
+
+def test_count(repo: str, build_dir: str) -> int | None:
+    """`ctest -N` total. None when the build dir is not configured -- never guess."""
+    proc = subprocess.run(["ctest", "--test-dir", build_dir, "-N"],
+                          cwd=repo, text=True, capture_output=True)
+    m = re.search(r"Total Tests:\s*(\d+)", proc.stdout)
+    return int(m.group(1)) if m else None
+
+
+def build_dir_from_cmd(check_cmd: str | None, default: str = "build") -> str:
+    """The build dir the GATE actually tests, read out of --check-cmd.
+
+    The docs carry two gate commands: `ctest --test-dir build` and `ctest --test-dir
+    'out/build/GCC 13.3.0 x86_64-linux-gnu'`. Measuring the count of a tree other than the
+    one the gate gates on is how a round "passes" on 458 tests while the suite that ran had
+    461.
+    """
+    m = re.search(r"--test-dir\s+(?:'([^']+)'|\"([^\"]+)\"|([^\s&;]+))", check_cmd or "")
+    if m:
+        return next(g for g in m.groups() if g)
+    return default
+
+
+def profile_md5() -> str | None:
+    if not PROFILE.exists():
+        return None
+    h = hashlib.md5()
+    with PROFILE.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def file_hash(path: str) -> str | None:
+    """Content hash of one file, or None if it does not exist (a deleted file is a change)."""
+    p = Path(path)
+    if not p.exists():
+        return None
+    h = hashlib.md5()
+    with p.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def baseline(repo: str, build_dir: str, watch: list[str] | None = None) -> dict:
+    """Snapshot the tree at a point in time.
+
+    `watch` is the plan's `## Do NOT touch` list, hashed here so the after-state can be
+    compared against THIS baseline rather than against HEAD. That distinction is not
+    academic: `.summaries/0.4/CONTEXT.md` is routinely dirty before a round starts (the
+    planner's own ledger), so a HEAD-based cleanliness check blames the coder for dirt it
+    never made -- and CONTEXT.md is precisely the file a doc round must leave alone.
+    """
+    return {"ts": _now(), "tests": test_count(repo, build_dir), "md5": profile_md5(),
+            "porcelain": sorted(porcelain(repo)),
+            "watch": {p: file_hash(str(Path(repo) / p)) for p in (watch or [])}}
+
+
+# ------------------------------------------------------------------ plan parsing
+
+def _section(md: str, title: str) -> str:
+    """One `## <title>` block, end at the next `##` heading.
+
+    Whitespace is joined with \\s+ word by word rather than re.escape()ing the whole title:
+    some Python builds escape spaces into `\\ `, which is a regex that cannot match a space,
+    and the section silently parses to nothing -- a checker that reports "no scope declared,
+    no violations" is a checker that passes every round.
+    """
+    words = r"\s+".join(re.escape(w) for w in title.split())
+    pat = re.compile(r"(?sim)^##[ \t]*" + words + r"[ \t]*\n(.*?)(?=^##[ \t]|\Z)")
+    m = pat.search(md)
+    return m.group(1) if m else ""
+
+
+def _paths_in(text: str) -> list[tuple[str, bool]]:
+    """Backticked tokens in one line -> (normalized repo path, had a :line range).
+
+    Deliberately strict. It must not harvest `TEST_CASE`, `Logger::log`, `flush()`, `HEAD`,
+    `std::endl`, `d6d6436`, `git diff --quiet` or `~/.local/share/...` as repo paths -- a
+    phantom path in the allowed set silently widens what counts as in scope.
+    """
+    out: list[tuple[str, bool]] = []
+    for tok in re.findall(r"`([^`\n]+)`", text):
+        t = tok.strip()
+        ranged = bool(RANGE_SUFFIX.search(t))
+        t = RANGE_SUFFIX.sub("", t)
+        t = re.sub(r"^\./", "", t).strip().rstrip("/")
+        if not t or re.search(r"[()\s]|::|[\"']", t):
+            continue
+        if not PATHISH.match(t):
+            continue
+        if not (t.endswith(EXTS) or t.endswith("/") or t.endswith("**") or "/" in t):
+            continue
+        out.append((t, ranged))
+    return out
+
+
+def scope_from_task(task_md: str) -> list[str]:
+    """Allowed path patterns from `## Files in scope`, minus its off-limits bullets."""
+    allowed: list[str] = []
+    for line in _section(task_md, "Files in scope").splitlines():
+        if not re.match(r"\s*([-*]|\d+\.)\s", line):
+            continue
+        if NEGATIVE.search(line):
+            continue
+        allowed.extend(p for p, _ in _paths_in(line))
+    return sorted(set(allowed))
+
+
+def not_touch_from_task(task_md: str) -> tuple[list[str], list[str]]:
+    """(hard, partial) from `## Do NOT touch`. `partial` = ranged, see hazard 2."""
+    hard: list[str] = []
+    partial: list[str] = []
+    for line in _section(task_md, "Do NOT touch").splitlines():
+        for p, ranged in _paths_in(line):
+            (partial if ranged else hard).append(p)
+    return sorted(set(hard)), sorted(set(partial))
+
+
+def _matches(path: str, patterns: list[str]) -> bool:
+    for pat in patterns:
+        if path == pat or fnmatch.fnmatch(path, pat):
+            return True
+        if pat.endswith("/**") and path.startswith(pat[:-2]):
+            return True
+        if pat.endswith("/") and path.startswith(pat):
+            return True
+    return False
+
+
+def scope_check(touched: list[str], allowed: list[str]) -> list[str]:
+    return [p for p in touched if not _matches(p, list(allowed) + list(ALWAYS_ALLOWED))]
+
+
+def scope_required(repo: str, task_md: str) -> tuple[list[str], list[str]]:
+    """Declared in-scope patterns split into (literal files, open-ended entries).
+
+    `scope_from_task` answers "what MAY this round touch?". It never answers the question the
+    last round needed answered: "what MUST it have touched?". `scope_check` only ever inspects
+    files that DID change, so a declared file the coder skipped leaves nothing in the touched
+    set to flag -- over-reach is caught, under-delivery is invisible. Round 19 shipped
+    `handoff_prompt.md` and never opened `ideas_handoff_prompt.md` (11 stale hits left behind,
+    probe P1 still red), and every hard check printed ok.
+
+    A literal path is a promise that must be kept. An open-ended entry (a glob, or a directory
+    naming a set of files) is satisfied by ANY matching edit, so it is never demanded by name.
+    """
+    literal: list[str] = []
+    open_ended: list[str] = []
+    for pat in scope_from_task(task_md):
+        if "*" in pat or (Path(repo) / pat).is_dir():
+            open_ended.append(pat)
+        else:
+            literal.append(pat)
+    return sorted(literal), sorted(open_ended)
+
+
+def delivered_check(repo: str, paths: list[str], base_watch: dict | None = None) -> list[dict]:
+    """Per declared in-scope path: did the round ACTUALLY change its content?
+
+    Judged by content hash against the baseline, NOT by `after.porcelain - base.porcelain`.
+    The set difference is blind to a target that was ALREADY dirty when the round started and
+    is edited again -- it never enters the touched set, so a porcelain-based completeness check
+    would call a real edit "not delivered". Hashing against the baseline snapshot is what makes
+    "it must have changed" measurable for a pre-dirty target.
+
+    States: delivered (content moved) · created (absent at baseline, present now) · untouched
+    (byte-identical to baseline) · missing (declared path does not exist on disk).
+    """
+    out = []
+    for p in sorted(set(paths)):
+        now = file_hash(str(Path(repo) / p))
+        was = (base_watch or {}).get(p, "__no_baseline__")
+        if now is None:
+            state = "missing"
+        elif was == "__no_baseline__":
+            # No baseline hash: the path was clean at HEAD, so any dirt is this round's doing;
+            # a clean path with no dirt is the skip this check exists to catch.
+            dirty = bool(_git(repo, "status", "--porcelain", "--", p).stdout.strip())
+            state = "delivered" if dirty else "untouched"
+        elif was is None:
+            state = "created"
+        elif was == now:
+            state = "untouched"
+        else:
+            state = "delivered"
+        out.append({"path": p, "delivered": state in ("delivered", "created"), "state": state})
+    return out
+
+
+def _observable(repo: str, p: str) -> bool:
+    """Can this do-not-touch path be seen at all -- on disk, or in the index via a pathspec?
+
+    A plan can name a guard that points at nothing. The shipped TASK.md listed bare
+    `ideas_handoff_prompt.md` in `## Do NOT touch` while the real file is
+    `.summaries/0.4/ideas_handoff_prompt.md`; `git status --porcelain -- <nowhere>` prints
+    nothing, so the checker certified a path it could not read as CLEAN. `29/29 clean` is
+    only an honest number if all 29 can actually be watched.
+    """
+    if Path(repo, p).exists():
+        return True
+    return _git(repo, "ls-files", "--error-unmatch", "--", p).returncode == 0
+
+
+def clean_check(repo: str, paths: list[str], base_watch: dict | None = None) -> list[dict]:
+    """Unchanged-since-baseline per path, judged by content hash, not by HEAD.
+
+    Four states are reported, and only `changed` fails a round:
+      clean        -- identical to the baseline snapshot
+      predirty     -- already dirty when the round started, and STILL identical: not this
+                      round's doing, so it must not fail the round
+      changed      -- the round touched it. This is the failure the check exists to catch.
+      unobservable -- the path exists nowhere, so the guard guarding it is vacuous. It does
+                      not fail the round (that would punish a plan for a typo in a guard that
+                      never mattered), but it is named in the detail so a green number is
+                      never silently a partial one.
+    With no baseline (an older caller) this falls back to the HEAD comparison, which is
+    correct only for a tree that started clean.
+    """
+    out = []
+    for p in sorted(set(paths)):
+        if base_watch is not None:
+            was = base_watch.get(p, "__no_baseline__")
+            now = file_hash(str(Path(repo) / p))
+            if now is None and was in (None, "__no_baseline__") and not _observable(repo, p):
+                state = "unobservable"
+            elif was == "__no_baseline__":
+                tracked_clean = _git(repo, "diff", "--quiet", "--", p).returncode == 0
+                untracked = bool(_git(repo, "status", "--porcelain", "--", p).stdout.strip())
+                state = "clean" if (tracked_clean and not untracked) else "changed"
+            elif was == now:
+                dirty_at_start = bool(_git(repo, "status", "--porcelain", "--", p).stdout.strip())
+                state = "predirty" if dirty_at_start else "clean"
+            else:
+                state = "changed"
+        else:
+            tracked_clean = _git(repo, "diff", "--quiet", "--", p).returncode == 0
+            untracked = bool(_git(repo, "status", "--porcelain", "--", p).stdout.strip())
+            state = "clean" if (tracked_clean and not untracked) else "changed"
+        out.append({"path": p, "clean": state != "changed", "state": state})
+    return out
+
+
+# ---------------------------------------------------------------- session audit
+
+def _tool_calls(session_dir: Path):
+    """Yield (tool_name, input_dict) for every tool_use in a session, UNTRUNCATED.
+
+    hetero_trace truncates each event to 150 chars, which is right for a human and wrong for
+    an audit: a multi-file read_files can name CONTEXT.md past char 150, and the audit would
+    then certify as clean exactly the round that dies of HTTP 400.
+    """
+    path = session_dir / f"{session_dir.name}.messages.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return
+    for msg in data.get("messages") or []:
+        content = msg.get("content")
+        if not isinstance(content, list):
+            continue
+        for b in content:
+            if not isinstance(b, dict):
+                continue
+            if (b.get("type") or b.get("kind")) != "tool_use":
+                continue
+            yield (b.get("name") or b.get("toolName") or "?",
+                   b.get("input") or b.get("args") or {})
+
+
+def audit_reads(coder_config: str, since_ts: float, max_sessions: int = 20) -> dict:
+    """Which files the coder ACTUALLY opened, and every forbidden read it made.
+
+    A shell `grep ... CONTEXT.md` counts too: the coder's window is the constraint, and a
+    grep that prints a slice of a 302 KB ledger spends it just like an open.
+    """
+    sessions = [s for s in T.newest_sessions(coder_config, max_sessions)
+                if s.stat().st_mtime >= since_ts - 2.0]
+    files: set[str] = set()
+    forbidden: list[dict] = []
+    calls = 0
+    for s in sessions:
+        for _name, inp in _tool_calls(s):
+            calls += 1
+            targets: list[str] = []
+            if isinstance(inp, dict):
+                for key in ("path", "filePath", "absolutePath", "file_path"):
+                    v = inp.get(key)
+                    if isinstance(v, str):
+                        targets.append(v)
+                for f in (inp.get("files") or []):
+                    if isinstance(f, dict) and isinstance(f.get("path"), str):
+                        targets.append(f["path"])
+                cmds = inp.get("commands") or inp.get("command") or []
+                if isinstance(cmds, str):
+                    cmds = [cmds]
+                if isinstance(cmds, list):
+                    targets.extend(c for c in cmds if isinstance(c, str))
+            for t in targets:
+                files.add(t)
+                base = Path(t).name
+                if base in FORBIDDEN_READS:
+                    forbidden.append({"file": base, "severity": FORBIDDEN_READS[base],
+                                      "session": s.name, "evidence": t[:200]})
+    hard = sum(1 for f in forbidden if f["severity"] == "hard")
+    return {"sessions": [s.name for s in sessions], "tool_calls": calls,
+            "files_opened": len(files), "forbidden": forbidden,
+            "forbidden_hard": hard, "forbidden_soft": len(forbidden) - hard}
+
+
+# ------------------------------------------------------------------- the verdict
+
+def acceptance(repo: str, base: dict, task_md: str, build_dir: str,
+               gate: dict, reads: dict, coder: dict | None = None) -> dict:
+    """Score a finished round. `ok` is the AND of every HARD check."""
+    after = baseline(repo, build_dir)
+    touched = sorted(set(after["porcelain"]) - set(base["porcelain"]))
+    repaired = sorted(set(base["porcelain"]) - set(after["porcelain"]))
+    allowed = scope_from_task(task_md)
+    violations = scope_check(touched, allowed)
+    scope_lit, scope_glob = scope_required(repo, task_md)
+    delivered = delivered_check(repo, scope_lit, base.get("watch"))
+    undelivered = [d["path"] for d in delivered if not d["delivered"]]
+    hard_dnt, partial_dnt = not_touch_from_task(task_md)
+    clean = clean_check(repo, hard_dnt, base.get("watch"))
+    changed_dnt = [c["path"] for c in clean if c["state"] == "changed"]
+    predirty_dnt = [c["path"] for c in clean if c["state"] == "predirty"]
+    unobs_dnt = [c["path"] for c in clean if c["state"] == "unobservable"]
+
+    checks: list[dict] = []
+
+    def add(name: str, ok: bool, detail: str, hard: bool = True) -> None:
+        checks.append({"name": name, "ok": ok, "detail": detail, "hard": hard})
+
+    b, a = base.get("tests"), after.get("tests")
+    add("gate_passed", bool(gate.get("passed")),
+        f"gate green after {gate.get('rounds', '?')} round(s)")
+    add("test_count_not_lower", b is not None and a is not None and a >= b, f"tests {b} -> {a}")
+    add("test_count_measured", a is not None,
+        f"ctest -N read from '{build_dir}', the dir --check-cmd tests", hard=False)
+    add("scope_declared", bool(allowed),
+        f"{len(allowed)} pattern(s) parsed from '## Files in scope'"
+        + ("" if allowed else " -- the scope check below is VACUOUS, read the touched list"),
+        hard=False)
+    add("scope_respected", not violations,
+        f"{len(touched)} touched, {len(violations)} outside 'Files in scope'"
+        + (f": {violations}" if violations else ""))
+    # The reverse of the check above, and the one this repo was missing. `scope_respected`
+    # proves the coder stayed inside the lines; it says nothing about whether it filled them
+    # in. A round that declares two files and edits one is under-delivery, and the gate used
+    # to call it PASS ("1 touched, 0 outside scope"). Under-delivery is the failure mode of a
+    # coder that runs out of context, loses the plot, or quietly skips the hard half -- and a
+    # docs round's gate cannot see it, because the suite never moves.
+    add("scope_complete", not undelivered,
+        f"{len(delivered) - len(undelivered)}/{len(delivered)} declared in-scope file(s) "
+        f"delivered" + (f"; SKIPPED: {undelivered}" if undelivered else "")
+        + (f"; {len(scope_glob)} glob/dir scope entry(ies) satisfied by any matching edit"
+           if scope_glob else ""))
+    add("do_not_touch_clean", not changed_dnt,
+        f"{len(clean) - len(changed_dnt)}/{len(clean)} unchanged since baseline"
+        + (f"; CHANGED: {changed_dnt}" if changed_dnt else "")
+        + (f"; {len(predirty_dnt)} were already dirty at baseline (not this round's doing)"
+           if predirty_dnt else "")
+        + (f"; {len(unobs_dnt)} UNOBSERVABLE (path exists nowhere, guard is vacuous): {unobs_dnt}"
+           if unobs_dnt else "")
+        + (f"; {len(partial_dnt)} ranged entries not machine-checkable" if partial_dnt else ""))
+    # A guard that points at nothing watches nothing. Not hard: a plan is allowed a typo in a
+    # path that never mattered, and failing a good round for that is the false-FAIL direction
+    # this module has already been burned by. But it must be LOUD -- an all-green
+    # `do_not_touch_clean 29/29` that contains 5 unwatchable paths is a partial number, and
+    # the bare `ideas_handoff_prompt.md` entry is exactly the in-scope file the guard meant to
+    # protect, listed at a path that cannot be seen.
+    add("do_not_touch_observable", not unobs_dnt,
+        f"{len(clean) - len(unobs_dnt)}/{len(clean)} do-not-touch path(s) actually resolvable"
+        + (f"; vacuous: {unobs_dnt}" if unobs_dnt else ""),
+        hard=False)
+    add("profile_md5_stable",
+        base.get("md5") is not None and base.get("md5") == after.get("md5"),
+        f"{str(base.get('md5'))[:12]}... -> {str(after.get('md5'))[:12]}...", hard=False)
+    add("no_forbidden_reads", reads.get("forbidden_hard", 0) == 0,
+        f"{reads.get('forbidden_hard', 0)} hard (CONTEXT.md) / "
+        f"{reads.get('forbidden_soft', 0)} soft (NEXT_STEPS, IDEAS) "
+        f"of {reads.get('tool_calls', 0)} tool calls")
+
+    # The check this repo needed and did not have. A coder that dies at the context wall
+    # (finish=error, the 65,536 signature in hetero_README.md) leaves a HALF-DONE tree, and
+    # a docs/config round's gate is blind to it: the suite is untouched by a markdown edit,
+    # so the gate goes green over an unfinished job. Agent liveness is the one thing the
+    # gate structurally cannot see, so it must be asserted here.
+    legs = (coder or {}).get("legs") or []
+    dead = [f"{l.get('coder', '?')}:{l.get('finish')}" for l in legs
+            if l.get("finish") not in ("completed", None)]
+    add("coder_finished_clean", not dead,
+        f"{len(legs)} leg(s): " + (", ".join(str(l.get("finish")) for l in legs) or "none")
+        + (f" -- DIED mid-round ({dead}); the gate cannot see an unfinished job" if dead else ""))
+
+    return {"ok": all(c["ok"] for c in checks if c["hard"]),
+            "baseline": base, "after": after, "touched": touched, "repaired": repaired,
+            "scope_allowed": allowed, "scope_violations": violations,
+            "scope_required": scope_lit, "scope_delivered": delivered,
+            "scope_undelivered": undelivered,
+            "do_not_touch_hard": clean, "do_not_touch_partial": partial_dnt,
+            "checks": checks}
+
+
+def summary_line(acc: dict) -> str:
+    """One human line for LEDGER.md: the verdict plus the numbers behind it."""
+    tests = f"{acc['baseline'].get('tests')}->{acc['after'].get('tests')}"
+    dnt = acc["do_not_touch_hard"]
+    dnt_bad = sum(1 for c in dnt if not c["clean"])
+    n_bad = len(acc["scope_violations"])
+    n_skip = len(acc.get("scope_undelivered", []))
+    failed = [c["name"] for c in acc["checks"] if c["hard"] and not c["ok"]]
+    return (f"acceptance {'PASS' if acc['ok'] else 'FAIL'}: tests {tests}, "
+            f"{len(acc['touched'])} file(s) touched"
+            + (f" ({n_bad} out of scope)" if n_bad else "")
+            + (f" ({n_skip} declared file(s) SKIPPED: {acc['scope_undelivered']})" if n_skip else "")
+            + f", do-not-touch {len(dnt) - dnt_bad}/{len(dnt)} clean"
+            + (f" [FAILED: {', '.join(failed)}]" if failed else ""))
+
+
+def write_metrics(repo: str, record: dict) -> Path:
+    """Append one JSON line. JSONL, not a table: comparing two models honestly means keeping
+    every raw number, and a benchmark run is a scatter of rounds, not a row per round."""
+    path = Path(repo) / HANDOFF_DIR / METRICS_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n")
+    return path
+

@@ -10,6 +10,8 @@ Exits 0 only when ALL of these hold, so it can guard a run:
   3. each role's providers.json exists, parses, and uses a provider key Cline accepts,
   4. each role's context headroom (n_ctx minus Cline's ~4.8k system prompt) is workable,
   5. the 0.4 markdown that carries the handoff is readable by the agents (not .clineignore'd).
+  6. hetero_metrics imports and exposes the measurement API (a broken checker otherwise
+     surfaces only after the coder has run, with the round's work already in the tree).
 
 Run hetero_setup.py first if the role configs are not yet populated.
 """
@@ -92,6 +94,31 @@ def _model_for(role_dir: str, key: str, seed: str) -> str:
         return seed
 
 
+def _probe_metrics() -> bool:
+    """The measurement layer must import BEFORE a round, not 20 minutes into one.
+
+    hetero_orch.main() calls M.baseline() before dispatch and M.acceptance() after the
+    coder has run: a syntax error in hetero_metrics is otherwise discovered only once the
+    model time is already spent and the work is sitting unmeasured in the tree.
+    """
+    try:
+        import hetero_metrics as M
+    except Exception as exc:  # noqa: BLE001
+        print(f"[ !! ] hetero_metrics   import failed ({type(exc).__name__}: {exc})")
+        print("       the round will die after the coder runs -- fix this before launching.")
+        return False
+    missing = [n for n in ("baseline", "acceptance", "audit_reads", "build_dir_from_cmd",
+                           "write_metrics", "summary_line") if not callable(getattr(M, n, None))]
+    if missing:
+        print(f"[ !! ] hetero_metrics   missing callable(s): {', '.join(missing)}")
+        return False
+    have = M.PROFILE.exists()
+    print(f"[ OK ] hetero_metrics   baseline/acceptance/audit ready; "
+          f"profile {'found' if have else 'ABSENT'}"
+          + ("" if have else f" at {M.PROFILE} -- the md5 check will be soft"))
+    return True
+
+
 def main() -> int:
     cline = H.bootstrap_path()
     if cline is None:
@@ -119,7 +146,10 @@ def main() -> int:
     ig_ok = _probe_ignore()
 
     print()
-    if all([cli_ok, p_ok, c_ok, r_ok, cr_ok, pc_ok, cc_ok, ig_ok]):
+    m_ok = _probe_metrics()
+
+    print()
+    if all([cli_ok, p_ok, c_ok, r_ok, cr_ok, pc_ok, cc_ok, ig_ok, m_ok]):
         print("[healthcheck] ALL GREEN — safe to launch the orchestrator.")
         return 0
     print("[healthcheck] BLOCKED — fix the items above before running hetero_orch.py.")

@@ -1,5 +1,8 @@
 # Hetero orchestrator — operator guide
 
+> Worked command examples: **`hetero_EXAMPLES.md`**. What an agent actually did:
+> **`./hetero_trace.py coder --tools`**.
+
 Two local models, one loop. A **vision-capable reasoner** decides what to do; a **text-only
 coder** does it. They never talk to each other. They talk through **markdown files**, which
 makes every handoff inspectable, resumable, and cheap to audit.
@@ -11,7 +14,9 @@ makes every handoff inspectable, resumable, and cheap to audit.
 | Endpoint | Strata `localhost:8080` | Strata `localhost:8989` |
 | Model | `swift-1.5-iq3_s` | `qwen3.8-flash-next-coder-iq1_m` |
 | GPU | 0 | 1 |
-| Context | 262,144 | **8,192** (see `hetero_coder_ctx.py`) |
+| Context | 262,144 | **65,536** (tune via `hetero_coder_ctx.py`) |
+| Usable after Cline's 4,831-token prompt | ~257,313 | **~60,705** |
+| KV | `int8 --kv-resident 32768` | `q4_0 --kv-resident 32768` |
 | Vision | **yes** (`--vision` + mmproj) | **no** |
 | Cline mode | plan-like (reads, screenshots, decides) | act (edits, builds, tests) |
 | Config dir | `~/.cline-planner` | `~/.cline-worker` |
@@ -35,7 +40,7 @@ Useful flags:
 | Flag | Meaning |
 |---|---|
 | `--brief ideas_handoff_prompt.md` | run a **feature** round instead of a defect round |
-| `--vision tools/visual_check/check_u3_u11.py` | screenshot first; the planner reads the images |
+| `--vision "DISPLAY=:97 python3 tools/visual_check/check_u3_u11.py"` | screenshot first; the planner reads the images (the coder cannot) |
 | `--skip-plan` | dispatch the `TASK.md` already on disk (edit it by hand, then resume) |
 | `--workers 2` | needs explicit `## Chunk N` headings in `TASK.md`; keep at 1 otherwise |
 | `--check-cmd '...'` | the gate; default builds + `ctest` |
@@ -46,39 +51,49 @@ Useful flags:
 | File | Direction | Who writes |
 |---|---|---|
 | `handoff_prompt.md` / `ideas_handoff_prompt.md` | standing brief | **you** |
-| `CONTEXT.md`, `NEXT_STEPS.md`, `IDEAS.md` | project ledger | planner reads, **coder must not** |
-| `TASK.md` | planner → coder | planner (via the orchestrator) |
+| `CONTEXT.md` (~75k tokens) | project ledger | **planner only** — exceeds the coder's whole window |
+| `NEXT_STEPS.md` (~24.5k), `IDEAS.md` (~34.4k) | project ledger | planner; they now *fit* the coder but crowd out its working set |
+| `TASK.md` | planner → coder | planner (via the orchestrator); cap **6,000 tokens** |
 | `RESULT.md` | coder → planner | coder |
 | `LEDGER.md` | append-only round log | orchestrator |
+| `METRICS.jsonl` | one measured record per round | orchestrator (`hetero_metrics.py`) |
 
-## The constraint that shapes everything
+## The constraint that shaped the design (and how it moved)
 
 Cline's system prompt + tool schemas cost **4,831 tokens** before any task content — measured,
 and visible in `strata-coder-iq1_m.log` as `prompt 4831 tokens`. Strata **never truncates**: an
-over-long request dies with HTTP 400. So on the coder:
+over-long request dies with HTTP 400. So `n_ctx` is a hard wall, and usable room is:
 
 ```
-8192 (n_ctx) - 4831 (Cline baseline) = ~3,361 tokens for the whole job
+n_ctx - 4831 = what the coder can actually use
 ```
 
-A single mid-sized C++ file eats that. That is why:
+| Coder `n_ctx` | Usable | Consequence |
+|---|---|---|
+| 8,192 (as shipped) | ~3,361 | Dead. A real round climbed 4831→7116→7949→**8054** (98%) and wrote **no files** in 22 min |
+| 32,768 | ~27,937 | Workable. The verified smoke round peaked at 11,684 |
+| **65,536 (now)** | **~60,705** | Comfortable. `TASK.md` cap raised to **6,000 tokens** |
 
-1. **`TASK.md` must be short.** The planner's real job is *compression* — the coder cannot open
-   `CONTEXT.md` (302 KB ≈ 75k tokens). Budget is 1,100 tokens; the orchestrator warns above it.
-2. **The verify loop trims the build log** (`trim_log`) to 3,500 chars. The old code pasted
-   `stdout+stderr` whole; a 452-test `ctest` run is far past 8k tokens, so every verify round
-   died with a 400 and the loop reported a meaningless `FAILED`.
-3. **`--workers 1` is the default.** One 8k-context server on a GPU at ~94% full.
+The KV recipe that makes 65,536 fit on a 16 GiB card already at ~95%:
 
-Raising the coder ceiling is the single biggest lever:
-
-```bash
-./hetero_coder_ctx.py --dry-run    # 8192 -> 32768, --kv int8 --kv-resident 20480
-./hetero_coder_ctx.py              # writes it (backs up the json); prints the restart command
+```
+--kv q4_0            4-bit K/V after a Hadamard rotation: HALF of int8's memory
+--kv-resident 32768  32768 cells in VRAM, whole K/V in pinned RAM, freed VRAM -> expert slots
 ```
 
-That recipe is the planner's own (`--kv int8 --kv-resident 32768` at 262k), and it moves K/V
-into your 96 GB of DDR5 — which is how you buy context on a GPU that has none left.
+History: `fp16` → `int8` at 32768 → `q4_0` at 65536. The planner runs `int8 --kv-resident 32768`
+at 262144. With 96 GB of DDR5, moving K/V into RAM is how you buy context on a GPU that has
+none left. `./hetero_coder_ctx.py --dry-run` shows the current numbers.
+
+**What the extra room changed in the design.** The planner's job was *compression* — cramming
+everything into 3.3k tokens. It is now *selection*: `TASK.md` carries the decision, the
+guardrails and the acceptance test, and the coder is expected to **read the source files
+itself**. `LOG_CHAR_BUDGET` for the verify loop went 3,500 → 12,000 chars for the same reason.
+
+**What did NOT change.** `CONTEXT.md` is 302 KB ≈ **75k tokens** — it still exceeds the coder's
+entire 65,536 window, so the planner must still read it and report. `NEXT_STEPS.md` (~24.5k)
+and `IDEAS.md` (~34.4k) now *fit*, but reading one spends most of the working set and defeats
+the handoff, so the coder is told to open them only when `TASK.md` says to.
 
 ## Vision: how debugging works
 
@@ -116,3 +131,208 @@ coder's window with the full test log.
 
 `./hetero_healthcheck.py` now checks all of it and exits non-zero, so a round cannot start
 into a silent misconfiguration.
+
+## The fifth break: a good plan, thrown away (fixed 2026-11-16)
+
+The four breaks above made the agents *blind*. This one made them **mute at the handoff**, and
+it is the reason `LEDGER.md` filled up with `round aborted: planner produced no usable
+TASK.md` while a complete, well-formed `TASK.md` sat on disk the whole time.
+
+The dispatch guard in `main()` refuses a plan that is under 120 chars or does not start with
+`#` — a sane backstop against dispatching a model's apology as a work order. But
+`Swift-Qwen3.8-Flash-Next` **narrates before it answers**: it prepends its verification recap
+("I have everything I need. Verified state: baseline 458/458 green; B9's flush clause is
+already shipped…") to the markdown. `planner()` wrote that text verbatim, so the guard saw a
+prose paragraph where it required a heading and refused to dispatch. Measured on the `TASK.md`
+of 2026-11-16: **668 characters of preamble ahead of `# TASK:`**, 8.6 KB of real, complete,
+in-scope task behind it. Four rounds died that way, and `--skip-plan` died with them, because
+the guard runs on the `--skip-plan` path too.
+
+`normalize_task_text()` now cuts the plan at its first line-level markdown heading (and unwraps
+a single outer code fence, which these models also emit) in **both** `planner()` and `main()`,
+so the guard judges the markdown, not the narration. `PLANNER_RULES` additionally states that
+the message's first character must be `#` — belt and braces. The guard is **not** weakened: a
+reply with no heading at all still aborts, which is the point of it.
+
+**The lesson for anyone adding a guard here:** a format check on a local model's output must
+normalize before it judges. Small models treat a chat reply as a conversation, and the
+document you asked for arrives in the middle of one.
+
+### Verified end to end, 2026-11-16
+
+First round trip with a **live** planner (no `--skip-plan`), `LEDGER.md` `12:28Z round PASSED
+... (1 coder(s), 2228s)` — 37 min: planner 22 min (input 440,828 tokens), coder 15 min (input
+627,708 / output 24,333), gate 1 min, `[verify] round 1: exit=0`.
+
+The round's own acceptance bar, re-measured by the operator rather than read from `RESULT.md`:
+suite **458 → 461**, 0 failed at `-j8`; `git diff --stat` = **one file**
+(`tests/test_logger.cpp`, +82); `src/Logger.cpp` byte-identical to HEAD after the coder's
+`std::endl` → `"\n"` red-probe; profile md5 `ac722a6ae5db5ebbde28fac94239fb09` unchanged. The
+three new tests (#359/#360/#361) were re-probed independently and went **`0% tests passed, 3
+tests failed out of 3`** under the probe — non-vacuous, which is the only thing that makes a
+green suite mean anything.
+
+## Measuring a round: `hetero_metrics.py`
+
+The gate answers "is the suite green?" `RESULT.md` answers "what does the coder claim it
+did?" Neither answers the operator's question — **was the round competent, and at what
+cost?** `hetero_orch.py` now snapshots the tree before dispatch and scores it after, from
+evidence the coder cannot write its way into:
+
+| Check | Hard? | Source of truth |
+|---|---|---|
+| `gate_passed` | **hard** | the gate's exit code |
+| `test_count_not_lower` | **hard** | `ctest -N` before/after, in the dir `--check-cmd` tests |
+| `scope_respected` | **hard** | `git status --porcelain` **delta**, vs the plan's `## Files in scope` |
+| `scope_complete` | **hard** | content hash of every **literal** path in `## Files in scope` vs the baseline — did the promised files actually change |
+| `do_not_touch_clean` | **hard** | `git diff --quiet -- <path>` for every `## Do NOT touch` entry |
+| `no_forbidden_reads` | **hard** | the coder's session log: did it open `CONTEXT.md` |
+| `scope_declared` | soft | did the plan parse at all (a vacuous scope check is a rubber stamp) |
+| `do_not_touch_observable` | soft | can every `## Do NOT touch` path actually be seen — a guard pointing at nothing watches nothing |
+| `test_count_measured` | soft | was the count readable (unconfigured build dir ⇒ `None`) |
+| `profile_md5_stable` | soft | B17's hermeticity rule |
+
+`do_not_touch_clean` counts four states, and only `changed` fails: `clean`, `predirty` (dirty
+before the round, so not this round's doing), `changed`, and `unobservable`. The last is the
+one to watch: a plan can name a guard at a path that exists nowhere. The gauge round's own
+`TASK.md` listed bare `ideas_handoff_prompt.md` in `## Do NOT touch` while the real file is
+`.summaries/0.4/ideas_handoff_prompt.md` — the guard named the very file the round had to
+write, at a path nothing can be read from, and `git status --porcelain -- <nowhere>` prints
+nothing, so it voted CLEAN inside `29/29 clean`. It is soft on purpose (a plan is allowed a
+typo in a guard that never mattered, and failing a good round for that is the false-FAIL
+direction this module has already been burned by) but it is named in the detail, so a green
+number is never silently a partial one.
+
+`scope_respected` and `scope_complete` are the two directions of the same promise, and only
+the first existed at first. `scope_respected` asks "did the coder touch anything it should
+not?" — it inspects only files that DID change, so a declared file the coder never opened
+leaves nothing in the delta to flag. Over-reach is caught; **under-delivery is invisible**.
+The first docs round declared two briefs, edited one, never opened the other (11 stale hits
+left behind, its own probe P1 still red) and scored `1 touched, 0 outside 'Files in scope'`
+→ **PASS**. `scope_complete` closes that: every literal path in `## Files in scope` must have
+changed content since the baseline. It is judged by **content hash, not by the porcelain
+delta**, because a target that was already dirty when the round started and is edited again
+never enters the delta — scoring that as a skip would punish real work. Globs and directory
+entries (`tests/**`, `src/`) are promises about a *set*, so they are satisfied by any
+matching edit and never demanded by name.
+
+`--strict` makes a failed check change the exit code. Off by default, so adding measurement
+cannot by itself break a CI chain: the gate stays the authority. `--build-dir` overrides
+where tests are counted; by default it is **parsed out of `--check-cmd`**, because counting
+tests in a tree the gate does not gate on is how a round "passes" at 458 while the suite
+that ran had 461.
+
+Every round appends one JSON line to `.summaries/0.4/METRICS.jsonl` (tokens per leg, wall
+seconds, gate rounds, test delta, files touched, forbidden reads, the full check list).
+JSONL, not a table: comparing two models honestly means keeping every raw number.
+
+**Two parsing hazards, both from the shipped `TASK.md`, and both of which produce a false
+PASS if handled naively:**
+
+1. `## Files in scope` contains an **off-limits** bullet — *"Everything else is off-limits:
+   `CMakeLists.txt`, `include/Logger.hpp`, …"*. Harvesting every backticked path in that
+   section marks the forbidden files **allowed**. Bullets matching `NEGATIVE` are skipped.
+2. `## Do NOT touch` contains `tests/test_logger.cpp:23-71` — a **line range** on a file
+   that is legitimately in scope (append-only). `git diff --quiet` on it is red by design,
+   so ranged entries are reported as *partial, not machine-checkable* rather than failing a
+   good round.
+
+A third bug was caught by writing the negative controls, and is the reason to always write
+them: `_section()` used `re.escape(title)`, and this Python escapes **spaces** into `\ `, a
+regex that cannot match a space. Every section parsed to nothing, so the checker reported
+"no scope declared, no violations" and passed every round. Words are now joined with `\s+`
+and the pattern is DOTALL. The `scope_declared` check exists so that failure mode can never
+be silent again.
+
+**Measured on the real B9 round** (`./hetero_selftest.py`, 8 negative controls, all
+detected): `acceptance PASS: tests 458->461, 1 file(s) touched, do-not-touch 10/10 clean`,
+`0 hard / 0 soft forbidden reads of 31 tool calls` — the coder never opened `CONTEXT.md`,
+`NEXT_STEPS.md` or `IDEAS.md`, which is now a measurement and not a hope.
+
+**Run `./hetero_selftest.py` after touching `hetero_metrics.py`.** It scores the shipped
+B9 round and then proves each check can go red. Write the controls against paths that are
+*actually dirty*: the first version of that file removed clean paths from the baseline, so
+two controls "passed" as no-ops and the checker's own parsing bug survived — `re.escape()`
+on this Python escapes spaces into `\ `, which cannot match a space, so every `## section`
+parsed to nothing and the checker reported "no scope declared, no violations" for every
+round. That is the failure mode `scope_declared` exists to make loud.
+
+## The `~/.local/bin` PATH question, answered precisely
+
+`clite` is installed at `~/.local/bin/clite` (npm with `--prefix=~/.local`). Measured here:
+
+| Shell form | Sees `~/.local/bin`? | Why |
+|---|---|---|
+| Interactive terminal (`bash -i`) | **yes** | `~/.bashrc:125` exports it |
+| Login shell (`bash -l`) | **yes** | `~/.profile:25-26` exports it |
+| Your desktop session | **yes** | `systemctl --user show-environment` already carries it, so VS Code and its terminals inherit it |
+| Plain `bash -c "..."` from a stripped env | **NO** | `.bashrc` returns early at its `case $- in *i*)` guard (lines 6-9); `.profile` is login-only |
+
+So your terminal is fine. The gap is **non-login *and* non-interactive**: cron, systemd units,
+`sudo`/`su`, and any `subprocess` started with an explicit `env={}`.
+
+**You do not need to fix this for the orchestrator.** `hetero_lib.bootstrap_path()` resolves
+`~/.local/bin` explicitly and prepends it. Proven under a fully stripped environment:
+
+```bash
+$ env -i HOME=$HOME PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+      python3 -c "import hetero_lib as H; print(H.resolve_cline())"
+/home/william-ament/.local/bin/clite
+```
+
+If you want `clite` on PATH for *other* non-interactive jobs:
+
+```bash
+# cron -- make this the first line of `crontab -e`
+PATH=/home/william-ament/.local/bin:/usr/local/bin:/usr/bin:/bin
+
+# systemd unit -- in the [Service] section
+Environment=PATH=/home/william-ament/.local/bin:/usr/local/bin:/usr/bin:/bin
+
+# any script -- just use the absolute path
+~/.local/bin/clite --config ~/.cline-worker/state/settings --data-dir ~/.cline-worker/state -p "task"
+```
+
+Do **not** add it to `.bashrc` a second time: it is already there, and that file is skipped by
+non-interactive shells regardless. `~/.config/environment.d/` is not consulted on this box
+(Cinnamon over X11, `MANAGERPID` unset), so it would be a no-op here.
+
+## Using the CLI directly (no orchestrator)
+
+The orchestrator is just `clite` with per-role flags. You can drive either role yourself:
+
+```bash
+# the coder, in your repo, allowed to edit
+clite --config ~/.cline-worker/state/settings --data-dir ~/.cline-worker/state \
+      -c ~/Documents/Quantum2 -P openai-native -m qwen3.8-flash-next-coder-iq1_m \
+      --auto-approve true "Fix B12: the resplitTentsAllowed save-schema typo"
+
+# the planner, read-only by convention, with vision and deep reasoning
+clite --config ~/.cline-planner/state/settings --data-dir ~/.cline-planner/state \
+      -c ~/Documents/Quantum2 -P openai-native -m swift-1.5-iq3_s \
+      --auto-approve true --thinking xhigh -p "Review the B9 logger-flush design"
+
+# interactive TUI on the planner
+clite --config ~/.cline-planner/state/settings --data-dir ~/.cline-planner/state -i
+```
+
+`--config` and `--data-dir` must be the **pair** `<role>/state/settings` and `<role>/state`.
+Passing the role root to `--config` loads zero providers and you get
+`Unknown or disabled provider ...` — the original bug.
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `hetero_lib.py` | provider type/key, settings-dir layout, PATH bootstrap, context headroom |
+| `hetero_setup.py` | resolve live model ids, write both role configs, sync `.hetero.env` |
+| `hetero_healthcheck.py` | preflight; exits non-zero so a round cannot start broken |
+| `hetero_orch.py` | the loop: vision planner → text coder → gate |
+| `hetero_coder_ctx.py` | raise the coder's context ceiling (`--dry-run` / `--restore`) |
+| `hetero_trace.py` | what an agent actually did, from Cline's session log |
+| `hetero_metrics.py` | measures a round: scope, test delta, do-not-touch, forbidden reads |
+| `hetero_selftest.py` | proves `hetero_metrics` can go red — run it after editing the checker |
+| `hetero_README.md` | this file |
+| `hetero_EXAMPLES.md` | worked command examples, grounded in this repo |
+
+placeholder
