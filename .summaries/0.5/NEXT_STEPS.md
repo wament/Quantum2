@@ -34,7 +34,8 @@ yourself before writing any of them down again**; a doc number that is not a mea
 
 | Fact | Value | How to re-check |
 |---|---|---|
-| Branch / HEAD | `3.1` / `06566f6` (docs-only: the 0.5 folder). Last **code** commit `9a29148` | `git rev-parse --abbrev-ref HEAD; git rev-parse --short HEAD` |
+| Branch | `3.1`, with docs-only commits for this folder on top of the code baseline | `git rev-parse --abbrev-ref HEAD` |
+| Last **code** commit | `9a29148` — the tree 0.5 starts from | `git log --oneline -1 -- src include tests CMakeLists.txt` |
 | Last **gameplay** commit | `b59d7de` (milestone 4a — shoe-record share) | `git log --oneline -1 -- src include` |
 | Suite | **461/461 green** in `build/` (~12 s serial) | `ctest --test-dir build -N \| tail -1` |
 | Preset tree | `out/build/GCC 13.3.0 x86_64-linux-gnu` is **stale at 458** — never quote it | `ctest --test-dir 'out/build/GCC 13.3.0 x86_64-linux-gnu' -N \| tail -1` |
