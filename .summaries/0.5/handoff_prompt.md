@@ -91,8 +91,8 @@ Measured **2026-11-16**. Re-measure every one before quoting it.
 - Test suite is **461/461 green** in `build/` (~12 s serial; clean at `-j4` and `-j8`; 10-run `-j8` soak
   10 clean / 0 failing). `ctest --test-dir build -N` → 461. The preset tree
   `out/build/GCC 13.3.0 x86_64-linux-gnu` is **stale at 458** — never quote its number.
-- Branch **`3.1`**, HEAD **`9a29148`**. Last **gameplay** commit **`b59d7de`** (milestone 4a — shoe-record
-  share).
+- Branch **`3.1`**, HEAD **`06566f6`** (docs-only — the 0.5 folder opened). Last **code** commit
+  **`9a29148`**; last **gameplay** commit **`b59d7de`** (milestone 4a — shoe-record share).
 - Working tree **clean** (`git status --porcelain` empty). Keep it that way between rounds.
 - Developer profile `~/.local/share/blackjack/saves/player_profile.json` → md5
   **`ac722a6ae5db5ebbde28fac94239fb09`**, **1,460,686 bytes**, unchanged across a suite run.

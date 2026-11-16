@@ -26,7 +26,7 @@ any of them down again.**
 
 | Fact | Value |
 |---|---|
-| Branch / HEAD | `3.1` / `9a29148` |
+| Branch / HEAD | `3.1` / `06566f6` (docs-only — the 0.5 folder). Last **code** commit `9a29148` |
 | Last **gameplay** commit | `b59d7de` (milestone 4a — shoe-record share) |
 | Suite | **461/461 green** in `build/` (~12 s serial) — the directory the shipped gate tests |
 | Stale tree | `out/build/GCC 13.3.0 x86_64-linux-gnu` reads **458** — never quote it |

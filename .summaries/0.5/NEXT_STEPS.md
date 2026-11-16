@@ -8,7 +8,7 @@ planner re-deriving it.
 
 **Read order for a fresh context window:**
 
-1. `context_concise.md` — the whole project in ~11k tokens (architecture, contracts, traps, status).
+1. `context_concise.md` — the whole project in ~12k tokens (architecture, contracts, traps, status).
 2. **this file** — what to do, in what order, with the test to write for each.
 3. `ORCHESTRATION.md` — how the work is executed (the two-model orchestrator: setup + usage).
 4. `handoff_prompt.md` — the standing brief. Paste it into a fresh window, or feed it to
@@ -34,7 +34,7 @@ yourself before writing any of them down again**; a doc number that is not a mea
 
 | Fact | Value | How to re-check |
 |---|---|---|
-| Branch / HEAD | `3.1` / `9a29148` | `git rev-parse --abbrev-ref HEAD; git rev-parse --short HEAD` |
+| Branch / HEAD | `3.1` / `06566f6` (docs-only: the 0.5 folder). Last **code** commit `9a29148` | `git rev-parse --abbrev-ref HEAD; git rev-parse --short HEAD` |
 | Last **gameplay** commit | `b59d7de` (milestone 4a — shoe-record share) | `git log --oneline -1 -- src include` |
 | Suite | **461/461 green** in `build/` (~12 s serial) | `ctest --test-dir build -N \| tail -1` |
 | Preset tree | `out/build/GCC 13.3.0 x86_64-linux-gnu` is **stale at 458** — never quote it | `ctest --test-dir 'out/build/GCC 13.3.0 x86_64-linux-gnu' -N \| tail -1` |
@@ -818,7 +818,8 @@ instances on one display capture each other and every diff reads 0). Screenshots
 
 # Document audit log
 
-**2026-11-16 — folder opened at HEAD `9a29148` (branch `3.1`), suite 461/461, tree clean.** This file was
+**2026-11-16 — folder opened at HEAD `9a29148` (branch `3.1`), suite 461/461, tree clean; the folder itself
+landed as `06566f6`, docs-only, so the code baseline is unchanged.** This file was
 written from `.summaries/0.4/NEXT_STEPS.md`, `.summaries/0.4/context_concise.md`,
 `.summaries/0.4/IDEAS.md`, `.summaries/0.4/EVIDENCE.md` and `.summaries/0.4/RESULT.md`, plus a direct pass
 over the harness source. Every live number in the baseline table was re-measured on 2026-11-16, not
