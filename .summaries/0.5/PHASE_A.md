@@ -17,7 +17,8 @@ new screen and A5 is how a new screen becomes testable.
 
 ## Scope of this phase — decided 2026-11-17
 
-**In:** **A1 → A8 → A3 → A5**, in that order, one orchestrator round each.
+**In:** **A1a → A1b → A8 → A3 → A5**, in that order, one orchestrator round each. (A1 was split into
+A1a/A1b on 2026-11-17 after the first run died at the context wall — see *Round size rule*.)
 
 **Out, with the reason recorded so nobody re-litigates it:**
 
@@ -105,6 +106,48 @@ committed as the phase's opening commit if they are untracked at start, so round
 - **A8's table is confirmed stale**: `.summaries/0.4/IDEAS.md:1544` (`## Verified reference table`) carries
   **23** `file:line` citations, checked at `8a1ae19` / suite 416; the tree is `9a29148` / suite 461.
 
+## Round size rule — the arithmetic that killed the first A1 round (measured 2026-11-17)
+
+The first phase run dispatched A1 as one round. The planner wrote a good work order — 9,114 chars
+≈ 2,263 tokens, well inside the 6,000 cap. The coder then ran **22 tool calls, opened 28 files, read
+863,170 cumulative prompt tokens, wrote 5,784, and touched nothing.** The server log ends at
+`62,964 of 65,536 tokens`, where the last generation spent all 2,564 remaining tokens *thinking* and
+answered nothing: `done: 2564 tokens ... (length, cancel=False)` — *"the reply reached max tokens
+while still thinking, so it has no answer."* No `RESULT.md` was written; its mtime is still the
+previous round's.
+
+The finding is arithmetic, not model quality:
+
+| Set | Chars | ≈ tokens |
+|---|---|---|
+| A1's five Python files | 93,461 | 23.4k |
+| A1's four documents | 133,851 | 33.5k |
+| **A1 as one round** | **227,312** | **56.8k** |
+| The coder's usable window (`n_ctx 65,536 − 4,831`) | — | **60.7k** |
+
+Reading the declared scope is **94% of the window** before a single token is written, and every
+token is re-sent on every iteration. That round could not have succeeded, and it is why A1 is now
+**A1a (code) + A1b (docs)**: each half fits alone.
+
+**Rules that follow, binding on every item in this phase:**
+
+1. **A round's scope must be readable in ≤ ~25k tokens (≈ 100k chars).** Above that, split it. Code
+   and prose are separate rounds, because a docs round re-reads none of the code.
+2. **Read by line range, never whole,** for any file over ~400 lines — and never
+   `grep -n '' FILE | sed -n 'X,Yp'`: the line numbers inflate the token cost of every read.
+3. **The coder does not open `NEXT_STEPS.md`, `IDEAS.md` or `CONTEXT.md`.** The planner already read
+   them and selected. A1's round opened `NEXT_STEPS.md` three times (logged as soft forbidden reads)
+   on documents it was never going to edit.
+4. **A green gate over an empty tree is not a pass.** `gate_passed` went green in 11.9 s on a round
+   that touched 0 files, and `coder_finished_clean` reported `completed` for a leg strata had killed
+   at the context wall — Cline's `run_result.finish` says `completed` even when the server answered
+   `length` with no answer. What caught the round was `scope_complete` (0/8 delivered) plus the
+   driver's NO-OP and CONTEXT STARVED rules.
+5. **Watch the ratio.** `coder.input` ≫ `coder.output` with `touched: []` means the coder spent the
+   window reading. A1: 863,170 in / 5,784 out ≈ **149:1**. The driver now fails on it.
+
+## Decisions recorded once
+
 ## Decisions recorded once
 
 **A10 — `.clineignore` and the 0.4 folder. ANSWERED: keep 0.4 visible.** `.clineignore` ignores
@@ -138,27 +181,31 @@ round never changes, so the planner drops any listed file it will not write and 
 discovers it must write. `DO_NOT_TOUCH` is the opposite: it is a floor, and every entry must resolve.
 
 
-### A1 — Repoint the orchestrator at `.summaries/0.5/` 🔴 do this first
+### A1a — Repoint the harness at `.summaries/0.5/` — **code only** 🔴 do this first
+
+**Why A1 is split.** A1 as one round asks the coder to read and write 227,312 chars — **~56.8k
+tokens of reading inside a 60,705-token window**, before it writes a token, and every token is
+re-sent on every iteration. It was arithmetically impossible, and it died that way (see *Round size
+rule* above). A1a is the 93,461 chars of Python (~23.4k tokens); A1b is the 133,851 chars of prose
+(~33.5k tokens). Neither fits together; each fits alone.
 
 ```step0
 ORDER: 1
-ITEM: A1
-TITLE: Repoint the orchestrator at .summaries/0.5/
+ITEM: A1a
+TITLE: Repoint the harness's handoff dir at .summaries/0.5/ (the code)
 HANDOFF_DIR: .summaries/0.4
 BRIEF: handoff_prompt.md
-GOAL: Move the harness's handoff directory off .summaries/0.4/ and onto .summaries/0.5/ with a single source of truth, so a 0.5 round's TASK.md, RESULT.md, LEDGER.md and METRICS.jsonl land under .summaries/0.5/ and writing .summaries/0.5/RESULT.md stops scoring as an out-of-scope edit.
+GOAL: Move the harness's handoff directory off .summaries/0.4/ and onto .summaries/0.5/ with a single source of truth, so a 0.5 round's TASK.md, RESULT.md, LEDGER.md and METRICS.jsonl land under .summaries/0.5/ and writing .summaries/0.5/RESULT.md stops scoring as an out-of-scope edit. CODE ONLY — the four documents that quote the old path are A1b's job, and reading them is what killed the first attempt.
 CHECK_CMD: cmake --build build -j8 && ctest --test-dir build -j8 --output-on-failure
 VISION:
-COMMIT: tools(0.5 A1): repoint the orchestrator's handoff dir at .summaries/0.5
+COMMIT: tools(0.5 A1a): repoint the orchestrator's handoff dir at .summaries/0.5
+READ_BUDGET: hetero_lib.py whole (13.7k chars — the only whole read). Every other file by grep -n then ±40 lines around each named site. Open NO .md file at all. Target: ≤25k tokens read, leaving ≥30k to edit.
 SCOPE:
   - `hetero_lib.py`
   - `hetero_orch.py`
   - `hetero_metrics.py`
   - `hetero_healthcheck.py`
   - `hetero_selftest.py`
-  - `.summaries/0.5/ORCHESTRATION.md`
-  - `.summaries/0.5/handoff_prompt.md`
-  - `.summaries/0.5/NEXT_STEPS.md`
 DO_NOT_TOUCH:
   - `.summaries/0.4/CONTEXT.md`
   - `.summaries/0.4/first_handoff.md`
@@ -171,6 +218,10 @@ DO_NOT_TOUCH:
   - `src/Replay.cpp`
   - `src/ReplayView.cpp`
   - `tests/test_logger.cpp`
+  - `hetero_README.md`
+  - `.summaries/0.5/ORCHESTRATION.md`
+  - `.summaries/0.5/handoff_prompt.md`
+  - `.summaries/0.5/NEXT_STEPS.md`
 MILESTONES:
   - Add HETERO_HANDOFF_DIR to hetero_lib.py: default .summaries/0.5, overridable by the HETERO_HANDOFF_DIR env var, plus a resolver helper so orch and metrics read the same value.
   - hetero_orch.py: drop its module constant, add a --handoff-dir DIR flag, and derive the module docstring, the --brief help, the startup line, the --no-metrics help and the coder's forbidden-read rule text from the resolved dir.
@@ -178,7 +229,7 @@ MILESTONES:
   - hetero_healthcheck.py: derive the .clineignore failure message from the resolved dir and probe the resolved dir rather than 0.4.
   - hetero_selftest.py: make it green at a CLEAN tree. Control #1 must stop rebuilding the B9 baseline from live["porcelain"] (it only passes while tests/test_logger.cpp is dirty, and that file was committed at 9a29148); the negative controls must stop sourcing their paths from live["porcelain"]. Synthesize the fixture's dirty-path set in memory so every control is non-vacuous with a clean tree.
   - Add the control NEXT_STEPS.md A1 asks for: prove the checker goes RED on an out-of-scope edit in the 0.5 folder, and prove .summaries/0.5/RESULT.md is exempt through the derived ALWAYS_ALLOWED. Assert the path is OBSERVABLE — a control that passes because the path resolves to nothing is the bug this project has hit three times.
-  - Update the docs in the same commit: ORCHESTRATION.md's "--handoff-dir does not exist yet" warning and its §6 table, handoff_prompt.md's "the harness is still hard-wired to .summaries/0.4/" bullet, and strike A1 in NEXT_STEPS.md.
+  - Do NOT open, read, or edit the four documents named in Do NOT touch (`hetero_README.md`, `.summaries/0.5/ORCHESTRATION.md`, `.summaries/0.5/handoff_prompt.md`, `.summaries/0.5/NEXT_STEPS.md`). A1b owns every word of that prose. In the first attempt the coder opened NEXT_STEPS.md three times with `grep -n '' FILE | sed -n 'X,Yp'` — a numbered-line dump that costs ~5-8k tokens a time — and spent the window on documents it was never going to edit.
 FIRST_RED_TEST: The new 0.5-scope control in hetero_selftest.py. Before the fix it must fail, because ALWAYS_ALLOWED is built from literal .summaries/0.4/... paths, so .summaries/0.5/RESULT.md is not exempt and an out-of-scope .summaries/0.4/... edit is not named. Record the red output in RESULT.md.
 OPEN_DECISIONS: A9's decisions belong to the Part B ideas, not here. One to state in the opening report: --handoff-dir takes a path RELATIVE TO THE REPO ROOT (recommended — every path hetero_metrics compares is repo-relative).
 POSTCHECK:
@@ -187,13 +238,64 @@ POSTCHECK:
   - python3 -c "import hetero_metrics as M; d=str(M.HANDOFF_DIR); assert d == '.summaries/0.5', d; assert '.summaries/0.5/RESULT.md' in M.ALWAYS_ALLOWED, M.ALWAYS_ALLOWED; print('handoff dir', d, '- ALWAYS_ALLOWED derived')"
   - python3 hetero_orch.py --help | grep -q -- '--handoff-dir'
   - python3 -c "import hetero_metrics as M; assert set(M.FORBIDDEN_READS) == {'CONTEXT.md','NEXT_STEPS.md','IDEAS.md'}, M.FORBIDDEN_READS; print('forbidden reads still keyed by basename')"
-DONE_WHEN: hetero_healthcheck.py exits 0, hetero_selftest.py is green at a clean tree, hetero_orch.py --help shows --handoff-dir, and a --skip-plan smoke round on a hand-written .summaries/0.5/TASK.md writes TASK.md, RESULT.md, LEDGER.md and METRICS.jsonl under .summaries/0.5/ while touching nothing under .summaries/0.4/. Run that smoke round by hand after A1 lands: write a one-line .summaries/0.5/TASK.md, then `python3 hetero_phase.py --only A8 --skip-plan --max-items 1 --no-commit` (the first post-A1 round is the proof — check that all four handoff files appear under .summaries/0.5/ and that `git status --porcelain -- .summaries/0.4` is empty).
+DONE_WHEN: hetero_healthcheck.py exits 0; hetero_selftest.py is green at a CLEAN tree with every control printing DETECTED; `python3 hetero_orch.py --help` shows --handoff-dir; `M.HANDOFF_DIR == '.summaries/0.5'` with `.summaries/0.5/RESULT.md` in the derived ALWAYS_ALLOWED; and `python3 -c "import hetero_orch as O; O.ledger('.', 'A1a probe')"` creates `.summaries/0.5/LEDGER.md` while `git status --porcelain -- .summaries/0.4` shows nothing new. Suite 461/461, clean tree.
 ```
+### A1b — Update the four documents that quote the old path — **docs only**
+
+```step0
+ORDER: 2
+ITEM: A1b
+TITLE: Update the harness docs to the .summaries/0.5 handoff
+HANDOFF_DIR: .summaries/0.5
+BRIEF: handoff_prompt.md
+GOAL: A1a has landed: the harness defaults to .summaries/0.5 and accepts --handoff-dir. Four documents still describe .summaries/0.4/ as the handoff medium and state that the flag does not exist. Update them, and strike A1 from NEXT_STEPS.md. NO Python changes — the five harness files are guarded, and re-reading them is what starved the first attempt.
+CHECK_CMD: cmake --build build -j8 && ctest --test-dir build -j8 --output-on-failure
+VISION:
+COMMIT: docs(0.5 A1b): the harness docs describe .summaries/0.5 and the --handoff-dir flag
+READ_BUDGET: grep -n each stale string, read ±20 lines around it, edit. Never read a whole .md. Target: ≤15k tokens read.
+SCOPE:
+  - `hetero_README.md`
+  - `.summaries/0.5/ORCHESTRATION.md`
+  - `.summaries/0.5/handoff_prompt.md`
+  - `.summaries/0.5/NEXT_STEPS.md`
+DO_NOT_TOUCH:
+  - `hetero_lib.py`
+  - `hetero_orch.py`
+  - `hetero_metrics.py`
+  - `hetero_healthcheck.py`
+  - `hetero_selftest.py`
+  - `.summaries/0.4/CONTEXT.md`
+  - `.summaries/0.4/first_handoff.md`
+  - `.summaries/0.4/LEDGER.md`
+  - `.summaries/0.4/IDEAS.md`
+  - `.summaries/0.4/NEXT_STEPS.md`
+  - `.summaries/0.4/hist_proof.cpp`
+  - `main.cpp`
+  - `CMakeLists.txt`
+MILESTONES:
+  - Read by RANGE, never whole: NEXT_STEPS.md is 59,621 chars (~15k tokens), ORCHESTRATION.md 27,096, handoff_prompt.md 27,609, hetero_README.md 19,525 — 133,851 chars together. Locate each site with grep -n, then read ±20 lines around it. Never use `grep -n '' FILE | sed -n 'X,Yp'`: the line numbers inflate the token cost of every read.
+  - hetero_README.md: the `## The handoff files (.summaries/0.4/)` heading, the METRICS.jsonl sentence, and the flags table — add --handoff-dir.
+  - .summaries/0.5/ORCHESTRATION.md: delete the `⚠ --handoff-dir does not exist yet` block, add the flag to the §5 table, rewrite the §6 handoff-file rows and §12-A.
+  - .summaries/0.5/handoff_prompt.md: rewrite the "the harness is still hard-wired to .summaries/0.4/" bullet, and replace Step 0's paste-ready A1 block with the A8 block.
+  - .summaries/0.5/NEXT_STEPS.md: strike A1 (both halves), record what shipped and what was deliberately not built. Name the FUNCTION, not the line, in anything you write down.
+  - Keep every legitimate reference to .summaries/0.4/CONTEXT.md and .summaries/0.4/IDEAS.md: A10 decided 0.4 stays visible to the planner. This round removes the stale HANDOFF claims, not the history.
+FIRST_RED_TEST: No C++ test — the gate cannot see a docs round (the suite never moves). The enforcement is scope_complete: all four declared files must actually change. The non-vacuity proof is postcheck 1, which is RED today (it finds 1 hit in hetero_README.md, 3 in ORCHESTRATION.md, 1 in handoff_prompt.md) and must be run and its red output recorded BEFORE the edits.
+OPEN_DECISIONS: None. A9's decisions belong to the Part B ideas; answer none here.
+POSTCHECK:
+  - bash -c '! grep -qE "does not exist yet|hard-wired to|The handoff files" hetero_README.md .summaries/0.5/ORCHESTRATION.md .summaries/0.5/handoff_prompt.md .summaries/0.5/NEXT_STEPS.md'
+  - bash -c 'for f in hetero_README.md .summaries/0.5/ORCHESTRATION.md .summaries/0.5/handoff_prompt.md .summaries/0.5/NEXT_STEPS.md; do grep -q "summaries/0.5" "$f" || { echo "no 0.5 handoff reference in $f"; exit 1; }; done; echo "all four name 0.5"'
+  - ./hetero_healthcheck.py
+  - ./hetero_selftest.py
+  - python3 hetero_orch.py --help | grep -q -- '--handoff-dir'
+DONE_WHEN: All four documents describe .summaries/0.5 as the handoff and list --handoff-dir; A1 is struck in NEXT_STEPS.md; both greps pass; and the smoke proof has been run — write a one-line .summaries/0.5/TASK.md, run `python3 hetero_phase.py --only A8 --skip-plan --max-items 1 --no-commit`, and confirm TASK.md, RESULT.md, LEDGER.md and METRICS.jsonl all appear under .summaries/0.5/ with `git status --porcelain -- .summaries/0.4` empty.
+
+```
+
 
 ### A8 — Re-verify `IDEAS.md`'s Verified reference table 🔴 before building on it
 
 ```step0
-ORDER: 2
+ORDER: 3
 ITEM: A8
 TITLE: Re-verify IDEAS.md's Verified reference table at the current HEAD
 HANDOFF_DIR: .summaries/0.5
@@ -202,6 +304,7 @@ GOAL: Re-check every row of the Verified reference table in .summaries/0.4/IDEAS
 CHECK_CMD: cmake --build build -j8 && ctest --test-dir build -j8 --output-on-failure
 VISION:
 COMMIT: docs(0.5 A8): re-verify the IDEAS.md reference table at 9a29148 — drift corrected, citations name functions
+READ_BUDGET: THE PLANNER SUPPLIES THE ROW LIST — it has 257k, the coder has 60.7k, and IDEAS.md alone is ~34k tokens. TASK.md must carry each row as `row → current location (function) → verdict → replacement text`, so the coder reads only ±10 lines per row it edits, plus the table region from the `## Verified reference table` heading. NEVER open CONTEXT.md, and never read NEXT_STEPS.md or context_concise.md whole (59.6k / 48.7k chars). Target: ≤20k tokens read.
 SCOPE:
   - `.summaries/0.4/IDEAS.md`
   - `.summaries/0.5/EVIDENCE.md`
@@ -239,7 +342,7 @@ DONE_WHEN: Every row of the table has a recorded verdict at the current HEAD, ev
 ### A3 — The U14 coordinate defect, live in `Replay.cpp` / `ReplayView.cpp` 🟠 before B2
 
 ```step0
-ORDER: 3
+ORDER: 4
 ITEM: A3
 TITLE: Convert the Replay layout reads from window pixels to world units
 HANDOFF_DIR: .summaries/0.5
@@ -248,6 +351,7 @@ GOAL: Fix the U14 defect class that 0.4 recorded as still live in Replay: nine w
 CHECK_CMD: cmake --build build -j8 && ctest --test-dir build -j8 --output-on-failure
 VISION: DISPLAY=:97 python3 tools/visual_check/check_replay_sizes.py
 COMMIT: fix(0.5 A3): the Replay screens lay out in world units and survive 1600x900 / 1280x800 / 900x560
+READ_BUDGET: grep -n 'window.getSize()' in the two src files and read ±40 lines around each of the 9 sites — do NOT read Replay.cpp (large) whole. Read include/ReplayLayout.hpp and tests/test_replay_layout.cpp whole (both small), tools/visual_check/harness.py by range (its layout() / print-layout reader and the letterbox crop). Strike NEXT_STEPS.md's A3 section by range only (±50 lines). Target: ≤25k tokens read.
 SCOPE:
   - `src/Replay.cpp`
   - `src/ReplayView.cpp`
@@ -287,7 +391,7 @@ DONE_WHEN: All nine window-pixel reads are gone from the two files, the Replay s
 ### A5 — The two test seams 0.4 named and never built 🟡 before B1
 
 ```step0
-ORDER: 4
+ORDER: 5
 ITEM: A5
 TITLE: Build the layout-overlap seam and the state-field-reset sweep
 HANDOFF_DIR: .summaries/0.5
@@ -296,6 +400,7 @@ GOAL: Build the two test seams 0.4's testing strategy named and never shipped. (
 CHECK_CMD: cmake --build build -j8 && ctest --test-dir build -j8 --output-on-failure
 VISION:
 COMMIT: test(0.5 A5): per-screen layout-overlap seam and the state-field reset sweep, as tests
+READ_BUDGET: read tests/test_hud_layout.cpp and tests/test_presentation_layout.cpp whole (they are the shape to extend), include/HUDState.hpp and include/LayoutDump.hpp by range, CMakeLists.txt's test list by range. Strike NEXT_STEPS.md's A5 section by range only. NEVER read context_concise.md (48.7k chars) whole — the planner quotes into TASK.md the handful of lines the seams must satisfy. Target: ≤25k tokens read.
 SCOPE:
   - `tests/test_hud_layout.cpp`
   - `tests/test_presentation_layout.cpp`

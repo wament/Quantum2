@@ -1,0 +1,1 @@
+- 2026-11-17 10:27Z A1 FAIL: tests 461->461, gate None, commit -, 1453.6s -- orchestrator exit 1; no new METRICS.jsonl record -- the round never ran, so nothing was measured; postcheck failed: ./hetero_selftest.py; postcheck failed: python3 -c "import heter

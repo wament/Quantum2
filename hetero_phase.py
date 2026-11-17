@@ -50,8 +50,13 @@ import hetero_lib as H
 
 HERE = Path(__file__).resolve().parent
 MANIFEST_DEFAULT = Path(".summaries") / "0.5" / "PHASE_A.md"
-LEDGER_FILE = "PHASE_LEDGER.md"
-METRICS_FILE = "PHASE_METRICS.jsonl"
+PHASE_LEDGER_FILE = "PHASE_LEDGER.md"
+PHASE_METRICS_FILE = "PHASE_METRICS.jsonl"
+# The orchestrator's OWN round record -- not the phase's. This distinction is not pedantry:
+# the first A1 round ran 24 minutes, was measured, and FAILED, and the driver reported "the
+# round never ran" because metrics_path() resolved to .summaries/0.4/PHASE_METRICS.jsonl, a
+# file that does not exist -- zero records before, zero after, so nothing "happened".
+ROUND_METRICS_FILE = "METRICS.jsonl"
 LEGACY_HANDOFF = ".summaries/0.4"
 
 # The gate that counts: the full suite, in the tree the gate gates on.
@@ -60,7 +65,7 @@ DEFAULT_CHECK_CMD = "cmake --build build -j8 && ctest --test-dir build -j8 --out
 # The driver's own files. Untracked at start, they get one opening commit so round 1 begins
 # from a clean tree (a dirty tree at an item's start is a halt condition).
 PHASE_OWN = {".summaries/0.5/PHASE_A.md", "hetero_phase.py",
-             f".summaries/0.5/{LEDGER_FILE}", f".summaries/0.5/{METRICS_FILE}"}
+             f".summaries/0.5/{PHASE_LEDGER_FILE}", f".summaries/0.5/{PHASE_METRICS_FILE}"}
 
 # ctest's own scratch log. This repo TRACKS Testing/, and every `ctest -N` -- including the
 # driver's own test-count baseline -- rewrites LastTest.log. A clean-tree gate that the
@@ -70,7 +75,8 @@ IGNORABLE_DIRT = {"Testing/Temporary/LastTest.log", "Testing/Temporary/LastTests
                   "Testing/Temporary/CTestCostData.txt", "Testing/Temporary/CTestCache.json"}
 
 SCALAR_KEYS = ("ORDER", "ITEM", "TITLE", "HANDOFF_DIR", "BRIEF", "GOAL", "CHECK_CMD",
-               "VISION", "COMMIT", "FIRST_RED_TEST", "OPEN_DECISIONS", "DONE_WHEN")
+               "VISION", "COMMIT", "FIRST_RED_TEST", "OPEN_DECISIONS", "DONE_WHEN",
+               "READ_BUDGET")
 LIST_KEYS = ("SCOPE", "DO_NOT_TOUCH", "MILESTONES", "POSTCHECK")
 KEY_RE = re.compile(r"^([A-Z][A-Z_]*):\s*(.*)$")
 BULLET_RE = re.compile(r"^\s*[-*]\s+(.*)$")
@@ -182,7 +188,8 @@ def now() -> str:
 # ------------------------------------------------------ the round's measured record
 
 def metrics_path(repo: str, handoff_dir: str) -> Path:
-    return Path(repo) / handoff_dir / METRICS_FILE
+    """The ROUND's record (hetero_metrics.append writes METRICS.jsonl), not the phase's."""
+    return Path(repo) / handoff_dir / ROUND_METRICS_FILE
 
 
 def count_records(path: Path) -> int:
@@ -204,6 +211,24 @@ def last_record(path: Path) -> dict | None:
         if isinstance(rec, dict):
             return rec
     return None
+
+
+def read_new_record(path: Path, before: int, grace_s: float = 25.0) -> dict | None:
+    """The round's record, allowing for the child's write landing after stdout EOF.
+
+    The wording on failure is deliberately narrow. A missing record means *this file* gained
+    no line; it does not mean the round did not happen, and the driver's first version
+    claimed exactly that about a round that ran 1,453 s and was measured.
+    """
+    deadline = time.time() + grace_s
+    while True:
+        if count_records(path) > before:
+            rec = last_record(path)
+            if rec is not None:
+                return rec
+        if time.time() >= deadline:
+            return None
+        time.sleep(1.0)
 
 
 def hard_failures(record: dict) -> list[str]:
@@ -364,7 +389,7 @@ def phase_dir(repo: str) -> Path:
 
 
 def ledger_append(repo: str, line: str) -> None:
-    path = phase_dir(repo) / LEDGER_FILE
+    path = phase_dir(repo) / PHASE_LEDGER_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%MZ")
     with path.open("a", encoding="utf-8") as fh:
@@ -372,7 +397,7 @@ def ledger_append(repo: str, line: str) -> None:
 
 
 def metrics_append(repo: str, record: dict) -> Path:
-    path = phase_dir(repo) / METRICS_FILE
+    path = phase_dir(repo) / PHASE_METRICS_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n")
@@ -426,6 +451,22 @@ def open_phase_commit(repo: str) -> None:
               + (c.stdout + c.stderr).strip()[:200])
 
 
+def scope_bytes(item: dict, repo: str) -> int:
+    """Declared scope as an UPPER BOUND on reading: the summed size of the files in scope.
+
+    It overstates a range-read round (a 46-line strike in NEXT_STEPS.md costs ~46 lines, not
+    59,621 chars), so it is a warning and never a verdict. It exists because A1's declared
+    scope was 227,312 chars = ~56.8k tokens against a 60.7k window, and the round died at the
+    wall without any check in the harness naming the cause.
+    """
+    total = 0
+    for p in item["scope"]:
+        f = Path(repo) / p
+        if f.exists():
+            total += f.stat().st_size
+    return total
+
+
 def select(items: list[dict], only: str, frm: str, max_items: int) -> list[dict]:
     if only:
         want = [o.strip() for o in only.split(",") if o.strip()]
@@ -441,19 +482,37 @@ def select(items: list[dict], only: str, frm: str, max_items: int) -> list[dict]
     return items[:max_items] if max_items else items
 
 
-def verdict_of(rc: int, rec: dict | None, posts: list[dict]) -> list[str]:
-    """Why this item is NOT done. Empty means every measured fact says it is."""
+def verdict_of(rc: int, rec: dict | None, posts: list[dict],
+               metrics_file: Path | None = None) -> list[str]:
+    """Why this item is NOT done. Empty means every measured fact says it is.
+
+    The NO-OP and CONTEXT STARVED rules exist because the gate is structurally blind to an
+    empty round: a coder that writes nothing leaves the suite exactly as green as it started.
+    A1 proved it -- gate green after 1 round, tests 461->461, `touched: []`, and the only
+    check that caught the emptiness was scope_complete (0/8 delivered).
+    """
     reasons: list[str] = []
     if rc != 0:
         reasons.append(f"orchestrator exit {rc}")
     if rec is None:
-        reasons.append("no new METRICS.jsonl record -- the round never ran, so nothing was measured")
+        reasons.append("no new record in "
+                       + (str(metrics_file) if metrics_file else "the round's METRICS.jsonl")
+                       + " -- this round produced no measurement")
     else:
         if not (rec.get("gate") or {}).get("passed"):
             reasons.append("gate red")
         acc = rec.get("acceptance") or {}
         if not acc.get("ok"):
             reasons.append("acceptance FAIL: " + (",".join(hard_failures(rec)) or "unknown"))
+        if not (acc.get("touched") or []):
+            reasons.append("NO-OP: the round touched 0 files -- a green gate over an empty "
+                           "tree is the suite sitting exactly where it started")
+        coder = rec.get("coder") or {}
+        tin, tout = int(coder.get("input") or 0), int(coder.get("output") or 0)
+        if tin > 400_000 and tout < 10_000:
+            reasons.append(f"CONTEXT STARVED: {tin:,} prompt tokens read against {tout:,} "
+                           "written -- the coder spent the window reading and had no room to "
+                           "edit (Cline still reports finish=completed; trust the ratio)")
     reasons += ["postcheck failed: " + p["cmd"] for p in posts if not p["ok"]]
     return reasons
 
@@ -537,6 +596,10 @@ def main() -> int:
                             goal_text(item, str(args.manifest)), cache,
                             vision_available(item, repo))
             print(f"\n--- {item['ITEM']} {item['TITLE']} (handoff -> {handoff}) ---")
+            sb = scope_bytes(item, repo)
+            print(f"  scope upper bound: {sb:,} chars (~{sb/4/1000:.1f}k tokens; the coder's "
+                  f"usable window is 60.7k)" + ("  ** OVER BUDGET **" if sb > 100_000 else ""))
+            print(f"  read plan: {item['READ_BUDGET'] or 'NOT STATED in the manifest'}")
             for c in cmd:
                 print("  " + (repr(c) if re.search(r"[\s|;&]", c) else c))
             print(f"  postchecks ({len(item['postchecks'])}):")
@@ -557,6 +620,11 @@ def main() -> int:
     results: list[dict] = []
     for item in items:
         print(f"\n=== {item['ITEM']} -- {item['TITLE']} ===")
+        sb = scope_bytes(item, repo)
+        if sb > 100_000:
+            print(f"[phase] WARNING: declared scope is {sb:,} chars (~{sb/4/1000:.1f}k tokens) "
+                  f"against a 60.7k coder window -- range-read only. Read plan: "
+                  f"{item['READ_BUDGET'] or 'NOT STATED in the manifest'}")
         reason = preflight(repo)
         if reason:
             print(f"[phase] HALT before {item['ITEM']}: {reason}")
@@ -574,9 +642,9 @@ def main() -> int:
         log_path = log_root / f"{item['ITEM']}.log"
         t0 = time.time()
         rc = run_stream(cmd, repo, log_path)
-        rec = last_record(mpath) if count_records(mpath) > before else None
+        rec = read_new_record(mpath, before)
         posts = run_postchecks(item, repo)
-        reasons = verdict_of(rc, rec, posts)
+        reasons = verdict_of(rc, rec, posts, mpath)
         committed = None
         if not reasons and args.commit:
             committed = commit_item(item, repo)
@@ -584,6 +652,7 @@ def main() -> int:
                 reasons.append("commit failed: " + committed["why"])
         t_after = test_count(repo, bd)
         acc = (rec or {}).get("acceptance") or {}
+        coder = (rec or {}).get("coder") or {}
         row = {"item": item["ITEM"], "title": item["TITLE"],
                "verdict": "DONE" if not reasons else "FAIL",
                "tests": f"{t_before}->{t_after}",
@@ -591,6 +660,8 @@ def main() -> int:
                "commit": (committed or {}).get("hash"), "reasons": reasons,
                "secs": round(time.time() - t0, 1), "handoff": handoff, "log": str(log_path),
                "orchestrator_exit": rc, "record_seen": rec is not None,
+               "coder_input": coder.get("input"), "coder_output": coder.get("output"),
+               "coder_finish": [l.get("finish") for l in (coder.get("legs") or [])],
                "touched": acc.get("touched"), "postchecks": posts}
         results.append(row)
         line = (f"{item['ITEM']} {row['verdict']}: tests {row['tests']}, gate {row['gate']}, "
