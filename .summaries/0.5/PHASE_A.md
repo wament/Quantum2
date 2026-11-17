@@ -159,8 +159,16 @@ instead of 24 minutes. Keep the ≤25k scope rule at any n_ctx.
    at the context wall — Cline's `run_result.finish` says `completed` even when the server answered
    `length` with no answer. What caught the round was `scope_complete` (0/8 delivered) plus the
    driver's NO-OP and CONTEXT STARVED rules.
-7. **Watch the ratio.** `coder.input` ≫ `coder.output` with `touched: []` means the coder spent the
-   window reading. A1: 863,170 in / 5,784 out ≈ **149:1**. The driver now fails on it.
+7. **Watch the ratio, and the read total.** `coder.input` ≫ `coder.output` with `touched: []`
+   means the coder spent the window reading. A1: 863,170 in / 5,784 out ≈ **149:1**. The driver
+   now fails on it. `hetero_metrics` now measures it directly, per round: **`read_budget`**
+   (files the coder opened, sized on disk — A1's round scored 284,188 chars ≈ **71,047 tokens**
+   against a 25,000-token budget and goes HARD past 2×; the real B9 round scores 10,685 and
+   passes) and **`reads_from_read_list`** (names every file opened outside `TASK.md`'s
+   `## Read first`, and fails soft when that section is missing). Both are soft until they are
+   egregious, because a coder that discovers one more file is doing the job the handoff asks
+   for. `audit_reads` takes `until_ts`: a round's measurement must cover that round and not
+   every session since.
 
 ## Decisions recorded once
 

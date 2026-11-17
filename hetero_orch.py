@@ -605,7 +605,7 @@ def main() -> int:
     #    do-not-touch list are read from it, not from what the coder says it did.
     task_path = handoff / TASK_FILE
     task_md = task_path.read_text(encoding="utf-8") if task_path.exists() else plan
-    reads = M.audit_reads(args.coder_config, coder_t0)
+    reads = M.audit_reads(args.coder_config, coder_t0, repo=str(repo))
     coder_summary = {"legs": coder_metas, "secs": coder_secs,
                      "input": sum(int(m.get("input") or 0) for m in coder_metas),
                      "output": sum(int(m.get("output") or 0) for m in coder_metas)}

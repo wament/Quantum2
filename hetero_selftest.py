@@ -41,10 +41,17 @@ tmd = B9_TASK
 # ---- 1. the forbidden-read audit, against the coder sessions from the real B9 round
 # B9's coder session id 1794831224160_kdjve -> epoch 1794831224.160 (2026-11-16 ~12:13Z)
 CODER_T0 = 1794831224.0
-reads = M.audit_reads(H.CODER_DIR, CODER_T0)
+# B9 ran ~12:13Z on 2026-11-16 and finished well inside an hour. The bound matters: without
+# `until_ts` the audit means "everything since T0", so this control swept in the 2026-11-17
+# A1 round and charged B9 for A1's 71k tokens of reading -- a control that fails for a
+# reason that has nothing to do with what it controls.
+reads = M.audit_reads(H.CODER_DIR, CODER_T0, repo=REPO, until_ts=CODER_T0 + 3600)
 print("=== forbidden-read audit (real coder sessions) ===")
 print("sessions:", reads["sessions"])
-print("tool_calls:", reads["tool_calls"], "| files_opened:", reads["files_opened"])
+print("tool_calls:", reads["tool_calls"], "| files_opened:", reads["files_opened"],
+      "| read:", format(reads["read_chars"], ","), "chars ~=",
+      format(reads["read_tokens"], ","), "tokens (budget",
+      format(M.READ_BUDGET_TOKENS, ","), ")")
 print("forbidden hard:", reads["forbidden_hard"], "soft:", reads["forbidden_soft"])
 for f in reads["forbidden"][:6]:
     print("   ", f["severity"], f["file"], "<-", f["evidence"][:90])

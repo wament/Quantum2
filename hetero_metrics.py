@@ -43,6 +43,7 @@ from __future__ import annotations
 import fnmatch
 import hashlib
 import json
+import os
 import re
 import subprocess
 from datetime import datetime, timezone
@@ -58,6 +59,11 @@ PROFILE = Path("~/.local/share/blackjack/saves/player_profile.json").expanduser(
 
 # basename -> severity. See the module docstring for why CONTEXT.md is hard and the others soft.
 FORBIDDEN_READS = {"CONTEXT.md": "hard", "NEXT_STEPS.md": "soft", "IDEAS.md": "soft"}
+
+# The coder's reading budget, in tokens (PHASE_A.md's Round size rule). `read_budget` scores
+# a round against it and goes HARD at 2x -- the first A1 round read ~60k tokens against a
+# 60.7k window and wrote nothing, which is 2.4x this budget.
+READ_BUDGET_TOKENS = int(os.environ.get("HETERO_READ_BUDGET_TOKENS", "25000"))
 
 # The handoff medium is never a scope violation: CODER_RULES *requires* the coder to write
 # RESULT.md, and the orchestrator itself writes TASK.md / LEDGER.md / METRICS.jsonl.
@@ -375,15 +381,75 @@ def _tool_calls(session_dir: Path):
                    b.get("input") or b.get("args") or {})
 
 
-def audit_reads(coder_config: str, since_ts: float, max_sessions: int = 20) -> dict:
-    """Which files the coder ACTUALLY opened, and every forbidden read it made.
+def read_list_from_task(task_md: str) -> list[str]:
+    """The paths under TASK.md's `## Read first` section -- the coder's allowed reading.
+
+    The planner writes it; this makes it enforceable. A prompt that says "read only what
+    TASK.md names" is a request; a check that names the files the coder opened outside that
+    list is a measurement.
+    """
+    out: list[str] = []
+    in_sec = False
+    for line in (task_md or "").splitlines():
+        s = line.strip()
+        if s.lower().startswith("## read first"):
+            in_sec = True
+            continue
+        if in_sec and s.startswith("##"):
+            break
+        if not in_sec or not (s.startswith("-") or s.startswith("*")):
+            continue
+        for tok in re.split(r"[\s,;]+", s.lstrip("-* ").strip()):
+            tok = tok.strip().strip("`'\"()[]").rstrip(":").split(":")[0]
+            if tok.endswith(EXTS) and PATHISH.match(tok):
+                out.append(tok)
+    return sorted(set(out))
+
+
+def _readable_paths(target: str, repo: str) -> list[Path]:
+    """Existing files named by a tool target: a path argument, or a path inside a command.
+
+    A shell `grep -n '' FILE | sed -n '276,345p'` spends the coder's window exactly like an
+    open, so the command line is mined for path-like tokens that exist on disk. Tokens that
+    are not files (flags, `build`, `&&`) are dropped, which is what keeps `cmake --build
+    build -j8` from scoring as a 4-character read.
+    """
+    out: list[Path] = []
+    cands = [target] + [t for t in re.split(r"[\s|;&]+", target)]
+    for c in cands:
+        c = c.strip().strip("'\"`,;()[]{}")
+        if not c or len(c) > 200 or not c.endswith(EXTS):
+            continue
+        p = Path(c) if Path(c).is_absolute() else Path(repo) / c
+        try:
+            if p.is_file():
+                out.append(p)
+        except OSError:
+            continue
+    return out
+
+
+def audit_reads(coder_config: str, since_ts: float, max_sessions: int = 20,
+                repo: str = ".", until_ts: float | None = None) -> dict:
+    """Which files the coder ACTUALLY opened, every forbidden read, and what it cost.
 
     A shell `grep ... CONTEXT.md` counts too: the coder's window is the constraint, and a
     grep that prints a slice of a 302 KB ledger spends it just like an open.
+
+    `read_chars` is the number the first A1 round needed: 11 real files, 284,188 chars on
+    disk = ~71k tokens against a 60.7k window, and zero files changed. `files_opened: 28`
+    looked like activity; nothing named the window.
+
+    `until_ts` bounds the window at the top. Without it the audit means "everything since",
+    so scoring the 2026-11-16 B9 round in `hetero_selftest.py` also swept in the 2026-11-17
+    A1 round and charged B9 for A1's 71k tokens of reading. A round's measurement must cover
+    that round.
     """
     sessions = [s for s in T.newest_sessions(coder_config, max_sessions)
-                if s.stat().st_mtime >= since_ts - 2.0]
+                if s.stat().st_mtime >= since_ts - 2.0
+                and (until_ts is None or s.stat().st_mtime <= until_ts + 2.0)]
     files: set[str] = set()
+    opened: dict[str, int] = {}
     forbidden: list[dict] = []
     calls = 0
     for s in sessions:
@@ -409,10 +475,24 @@ def audit_reads(coder_config: str, since_ts: float, max_sessions: int = 20) -> d
                 if base in FORBIDDEN_READS:
                     forbidden.append({"file": base, "severity": FORBIDDEN_READS[base],
                                       "session": s.name, "evidence": t[:200]})
+                for p in _readable_paths(t, repo):
+                    try:
+                        rel = str(p.resolve().relative_to(Path(repo).resolve()))
+                    except (ValueError, OSError):
+                        rel = str(p)
+                    try:
+                        opened[rel] = p.stat().st_size
+                    except OSError:
+                        continue
     hard = sum(1 for f in forbidden if f["severity"] == "hard")
+    chars = sum(opened.values())
+    biggest = sorted(opened.items(), key=lambda kv: -kv[1])[:5]
     return {"sessions": [s.name for s in sessions], "tool_calls": calls,
             "files_opened": len(files), "forbidden": forbidden,
-            "forbidden_hard": hard, "forbidden_soft": len(forbidden) - hard}
+            "forbidden_hard": hard, "forbidden_soft": len(forbidden) - hard,
+            "opened": opened, "opened_files": len(opened), "read_chars": chars,
+            "read_tokens": chars // 4,
+            "biggest_reads": [{"path": p, "chars": n} for p, n in biggest]}
 
 
 # ------------------------------------------------------------------- the verdict
@@ -488,6 +568,35 @@ def acceptance(repo: str, base: dict, task_md: str, build_dir: str,
         f"{reads.get('forbidden_hard', 0)} hard (CONTEXT.md) / "
         f"{reads.get('forbidden_soft', 0)} soft (NEXT_STEPS, IDEAS) "
         f"of {reads.get('tool_calls', 0)} tool calls")
+
+    # Reading discipline, measured. The first A1 round opened 28 files, read ~60k tokens of
+    # them, and changed zero -- `files_opened: 28` looked like activity and nothing named the
+    # window. `read_budget` is that number; `reads_from_read_list` names what was opened
+    # outside the list TASK.md gave. Both are soft until they are egregious: a coder that
+    # discovers it must open one more file is doing the job the handoff asks for, and a hard
+    # check there would push it to work from memory instead.
+    rtok = reads.get("read_tokens", 0)
+    big = "; ".join(f"{b['path']} {b['chars']:,}"
+                    for b in (reads.get("biggest_reads") or [])[:3])
+    add("read_budget", rtok <= READ_BUDGET_TOKENS,
+        f"{reads.get('read_chars', 0):,} chars ~= {rtok:,} tokens across "
+        f"{reads.get('opened_files', 0)} file(s) (budget {READ_BUDGET_TOKENS:,} tok"
+        + (f"; biggest: {big}" if big else "") + ")",
+        hard=rtok > READ_BUDGET_TOKENS * 2)
+    read_list = read_list_from_task(task_md)
+    if read_list:
+        allow = set(read_list) | set(allowed) | {Path(p).name for p in ALWAYS_ALLOWED}
+        off = sorted(p for p in (reads.get("opened") or {})
+                     if not any(p == a or p.endswith("/" + a)
+                                or Path(p).name == Path(a).name for a in allow))
+        add("reads_from_read_list", not off,
+            f"{len(read_list)} path(s) in 'Read first'; "
+            + (f"opened outside it: {off[:6]}" if off
+               else "every read was on the list"), hard=False)
+    else:
+        add("reads_from_read_list", False,
+            "TASK.md has no '## Read first' section, so the coder's reading has no list to "
+            "be measured against -- the planner template requires one", hard=False)
 
     # The check this repo needed and did not have. A coder that dies at the context wall
     # (finish=error, the 65,536 signature in hetero_README.md) leaves a HALF-DONE tree, and
