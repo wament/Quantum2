@@ -50,6 +50,13 @@ import hetero_lib as H
 
 HERE = Path(__file__).resolve().parent
 MANIFEST_DEFAULT = Path(".summaries") / "0.5" / "PHASE_A.md"
+# The live coder server's config: the scope meter reads n_ctx out of it (see coder_window()).
+CODER_CFG = Path("/home/william-ament/Documents/strata/Strata/strata-coder-iq1_m.json")
+# Cline's system prompt + tool schemas, measured on iteration one of a real coder leg.
+CLINE_BASELINE = 4831
+# PHASE_A.md's Round size rule: a round's scope must be readable in ~25k tokens. Above that,
+# split it -- which is what A1a/A1b and A8a/A8b are.
+READ_BUDGET_TOKENS = 25_000
 PHASE_LEDGER_FILE = "PHASE_LEDGER.md"
 PHASE_METRICS_FILE = "PHASE_METRICS.jsonl"
 # The orchestrator's OWN round record -- not the phase's. This distinction is not pedantry:
@@ -76,7 +83,7 @@ IGNORABLE_DIRT = {"Testing/Temporary/LastTest.log", "Testing/Temporary/LastTests
 
 SCALAR_KEYS = ("ORDER", "ITEM", "TITLE", "HANDOFF_DIR", "BRIEF", "GOAL", "CHECK_CMD",
                "VISION", "COMMIT", "FIRST_RED_TEST", "OPEN_DECISIONS", "DONE_WHEN",
-               "READ_BUDGET")
+               "READ_BUDGET", "DRIVER")
 LIST_KEYS = ("SCOPE", "DO_NOT_TOUCH", "MILESTONES", "POSTCHECK")
 KEY_RE = re.compile(r"^([A-Z][A-Z_]*):\s*(.*)$")
 BULLET_RE = re.compile(r"^\s*[-*]\s+(.*)$")
@@ -467,6 +474,26 @@ def scope_bytes(item: dict, repo: str) -> int:
     return total
 
 
+def coder_window() -> tuple[int, int]:
+    """(n_ctx, usable) read out of the LIVE coder server config, not out of a constant.
+
+    The coder's ceiling has moved 8192 -> 32768 -> 65536 -> 131072 in three days. A hard-coded
+    "60.7k usable" in the scope meter is a number that goes stale and then lies about a round
+    fitting, which is the exact failure that killed A1 -- so read the file the server starts
+    from. Cline's own prompt+tools cost 4,831 tokens on iteration one (hetero_coder_ctx.py).
+    """
+    n = 0
+    try:
+        args = json.loads(CODER_CFG.read_text(encoding="utf-8")).get("args") or []
+        if "--max-context" in args:
+            n = int(args[args.index("--max-context") + 1])
+    except (OSError, ValueError, json.JSONDecodeError):
+        pass
+    if n <= 0:
+        n = 65536          # the documented recipe; the config is missing or unreadable
+    return n, n - CLINE_BASELINE
+
+
 def select(items: list[dict], only: str, frm: str, max_items: int) -> list[dict]:
     if only:
         want = [o.strip() for o in only.split(",") if o.strip()]
@@ -590,7 +617,18 @@ def main() -> int:
 
     if args.dry_run:
         cache: dict = {}
+        _n_ctx, usable = coder_window()
+        print(f"[phase] coder window: n_ctx {_n_ctx:,} - Cline's {CLINE_BASELINE:,} = "
+              f"~{usable:,} usable tokens")
         for item in items:
+            if (item.get("DRIVER") or "").strip().lower() in ("manual", "none", "cline"):
+                print(f"\n--- {item['ITEM']} {item['TITLE']} -- DRIVER: "
+                      f"{item['DRIVER'].strip()}, no round dispatched ---")
+                print(f"  read plan: {item['READ_BUDGET'] or 'NOT STATED in the manifest'}")
+                print(f"  postchecks ({len(item['postchecks'])}):")
+                for p in item["postchecks"]:
+                    print(f"    $ {p}")
+                continue
             handoff = resolve_handoff_dir(item, repo, cache)
             cmd = build_cmd(item, args, repo, handoff,
                             goal_text(item, str(args.manifest)), cache,
@@ -598,7 +636,8 @@ def main() -> int:
             print(f"\n--- {item['ITEM']} {item['TITLE']} (handoff -> {handoff}) ---")
             sb = scope_bytes(item, repo)
             print(f"  scope upper bound: {sb:,} chars (~{sb/4/1000:.1f}k tokens; the coder's "
-                  f"usable window is 60.7k)" + ("  ** OVER BUDGET **" if sb > 100_000 else ""))
+                  f"usable window is ~{usable/1000:.1f}k)"
+                  + ("  ** OVER BUDGET **" if sb / 4 > READ_BUDGET_TOKENS else ""))
             print(f"  read plan: {item['READ_BUDGET'] or 'NOT STATED in the manifest'}")
             for c in cmd:
                 print("  " + (repr(c) if re.search(r"[\s|;&]", c) else c))
@@ -619,11 +658,40 @@ def main() -> int:
                 / datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S"))
     results: list[dict] = []
     for item in items:
+        # DRIVER: manual -- the item is not a coder round. A8's audit is the case that
+        # motivated it: the audit needs the 257k planner window to read the row list, and a
+        # coder round that reads 34k tokens of IDEAS.md is the A1 failure mode. So the audit
+        # is driven by hand, and only the patch application is a round. Skipped loudly, never
+        # silently: an item that quietly disappears is how a phase reports five and ships four.
+        driver = (item.get("DRIVER") or "").strip().lower()
+        if driver in ("manual", "none", "cline"):
+            print(f"\n=== {item['ITEM']} -- {item['TITLE']} ===")
+            print(f"[phase] SKIPPED: DRIVER: {(item.get('DRIVER') or '').strip()} -- not a coder "
+                  f"round; it is driven by hand. {item['READ_BUDGET'] or ''}")
+            row = {"item": item["ITEM"], "title": item["TITLE"], "verdict": "MANUAL",
+                   "tests": "-", "gate": None, "commit": None,
+                   "reasons": [f"DRIVER: {(item.get('DRIVER') or '').strip()} -- no round "
+                               "dispatched, nothing measured; run its postchecks by hand"],
+                   "secs": 0.0, "handoff": item["HANDOFF_DIR"], "log": None,
+                   "orchestrator_exit": None, "record_seen": False,
+                   "coder_input": None, "coder_output": None, "coder_finish": [],
+                   "touched": [], "postchecks": []}
+            results.append(row)
+            # Recorded in the ledger and the metrics like any other item: a phase record with a
+            # hole where A8a sits reads as "A8a shipped", which is the opposite of the truth.
+            line = (f"{item['ITEM']} MANUAL: no round dispatched -- driven by hand. Its "
+                    f"postchecks are the proof; run them before the item that depends on it.")
+            ledger_append(repo, line)
+            metrics_append(repo, {**row, "ts": now()})
+            print(f"[phase] {line}")
+            continue
         print(f"\n=== {item['ITEM']} -- {item['TITLE']} ===")
         sb = scope_bytes(item, repo)
-        if sb > 100_000:
+        _n_ctx, usable = coder_window()
+        if sb / 4 > READ_BUDGET_TOKENS:
             print(f"[phase] WARNING: declared scope is {sb:,} chars (~{sb/4/1000:.1f}k tokens) "
-                  f"against a 60.7k coder window -- range-read only. Read plan: "
+                  f"against a ~{usable/1000:.1f}k coder window and a {READ_BUDGET_TOKENS/1000:.0f}k "
+                  f"read budget -- range-read only. Read plan: "
                   f"{item['READ_BUDGET'] or 'NOT STATED in the manifest'}")
         reason = preflight(repo)
         if reason:
@@ -683,10 +751,14 @@ def main() -> int:
 
     print("\n" + summary_table(results))
     print(f"[phase] logs:   {log_root}")
-    print(f"[phase] ledger: {phase_dir(repo) / LEDGER_FILE}")
+    print(f"[phase] ledger: {phase_dir(repo) / PHASE_LEDGER_FILE}")
     done = sum(1 for r in results if r["verdict"] == "DONE")
-    print(f"[phase] {done}/{len(items)} item(s) DONE")
-    return 0 if done == len(items) else 1
+    manual = sum(1 for r in results if r["verdict"] == "MANUAL")
+    print(f"[phase] {done}/{len(items)} item(s) DONE"
+          + (f", {manual} MANUAL (driven by hand -- its postchecks are the proof)" if manual else ""))
+    # A manual item is not a round the driver can complete, so it must not read as a failure
+    # once every round shipped: 5 DONE + 1 MANUAL is a finished phase, not 5/6.
+    return 0 if done + manual == len(items) else 1
 
 
 if __name__ == "__main__":

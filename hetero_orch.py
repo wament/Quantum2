@@ -213,24 +213,48 @@ PLANNER_RULES = (
     "Output ONLY the complete contents of TASK.md, in exactly this template:\n\n"
     "# TASK: <one line>\n"
     "## Files in scope\n- <paths the coder may touch; everything else is off-limits>\n"
+    "## Read first\n- <path> lines <a-b> -- <why, one clause>\n"
+    "- <the COMPLETE reading list for the coder, with line ranges. The coder reads NOTHING "
+    "outside this list, so it must cover every file the work needs, and nothing it does not. "
+    "Budget it under 12,000 tokens (~48k chars) of ranged reading: the coder has ~60.7k and "
+    "re-sends every byte on every iteration. For feature work cite ONE file under "
+    ".summaries/0.5/ideas/ plus _rules.md, never .summaries/0.4/IDEAS.md.>\n"
     "## Do exactly\n1. Write the failing test FIRST and confirm it is red (name the test id).\n"
     "2. <the minimal change>\n3. <re-run the full suite>\n"
     "## Acceptance\n- <the observable, checkable outcome>\n"
     "## Guardrails\n- <the constraints from the brief that bind THIS task, restated>\n"
     "## Do NOT touch\n- <specific files/functions>\n"
+    "## Carry over\n- <anything the next round must know, one line each>\n"
 )
 
 CODER_RULES = (
-    "You are the CODER: a text-only model with a 65,536-token window (~60.7k usable after "
-    "Cline's own prompt). Read {task_rel} and do exactly that chunk. You have room to read the "
-    "source files named in 'Files in scope' -- do that, and read by line range on long files.\n\n"
-    "Do NOT read .summaries/0.4/CONTEXT.md: at ~75k tokens it exceeds your whole window and "
-    "the request dies with HTTP 400. NEXT_STEPS.md (~24.5k) and IDEAS.md (~34.4k) now fit, but "
-    "reading one spends most of your room and defeats the handoff -- the planner already read "
-    "them and selected for you. Open them only if TASK.md explicitly tells you to.\n\n"
+    "You are the CODER: a text-only model with a 65,536-token window, ~60.7k usable after "
+    "Cline's own 4,831-token prompt. That window is re-sent on EVERY iteration, so a file you "
+    "read once costs you again on every later step. Read {task_rel} and do exactly that chunk.\n\n"
+    "YOUR READING IS THE BUDGET, NOT THE TASK. The first A1 round opened 28 files, read "
+    "863,170 tokens, wrote 5,784, and changed ZERO files in 24 minutes. Reading is not "
+    "progress; a file on disk is. Rules:\n"
+    "  1. Read ONLY the files named in TASK.md, at the line ranges it gives. Anything not "
+    "named is off-limits -- the planner already read the long documents and selected for you.\n"
+    "  2. Read a file, then EDIT it. Do not survey the tree first. Never open the same file "
+    "twice when one ranged read would have covered it.\n"
+    "  3. NEVER dump a whole file, and NEVER run `grep -n '' <file> | sed -n 'A,Bp'` -- that "
+    "pattern cost 5-8k tokens a shot, five times, in the round that failed. Use `grep -n "
+    "<pattern> <file>` for a few lines, or read_files with start_line/end_line.\n"
+    "  4. NEVER open these, at any size: .summaries/0.4/CONTEXT.md (~75.4k tokens, the request "
+    "dies with HTTP 400), .summaries/0.4/IDEAS.md (~34.4k), .summaries/0.5/NEXT_STEPS.md "
+    "(~14.9k), .summaries/0.5/context_concise.md (~12.1k), .summaries/0.5/PHASE_A.md (~8.9k), "
+    ".summaries/0.5/handoff_prompt.md (~6.9k), .summaries/0.5/ORCHESTRATION.md (~6.7k). Any "
+    "one of them spends most of your room before you write a line.\n"
+    "  5. For feature work, TASK.md names ONE file under .summaries/0.5/ideas/ (1.4k-6.5k "
+    "tokens) plus _rules.md. Read those, never the 0.4 archive.\n"
+    "  6. If you catch yourself reading instead of editing, stop and make the next call an "
+    "edit.\n\n"
     "When done, write {result_rel} containing: what you changed (file:line), the test count "
     "before and after, the exact command you ran and its exit code, and anything still red. "
-    "If you could not finish, say so plainly in RESULT.md rather than stopping silently."
+    "If you could not finish, say so plainly in RESULT.md rather than stopping silently -- a "
+    "round that changes nothing and says nothing is scored as a failure, and a round that "
+    "changes nothing and explains why is a usable result."
 )
 
 
@@ -296,15 +320,23 @@ def planner(role_config: str, task: str, provider: str, model: str, cwd: str,
 
 
 def coder(role_config: str, provider: str, model: str, cwd: str, extra: str = "",
-           timeout: int = 1800) -> tuple[str, str, dict]:
-    """Text-only coder on GPU1: implement TASK.md, report into RESULT.md."""
+           timeout: int = 1800, thinking: str | None = "low") -> tuple[str, str, dict]:
+    """Text-only coder on GPU1: implement TASK.md, report into RESULT.md.
+
+    `thinking` defaults to "low" and is NOT cosmetic. The coder leg used to inherit strata's
+    uncapped default, and the first A1 round's last leg spent all 2,564 tokens of its
+    remaining window thinking and answered nothing -- Cline still reported finish=completed,
+    so the round's own metrics said "1 leg(s): completed" over a silent death. Reasoning
+    belongs on the planner (262k window); the coder is a 1-bit model doing mechanical edits.
+    """
     task_rel = str(HANDOFF_DIR / TASK_FILE)
     result_rel = str(HANDOFF_DIR / RESULT_FILE)
     prompt = CODER_RULES.format(task_rel=task_rel, result_rel=result_rel)
     if extra:
         prompt += "\n\n" + extra
     t_leg = time.time()
-    out = _run(role_config, model, provider, prompt, cwd, plan=False, timeout=timeout)
+    out = _run(role_config, model, provider, prompt, cwd, plan=False, timeout=timeout,
+               thinking=thinking)
     secs = round(time.time() - t_leg, 1)
     text = parse_run_result(out.stdout) or ""
     finish, usage = run_status(out.stdout)
@@ -376,7 +408,7 @@ def vision_capture(script: str, cwd: str, timeout: int = 600) -> list[str]:
 
 
 def verify_loop(role_config: str, check_cmd: str, provider: str, model: str, cwd: str,
-                max_rounds: int, timeout: int) -> tuple[bool, str, int, float]:
+                max_rounds: int, timeout: int, thinking: str | None = "low") -> tuple[bool, str, int, float]:
     """Run the gate; on failure hand the coder a TRIMMED log and let it fix, bounded.
 
     The previous version pasted `proc.stdout + proc.stderr` into the prompt. A 452-test ctest
@@ -397,7 +429,8 @@ def verify_loop(role_config: str, check_cmd: str, provider: str, model: str, cwd
                  f"single failing test yourself to see more):\n```\n{trimmed}\n```\n"
                  f"Fix ONLY these failures. Do not refactor, do not touch files outside the "
                  f"ones named above, and append what you did to {RESULT_FILE}.")
-        last, _fin, _meta = coder(role_config, provider, model, cwd, extra=extra, timeout=timeout)
+        last, _fin, _meta = coder(role_config, provider, model, cwd, extra=extra,
+                                  timeout=timeout, thinking=thinking)
     return ok, last, rnd, round(time.time() - t_leg, 1)
 
 
@@ -434,6 +467,12 @@ def main() -> int:
     ap.add_argument("--thinking", default="high",
                     choices=["none", "low", "medium", "high", "xhigh"],
                     help="reasoning effort for the planner (default high)")
+    ap.add_argument("--thinking-coder", dest="thinking_coder", default="low",
+                    choices=["none", "low", "medium", "high", "xhigh"],
+                    help="reasoning effort for the CODER (default low). The coder inherits "
+                         "strata's thinking budget from the server config; an uncapped default "
+                         "is what let a coder leg think itself out of the window and report "
+                         "finish=completed while answering nothing")
     ap.add_argument("--workers", type=int, default=1,
                     help="concurrent coders. Keep 1: one server on a GPU already ~95%% full. "
                          ">1 needs '## Chunk N' headings in TASK.md")
@@ -555,7 +594,7 @@ def main() -> int:
     if args.verify:
         ok, _last, rounds, gate_secs = verify_loop(
             args.coder_config, args.check_cmd, args.provider_coder, args.model_coder,
-            str(repo), args.max_rounds, args.timeout)
+            str(repo), args.max_rounds, args.timeout, args.thinking_coder)
         gate.update({"passed": ok, "rounds": rounds, "secs": gate_secs})
         print(f"[orchestrator] verification {'PASSED' if ok else 'FAILED'} "
               f"after <= {args.max_rounds} round(s)")

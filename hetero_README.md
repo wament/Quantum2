@@ -14,8 +14,9 @@ makes every handoff inspectable, resumable, and cheap to audit.
 | Endpoint | Strata `localhost:8080` | Strata `localhost:8989` |
 | Model | `swift-1.5-iq3_s` | `qwen3.8-flash-next-coder-iq1_m` |
 | GPU | 0 | 1 |
-| Context | 262,144 | **65,536** (tune via `hetero_coder_ctx.py`) |
-| Usable after Cline's 4,831-token prompt | ~257,313 | **~60,705** |
+| Context | 262,144 | **131,072** (tune via `hetero_coder_ctx.py`; it has been 8192 → 32768 → 65536 → 131072) |
+| Usable after Cline's 4,831-token prompt | ~257,313 | **~126,241** |
+| Thinking | uncapped (that is the point of the role) | **capped**: `--thinking-coder low` + `reasoning_budget_tokens` in the server config |
 | KV | `int8 --kv-resident 32768` | `q4_0 --kv-resident 32768` |
 | Vision | **yes** (`--vision` + mmproj) | **no** |
 | Cline mode | plan-like (reads, screenshots, decides) | act (edits, builds, tests) |
@@ -94,6 +95,45 @@ itself**. `LOG_CHAR_BUDGET` for the verify loop went 3,500 → 12,000 chars for 
 entire 65,536 window, so the planner must still read it and report. `NEXT_STEPS.md` (~24.5k)
 and `IDEAS.md` (~34.4k) now *fit*, but reading one spends most of the working set and defeats
 the handoff, so the coder is told to open them only when `TASK.md` says to.
+
+## The sixth break: a coder that read everything and wrote nothing (2026-11-17)
+
+The first A1 round ran **1,453 s**, made 22 tool calls, opened **28 files**, read **863,170
+prompt tokens**, wrote **5,784**, and **changed zero files**. Its last leg spent all 2,564
+tokens of its remaining room *thinking* and answered nothing (`length, cancel=False`), and
+Cline still reported `finish=completed` — so `coder_finished_clean` printed
+`1 leg(s): completed` over a silent death, and `gate_passed` went green in 11.9 s across an
+empty tree. Only `scope_complete` (0/8 declared files delivered) named the truth.
+
+The cause is arithmetic: A1's declared scope was 227,312 chars ≈ **56.8k tokens** against a
+60.7k window, re-sent on every iteration. Reading the scope left nothing to write.
+
+Four fixes, all measured:
+
+1. **Split by read size, not by topic.** A1 → **A1a** (code, 24.1k) + **A1b** (docs, 33.5k);
+   A8 → **A8a** (the audit, `DRIVER: manual`, done by hand) + **A8b** (apply the patch list,
+   ~12k read). `hetero_phase.py` prints each item's scope against the live `n_ctx` and warns
+   over the 25k budget.
+2. **`IDEAS.md` is split** by `hetero_ideas_split.py` into `.summaries/0.5/ideas/`: 19 files,
+   each idea 1.4k–6.5k tokens, plus `_rules.md`. The 0.4 archive stays byte-identical;
+   `--check` re-derives and compares.
+3. **The coder thinks little.** `--thinking-coder low` (default) plus
+   `reasoning_budget_tokens: 1024`, `fit_max_tokens`, `reasoning_close_retry` in
+   `strata-coder-iq1_m.json` — applied by `hetero_coder_ctx.py`, which now **keeps** the
+   config's `--max-context`/`--kv` unless you pass them, so it can no longer silently lower a
+   server raised on purpose. Reasoning belongs on the 262k planner.
+4. **`TASK.md` carries the reading list.** The planner's template has `## Read first`: every
+   file, with line ranges, budgeted under 12k tokens. `CODER_RULES` bans the seven large
+   documents by name and token count, and bans `grep -n '' FILE | sed -n 'A,Bp'` — the
+   numbered-line dump that cost 5–8k tokens a shot, five times, in that round.
+
+**Watch the write-call count, not the thinking.** `./hetero_trace.py coder --tools` on a real
+round: A1's coder made 12 `run_commands`, 10 `read_files`, **0 writes**. That is the drift
+signal; thinking of 1–150 tokens before a tool call is normal.
+
+**Raising n_ctx does not fix this.** The coder is at 131,072 now. At 131k a coder reads 56.8k,
+*feels fine*, keeps reading, and drifts for an hour instead of 24 minutes. The budget is the
+fix; the window is only headroom.
 
 ## Vision: how debugging works
 
@@ -331,6 +371,8 @@ Passing the role root to `--config` loads zero providers and you get
 | `hetero_coder_ctx.py` | raise the coder's context ceiling (`--dry-run` / `--restore`) |
 | `hetero_trace.py` | what an agent actually did, from Cline's session log |
 | `hetero_metrics.py` | measures a round: scope, test delta, do-not-touch, forbidden reads |
+| `hetero_phase.py` | runs a whole phase from a `step0` manifest: preflight → round → read the record back → postchecks → commit, halt on the first red item |
+| `hetero_ideas_split.py` | splits `.summaries/0.4/IDEAS.md` into `.summaries/0.5/ideas/`, one file per idea (1.4k–6.5k tokens each) so a feature round reads its idea, not 34.4k tokens |
 | `hetero_selftest.py` | proves `hetero_metrics` can go red — run it after editing the checker |
 | `hetero_README.md` | this file |
 | `hetero_EXAMPLES.md` | worked command examples, grounded in this repo |

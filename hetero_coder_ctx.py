@@ -64,14 +64,65 @@ def set_flags(args_list: list[str], max_context: int, kv: str, resident: int) ->
     return out
 
 
+def set_keys(data: dict, reasoning_budget: int, fit_max: bool, close_retry: bool) -> list[str]:
+    """Top-level strata-<model>.json keys that keep a coder leg from dying silent.
+
+    All three are opt-in strata features (serve/runconfig.py registers them; docs/DETAILS.md
+    documents them), and all three target the exact shape of the first A1 round, which read
+    863,170 tokens, wrote 5,784, touched nothing, and whose last leg spent all 2,564 tokens
+    of its remaining room THINKING and answered nothing (`length, cancel=False`):
+
+      reasoning_budget_tokens  caps the thinking. At the cap strata ends it with a wrap-up
+                               and `</think>` and the model ANSWERS from there, continuing
+                               from what the engine already holds -- nothing is re-read.
+                               This is the fix for "thought itself out of the window".
+      fit_max_tokens           shortens max_tokens to the room left instead of refusing the
+                               request 400 when prompt + max_tokens runs past the context.
+      reasoning_close_retry    recovers a reply that ends inside its thinking with no answer
+                               and no tool call: closes the thinking once and continues.
+
+    A cap of 1024 leaves a coder leg ~1.5k tokens of answer at the wall -- enough to write a
+    file, and if it is not, enough to say so, which is the visible failure we want.
+    """
+    applied: list[str] = []
+    if reasoning_budget > 0:
+        data["reasoning_budget_tokens"] = reasoning_budget
+        applied.append(f"reasoning_budget_tokens={reasoning_budget}")
+    else:
+        data.pop("reasoning_budget_tokens", None)
+        applied.append("reasoning_budget_tokens removed (no cap: the default that killed A1)")
+    for key, want in (("fit_max_tokens", fit_max), ("reasoning_close_retry", close_retry)):
+        if want:
+            data[key] = True
+            applied.append(f"{key}=true")
+        else:
+            data.pop(key, None)
+            applied.append(f"{key} removed (strata default)")
+    return applied
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Raise the coder Strata server's context ceiling.")
-    ap.add_argument("--max-context", type=int, default=65536)
-    ap.add_argument("--kv", default="q4_0", choices=["fp16", "int8", "q4_0", "k8v4"],
-                    help="KV storage: q4_0 is half of int8's memory (Hadamard-rotated 4-bit); "
-                         "this box runs q4_0 to fit 65536 on a 16 GiB card")
-    ap.add_argument("--kv-resident", type=int, default=32768,
-                    help="cells kept in VRAM; strata requires >= 20480")
+    ap.add_argument("--max-context", type=int, default=None,
+                    help="the ceiling to write. DEFAULT: keep whatever the config already has. "
+                         "A hard-coded default is a footgun: the live config is at 131072, so a "
+                         "default of 65536 would silently LOWER a server that was raised on "
+                         "purpose")
+    ap.add_argument("--kv", default=None, choices=["fp16", "int8", "q4_0", "k8v4"],
+                    help="KV storage: q4_0 is half of int8's memory (Hadamard-rotated 4-bit). "
+                         "DEFAULT: keep the config's current mode")
+    ap.add_argument("--kv-resident", type=int, default=None,
+                    help="cells kept in VRAM; strata requires >= 20480. DEFAULT: keep current")
+    ap.add_argument("--reasoning-budget", type=int, default=1024,
+                    help="cap the coder's thinking per request (0 = no cap). The first A1 round "
+                         "spent its last 2,564 tokens thinking and answered nothing; strata ends "
+                         "the thinking at the cap and makes the model answer")
+    ap.add_argument("--fit-max-tokens", dest="fit_max_tokens", action="store_true", default=True,
+                    help="shorten max_tokens to the room left instead of refusing 400 at the wall")
+    ap.add_argument("--no-fit-max-tokens", dest="fit_max_tokens", action="store_false")
+    ap.add_argument("--close-retry", dest="close_retry", action="store_true", default=True,
+                    help="recover a reply that ends inside its thinking with no answer")
+    ap.add_argument("--no-close-retry", dest="close_retry", action="store_false")
     ap.add_argument("--config", default=str(CFG))
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--restore", action="store_true")
@@ -93,17 +144,35 @@ def main() -> int:
         return 1
     data = json.loads(cfg.read_text(encoding="utf-8"))
     before = list(data.get("args") or [])
-    after = set_flags(before, args.max_context, args.kv, args.kv_resident)
 
-    room = args.max_context - CLINE_BASELINE
+    def keep(requested, name, fallback):
+        """Resolve a flag: the request wins, else the config's current value, else the recipe."""
+        if requested is not None:
+            return requested, False
+        cur = flag(before, name)
+        if isinstance(cur, str) and cur.isdigit():
+            return int(cur), True
+        return fallback, True
+
+    max_ctx, kept_ctx = keep(args.max_context, "--max-context", 65536)
+    kv_mode, kept_kv = keep(args.kv, "--kv", "q4_0")
+    resident, kept_res = keep(args.kv_resident, "--kv-resident", 32768)
+
+    after = set_flags(before, max_ctx, kv_mode, resident)
+    applied = set_keys(data, args.reasoning_budget, args.fit_max_tokens, args.close_retry)
+
+    room = max_ctx - CLINE_BASELINE
     print(f"[ctx] config        : {cfg}")
-    print(f"[ctx] --max-context : {flag(before, '--max-context')} -> {args.max_context}")
+    print(f"[ctx] --max-context : {flag(before, '--max-context')} -> {max_ctx}"
+          f"{'  (kept: pass --max-context to change it)' if kept_ctx else ''}")
     print(f"[ctx] task headroom : ~{room} tokens (n_ctx - Cline's {CLINE_BASELINE}-token baseline)")
-    print(f"[ctx] KV            : {args.kv}, {args.kv_resident} cells resident in VRAM, whole K/V in pinned RAM")
-    if args.kv_resident < 20480:
+    print(f"[ctx] KV            : {kv_mode}, {resident} cells resident in VRAM, whole K/V in pinned RAM"
+          f"{'  (kept)' if kept_kv else ''}")
+    print(f"[ctx] coder keys    : " + "; ".join(applied))
+    if int(resident) < 20480:
         print("[ctx] WARNING: strata's --kv-resident minimum is 20480")
-    if args.max_context > 65536 and args.kv in ("fp16", "int8"):
-        print(f"[ctx] WARNING: --kv {args.kv} at {args.max_context} will likely not fit on a "
+    if max_ctx > 65536 and kv_mode in ("fp16", "int8"):
+        print(f"[ctx] WARNING: --kv {kv_mode} at {max_ctx} will likely not fit on a "
               f"16 GiB card that is already ~95% full; q4_0 is what makes 65536 fit here")
     if PLANNER_CFG.exists():
         pa = json.loads(PLANNER_CFG.read_text(encoding="utf-8")).get("args") or []
