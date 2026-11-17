@@ -1,0 +1,354 @@
+# PHASE A — the Part A phase definition
+
+**What this file is.** The definition of one autonomous phase: the four actionable items `NEXT_STEPS.md`
+Part A leaves open, written as filled-in **Step 0** blocks so `hetero_phase.py` can dispatch each one
+straight into `hetero_orch.py` without a planner re-deriving it. It is the phase's contract, not a
+transcript: what is written here is what the rounds are judged against.
+
+**Read order:** `context_concise.md` → `NEXT_STEPS.md` (Verification gate, then Part A) → **this file** →
+`handoff_prompt.md` (the standing brief) → `ORCHESTRATION.md` §1/§4/§5/§7.
+
+**Phase posture.** 0.5 is the feature phase, and Part A is the ground it needs. Two of these items (**A1**,
+**A8**) are harness and citation work and gate everything else; **A3** must land before B2 because the
+Decision Fork and 4b both live in `Replay`; **A5** must land before B1 because every Part B feature draws a
+new screen and A5 is how a new screen becomes testable.
+
+---
+
+## Scope of this phase — decided 2026-11-17
+
+**In:** **A1 → A8 → A3 → A5**, in that order, one orchestrator round each.
+
+**Out, with the reason recorded so nobody re-litigates it:**
+
+| Item | Why it is not in this phase |
+|---|---|
+| **A2** (milestone 4b, two-replay comparison) | **Blocked on B2.** The fork builds the divergence machinery 4b reuses; starting it now pays for that machinery twice. |
+| **A4** (five retired visual-check scripts) | **Scheduled post-slate** by 0.4's own README. Menu rows move during the slate, so rewriting them now aims them at rows that are about to move again. |
+| **A6** (B9's intermittent crash) | **Not work.** Closed by attribution; standing rule is to reopen as a *new ID with a clean capture* if it reappears from ordinary play. |
+| **A7** (`ChartPrimitives`, no live consumer) | **Not work — do not touch, do not delete.** The row exists so a future window does not "helpfully" delete shipped UI. |
+| **A9** (open `IDEAS.md` decisions) | **Not a round.** Each decision belongs to the round that builds that idea, and must be answered in that round's opening report. Recorded below, unanswered on purpose. |
+| **A10** (`.clineignore` and 0.4) | **Not a round.** A one-time decision, answered below. |
+
+---
+
+## How to run it
+
+```bash
+cd ~/Documents/Quantum2
+export PATH="$HOME/.local/bin:$PATH"
+set -a; source .hetero.env; set +a
+
+./hetero_healthcheck.py                      # preflight, always
+python3 hetero_phase.py --dry-run            # print the plan and the exact commands, run nothing
+python3 hetero_phase.py --xvfb               # the real phase: A1 → A8 → A3 → A5
+python3 hetero_phase.py --only A1            # one item
+python3 hetero_phase.py --from A3            # resume after a halt
+python3 hetero_phase.py --no-commit          # rounds run, nothing is committed
+python3 hetero_phase.py --continue-on-fail   # do not halt on the first red item
+```
+
+The driver does, per item: preflight (healthcheck, clean tree, `ctest -N` baseline, profile md5, HEAD) →
+`hetero_orch.py "<goal>" --brief handoff_prompt.md --verify --strict` → read the round's record back out of
+`METRICS.jsonl` → run the item's `POSTCHECK` commands → commit if and only if all of it is green → append a
+line to `PHASE_LEDGER.md` and one JSON record to `PHASE_METRICS.jsonl`.
+
+**Round logs go outside the repo** (`~/.cache/hetero_phase/<ts>/`), never inside it. A log written into the
+tree during a round lands in `after.porcelain`, shows up in the round's `touched` set, and fails
+`scope_respected` — the driver would break the gate it is driving.
+
+## Stop conditions (the driver halts, and says why)
+
+1. `hetero_healthcheck.py` exits non-zero — a round cannot start broken.
+2. The tree is **not clean** at an item's start. Every 0.4 round ran dirty and made the scope delta the only
+   way to isolate a round's work; at `9a29148` that debt was paid. Keep it paid. Two kinds of dirt are
+   tolerated, and only those two: the phase's own files (`PHASE_A.md`, `hetero_phase.py`, `PHASE_LEDGER.md`,
+   `PHASE_METRICS.jsonl`), and `Testing/Temporary/` — this repo **tracks** `Testing/`, and every `ctest -N`,
+   including the driver's own test-count baseline, rewrites `LastTest.log`. A clean-tree gate that the
+   driver's own measuring trips is a gate that halts every phase.
+3. The orchestrator exits non-zero (with `--strict` that means the gate is red **or** a hard acceptance
+   check failed).
+4. No new `METRICS.jsonl` record appeared — the round did not run, so nothing was measured.
+5. A `POSTCHECK` command exits non-zero — the item's own done-when is not met.
+6. The commit fails.
+
+With `--no-commit` the phase runs **one** item and stops, leaving the work in the tree for a human: the
+next item's start requires a clean tree, and that requirement is the point.
+
+On a halt the driver **does not revert anything**: the tree is left exactly as the round left it, for
+inspection. `--continue-on-fail` downgrades 3–6 to a recorded FAIL and moves on (never with a dirty tree —
+it refuses, because a dirty tree makes the next item's scope unreadable).
+
+## Commit policy
+
+One commit per item, message from the item's `COMMIT:` line, made **only** when the gate is green, every
+hard acceptance check passed, and every `POSTCHECK` passed. `--no-commit` leaves the work staged for a human.
+The driver's own files (`PHASE_A.md`, `hetero_phase.py`, `PHASE_LEDGER.md`, `PHASE_METRICS.jsonl`) are
+committed as the phase's opening commit if they are untracked at start, so round 1 begins from a clean tree.
+
+## Known findings at phase open — measured 2026-11-17, not inherited
+
+- **`./hetero_selftest.py` is RED at a clean tree.** Measured: `AssertionError: the real B9 round must PASS`
+  with `acceptance FAIL: tests 458->461, 0 file(s) touched (1 declared file(s) SKIPPED:
+  ['tests/test_logger.cpp']) ... [FAILED: scope_complete]`. Cause: control #1 rebuilds the B9 round's
+  baseline by *removing* `tests/test_logger.cpp` from `live["porcelain"]`, so it only passes while that file
+  is dirty — and it was committed at `9a29148`. The negative controls (line 77: `DIRTY = live["porcelain"]`)
+  have the same coupling: at a clean tree every control is a no-op that "passes" for the wrong reason, which
+  is the exact defect this file was written to prevent. **A1 owns this**: its "Test" clause says the selftest
+  stays green, and it cannot be green at a clean tree as written.
+- Baseline re-measured today: branch `3.1`, HEAD `ceffbee`, **code** baseline `9a29148`, suite **461/461** in
+  `build/` (`ctest --test-dir build -N` → 461), tree clean, profile md5
+  `ac722a6ae5db5ebbde28fac94239fb09`. Both Strata servers answer `/health` 200; `clite` resolves to
+  `~/.local/bin/clite`.
+- **A3's nine sites are confirmed at the current tree**: `src/Replay.cpp:769`, `:1033`;
+  `src/ReplayView.cpp:108`, `:134`, `:164`, `:255`, `:449`, `:525`, `:618` — all `window.getSize()`.
+- **A8's table is confirmed stale**: `.summaries/0.4/IDEAS.md:1544` (`## Verified reference table`) carries
+  **23** `file:line` citations, checked at `8a1ae19` / suite 416; the tree is `9a29148` / suite 461.
+
+## Decisions recorded once
+
+**A10 — `.clineignore` and the 0.4 folder. ANSWERED: keep 0.4 visible.** `.clineignore` ignores
+`.summaries/0.0/`…`.summaries/0.3/` and deliberately does not ignore `0.4/` (the live handoff medium) or
+`0.5/` (new, visible by default). After A1 repoints the harness, **0.4 stays visible**: the planner needs
+`.summaries/0.4/CONTEXT.md` and `IDEAS.md`, and the coder is kept out of them by **measurement**, not by the
+ignore file — `hetero_metrics.py`'s `FORBIDDEN_READS` is keyed by **basename** (`CONTEXT.md` hard,
+`NEXT_STEPS.md`/`IDEAS.md` soft), so it works across folders for free. **Never add a blanket
+`.summaries/` rule** — it blinds both agents to the handoff, and `hetero_healthcheck.py` fails the preflight
+on it. No `.clineignore` change is made by this phase.
+
+**A9 — the open `IDEAS.md` decisions. DELIBERATELY UNANSWERED here.** Each is a fork in one Part B idea and
+must be answered in that idea's opening report, not in a phase that builds none of them: **#3 Leak Report**
+(where it lives), **#1 Decision Fork** (fork depth, and the cut-card question — `Deck::draw()` consumes two
+cards at the cut), **#2 Simulation Lab** (decision #5), **#8 Practice Tool** (decision #10), **#7
+Achievements & Challenges** (decisions #7/#8/#9). **#4b's #13/#14 are already answered**; **#12 is deferred
+with the postponed #10** and must not be answered early.
+
+---
+
+## The items — Step 0 blocks (parsed by `hetero_phase.py`)
+
+Each block is a filled-in Step 0 in the standing brief's shape. The **planner** reads this file and authors
+`TASK.md` from the block; the **coder** sees only `TASK.md`. `SCOPE` and `DO_NOT_TOUCH` are written as
+backticked paths because `hetero_metrics.py` harvests scope and guards from backticked tokens only, and a
+`DO_NOT_TOUCH` entry must be a **file that exists** — `file_hash()` on a directory raises, and a guard
+pointing at nothing votes CLEAN and inflates `do_not_touch_clean`.
+
+**`SCOPE` is a starting point, not a mandate.** `scope_complete` fails a declared **literal** file that the
+round never changes, so the planner drops any listed file it will not write and adds any file the round
+discovers it must write. `DO_NOT_TOUCH` is the opposite: it is a floor, and every entry must resolve.
+
+
+### A1 — Repoint the orchestrator at `.summaries/0.5/` 🔴 do this first
+
+```step0
+ORDER: 1
+ITEM: A1
+TITLE: Repoint the orchestrator at .summaries/0.5/
+HANDOFF_DIR: .summaries/0.4
+BRIEF: handoff_prompt.md
+GOAL: Move the harness's handoff directory off .summaries/0.4/ and onto .summaries/0.5/ with a single source of truth, so a 0.5 round's TASK.md, RESULT.md, LEDGER.md and METRICS.jsonl land under .summaries/0.5/ and writing .summaries/0.5/RESULT.md stops scoring as an out-of-scope edit.
+CHECK_CMD: cmake --build build -j8 && ctest --test-dir build -j8 --output-on-failure
+VISION:
+COMMIT: tools(0.5 A1): repoint the orchestrator's handoff dir at .summaries/0.5
+SCOPE:
+  - `hetero_lib.py`
+  - `hetero_orch.py`
+  - `hetero_metrics.py`
+  - `hetero_healthcheck.py`
+  - `hetero_selftest.py`
+  - `.summaries/0.5/ORCHESTRATION.md`
+  - `.summaries/0.5/handoff_prompt.md`
+  - `.summaries/0.5/NEXT_STEPS.md`
+DO_NOT_TOUCH:
+  - `.summaries/0.4/CONTEXT.md`
+  - `.summaries/0.4/first_handoff.md`
+  - `.summaries/0.4/IDEAS.md`
+  - `.summaries/0.4/NEXT_STEPS.md`
+  - `.summaries/0.4/hist_proof.cpp`
+  - `main.cpp`
+  - `CMakeLists.txt`
+  - `src/GameRenderer.cpp`
+  - `src/Replay.cpp`
+  - `src/ReplayView.cpp`
+  - `tests/test_logger.cpp`
+MILESTONES:
+  - Add HETERO_HANDOFF_DIR to hetero_lib.py: default .summaries/0.5, overridable by the HETERO_HANDOFF_DIR env var, plus a resolver helper so orch and metrics read the same value.
+  - hetero_orch.py: drop its module constant, add a --handoff-dir DIR flag, and derive the module docstring, the --brief help, the startup line, the --no-metrics help and the coder's forbidden-read rule text from the resolved dir.
+  - hetero_metrics.py: drop its module constant, build ALWAYS_ALLOWED from the resolved dir (HANDOFF_DIR / name) instead of literal .summaries/0.4/... strings, and keep FORBIDDEN_READS keyed by BASENAME (CONTEXT.md hard, NEXT_STEPS.md / IDEAS.md soft) — do not key it by path.
+  - hetero_healthcheck.py: derive the .clineignore failure message from the resolved dir and probe the resolved dir rather than 0.4.
+  - hetero_selftest.py: make it green at a CLEAN tree. Control #1 must stop rebuilding the B9 baseline from live["porcelain"] (it only passes while tests/test_logger.cpp is dirty, and that file was committed at 9a29148); the negative controls must stop sourcing their paths from live["porcelain"]. Synthesize the fixture's dirty-path set in memory so every control is non-vacuous with a clean tree.
+  - Add the control NEXT_STEPS.md A1 asks for: prove the checker goes RED on an out-of-scope edit in the 0.5 folder, and prove .summaries/0.5/RESULT.md is exempt through the derived ALWAYS_ALLOWED. Assert the path is OBSERVABLE — a control that passes because the path resolves to nothing is the bug this project has hit three times.
+  - Update the docs in the same commit: ORCHESTRATION.md's "--handoff-dir does not exist yet" warning and its §6 table, handoff_prompt.md's "the harness is still hard-wired to .summaries/0.4/" bullet, and strike A1 in NEXT_STEPS.md.
+FIRST_RED_TEST: The new 0.5-scope control in hetero_selftest.py. Before the fix it must fail, because ALWAYS_ALLOWED is built from literal .summaries/0.4/... paths, so .summaries/0.5/RESULT.md is not exempt and an out-of-scope .summaries/0.4/... edit is not named. Record the red output in RESULT.md.
+OPEN_DECISIONS: A9's decisions belong to the Part B ideas, not here. One to state in the opening report: --handoff-dir takes a path RELATIVE TO THE REPO ROOT (recommended — every path hetero_metrics compares is repo-relative).
+POSTCHECK:
+  - ./hetero_selftest.py
+  - ./hetero_healthcheck.py
+  - python3 -c "import hetero_metrics as M; d=str(M.HANDOFF_DIR); assert d == '.summaries/0.5', d; assert '.summaries/0.5/RESULT.md' in M.ALWAYS_ALLOWED, M.ALWAYS_ALLOWED; print('handoff dir', d, '- ALWAYS_ALLOWED derived')"
+  - python3 hetero_orch.py --help | grep -q -- '--handoff-dir'
+  - python3 -c "import hetero_metrics as M; assert set(M.FORBIDDEN_READS) == {'CONTEXT.md','NEXT_STEPS.md','IDEAS.md'}, M.FORBIDDEN_READS; print('forbidden reads still keyed by basename')"
+DONE_WHEN: hetero_healthcheck.py exits 0, hetero_selftest.py is green at a clean tree, hetero_orch.py --help shows --handoff-dir, and a --skip-plan smoke round on a hand-written .summaries/0.5/TASK.md writes TASK.md, RESULT.md, LEDGER.md and METRICS.jsonl under .summaries/0.5/ while touching nothing under .summaries/0.4/. Run that smoke round by hand after A1 lands: write a one-line .summaries/0.5/TASK.md, then `python3 hetero_phase.py --only A8 --skip-plan --max-items 1 --no-commit` (the first post-A1 round is the proof — check that all four handoff files appear under .summaries/0.5/ and that `git status --porcelain -- .summaries/0.4` is empty).
+```
+
+### A8 — Re-verify `IDEAS.md`'s Verified reference table 🔴 before building on it
+
+```step0
+ORDER: 2
+ITEM: A8
+TITLE: Re-verify IDEAS.md's Verified reference table at the current HEAD
+HANDOFF_DIR: .summaries/0.5
+BRIEF: handoff_prompt.md
+GOAL: Re-check every row of the Verified reference table in .summaries/0.4/IDEAS.md against source at the current HEAD (the table was checked at 8a1ae19 with suite 416; the tree is 9a29148 with suite 461), correct every drifted and false row in place, and rewrite each citation to NAME THE FUNCTION rather than the line — a file:line citation in these docs has a half-life of one feature.
+CHECK_CMD: cmake --build build -j8 && ctest --test-dir build -j8 --output-on-failure
+VISION:
+COMMIT: docs(0.5 A8): re-verify the IDEAS.md reference table at 9a29148 — drift corrected, citations name functions
+SCOPE:
+  - `.summaries/0.4/IDEAS.md`
+  - `.summaries/0.5/EVIDENCE.md`
+  - `.summaries/0.5/NEXT_STEPS.md`
+  - `.summaries/0.5/context_concise.md`
+  - `.summaries/0.5/handoff_prompt.md`
+DO_NOT_TOUCH:
+  - `.summaries/0.4/CONTEXT.md`
+  - `.summaries/0.4/first_handoff.md`
+  - `.summaries/0.4/LEDGER.md`
+  - `.summaries/0.4/NEXT_STEPS.md`
+  - `.summaries/0.4/hist_proof.cpp`
+  - `main.cpp`
+  - `CMakeLists.txt`
+  - `src/GameRenderer.cpp`
+  - `src/Replay.cpp`
+  - `src/ReplayView.cpp`
+  - `tests/test_logger.cpp`
+MILESTONES:
+  - Report BEFORE editing: the full row list of the table, each row's claim, the function you checked it against, and the verdict (TRUE / DRIFTED / FALSE) with the current location named by function.
+  - Correct every DRIFTED and FALSE row in place in .summaries/0.4/IDEAS.md. Do not correct history: CONTEXT.md, first_handoff.md and LEDGER.md stay byte-identical — IDEAS.md is the design record and is the file that gets fixed.
+  - Rewrite every citation as a function name (and file), never a line number. Where a row genuinely needs a line, name the function and the enclosing section.
+  - Record the audit in .summaries/0.5/EVIDENCE.md: the HEAD it was checked at, the suite count, the rows that moved, the one that was flatly false.
+  - Update the rows .summaries/0.5/context_concise.md §16 points at, and handoff_prompt.md's "State right now" numbers, in the same commit. Strike A8 in NEXT_STEPS.md.
+FIRST_RED_TEST: No C++ test — this is a docs round, and the gate is structurally blind to it (the suite never moves). The enforcement is hetero_metrics' scope_complete: every declared in-scope file must ACTUALLY change, so a round that audits and reports without writing the corrections into IDEAS.md FAILS. The non-vacuity proof is the citation-count postcheck below: it must not rise.
+OPEN_DECISIONS: None. A8 is a verification, not a design: do not answer any A9 decision in this round, and do not re-scope any idea while the table is open.
+POSTCHECK:
+  - bash -c 'n=$(grep -E -o "[A-Za-z0-9_./]+\\.(cpp|hpp):[0-9]+" .summaries/0.4/IDEAS.md | wc -l); echo "file:line citations in IDEAS.md: $n (phase open: 23)"; test "$n" -le 23'
+  - bash -c 'git diff --quiet -- .summaries/0.4/CONTEXT.md .summaries/0.4/first_handoff.md .summaries/0.4/LEDGER.md && echo "history files byte-identical"'
+  - bash -c 'git diff --stat -- .summaries/0.4/IDEAS.md | tail -1 | grep -q insertion && echo "IDEAS.md was edited"'
+DONE_WHEN: Every row of the table has a recorded verdict at the current HEAD, every drifted and false row is corrected in .summaries/0.4/IDEAS.md, no citation in the table names a bare line number, the file:line citation count has not risen, and CONTEXT.md / first_handoff.md / LEDGER.md are byte-identical.
+
+```
+
+### A3 — The U14 coordinate defect, live in `Replay.cpp` / `ReplayView.cpp` 🟠 before B2
+
+```step0
+ORDER: 3
+ITEM: A3
+TITLE: Convert the Replay layout reads from window pixels to world units
+HANDOFF_DIR: .summaries/0.5
+BRIEF: handoff_prompt.md
+GOAL: Fix the U14 defect class that 0.4 recorded as still live in Replay: nine window-pixel reads (src/Replay.cpp 2, src/ReplayView.cpp 7) lay the Replay screens out against window.getSize() while drawing into the fixed 1600x900 gameView, so at 900x560 the panel draws at 56% scale into the window's top-left. Route every Replay layout read through the renderer's world-size rule and derive every position from the view size, then prove it at three window sizes.
+CHECK_CMD: cmake --build build -j8 && ctest --test-dir build -j8 --output-on-failure
+VISION: DISPLAY=:97 python3 tools/visual_check/check_replay_sizes.py
+COMMIT: fix(0.5 A3): the Replay screens lay out in world units and survive 1600x900 / 1280x800 / 900x560
+SCOPE:
+  - `src/Replay.cpp`
+  - `src/ReplayView.cpp`
+  - `include/ReplayLayout.hpp`
+  - `tests/test_replay_layout.cpp`
+  - `tools/visual_check/check_replay_sizes.py`
+  - `tools/visual_check/README.md`
+  - `.summaries/0.5/NEXT_STEPS.md`
+DO_NOT_TOUCH:
+  - `.summaries/0.4/CONTEXT.md`
+  - `.summaries/0.4/first_handoff.md`
+  - `.summaries/0.4/LEDGER.md`
+  - `.summaries/0.4/IDEAS.md`
+  - `.summaries/0.4/hist_proof.cpp`
+  - `main.cpp`
+  - `CMakeLists.txt`
+  - `src/StatsDashboard.cpp`
+  - `src/GameRenderer.cpp`
+  - `include/ChartPrimitives.hpp`
+  - `tests/test_logger.cpp`
+MILESTONES:
+  - Pure helper first: ReplayLayout takes the WORLD size (the gameView size via the renderer's rule, never window.getSize()) and returns the geometry. Extend tests/test_replay_layout.cpp with a case that asserts the geometry at 1600x900, 1280x800 and 900x560 is the SAME world layout — it must fail before the conversion exists, because today the numbers come from the window.
+  - Convert the nine sites: src/Replay.cpp (the windowHeight read and the size pair) and src/ReplayView.cpp (the track height, the full-window table rect, and the five size pairs). Draw in world units; convert the cursor with window.mapPixelToCoords before any hit-test.
+  - Author tools/visual_check/check_replay_sizes.py BEFORE the fix lands: run at 1600x900, 1280x800 and 900x560, resolve every row BY NAME from Blackjack2 --print-layout[=WxH] (never a hard-coded pixel), crop in WORLD units through resizeView's letterbox, and assert the window is alive (baseline ink) before trusting any 0 diff. Record its red output at the unfixed tree in RESULT.md.
+  - Prove the harness non-vacuous: revert the conversion (stash the src hunk), watch check_replay_sizes.py go RED at 900x560, restore, watch it go green. A check that has only ever reported 0 is indistinguishable from one pointed at empty space.
+  - List the new script in tools/visual_check/README.md's table, and strike A3 in NEXT_STEPS.md.
+FIRST_RED_TEST: The three-size case in tests/test_replay_layout.cpp. It fails before the fix because the geometry is derived from window.getSize(), so the 900x560 numbers differ from the 1600x900 ones; after the fix the world layout is identical at all three sizes.
+OPEN_DECISIONS: None for A3. Do NOT build any Decision Fork (B2) or comparison (A2) surface in this round — A3 moves the coordinate space those features will be drawn into, and nothing else.
+POSTCHECK:
+  - bash -c 'a=$(grep -c "window[.]getSize()" src/Replay.cpp); b=$(grep -c "window[.]getSize()" src/ReplayView.cpp); echo "window.getSize() reads left: Replay.cpp=$a ReplayView.cpp=$b"; test "$a" -eq 0 -a "$b" -eq 0'
+  - ctest --test-dir build -R 'Replay' --output-on-failure
+  - bash -c 'test -f tools/visual_check/check_replay_sizes.py && DISPLAY=:97 python3 tools/visual_check/check_replay_sizes.py'
+DONE_WHEN: All nine window-pixel reads are gone from the two files, the Replay screens survive 1600x900 / 1280x800 / 900x560 under a harness that resolves rows by name, and that harness has been shown to go RED at 900x560 when the conversion is reverted.
+
+```
+
+### A5 — The two test seams 0.4 named and never built 🟡 before B1
+
+```step0
+ORDER: 4
+ITEM: A5
+TITLE: Build the layout-overlap seam and the state-field-reset sweep
+HANDOFF_DIR: .summaries/0.5
+BRIEF: handoff_prompt.md
+GOAL: Build the two test seams 0.4's testing strategy named and never shipped. (1) A per-screen layout-overlap assertion — the class that catches U3 — asserting no rect overlaps at both 1600x900 and 900x560. (2) A sweep for "state field written but never cleared" — the class that catches B2 and B25 — run as a TEST with a named case per field, not as a grep. Both must land before B1 (#3 Leak Report) so the first feature is written against them, not around them.
+CHECK_CMD: cmake --build build -j8 && ctest --test-dir build -j8 --output-on-failure
+VISION:
+COMMIT: test(0.5 A5): per-screen layout-overlap seam and the state-field reset sweep, as tests
+SCOPE:
+  - `tests/test_hud_layout.cpp`
+  - `tests/test_presentation_layout.cpp`
+  - `tests/test_state_resets.cpp`
+  - `CMakeLists.txt`
+  - `.summaries/0.5/NEXT_STEPS.md`
+  - `.summaries/0.5/context_concise.md`
+DO_NOT_TOUCH:
+  - `.summaries/0.4/CONTEXT.md`
+  - `.summaries/0.4/first_handoff.md`
+  - `.summaries/0.4/LEDGER.md`
+  - `.summaries/0.4/IDEAS.md`
+  - `.summaries/0.4/hist_proof.cpp`
+  - `main.cpp`
+  - `src/Replay.cpp`
+  - `src/ReplayView.cpp`
+  - `include/ChartPrimitives.hpp`
+  - `tests/test_logger.cpp`
+MILESTONES:
+  - Seam 1, overlap: extend tests/test_hud_layout.cpp and tests/test_presentation_layout.cpp with a case per screen the 0.5 slate touches (Menu, Game, Replay, Daily, Progress), each asserting NO pair of layout rects overlaps at 1600x900 AND at 900x560. Name the cases "Layout overlap <screen>" so the postcheck can select them. Use the world size, never window pixels (A3's rule).
+  - Seam 2, resets: add tests/test_state_resets.cpp with one named case per HUDState field — "State field reset <field>" — each asserting the field is written on some path and returns to its default on the screen-exit / new-shoe reset path. The sweep must be a test that enumerates the fields, so a field added later without a reset path goes red.
+  - Register tests/test_state_resets.cpp in CMakeLists.txt's test list. An unregistered Catch2 file runs zero tests and the suite count never moves — that is how a seam "ships" while testing nothing.
+  - Prove both seams non-vacuous: break one rect pair and one reset path, watch the named cases go RED, restore. Record the red output in RESULT.md.
+  - Record the two seams as contracts in .summaries/0.5/context_concise.md (the shape a new screen must satisfy), and strike A5 in NEXT_STEPS.md.
+FIRST_RED_TEST: "Layout overlap Replay" and one "State field reset <field>" case. The overlap case fails before the seam exists because no assertion of that shape exists at all; the reset case fails on the first field that has no reset path — name the field it catches.
+OPEN_DECISIONS: None for A5. Do NOT build any Leak Report (B1) surface here: the seams are the testable ground B1 is written against, and a feature built inside them makes a red run name two suspects.
+POSTCHECK:
+  - bash -c 'n=$(ctest --test-dir build -N | sed -n "s/Total Tests: //p"); echo "suite: $n (phase open: 461)"; test "$n" -gt 461'
+  - ctest --test-dir build -R 'Layout overlap' --output-on-failure
+  - ctest --test-dir build -R 'State field reset' --output-on-failure
+  - bash -c 'grep -q "test_state_resets.cpp" CMakeLists.txt && echo "new test file registered"'
+DONE_WHEN: A layout-overlap case exists for every AppMode screen the slate touches at both 1600x900 and 900x560, the state-field sweep runs as a test with a named case per field, the new file is registered in CMakeLists.txt, the suite count is HIGHER than 461, and both seams have been shown to go red when the thing they check is broken.
+
+```
+
+---
+
+## After the phase
+
+The driver prints a summary table and appends one line per item to `PHASE_LEDGER.md` plus one JSON record per
+item to `PHASE_METRICS.jsonl`. Then, in the same tree:
+
+1. **Strike the landed items** in `NEXT_STEPS.md` Part A (A1, A8, A3, A5) and record what shipped and what
+   was deliberately not built. The rounds are told to do this; verify it, because a doc that lies is how a
+   stale claim survives.
+2. **Re-measure the baseline** (branch, code HEAD, `ctest -N`, tree clean, profile md5) and write the new
+   numbers into `handoff_prompt.md`'s "State right now".
+3. **Open Part B** with `#3 Leak Report` (B1) — unblocked by A5 — and `#1 Decision Fork` (B2), unblocked by
+   A3. A9's decisions get answered in those rounds' opening reports, one per idea.
+4. **A4 stays parked** until the slate is done, then the five retired scripts get rewritten against the row
+   tables the features moved, each proven red by breaking the code it checks.
+
+**What the phase does NOT do:** it does not touch `.clineignore`, does not delete `ChartPrimitives` or the
+Progress tab (A7), does not reopen B9 (A6), does not start 4b (A2), and does not answer A9's design forks.
+
+
