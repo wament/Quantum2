@@ -9,7 +9,8 @@ Exits 0 only when ALL of these hold, so it can guard a run:
   2. BOTH Strata servers answer /models,
   3. each role's providers.json exists, parses, and uses a provider key Cline accepts,
   4. each role's context headroom (n_ctx minus Cline's ~4.8k system prompt) is workable,
-  5. the 0.4 markdown that carries the handoff is readable by the agents (not .clineignore'd).
+  5. the handoff markdown that carries the round is readable by the agents (not .clineignore'd)
+     -- the handoff dir is hetero_lib.handoff_dir() (default .summaries/0.5), NOT the 0.4 archive.
   6. hetero_metrics imports and exposes the measurement API (a broken checker otherwise
      surfaces only after the coder has run, with the round's work already in the tree).
 
@@ -70,17 +71,26 @@ def _probe_context(label: str, url: str, model_id: str) -> bool:
     return ok
 
 
+
+
 def _probe_ignore() -> bool:
-    """.clineignore hides .summaries/, which would blind both agents to the handoff files."""
+    """A blanket .summaries/ rule would blind both agents to the handoff files.
+
+    The probe is against the RESOLVED handoff dir -- hetero_lib.handoff_dir(), the same
+    value --handoff-dir takes -- not against a literal 0.4: the handoff moved, and a
+    check that names a directory it never looks at can certify a round nobody can read.
+    """
     ign = HERE / ".clineignore"
     if not ign.exists():
         return True
     lines = [l.strip() for l in ign.read_text(encoding="utf-8").splitlines()]
-    if ".summaries/" in lines or ".summaries" in lines:
-        print("[ !! ] .clineignore excludes .summaries/ -- the agents cannot read the 0.4 handoff")
-        print("       markdown. Remove that line (keep CONTEXT.md out via per-run prompts).")
+    handoff = H.handoff_dir()
+    if f"{handoff}/" in lines or handoff in lines or ".summaries/" in lines or ".summaries" in lines:
+        print(f"[ !! ] .clineignore excludes {handoff}/ -- the agents cannot read the"
+              " handoff markdown there.")
+        print("       Remove that rule (keep CONTEXT.md out via per-run prompts instead).")
         return False
-    print("[ OK ] .clineignore does not hide .summaries/")
+    print(f"[ OK ] .clineignore does not hide {handoff}/")
     return True
 
 

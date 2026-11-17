@@ -67,6 +67,26 @@ CODER_N_CTX = 65536
 CODER_HEADROOM = CODER_N_CTX - CLINE_BASELINE_TOKENS   # 60,705 tokens
 
 
+
+# The handoff medium: ONE markdown directory, addressed RELATIVE TO THE REPO ROOT.
+# This is the single source of truth -- hetero_orch.py and hetero_metrics.py both resolve
+# it through handoff_dir(), and `--handoff-dir` / HETERO_HANDOFF_DIR override it at run
+# time. It stays a plain repo-relative STRING on purpose: every path hetero_metrics
+# compares (git porcelain output, ALWAYS_ALLOWED, the read audit) is repo-relative, so
+# normalising to an absolute path would break the comparison rather than fix it.
+HETERO_HANDOFF_DIR = ".summaries/0.5"
+
+
+def handoff_dir() -> str:
+    """The handoff dir, read AT CALL TIME so a run can repoint it via the environment.
+
+    Returns a repo-relative string -- see the comment above. hetero_orch.main() sets
+    HETERO_HANDOFF_DIR from --handoff-dir before the first M.baseline() call, so the
+    orchestrator and the measurement layer always agree on one directory.
+    """
+    return os.environ.get("HETERO_HANDOFF_DIR", HETERO_HANDOFF_DIR)
+
+
 def resolve_cline() -> str | None:
     """Return a usable path to the Cline CLI binary (`clite` or `cline`), or None.
 

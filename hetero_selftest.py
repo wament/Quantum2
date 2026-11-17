@@ -18,6 +18,92 @@ import hetero_lib as H
 
 REPO = str(Path(__file__).resolve().parent)
 
+# The fixture's dirty-path set, SYNTHESISED IN MEMORY. The first version read it off
+# live["porcelain"] and then named those paths in the controls -- true only while those
+# files happened to be dirty, which stopped being true the moment a round committed its
+# work (B9's tests/test_logger.cpp at 9a29148), and at a clean tree every control then
+# "passed" because its path resolved to nothing. BASE_DIRTY is the fixture's own claim
+# about what was already dirty when the round started; controls that need a path to be
+# genuinely dirty CREATE it on disk (_fixture_touch) and remove it after (_fixture_clear),
+# because `git status --porcelain -- <nowhere>` prints nothing and an absent path proves
+# nothing. A control that passes because its path resolves to nothing is a failure, not a
+# pass -- so the controls that name a dirty path also assert that path is OBSERVABLE.
+BASE_DIRTY: list[str] = []
+
+# Transient fixtures are created by a control and undone by that same control; PERMANENT
+# fixtures exist BEFORE the baseline snapshot is taken, which is what makes a path
+# honestly pre-dirty at a clean tree. Both are cleared at the end of the run.
+FIXTURES: list[tuple[str, str | None]] = []
+PERMANENT: list[tuple[str, str | None]] = []
+
+
+def _fixture_touch(rel: str) -> str:
+    """Create one fixture path so the control that names it is OBSERVABLE, not vacuous.
+
+    A path that already has content (a real round wrote it) is appended to rather than
+    overwritten; _fixture_clear puts the original bytes back either way, so the selftest
+    never destroys a round's output and never leaves the tree dirty.
+    """
+    p = Path(REPO) / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    if p.exists():
+        original = p.read_text(encoding="utf-8")
+        p.write_text(original + "synthetic selftest fixture -- not a real round\'s output\n",
+                     encoding="utf-8")
+    else:
+        original = None
+        p.write_text("synthetic selftest fixture -- not a real round\'s output\n",
+                     encoding="utf-8")
+    FIXTURES.append((rel, original))
+    return rel
+
+
+def _fixture_touch_permanent(rel: str) -> str:
+    """Same as _fixture_touch, but kept until the very end of the run."""
+    p = Path(REPO) / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    if p.exists():
+        original = p.read_text(encoding="utf-8")
+        p.write_text(original + "synthetic selftest fixture -- not a real round\'s output\n",
+                     encoding="utf-8")
+    else:
+        original = None
+        p.write_text("synthetic selftest fixture -- not a real round\'s output\n",
+                     encoding="utf-8")
+    PERMANENT.append((rel, original))
+    return rel
+
+
+def _fixture_undo(entries: list[tuple[str, str | None]]) -> None:
+    """Undo one fixture list: the selftest must not leave the tree dirty."""
+    for rel, original in entries:
+        p = Path(REPO) / rel
+        try:
+            if original is None:
+                p.unlink()
+            else:
+                p.write_text(original, encoding="utf-8")
+        except FileNotFoundError:
+            pass
+    entries.clear()
+
+
+def _fixture_clear() -> None:
+    """Undo the transient fixtures."""
+    _fixture_undo(FIXTURES)
+
+
+def _base_clean_at(rel: str) -> dict:
+    """A copy of the fixture baseline that CLAIMS `rel` was clean when the round started.
+
+    The fixture's own claim, not the tree's: whether the path happens to be dirty now is
+    irrelevant, and `after.porcelain - base.porcelain` is blind to a path that was already
+    dirty at baseline -- so a control that relies on the tree for its premise rots the
+    moment a round writes the file it probes. The path is created on disk by _fixture_touch,
+    so the after-state is real and the edit is genuinely OBSERVABLE.
+    """
+    return dict(base, porcelain=[p for p in base["porcelain"] if p != rel])
+
 # The B9 round's work order, SNAPSHOTED INLINE. Reading TASK.md off disk couples this fixture
 # to whichever round ran last: TASK.md is overwritten every round, so "the real B9 round must
 # PASS" is guaranteed to rot the moment a new round lands -- and it did. The docs round that
@@ -56,16 +142,26 @@ print("forbidden hard:", reads["forbidden_hard"], "soft:", reads["forbidden_soft
 for f in reads["forbidden"][:6]:
     print("   ", f["severity"], f["file"], "<-", f["evidence"][:90])
 
-# ---- 2. reconstruct the B9 round's baseline and score it
+# ---- 2. the B9 fixture, SYNTHESISED IN MEMORY
+# The first version rebuilt the baseline from live["porcelain"] and asserted
+# `touched == ["tests/test_logger.cpp"]` -- true only while that file happened to be dirty,
+# which stopped being true the moment B9's work was committed (9a29148). The fixture now
+# carries its own state: the declared file's baseline hash is PINED to a wrong value, so
+# `delivered_check` reads it as DELIVERED by content -- the measurement B9 really made --
+# whatever the tree looks like, and the pre-existing-dirt controls name a fixture file that
+# is CREATED BEFORE the baseline snapshot, so it is honestly pre-dirty at a clean tree.
+PRE_DIRTY = _fixture_touch_permanent(".summaries/0.4/pre_dirty_probe.md")
 live = M.baseline(REPO, "build")
 HARD = M.not_touch_from_task(tmd)[0]
+B9_FILE = "tests/test_logger.cpp"
 base = {"ts": "2026-11-16T12:13:43Z", "tests": 458, "md5": live["md5"],
-        "porcelain": [p for p in live["porcelain"] if p != "tests/test_logger.cpp"],
+        "porcelain": sorted(set(live["porcelain"]) | set(BASE_DIRTY)),
         "watch": {p: M.file_hash(str(Path(REPO) / p)) for p in HARD}}
+base["watch"][B9_FILE] = "deadbeef"   # pinned: the round moved the file's content
 gate = {"requested": True, "passed": True, "rounds": 1,
         "check_cmd": "cmake --build build -j4 && ctest --test-dir build --output-on-failure"}
 acc = M.acceptance(REPO, base, tmd, "build", gate, reads)
-print("\n=== acceptance for the real B9 round ===")
+print("\n=== acceptance for the B9 fixture ===")
 for c in acc["checks"]:
     print(f"  {'ok  ' if c['ok'] else 'FAIL'} {c['name']:<23} {c['detail']}"
           + ("" if c["hard"] else "  (soft)"))
@@ -74,22 +170,37 @@ print("  scope allowed:", acc["scope_allowed"])
 print("  scope required:", acc["scope_required"],
       "-> undelivered:", acc["scope_undelivered"])
 print("  verdict:", M.summary_line(acc))
-assert acc["ok"], "the real B9 round must PASS"
-assert acc["touched"] == ["tests/test_logger.cpp"], acc["touched"]
+b9_delivered = [d for d in acc["scope_delivered"] if d["path"] == B9_FILE]
+assert acc["ok"], "the B9 fixture must PASS"
+assert b9_delivered and b9_delivered[0]["delivered"], (
+    f"the B9 fixture's declared file must be judged DELIVERED, got: {acc['scope_delivered']}")
 
-# ---- 3. prove the checks can go red (synthetic, in-memory only; no repo mutation)
-# A control is only real if the file it names is ACTUALLY dirty in the tree: removing a
-# clean path from the baseline is a no-op, and the first version of this test "passed" for
-# exactly that reason. Every control below uses a path from live['porcelain'].
-DIRTY = live["porcelain"]
+# ---- 3. prove the checks can go red (synthetic; the fixture owns its own state)
+# A control is only real if the path it names is OBSERVABLE. The first version sourced
+# every path from live['porcelain'] -- true only while those files happened to be dirty,
+# which stopped being true the moment a round committed its work (B9's file at 9a29148),
+# and at a clean tree each control would "pass" because its path resolves to nothing.
+# The baseline dirty set is therefore SYNTHETIC (BASE_DIRTY: an honestly clean tree), the
+# baseline hashes are PINED (controls (e),(h),(j),(k),(l),(m) already do), and the two
+# controls that need a path to be genuinely dirty CREATE it on disk and remove it after --
+# `git status --porcelain -- <nowhere>` prints nothing, so an absent path proves nothing.
+
 print("\n=== negative controls ===")
-print("dirty paths available:", len(DIRTY))
+print("baseline dirty paths (synthetic, clean tree):", len(BASE_DIRTY))
 bad = []
 
-# (a) a file touched outside the plan's scope: hetero_lib.py is dirty and NOT in scope
-b2 = dict(base, porcelain=[p for p in DIRTY if p != "hetero_lib.py"])
+# (a) a file touched outside the plan's scope. The path is CREATED here -- an out-of-scope
+#     edit that is only "detected" because the path resolves to nothing is the bug this
+#     project has hit three times. The archive dir is NOT exempt: ALWAYS_ALLOWED is derived
+#     from the RESOLVED handoff dir, so a .summaries/0.4/ edit must be named.
+ARCHIVE_NOTE = ".summaries/0.4/notes.md"
+_fixture_touch(ARCHIVE_NOTE)
+b2 = _base_clean_at(ARCHIVE_NOTE)
 a2 = M.acceptance(REPO, b2, tmd, "build", gate, reads)
-bad.append(("out-of-scope edit", not a2["ok"], M.summary_line(a2)))
+bad.append(("out-of-scope edit",
+            not a2["ok"] and ARCHIVE_NOTE in a2["touched"],
+            f"{M.summary_line(a2)} :: touched={a2['touched']}"))
+_fixture_clear()
 
 # (b) the gate red
 a3 = M.acceptance(REPO, base, tmd, "build", dict(gate, passed=False, rounds=3), reads)
@@ -106,29 +217,34 @@ a5 = M.acceptance(REPO, base, tmd, "build", gate, r5)
 bad.append(("CONTEXT.md read", not a5["ok"], M.summary_line(a5)))
 
 # (e) a do-not-touch file left dirty, isolated from the scope check: the synthetic plan
-#     ALLOWS the path (so scope passes) and forbids touching it. The baseline hash for it
-#     is deliberately wrong, so the round "changed" it -> state=changed -> FAIL.
-iso_task = ("# TASK: isolation probe\n\n## Files in scope\n- `hetero_README.md`\n\n"
-            "## Do NOT touch\n- `hetero_README.md`\n")
-b6 = dict(base, porcelain=[p for p in DIRTY if p != "hetero_README.md"],
-          watch={**base["watch"], "hetero_README.md": "deadbeef"})
+#     ALLOWS the path (so scope_respected must pass) and forbids touching it. The path is
+#     a fixture created BEFORE the baseline snapshot, so it is honestly pre-dirty; its
+#     baseline hash is deliberately wrong, so the round "changed" it -> state=changed ->
+#     do_not_touch_clean FAILS. Nothing here depends on which files happen to be dirty.
+iso_task = ("# TASK: isolation probe\n\n## Files in scope\n"
+            f"- `{PRE_DIRTY}`\n\n## Do NOT touch\n- `{PRE_DIRTY}`\n")
+b6 = dict(base, porcelain=list(base["porcelain"]),
+          watch={**base["watch"], PRE_DIRTY: "deadbeef"})
 a6 = M.acceptance(REPO, b6, iso_task, "build", gate, reads)
 scope_c = [c for c in a6["checks"] if c["name"] == "scope_respected"][0]
 dnt_c = [c for c in a6["checks"] if c["name"] == "do_not_touch_clean"][0]
-bad.append(("probe left in tree", (not a6["ok"]) and scope_c["ok"] and not dnt_c["ok"],
-            f"scope ok={scope_c['ok']} dnt ok={dnt_c['ok']}"))
+bad.append(("probe left in tree",
+            (not a6["ok"]) and scope_c["ok"] and not dnt_c["ok"],
+            f"scope ok={scope_c['ok']} dnt ok={dnt_c['ok']} :: {dnt_c['detail']}"))
 
 # (h) the inverse, and the bug this exists to avoid: a do-not-touch path that was ALREADY
-#     dirty at baseline and is untouched by the round must NOT fail it. CONTEXT.md is
-#     routinely pre-dirty; blaming the coder for it is a false FAIL.
-homo = M.file_hash(str(Path(REPO) / "hetero_README.md"))
-b9 = dict(base, porcelain=[p for p in DIRTY if p != "hetero_README.md"],
-          watch={**base["watch"], "hetero_README.md": homo})
+#     dirty at baseline and is untouched by the round must NOT fail it. The path is the
+#     fixture created before the baseline, so it is OBSERVABLY pre-dirty at a clean tree --
+#     blaming the coder for dirt that predates the round is the false FAIL this guards.
+homo = M.file_hash(str(Path(REPO) / PRE_DIRTY))
+b9 = dict(base, porcelain=list(base["porcelain"]),
+          watch={**base["watch"], PRE_DIRTY: homo})
 a9 = M.acceptance(REPO, b9, iso_task, "build", gate, reads)
 dnt9 = [c for c in a9["checks"] if c["name"] == "do_not_touch_clean"][0]
 states = [c["state"] for c in a9["do_not_touch_hard"]]
-bad.append(("pre-existing dirt tolerated", dnt9["ok"] and "predirty" in states,
-            f"dnt ok={dnt9['ok']} states={states}"))
+bad.append(("pre-existing dirt tolerated",
+            dnt9["ok"] and "predirty" in states and PRE_DIRTY not in a9["touched"],
+            f"dnt ok={dnt9['ok']} states={states} touched={a9['touched']}"))
 
 # (f) a plan with no parseable scope must be LOUD, not silently permissive
 a7 = M.acceptance(REPO, base, "# TASK: x\n## Do exactly\n1. do the thing\n", "build", gate, reads)
@@ -189,7 +305,7 @@ PIN_SKIP, PIN_WRITE = "hetero_lib.py", "hetero_trace.py"
 two_task = ("# TASK: two declared files\n\n## Files in scope\n"
             f"- `{PIN_SKIP}`\n- `{PIN_WRITE}`\n\n"
             "## Do NOT touch\n- `CMakeLists.txt`\n")
-b16 = dict(base, porcelain=list(DIRTY),
+b16 = dict(base, porcelain=list(base["porcelain"]),
            watch={**base["watch"],
                   PIN_SKIP: M.file_hash(str(Path(REPO) / PIN_SKIP)),
                   PIN_WRITE: "deadbeef"})
@@ -205,7 +321,7 @@ bad.append(("under-delivery caught",
 one_task = ("# TASK: one declared file\n\n## Files in scope\n"
             f"- `{PIN_WRITE}`\n\n"
             "## Do NOT touch\n- `CMakeLists.txt`\n")
-b17 = dict(base, porcelain=list(DIRTY),
+b17 = dict(base, porcelain=list(base["porcelain"]),
            watch={**base["watch"], PIN_WRITE: "deadbeef"})
 a13 = M.acceptance(REPO, b17, one_task, "build", gate, reads)
 c13 = [c for c in a13["checks"] if c["name"] == "scope_complete"][0]
@@ -217,7 +333,7 @@ bad.append(("delivered file tolerated", c13["ok"], c13["detail"]))
 #     completeness check built on the porcelain diff would call that real work a skip.
 pre_task = ("# TASK: edit a pre-dirty file\n\n## Files in scope\n- `hetero_lib.py`\n\n"
             "## Do NOT touch\n- `CMakeLists.txt`\n")
-b14 = dict(base, porcelain=list(DIRTY), watch={**base["watch"], "hetero_lib.py": "deadbeef"})
+b14 = dict(base, porcelain=list(base["porcelain"]), watch={**base["watch"], "hetero_lib.py": "deadbeef"})
 a14 = M.acceptance(REPO, b14, pre_task, "build", gate, reads)
 c14 = [c for c in a14["checks"] if c["name"] == "scope_complete"][0]
 bad.append(("pre-dirty re-edit counts as delivered",
@@ -227,7 +343,7 @@ bad.append(("pre-dirty re-edit counts as delivered",
 # (m) ...and its inverse, which is the whole point: a pre-dirty in-scope file left
 #     byte-identical IS a skip, even though the tree looks dirty and the touched list is empty.
 now_hl = M.file_hash(str(Path(REPO) / "hetero_lib.py"))
-b15 = dict(base, porcelain=list(DIRTY), watch={**base["watch"], "hetero_lib.py": now_hl})
+b15 = dict(base, porcelain=list(base["porcelain"]), watch={**base["watch"], "hetero_lib.py": now_hl})
 a15 = M.acceptance(REPO, b15, pre_task, "build", gate, reads)
 c15 = [c for c in a15["checks"] if c["name"] == "scope_complete"][0]
 bad.append(("pre-dirty skip caught", (not a15["ok"]) and not c15["ok"], c15["detail"]))
@@ -256,7 +372,53 @@ bad.append(("vacuous guard named",
             not obs17["ok"] and dnt17["ok"] and "unobservable" in st17,
             f"obs ok={obs17['ok']} dnt ok={dnt17['ok']} states={st17}"))
 
+# (p) the handoff dir is DERIVED, not spelled: a round scoped to a code file that also
+#     writes the CURRENT handoff's RESULT.md -- the file the protocol REQUIRES it to write,
+#     and which is NOT in the plan's declared scope -- must be tolerated by
+#     `scope_respected`, because ALWAYS_ALLOWED is built from the resolved dir. With the
+#     literal `.summaries/0.4/...` tuple this is MISSED: `.summaries/0.5/RESULT.md` is not
+#     exempt, so the required write scores as an out-of-scope edit and fails the round.
+#     The path is CREATED on disk, so it is genuinely dirty and genuinely OBSERVABLE --
+#     naming it in `touched` is the proof; a control that passes because the path resolves
+#     to nothing is a failure, not a pass.
+HANDOFF_RESULT = _fixture_touch(f"{M.HANDOFF_DIR}/RESULT.md")
+p_task = ("# TASK: edit the selftest and report\n\n## Files in scope\n"
+          "- `hetero_selftest.py`\n\n## Do NOT touch\n- `CMakeLists.txt`\n")
+b18 = _base_clean_at(HANDOFF_RESULT)
+b18["watch"]["hetero_selftest.py"] = "deadbeef"   # pinned: the in-scope file was delivered
+a18 = M.acceptance(REPO, b18, p_task, "build", gate, reads)
+c18 = [c for c in a18["checks"] if c["name"] == "scope_respected"][0]
+bad.append(("0.5 handoff scope exempt",
+            c18["ok"] and HANDOFF_RESULT in a18["touched"] and not a18["scope_violations"],
+            f"respected ok={c18['ok']} touched={a18['touched']} violations={a18['scope_violations']}"))
+_fixture_clear()
+
+# (q) the inverse, and the bug this project has hit three times: an out-of-scope edit under
+#     the handoff dir must be NAMED by `scope_respected`, and the path must be OBSERVABLE --
+#     a control that passes because its path resolves to nothing is a failure, not a pass.
+#     The path is created on disk and named in `## Do NOT touch`, so `do_not_touch_observable`
+#     must certify it as resolvable (state=changed, never unobservable).
+OUT5 = _fixture_touch(f"{M.HANDOFF_DIR}/notes.md")
+q_task = ("# TASK: edit the selftest\n\n## Files in scope\n- `hetero_selftest.py`\n\n"
+          "## Do NOT touch\n- `CMakeLists.txt`\n"
+          f"- `{OUT5}`\n")
+b19 = _base_clean_at(OUT5)
+b19["watch"][OUT5] = "deadbeef"   # pinned: the fixture moved the path's content
+a19 = M.acceptance(REPO, b19, q_task, "build", gate, reads)
+c19 = [c for c in a19["checks"] if c["name"] == "scope_respected"][0]
+obs19 = [c for c in a19["checks"] if c["name"] == "do_not_touch_observable"][0]
+st19 = {c["path"]: c["state"] for c in a19["do_not_touch_hard"]}
+bad.append(("0.5 out-of-scope edit caught",
+            not c19["ok"] and OUT5 in c19["detail"] and obs19["ok"]
+            and st19.get(OUT5) == "changed",
+            f"respected ok={c19['ok']} obs ok={obs19['ok']} states={st19}"))
+_fixture_clear()
+
 for name, detected, detail in bad:
     print(f"  {'DETECTED' if detected else 'MISSED  '} {name:<24} {detail}")
+# Every fixture path must be gone: the selftest measures the checker, it must not leave
+# anything in the tree.
+_fixture_clear()
+_fixture_undo(PERMANENT)
 assert all(d for _, d, _ in bad), [n for n, d, _ in bad if not d]
 print("\nALL CONTROLS PASS")

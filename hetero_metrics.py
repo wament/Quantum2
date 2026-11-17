@@ -51,7 +51,37 @@ from pathlib import Path
 
 import hetero_trace as T
 
-HANDOFF_DIR = Path(".summaries") / "0.4"
+import hetero_lib as H
+# The handoff dir is NOT a constant here: hetero_lib.handoff_dir() is the single source of
+# truth, and hetero_orch.py repoints it per run via --handoff-dir / HETERO_HANDOFF_DIR.
+# Kept as a repo-relative STRING (never Path-normalised to absolute) because every path
+# this module compares -- git porcelain output, ALWAYS_ALLOWED, the read audit -- is
+# repo-relative.
+HANDOFF_DIR = H.handoff_dir()
+
+
+def set_handoff_dir(d: str) -> None:
+    """Rebind the handoff dir AND everything derived from it (ALWAYS_ALLOWED).
+
+    hetero_orch.main() calls this once, from --handoff-dir, BEFORE the first baseline()
+    -- the measurement layer and the orchestrator must agree on one directory, and a
+    round measured against the wrong one is a round nobody can audit.
+    """
+    global HANDOFF_DIR
+    HANDOFF_DIR = str(d)
+
+
+def _always_allowed() -> tuple[str, ...]:
+    """The handoff medium, derived from the resolved dir rather than spelled out.
+
+    Hard-coding `.summaries/0.4/RESULT.md` here is how a round that writes the RESULT.md
+    of the CURRENT handoff scored as an out-of-scope edit once the handoff moved.
+    """
+    return tuple(f"{HANDOFF_DIR}/{n}" for n in
+                 ("RESULT.md", "TASK.md", "LEDGER.md", "EVIDENCE.md", "METRICS.jsonl"))
+
+
+ALWAYS_ALLOWED: tuple[str, ...] = _always_allowed()
 METRICS_FILE = "METRICS.jsonl"
 
 # The hermeticity artifact named by NEXT_STEPS.md's verification gate.
@@ -67,13 +97,9 @@ READ_BUDGET_TOKENS = int(os.environ.get("HETERO_READ_BUDGET_TOKENS", "25000"))
 
 # The handoff medium is never a scope violation: CODER_RULES *requires* the coder to write
 # RESULT.md, and the orchestrator itself writes TASK.md / LEDGER.md / METRICS.jsonl.
-ALWAYS_ALLOWED = (
-    ".summaries/0.4/RESULT.md",
-    ".summaries/0.4/TASK.md",
-    ".summaries/0.4/LEDGER.md",
-    ".summaries/0.4/EVIDENCE.md",
-    ".summaries/0.4/METRICS.jsonl",
-)
+# ALWAYS_ALLOWED is DERIVED from HANDOFF_DIR -- see _always_allowed() above, which is the
+# only place these five names are spelled. A literal 0.4 tuple here is what made writing
+# the current handoff's RESULT.md look like an out-of-scope edit.
 
 # A bullet that names files to stay OUT of. See hazard 1.
 NEGATIVE = re.compile(

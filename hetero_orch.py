@@ -16,7 +16,10 @@ Why two isolated config dirs
   one endpoint. Note the provider KEY must be a registered provider id ("openai-native"), not
   a label -- that is what made the previous version answer "Unknown or disabled provider".
 
-The communication medium is MARKDOWN, in .summaries/0.4/
+The communication medium is MARKDOWN, in the HANDOFF DIR -- hetero_lib.handoff_dir(),
+  default .summaries/0.5, repointed per run by --handoff-dir / HETERO_HANDOFF_DIR.
+  Every path below is RELATIVE TO THE REPO ROOT, which is how hetero_metrics compares
+  git porcelain output.
   handoff_prompt.md / ideas_handoff_prompt.md   the standing brief (you author these)
   CONTEXT.md  NEXT_STEPS.md  IDEAS.md           ledger: planner reads, coder must not
   TASK.md     planner -> coder    the ONE chunk to do, self-contained
@@ -66,7 +69,18 @@ try:
 except Exception:  # noqa: BLE001 - very old Python; progress is just buffered again
     pass
 
-HANDOFF_DIR = Path(".summaries") / "0.4"
+# The handoff dir is RESOLVED, never spelled here: hetero_lib.handoff_dir() is the single
+# source of truth, and --handoff-dir / HETERO_HANDOFF_DIR repoints it per run (see main(),
+# which rebinds it via set_handoff_dir() BEFORE the first M.baseline() call). It stays a
+# repo-relative STRING because every path hetero_metrics compares is repo-relative.
+HANDOFF_DIR = H.handoff_dir()
+
+
+def set_handoff_dir(d: str) -> None:
+    """Rebind the module-level dir that planner(), coder() and ledger() build paths from."""
+    global HANDOFF_DIR
+    HANDOFF_DIR = str(d)
+
 TASK_FILE = "TASK.md"
 RESULT_FILE = "RESULT.md"
 EVIDENCE_FILE = "EVIDENCE.md"
@@ -453,11 +467,18 @@ def ledger(cwd: str, line: str) -> None:
 def main() -> int:
     ap = argparse.ArgumentParser(
         description="Heterogeneous Cline orchestrator: vision Planner -> text-only Coder, "
-                    "handing off through markdown in .summaries/0.4/.")
+                    f"handing off through markdown in {H.handoff_dir()}/ (the default; "
+                    "see --handoff-dir).")
     ap.add_argument("task", help="the round's goal, handed to the planner")
     ap.add_argument("--repo", default=".", help="working directory (default: cwd)")
+    ap.add_argument("--handoff-dir", dest="handoff_dir", default=None, metavar="DIR",
+                    help=f"the handoff directory, RELATIVE TO THE REPO ROOT -- every path "
+                         f"hetero_metrics compares (git porcelain output, ALWAYS_ALLOWED, "
+                         f"the read audit) is repo-relative, so an absolute path here "
+                         f"breaks the comparison rather than fixing it. Default: "
+                         f"{H.handoff_dir()} (also honoured via HETERO_HANDOFF_DIR)")
     ap.add_argument("--brief", default="handoff_prompt.md",
-                    help="standing brief in .summaries/0.4/ (defect default; use "
+                    help=f"standing brief in {H.handoff_dir()}/ (defect default; use "
                          "ideas_handoff_prompt.md for a feature round)")
     ap.add_argument("--vision", metavar="SCRIPT", default=None,
                     help="run this screen-check script first, then feed its screenshots to the "
@@ -496,7 +517,7 @@ def main() -> int:
                     help="where to count tests; default: parsed out of --check-cmd, so the "
                          "count is measured in the tree the gate actually gates on")
     ap.add_argument("--no-metrics", dest="no_metrics", action="store_true",
-                    help="skip appending this round to .summaries/0.4/METRICS.jsonl")
+                    help=f"skip appending this round to {H.handoff_dir()}/METRICS.jsonl")
     ap.add_argument("--strict", action="store_true",
                     help="make a failed acceptance check change the exit code, not just the "
                          "LEDGER line. Off by default: the gate stays the authority, so "
@@ -509,12 +530,25 @@ def main() -> int:
 
     repo = Path(args.repo).resolve()
     repo.mkdir(parents=True, exist_ok=True)
+
+    # Resolve the handoff dir ONCE, here, and propagate it to every consumer before the
+    # first measurement: the environment (hetero_lib.handoff_dir() reads it at call time,
+    # so hetero_metrics' own import-time default and any later subprocess agree) and the
+    # module-level rebinding that planner(), coder() and ledger() build paths from. The
+    # path is RELATIVE TO THE REPO ROOT -- that is the address hetero_metrics compares
+    # git porcelain output against, and normalising it to absolute would break that.
+    handoff_rel = args.handoff_dir or H.handoff_dir()
+    os.environ["HETERO_HANDOFF_DIR"] = handoff_rel
+    set_handoff_dir(handoff_rel)
+    M.set_handoff_dir(handoff_rel)
+
     handoff = repo / HANDOFF_DIR
     handoff.mkdir(parents=True, exist_ok=True)
 
     if not (handoff / args.brief).exists():
         print(f"[orchestrator] brief not found: {handoff / args.brief}")
-        print("               Pass --brief <file> that exists in .summaries/0.4/.")
+        print(f"               Pass --brief <file> that exists in {HANDOFF_DIR}/,"
+              " or point --handoff-dir at the directory that holds the brief.")
         return 2
 
     t0 = time.time()
