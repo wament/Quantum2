@@ -73,10 +73,15 @@ Full setup and usage: **`.summaries/0.5/ORCHESTRATION.md`**. The essentials:
   `./hetero_setup.py` → `./hetero_healthcheck.py` → `./hetero_orch.py "<task>" --verify --strict`; the
   default `--check-cmd` is `cmake --build build -j4 && ctest --test-dir build --output-on-failure`. Add
   `--vision "<script>"` for screenshots. **Keep the suite green every round.**
-- ⚠ **The harness is still hard-wired to `.summaries/0.4/`** (`hetero_orch.py:69`,
-  `hetero_metrics.py:53`) — `TASK.md`/`RESULT.md`/`LEDGER.md`/`METRICS.jsonl` land in 0.4 until
-  `NEXT_STEPS.md` **A1** lands, which is the first 0.5 round. Do not work around it by hand-editing 0.4's
-  files.
+- **The handoff dir is resolved, not fixed.** `hetero_lib.handoff_dir()` is the single source of truth
+  (default `.summaries/0.5`); `HETERO_HANDOFF_DIR` and `hetero_orch.py`'s `--handoff-dir DIR` repoint it,
+  and the value is fixed once in `main()` before the first `M.baseline()`, so a round cannot straddle two
+  dirs. Every handoff path is built through `hetero_lib.handoff_path()`, `hetero_metrics.ALWAYS_ALLOWED`
+  is derived from the resolved dir (`_always_allowed()` over `HANDOFF_ARTIFACTS`), and
+  `is_handoff_medium()` exempts the artifact names under any `.summaries/<dir>/`. `FORBIDDEN_READS` stays
+  keyed by **basename**, so `.summaries/0.4/CONTEXT.md` remains planner-only while staying off-limits to
+  the coder by name. `hetero_healthcheck._probe_handoff()` AST-scans for a surviving hard-coded handoff
+  string. A1 is closed (A1a `07cf679`, A1b the docs) — do not hand-edit 0.4's files either way.
 - The five historical breaks this framework fixed are recorded once in `hetero_README.md` and
   `ORCHESTRATION.md` §9 — read them rather than re-deriving them.
 
@@ -86,15 +91,20 @@ Full setup and usage: **`.summaries/0.5/ORCHESTRATION.md`**. The essentials:
 
 ## State right now (edit the numbers at the top of every round)
 
-Measured **2026-11-16**. Re-measure every one before quoting it.
+Measured **2026-11-18**. Re-measure every one before quoting it: `git rev-parse --short HEAD`,
+`ctest --test-dir build -N | tail -1`, `md5sum ~/.local/share/blackjack/saves/player_profile.json`.
 
 - Test suite is **461/461 green** in `build/` (~12 s serial; clean at `-j4` and `-j8`; 10-run `-j8` soak
-  10 clean / 0 failing). `ctest --test-dir build -N` → 461. The preset tree
+  10 clean / 0 failing). `ctest --test-dir build -N | tail -1` → `Total Tests: 461`. The preset tree
   `out/build/GCC 13.3.0 x86_64-linux-gnu` is **stale at 458** — never quote its number.
-- Branch **`3.1`**, with docs-only commits for this folder on top of the code baseline. Last **code** commit
-  **`9a29148`**; last **gameplay** commit **`b59d7de`** (milestone 4a — shoe-record share). `git rev-parse
-  --short HEAD` will read higher than `9a29148` — that is docs, not code; the code baseline is `9a29148`.
-- Working tree **clean** (`git status --porcelain` empty). Keep it that way between rounds.
+- Branch **`3.1`**, with docs-only commits for this folder on top of the code baseline. HEAD reads
+  **`665ea41`**; last **code** commit **`9a29148`**; last **gameplay** commit **`b59d7de`** (milestone 4a
+  — shoe-record share). A higher HEAD than `9a29148` is docs/harness, not code; the code baseline is
+  `9a29148`.
+- Working tree **dirty at round start** — `.summaries/0.5/LEDGER.md` and `.summaries/0.5/TASK.md` are
+  pre-dirty because the orchestrator writes them before the round begins. That is not this round's doing;
+  `scope_complete` judges by content hash for exactly this reason. Keep **`.summaries/0.4`** clean:
+  `git status --porcelain -- .summaries/0.4` must print nothing.
 - Developer profile `~/.local/share/blackjack/saves/player_profile.json` → md5
   **`ac722a6ae5db5ebbde28fac94239fb09`**, **1,460,686 bytes**, unchanged across a suite run.
 - 0.4's ledgers are **closed**: B-series, U-series, T1/T2/MS1 all Resolved. **U15 is Deactivated, not
@@ -113,7 +123,7 @@ Measured **2026-11-16**. Re-measure every one before quoting it.
 
 | Item | What | Size | Gate |
 |---|---|---|---|
-| **A1** | Repoint the orchestrator at `.summaries/0.5/` (`HANDOFF_DIR` is a constant, not a flag) | S | **do first — every round writes into 0.4 until it lands** |
+| **A1** | **DONE** — repoint the orchestrator at `.summaries/0.5/`: `hetero_lib.handoff_dir()` as the single source of truth, `--handoff-dir DIR`, derived `ALWAYS_ALLOWED` + `is_handoff_medium`, healthcheck probe 7, selftest controls. A1a `07cf679`, A1b the four docs | S | closed — do not reopen |
 | **A8** | Re-verify `IDEAS.md`'s Verified reference table (checked at `8a1ae19`/416; tree is `9a29148`/461) | S | **do second — every feature builds on it** |
 | **A3** | The U14 coordinate defect is live in `Replay.cpp` / `ReplayView.cpp` (9 `window.getSize()` reads) | M | **before B2** — the fork and 4b both live in Replay |
 | **A5** | Two test seams 0.4 named and never built: per-screen layout-overlap; "state field written, never cleared" | S | **before B1** |
@@ -152,21 +162,14 @@ FIRST RED TEST:  <the test that must fail before the code exists, and why it fai
 VISION:          <the tools/visual_check/ script this round needs, if it draws anything>
 ```
 
-**Paste-ready for the next round (A1 — repoint the orchestrator):**
+**Paste-ready for the next round (A8 — audit the reference table):**
 
-> Move the orchestrator's handoff directory off `.summaries/0.4/` and onto `.summaries/0.5/`, with a single
-> source of truth. Today `HANDOFF_DIR` is a module constant in `hetero_orch.py:69` and `hetero_metrics.py:53`,
-> and `ALWAYS_ALLOWED` (`hetero_metrics.py:64-69`) exempts the handoff medium from scope by **literal**
-> `.summaries/0.4/...` path — so a 0.5 round's `TASK.md`/`RESULT.md`/`LEDGER.md`/`METRICS.jsonl` land in 0.4,
-> and writing `.summaries/0.5/RESULT.md` scores as an out-of-scope edit. Add `HETERO_HANDOFF_DIR` in
-> `hetero_lib.py` (default `.summaries/0.5`), a `--handoff-dir DIR` flag on `hetero_orch.py`, derive
-> `ALWAYS_ALLOWED` from it, and derive the coder's forbidden-read rule text and the healthcheck's
-> `.clineignore` message from it. Keep the forbidden-read severities keyed by **basename**
-> (`hetero_metrics.py:60`) so they keep working across folders. `.summaries/0.4/**` is off-limits. Verify
-> with `./hetero_selftest.py` (its `TASK.md` fixture is inlined on purpose — do not re-couple it) plus a new
-> control proving the checker goes red on an out-of-scope edit **in the 0.5 folder**. Done when
-> `./hetero_healthcheck.py` exits 0 and a `--skip-plan` smoke round writes all four handoff files under
-> `.summaries/0.5/` and touches nothing under `.summaries/0.4/`.
+> A8a (driven by hand, not a coder round): audit every row of the `## Verified reference table` in
+> `.summaries/0.4/IDEAS.md` at the current HEAD — 28 rows, verdict TRUE/DRIFTED/FALSE, current location
+> named BY FUNCTION, paste-ready replacement text — into a `## A8a` section of
+> `.summaries/0.5/EVIDENCE.md`. A8b (coder round): apply every DRIFTED/FALSE row in place, rewrite
+> citations as function names, keep CONTEXT.md/first_handoff.md/LEDGER.md byte-identical, strike A8 in
+> `NEXT_STEPS.md`. The table was checked at `8a1ae19`/suite 416; the tree is `9a29148`/461.
 
 ---
 

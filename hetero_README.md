@@ -46,18 +46,26 @@ Useful flags:
 | `--workers 2` | needs explicit `## Chunk N` headings in `TASK.md`; keep at 1 otherwise |
 | `--check-cmd '...'` | the gate; default builds + `ctest` |
 | `--thinking high` | planner reasoning effort (`none…xhigh`) |
+| `--handoff-dir DIR` | repoint the handoff medium to a repo-relative dir; default is `hetero_lib.handoff_dir()` (`.summaries/0.5`), overridable by `HETERO_HANDOFF_DIR`; resolved once in `main()` before the first baseline |
 
-## The handoff files (`.summaries/0.4/`)
+## The handoff medium (`.summaries/0.5/`)
 
 | File | Direction | Who writes |
 |---|---|---|
 | `handoff_prompt.md` / `ideas_handoff_prompt.md` | standing brief | **you** |
-| `CONTEXT.md` (~75k tokens) | project ledger | **planner only** — exceeds the coder's whole window |
-| `NEXT_STEPS.md` (~24.5k), `IDEAS.md` (~34.4k) | project ledger | planner; they now *fit* the coder but crowd out its working set |
 | `TASK.md` | planner → coder | planner (via the orchestrator); cap **6,000 tokens** |
 | `RESULT.md` | coder → planner | coder |
 | `LEDGER.md` | append-only round log | orchestrator |
 | `METRICS.jsonl` | one measured record per round | orchestrator (`hetero_metrics.py`) |
+| `EVIDENCE.md` | proof sections a round must produce | planner, coder, orchestrator |
+
+The 0.4 tree is the **archive** — the planner reads it, the coder never does:
+
+| File | Direction | Who writes |
+|---|---|---|
+| `.summaries/0.4/CONTEXT.md` (~75k tokens) | project ledger | **planner only** — exceeds the coder's whole window |
+| `.summaries/0.4/NEXT_STEPS.md` (~24.5k), `.summaries/0.4/IDEAS.md` (~34.4k) | project ledger | planner; they now *fit* the coder but crowd out its working set |
+| `.summaries/0.4/first_handoff.md` | the original brief | frozen |
 
 ## The constraint that shaped the design (and how it moved)
 
@@ -262,7 +270,7 @@ where tests are counted; by default it is **parsed out of `--check-cmd`**, becau
 tests in a tree the gate does not gate on is how a round "passes" at 458 while the suite
 that ran had 461.
 
-Every round appends one JSON line to `.summaries/0.4/METRICS.jsonl` (tokens per leg, wall
+Every round appends one JSON line to `.summaries/0.5/METRICS.jsonl` (tokens per leg, wall
 seconds, gate rounds, test delta, files touched, forbidden reads, the full check list).
 JSONL, not a table: comparing two models honestly means keeping every raw number.
 

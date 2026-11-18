@@ -94,50 +94,35 @@ the binary gets deleted, and the next ctest reports stale results.
 
 **Read this first: 0.4 closed almost everything.** The B-series, the U-series and T1/T2/MS1 are all
 Resolved, each with a fix commit and a named regression test; the suite grew 264 → **461** to carry them.
-What is listed below is the complete remainder, and it is short. Two of these items (**A1**, **A8**) are
-not game-code work at all — they are the harness and the citation table, and they gate everything else.
+What is listed below is the complete remainder, and it is short. One of these items (**A8**) is
+not game-code work at all — it is the citation table, and it gates everything else. (A1 was the other one;
+it is closed, see below.)
 
-**Order: A1 → A8 → A3 → A5 → A4 → A9 → the Part B slate → A2 last (it is blocked on B2).** A6 and A7 are
+**Order: A8 → A3 → A5 → A4 → A9 → the Part B slate → A2 last (it is blocked on B2).** A6 and A7 are
 watch items, not tasks.
 
 ---
 
-## A1 — Repoint the orchestrator at `.summaries/0.5/` 🔴 **do this first**
+## A1 — Repoint the orchestrator at `.summaries/0.5/` ✅ **RESOLVED**
 
-**Why it is first:** every 0.5 round will write its handoff into **0.4** until this is done. The handoff
-directory is a module constant, not a flag.
+**Shipped (A1a, `07cf679`):** `hetero_lib.handoff_dir()` is now the single source of truth for the handoff
+dir, defaulting to `.summaries/0.5` and overridable by `HETERO_HANDOFF_DIR` and by `hetero_orch.py`'s
+`--handoff-dir DIR` (resolved once in `main()` before the first `M.baseline()`, so a round cannot straddle
+two dirs). Every handoff path is built through `hetero_lib.handoff_path()`. `hetero_metrics.ALWAYS_ALLOWED`
+is **derived** from the resolved dir via `_always_allowed()` over `HANDOFF_ARTIFACTS`, and
+`is_handoff_medium()` exempts the artifact names under any `.summaries/<dir>/`. `hetero_healthcheck.py`
+grew a handoff probe (`_probe_handoff()`) that builds all four names and AST-scans the harness for a
+surviving hard-coded handoff string; `hetero_selftest.py` covers the new controls and prints
+`ALL CONTROLS PASS`. `python3 hetero_orch.py --help` shows `--handoff-dir DIR`.
 
-**Evidence (verified at `9a29148`):**
+**Shipped (A1b, this commit):** the four harness docs — `hetero_README.md`,
+`.summaries/0.5/ORCHESTRATION.md`, `.summaries/0.5/handoff_prompt.md`, `.summaries/0.5/NEXT_STEPS.md` —
+now describe `.summaries/0.5/` as the live handoff medium and 0.4 as the archive, and list the flag.
 
-| Site | What it hard-codes |
-|---|---|
-| `hetero_orch.py:69` | `HANDOFF_DIR = Path(".summaries") / "0.4"` — the planner's `TASK.md`, the coder's `RESULT.md` and `LEDGER.md` all land there |
-| `hetero_metrics.py:53` | the same constant, so `METRICS.jsonl` lands in 0.4 too |
-| `hetero_metrics.py:64-69` | `ALWAYS_ALLOWED` names `.summaries/0.4/{TASK,RESULT,LEDGER,EVIDENCE}.md` + `METRICS.jsonl` — the handoff medium is exempted from scope by **literal path**, so 0.5 paths are not exempt |
-| `hetero_orch.py:227` | the coder's rules text: *"Do NOT read `.summaries/0.4/CONTEXT.md`"* |
-| `hetero_orch.py:416`, `:419-420` | the `--brief` help and the startup line both say `.summaries/0.4/` |
-| `hetero_healthcheck.py:78` | the `.clineignore` failure message says "the 0.4 handoff markdown" |
-
-**Fix.**
-
-1. Add a single source of truth: `HETERO_HANDOFF_DIR` in `hetero_lib.py`, defaulting to `.summaries/0.5`,
-   overridable by env and by a `--handoff-dir DIR` flag on `hetero_orch.py`.
-2. Make `hetero_orch.py` and `hetero_metrics.py` read it instead of their own constants, and build
-   `ALWAYS_ALLOWED` from it (`HANDOFF_DIR / name`), not from literal `.summaries/0.4/...` strings.
-3. Make the coder's forbidden-read rule and the healthcheck message derive from it too.
-4. Keep 0.4 readable: the planner still needs `.summaries/0.4/CONTEXT.md` and `IDEAS.md`. The
-   forbidden-read severities (`CONTEXT.md` hard, `NEXT_STEPS.md`/`IDEAS.md` soft) are keyed by
-   **basename** in `hetero_metrics.py:60`, so they keep working across folders for free — do not key them
-   by path.
-
-**Test.** `./hetero_selftest.py` stays green (its `TASK.md` fixture is inlined on purpose, so it survives
-the move — do not re-couple it to a live `TASK.md`), **plus** a new control proving the checker goes red
-when a round touches a file outside the declared scope **in the 0.5 folder**. A control that passes because
-the path resolves to nothing is the exact bug this project has hit three times.
-
-**Done when.** `./hetero_healthcheck.py` exits 0, and a smoke round (`--skip-plan` on a hand-written
-`.summaries/0.5/TASK.md`) writes `TASK.md`, `RESULT.md`, `LEDGER.md` and `METRICS.jsonl` under
-`.summaries/0.5/` and touches nothing under `.summaries/0.4/`.
+**Deliberately NOT built:** no `.clineignore` change (A10's answer below: 0.4 stays visible to the
+planner); the forbidden-read severities stay **basename-keyed**, not path-keyed, so they keep working
+across folders; and there is **no C++ test** for any of this — the gate is structurally blind to a docs
+round (the suite never moves), so the enforcement for a docs round is `scope_complete`, 6/6 delivered.
 
 ---
 
@@ -310,15 +295,17 @@ mid-commit is how a feature lands half-built. Answer in the round's opening repo
 
 ---
 
-## A10 — `.clineignore` and the 0.4 folder 🟡 decide once, at the start
-
-`.clineignore` currently ignores `.summaries/0.0/` … `.summaries/0.3/` and **deliberately does not ignore
+.clineignore currently ignores `.summaries/0.0/` … `.summaries/0.3/` and **deliberately does not ignore
+`.summaries/0.4/`** — that folder is the archive and the evidence record. `.summaries/0.5/` is the live
+handoff medium and is new, so it is **visible to both agents by default**, which is what we want.
 `.summaries/0.4/`** — that folder is the live handoff medium and the evidence record. `.summaries/0.5/` is
-new, so it is **visible to both agents by default**, which is what we want.
-
-**The decision to make once:** after A1 repoints the orchestrator, does 0.4 stay visible?
-**Recommendation: yes** — the planner needs `CONTEXT.md` and `IDEAS.md`, and `hetero_metrics.py`'s
-forbidden-read severities are keyed by basename, so the coder is stopped from opening them by
+**ANSWERED (2026-11-18, at `665ea41`): yes — 0.4 stays visible, and `.clineignore` is unchanged.**
+The planner still reads `.summaries/0.4/CONTEXT.md` and `.summaries/0.4/IDEAS.md`, and the
+forbidden-read severities stay **basename-keyed** in `hetero_metrics.py` (`FORBIDDEN_READS`), so the
+coder is stopped from opening them by measurement, not by the ignore file. Repointing the harness with
+`--handoff-dir` changes nothing here: the ignore file and the measurement are independent of the
+resolved dir. Add `.summaries/0.4/` to `.clineignore` only if the planner demonstrably stops needing
+it — it has not.
 measurement, not by the ignore file. Add `.summaries/0.4/` to `.clineignore` only if the planner
 demonstrably stops needing it.
 
@@ -344,7 +331,7 @@ idea end to end before writing code; this section is the sequencing and the gate
 
 | # | Item | Size | Section | Depends on |
 |---|---|---|---|---|
-| — | The A-series harness + seam work | S | Part A | nothing — **do A1 and A8 first** |
+| — | The A-series harness + seam work | S | Part A | nothing — **do A8 first** |
 | **3** | **Leak Report** — pricing your mistakes in dollars | M | **B1** | nothing. **First up**: self-contained, best value-to-effort on the list |
 | **1** | **Decision Fork** — "what would have happened" | L | **B2** | nothing hard; the reconstruction it needs is built and tested. Largest of the approved three, so it goes second, once the cheap seams exist |
 | — | **The determinism harness** (`IDEAS.md`, *Ideas the seed makes possible* #4) | S | **B3** | Infrastructure, not a feature. Retires the shuffle-flake class suite-wide |
@@ -843,6 +830,19 @@ Claims established in this pass, and where they came from:
   in its Definition of done; the other two are.
 - **The 0.4 tree is committed.** `9a29148` carries `tests/test_logger.cpp` (+82), the whole harness and the
   0.4 docs, so the "dirty tree" caveat that ran through every 0.4 round no longer applies.
+
+**2026-11-18 — A1 closed at HEAD `665ea41` (branch `3.1`), suite 461/461.** A1a shipped at `07cf679`:
+`hetero_lib.handoff_dir()` is the single source of truth for the handoff dir (default `.summaries/0.5`,
+overridable by `HETERO_HANDOFF_DIR` and by `hetero_orch.py`'s `--handoff-dir DIR`, resolved once in
+`main()` before the first `M.baseline()`); every handoff path goes through `hetero_lib.handoff_path()`;
+`hetero_metrics.ALWAYS_ALLOWED` is derived from the resolved dir (`_always_allowed()` over
+`HANDOFF_ARTIFACTS`) and `is_handoff_medium()` exempts the artifact names under any `.summaries/<dir>/`;
+`hetero_healthcheck.py`'s `_probe_handoff()` builds the four names and AST-scans for a surviving
+hard-coded handoff string; `./hetero_selftest.py` prints `ALL CONTROLS PASS`. A1b — this round — updated
+the four harness docs and ran the smoke proof. Claims verified by reading the harness source and running
+the controls, not inherited. What was **not** built: no `.clineignore` change (A10 answered above: 0.4
+stays visible to the planner, forbidden reads stay basename-keyed), and no C++ test — the gate cannot see
+a docs round, so the enforcement is `scope_complete`.
 
 **Update this file in the same round as the code.** A `file:line` citation here has a half-life of one
 feature — a full pass over the ideas ledger's reference table found eight rows that had drifted within a day

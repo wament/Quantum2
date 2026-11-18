@@ -1,9 +1,9 @@
 # ORCHESTRATION — setup and usage of the two-model harness
-
 **What this file is.** The operator's guide to the `hetero_*.py` harness: what it is, how to set it up from
-cold, how to run a round, how to read what it measured, and how to fix it when it breaks. It is a document of
-**this** iteration folder (0.5) because the harness is now first-class project tooling: `NEXT_STEPS.md` A1 is
-harness work, and every 0.5 round runs through it.
+**cold, how to run a round, how to read what it measured, and how to fix it when it breaks. It is a document of
+**this** iteration folder (0.5) because the harness is now first-class project tooling: the harness work that is
+still open is `NEXT_STEPS.md` **A8** (the reference-table audit) and **A3**, and every 0.5 round runs through
+the harness. A1 — the handoff dir and the `--handoff-dir` flag — is closed.
 
 **Deeper reference, still authoritative:** `hetero_README.md` (the architecture and the *why*, including the
 five historical breaks in full) and `hetero_EXAMPLES.md` (worked commands, grounded in this repo). This file
@@ -194,22 +194,29 @@ raise — the full log used to kill every verify round with HTTP 400).
 | `--build-dir DIR` | where to count tests. **Default is parsed out of `--check-cmd`** — counting tests in a tree the gate does not gate on is how a round "passes" at 458 while the suite that ran had 461 |
 | `--strict` | a failed acceptance check changes the exit code (default: recorded in `LEDGER.md` only) |
 | `--no-metrics` | do not append this round to `METRICS.jsonl` |
+| `--handoff-dir DIR` | repoint the handoff medium to a repo-relative dir. Default is `hetero_lib.handoff_dir()` (`.summaries/0.5`), overridable by `HETERO_HANDOFF_DIR`; resolved once in `main()` before the first `M.baseline()`, so every later path — scope exemptions, metrics, ledger — uses the same dir |
 
-⚠ **`--handoff-dir` does not exist yet.** The handoff directory is a module constant
-(`hetero_orch.py:69`, `hetero_metrics.py:53`) hard-wired to `.summaries/0.4/`. Adding it is
-## 6. The handoff files
+## 6. The handoff medium
 
 | File | Direction | Who writes it | Notes |
 |---|---|---|---|
 | `handoff_prompt.md` | standing brief | **you** | The brief the planner reads first. Fill in its Step 0 per iteration |
-| `CONTEXT.md` | project ledger | **planner only** | ~75k tokens — exceeds the coder's whole window; the request dies HTTP 400 |
-| `NEXT_STEPS.md` / `IDEAS.md` | project ledger | planner | ~24.5k / ~34.4k. They *fit* the coder now, but crowd out its working set |
-| `context_concise.md` | compacted brief | maintained with the code | ~12k tokens — the one big doc a coder may safely read |
 | `TASK.md` | planner → coder | planner (via the orchestrator) | **cap 6,000 tokens.** The coder reads it **first** |
 | `RESULT.md` | coder → planner | coder | What landed, the test delta, what is still red |
 | `LEDGER.md` | append-only round log | **orchestrator only** | Never edited by an agent |
 | `METRICS.jsonl` | one measured record per round | orchestrator (`hetero_metrics.py`) | JSONL, not a table: comparing two models honestly means keeping every raw number |
-| `EVIDENCE.md` | measured evidence entries | planner | The rows the status tracker points at |
+| `EVIDENCE.md` | measured evidence entries | planner, coder | The rows the status tracker points at |
+
+The **0.4 archive** — the planner reads it, the coder never does:
+
+| File | Direction | Who writes it | Notes |
+|---|---|---|---|
+| `.summaries/0.4/CONTEXT.md` | project ledger | **planner only** | ~75k tokens — exceeds the coder's whole window; the request dies HTTP 400 |
+| `.summaries/0.4/NEXT_STEPS.md` / `.summaries/0.4/IDEAS.md` | project ledger | planner | ~24.5k / ~34.4k. They *fit* the coder now, but crowd out its working set |
+| `.summaries/0.4/context_concise.md` | compacted brief | frozen archive | ~12k tokens — the one big doc a coder may safely read, if a task names it |
+
+Every handoff path is built through `hetero_lib.handoff_path()`, so all of the above resolve under
+whatever dir `hetero_lib.handoff_dir()` returns.
 
 **`## Files in scope` is enforced in both directions.** `scope_respected` fails an edit outside the declared
 set; `scope_complete` fails a declared **literal** file that the round never changed. So a two-file job that
@@ -229,7 +236,6 @@ that is legitimately in scope is reported as *partial, not machine-checkable* ra
 
 ---
 
-`NEXT_STEPS.md` **A1**, and it is the first 0.5 task. Until it lands, every round's files land in **0.4**.
 ## 7. Measurement — what a round is judged on
 
 Each round appends one JSON line to `METRICS.jsonl`. Six **hard** acceptance checks:
@@ -419,12 +425,16 @@ clite --config ~/.cline-planner/state/settings --data-dir ~/.cline-planner/state
 
 ## 12. What is different about running this in 0.5
 
-**A. The harness still writes into 0.4.** `HANDOFF_DIR` is a module constant
-(`hetero_orch.py:69`, `hetero_metrics.py:53`), not a flag, and `ALWAYS_ALLOWED`
-(`hetero_metrics.py:64-69`) exempts the handoff medium from scope by **literal** `.summaries/0.4/...` path.
-So today: a 0.5 round's `TASK.md` / `RESULT.md` / `LEDGER.md` / `METRICS.jsonl` land in **0.4**, and a round
-that writes `.summaries/0.5/RESULT.md` will be scored as an **out-of-scope edit**. `NEXT_STEPS.md` **A1** is
-the fix, and it is the first 0.5 round. **Do not work around it by editing 0.4's files by hand.**
+**A. The harness writes into `.summaries/0.5/` by default.** `hetero_lib.handoff_dir()` is the single
+source of truth for the handoff dir; `--handoff-dir DIR` and `HETERO_HANDOFF_DIR` repoint it, and the
+resolved value is fixed once in `main()` before the first `M.baseline()` so a round cannot straddle two
+dirs. Every handoff path goes through `hetero_lib.handoff_path()`, and `hetero_metrics.ALWAYS_ALLOWED`
+is **derived** from the resolved dir (`_always_allowed()` over `HANDOFF_ARTIFACTS`) with
+`is_handoff_medium()` exempting the five artifact names under any `.summaries/<dir>/` — so writing
+`.summaries/0.5/RESULT.md` is in scope, and `hetero_healthcheck._probe_handoff()` AST-scans the
+harness for any surviving hard-coded handoff string. `FORBIDDEN_READS` stays keyed by **basename**,
+which is what keeps `.summaries/0.4/CONTEXT.md` visible to the planner (A10's decision) while staying
+off-limits to the coder by name rather than by path. A1 is closed: A1a at `07cf679`, A1b the docs.
 
 **B. Feature rounds use the feature brief.** `--brief` selects the standing brief the planner reads. For
 slate work, point it at the 0.5 `handoff_prompt.md` (it is written to serve both defect and feature rounds,

@@ -1,104 +1,84 @@
-# TASK: A1a — repoint the harness's handoff dir at `.summaries/0.5/` (code only) — DONE
+# RESULT — A1b (docs round): the four harness docs now describe `.summaries/0.5/` + `--handoff-dir`
 
-## What landed (file:line, post-commit)
-- `hetero_lib.py:77` `HETERO_HANDOFF_DIR = ".summaries/0.5"`; `hetero_lib.py:80-87`
-  `handoff_dir()` — reads `os.environ.get("HETERO_HANDOFF_DIR", HETERO_HANDOFF_DIR)` AT
-  CALL TIME and returns a repo-relative STRING (no `Path` normalisation). Single source of
-  truth; orch and metrics both call it.
-- `hetero_orch.py:76` `HANDOFF_DIR = H.handoff_dir()` (the literal
-  `Path(".summaries")/"0.4"` at the old line 69 is deleted); `hetero_orch.py:79-82`
-  `set_handoff_dir()` rebinds the module dir used by `planner()`, `coder()` and `ledger()`.
-- `hetero_orch.py:474-479` the new `--handoff-dir DIR` flag (metavar `DIR`, help states the
-  path is RELATIVE TO THE REPO ROOT); `hetero_orch.py:540-545` `main()` resolves it ONCE —
-  `os.environ["HETERO_HANDOFF_DIR"]`, `set_handoff_dir()`, `M.set_handoff_dir()` — BEFORE
-  the first `M.baseline()` (line 571) and rebinds `HANDOFF_DIR`.
-- Derived from the resolved dir: docstring line 19-21, argparse description (470-471),
-  `--brief` help (480-481), `--no-metrics` help (520), brief-not-found line (550-551).
-  The archive citations at 235 / 258-264 (`.summaries/0.4/CONTEXT.md`, `.summaries/0.4/IDEAS.md`,
-  "never the 0.4 archive") stay literal 0.4 — they name the archive, not the handoff.
-- `hetero_metrics.py:54` `import hetero_lib as H`; `:60` `HANDOFF_DIR = H.handoff_dir()`
-  (old constant deleted); `:63-71` `set_handoff_dir(d)` rebinds `HANDOFF_DIR`;
-  `:74-84` `ALWAYS_ALLOWED` built as `tuple(f"{HANDOFF_DIR}/{n}" for n in
-  ("RESULT.md","TASK.md","LEDGER.md","EVIDENCE.md","METRICS.jsonl"))`. `FORBIDDEN_READS`
-  (:90) is UNCHANGED — still keyed by BASENAME (`CONTEXT.md` hard, `NEXT_STEPS.md`/`IDEAS.md` soft).
-- `hetero_healthcheck.py:13` docstring item 5 names the resolved dir; `:76-93` `_probe_ignore()`
-  probes `H.handoff_dir()` and the failure text names the resolved dir, not "the 0.4 handoff".
-- `hetero_selftest.py:21-101` the fixture is now SYNTHESISED: `BASE_DIRTY` is the fixture's own
-  claim (empty = an honestly clean tree), `_fixture_touch`/`_fixture_touch_permanent` create
-  real dirty paths and `_fixture_undo`/`_fixture_clear` put the original bytes back;
-  `_base_clean_at(rel)` (:96-101) makes the fixture CLAIM the path was clean at baseline —
-  `after.porcelain - base.porcelain` is blind to a path already dirty at baseline, so a control
-  that relies on the tree for its premise rots the moment a round writes the file it probes
-  (this is exactly what turned control p red once this RESULT.md landed on disk). Control #1
-  no longer rebuilds the B9 baseline from `live["porcelain"]` — the declared file's baseline
-  hash is PINED wrong (`base["watch"][B9_FILE] = "deadbeef"`) and the assertion is on
-  `scope_delivered`, not on `touched == [...]`. Controls (e)/(h) name `PRE_DIRTY`, a fixture
-  created BEFORE the baseline snapshot, so it is honestly pre-dirty at a clean tree.
-- `hetero_selftest.py:344-357` control **`0.5 handoff scope exempt`** (p) and
-  `:387-394` control **`0.5 handoff scope exempt`** (p) and `:401-415`
-  control **`0.5 out-of-scope edit caught`** (q).
+**Round:** A1b, docs only. HEAD `665ea41` (branch `3.1`), unchanged — no git mutation. Date 2026-11-18.
 
-## Red, before the fix (step 1, verbatim)
-Both new controls were red. Run as the real `hetero_selftest.py` with `hetero_metrics`'
-pre-fix literal `ALWAYS_ALLOWED` patched in (`python3 /tmp/redrun.py 0`, i.e. `HANDOFF_DIR`
-AND the tuple literal `.summaries/0.4/...`):
+## What changed (file:line)
 
-```
-  MISSED   0.5 handoff scope exempt respected ok=False touched=['.summaries/0.4/RESULT.md', '.summaries/0.4/notes.md', '.summaries/0.5/notes.md'] violations=['.summaries/0.4/notes.md', '.summaries/0.5/notes.md']
-  DETECTED 0.5 out-of-scope edit caught respected ok=False obs ok=True states={'.summaries/0.4/notes.md': 'changed', 'CMakeLists.txt': 'clean'}
-AssertionError: ['probe left in tree', 'under-delivery caught', 'pre-dirty re-edit counts as delivered', '0.5 handoff scope exempt']
-```
+- `hetero_README.md:49` — added the `--handoff-dir DIR` row to the flags table.
+- `hetero_README.md:51` — heading `## The handoff files (`.summaries/0.4/`)` → `## The handoff medium (`.summaries/0.5/`)`; the table split into the live medium (`handoff_prompt.md`, `TASK.md`, `RESULT.md`, `LEDGER.md`, `METRICS.jsonl`, `EVIDENCE.md`) and a new 0.4 **archive** table (`CONTEXT.md`, `NEXT_STEPS.md`, `IDEAS.md`, `first_handoff.md`, planner-only).
+- `hetero_README.md:~265` — the metrics sentence now says `.summaries/0.5/METRICS.jsonl`. Lines 247 and 383's 0.4 references kept (they name the archive / the ideas-split source).
+- `.summaries/0.5/ORCHESTRATION.md:5` — intro's "A1 is harness work" clause now points at A8/A3 and says A1 is closed.
+- `.summaries/0.5/ORCHESTRATION.md:198` — added the `--handoff-dir DIR` row to the §5 table; deleted the `⚠ --handoff-dir does not exist yet` block (its truncated sentence) and the dangling fragment that followed it.
+- `.summaries/0.5/ORCHESTRATION.md:200` — `## 6. The handoff files` → `## 6. The handoff medium`; rows rewritten so the live medium is 0.5 and 0.4 is the archive; added the `hetero_lib.handoff_path()` note.
+- `.summaries/0.5/ORCHESTRATION.md:~429` — §12-A rewritten: the harness writes into `.summaries/0.5/` by default, `--handoff-dir` repoints it, 0.4 stays visible to the planner (A10) and off-limits to the coder by basename-keyed measurement.
+- `.summaries/0.5/handoff_prompt.md:~76` — the `⚠ … hard-wired to .summaries/0.4/` bullet rewritten to describe the resolved dir + the flag (no banned phrase).
+- `.summaries/0.5/handoff_prompt.md:92-105` — "State right now" re-measured: date 2026-11-18, HEAD `665ea41`, `ctest -N | tail -1` → `Total Tests: 461`, profile md5 `ac722a6ae5db5ebbde28fac94239fb09` / 1,460,686 bytes, and the tree is now described as **dirty at round start** (LEDGER/TASK are pre-dirty) with the `.summaries/0.4` porcelain as the invariant.
+- `.summaries/0.5/handoff_prompt.md:126` — the `**A1**` Part A row marked **DONE** (A1a `07cf679`, A1b this commit); A8 gate changed "do second" → "do next".
+- `.summaries/0.5/handoff_prompt.md:165` — the paste-ready A1 block replaced with the A8 block (A8a by hand → `## A8a` in EVIDENCE.md; A8b the coder round; table checked at `8a1ae19`/416, tree `9a29148`/461).
+- `.summaries/0.5/NEXT_STEPS.md:97,100` — "Two of these items (A1, A8)" → one (A8); order line drops A1: `A8 → A3 → A5 → A4 → A9 → Part B → A2`.
+- `.summaries/0.5/NEXT_STEPS.md:105` — the whole `## A1` section struck and replaced with a **RESOLVED** entry naming what shipped (A1a `07cf679`: `hetero_lib.handoff_dir()`, `--handoff-dir`, derived `ALWAYS_ALLOWED` + `is_handoff_medium`, `_probe_handoff()`, selftest controls; A1b: these four docs) and what was deliberately **not** built (no `.clineignore` change; 0.4 stays visible per A10; forbidden-read severities stay basename-keyed; no C++ test — the gate cannot see a docs round).
+- `.summaries/0.5/NEXT_STEPS.md:~319` — A10's open question recorded as **ANSWERED: yes, 0.4 stays visible, `.clineignore` unchanged**.
+- `.summaries/0.5/NEXT_STEPS.md:~347` — Part B table row "do A1 and A8 first" → "do A8 first".
+- `.summaries/0.5/NEXT_STEPS.md:~831` — appended a dated Document audit log entry (2026-11-18, A1 closed at `665ea41`, what shipped and what did not).
+- `.summaries/0.5/EVIDENCE.md:26` — appended `## A1b — smoke proof at 665ea41 (2026-11-18)`: the four paths + timestamps, the empty 0.4 porcelain, the postcheck-1 red-before/green-after output, and the healthcheck/selftest tails.
+- `.summaries/0.5/TASK.md` — replaced with the one-line smoke task (no `## Files in scope` section), per step 6.
 
-In the half-migrated state (`hetero_lib` resolves 0.5, tuple still literal 0.4 —
-`python3 /tmp/redrun.py 1`), control p is still MISSED and names the 0.5 path:
+## Test count before / after
 
-```
-  MISSED   0.5 handoff scope exempt respected ok=False touched=['.summaries/0.4/RESULT.md', '.summaries/0.4/notes.md', '.summaries/0.5/RESULT.md'] violations=['.summaries/0.4/notes.md', '.summaries/0.5/RESULT.md']
-```
-
-So control p is red in BOTH pre-fix states: with the literal tuple, `.summaries/0.5/RESULT.md`
-is not exempt and the required write scores as an out-of-scope edit. Control q's failure mode
-under the pre-fix dir is the one this project has hit three times — it names `.summaries/0.4/notes.md`
-where the round actually writes `.summaries/0.5/notes.md`, i.e. the wrong directory.
-
-## Test counts
-- Before: 461/461 (the suite was green at the start of the round; the C++ tree was untouched).
-- After:  **461/461**, 0 failed. No production C++ change, no `.clineignore` change.
-- `hetero_selftest.py`: 17 controls before → **19 controls, all printing `DETECTED`**, exit 0,
-  twice in a row, leaving no fixture behind.
+Before: **461** (`ctest --test-dir build -N | tail -1` → `Total Tests: 461`). After: **461/461 green**, 0 failed at `-j8`. Count not lower. This is a docs round — the suite never moves; there is no C++ test for it and the gate is structurally blind to it, so the enforcement is `scope_complete`.
 
 ## Exact commands and exit codes
+
 ```
-cmake --build build -j8 > /tmp/b.log 2>&1; tail -6 /tmp/b.log          exit 0   (BUILD_EXIT=0, "Built target Blackjack2Tests")
-ctest --test-dir build -j8 --output-on-failure > /tmp/t.log 2>&1; grep -E 'Failed|tests passed' /tmp/t.log
-                                                                      exit 0   ("100% tests passed, 0 tests failed out of 461")
-./hetero_selftest.py > /tmp/st.log 2>&1                               exit 0   (19x DETECTED, 0x MISSED)
-./hetero_healthcheck.py > /tmp/hc.log 2>&1                           exit 0   ("[healthcheck] ALL GREEN"; "[ OK ] .clineignore does not hide .summaries/0.5/")
-python3 hetero_orch.py --help | grep -q -- '--handoff-dir'           exit 0
-python3 -c "import hetero_metrics as M; d=str(M.HANDOFF_DIR); assert d=='.summaries/0.5',d; assert '.summaries/0.5/RESULT.md' in M.ALWAYS_ALLOWED,M.ALWAYS_ALLOWED; print(...)"
-                                                                      exit 0   ("handoff dir .summaries/0.5 - ALWAYS_ALLOWED derived")
-python3 -c "import hetero_metrics as M; assert set(M.FORBIDDEN_READS)=={'CONTEXT.md','NEXT_STEPS.md','IDEAS.md'},M.FORBIDDEN_READS; print(...)"
-                                                                      exit 0   ("forbidden reads still keyed by basename")
-python3 -c "import hetero_orch as O; O.ledger('.', 'A1a probe')"     exit 0   (creates .summaries/0.5/LEDGER.md)
-git status --porcelain -- .summaries/0.4                             shows only the pre-existing LEDGER.md/TASK.md dirt from the previous round — nothing new
+bash -c '! grep -qE "does not exist yet|hard-wired to|The handoff files" hetero_README.md \
+  .summaries/0.5/ORCHESTRATION.md .summaries/0.5/handoff_prompt.md .summaries/0.5/NEXT_STEPS.md'
+  BEFORE edits → exit 1  (hetero_README.md 1, ORCHESTRATION.md 3, handoff_prompt.md 1, NEXT_STEPS.md 0)  ← the red proof
+  AFTER  edits → exit 0  (0 hits in all four)
+
+for f in …; do grep -q "summaries/0.5" "$f" || exit 1; done → exit 0, "all_four_name_0.5"
+
+python3 hetero_phase.py --only A8b --skip-plan --max-items 1 --no-commit → exit 1, "0/1 item(s) DONE"
+  (halted at PREFLIGHT: "tree is not clean at this item's start: …" — the dirt is this round's own docs
+   edits, and git mutation is forbidden; the phase's own files are whitelisted, mine are not. Expected.)
+
+cmake --build build -j8            → exit 0
+ctest --test-dir build -j8 --output-on-failure → exit 0, "100% tests passed, 0 tests failed out of 461"
+ctest --test-dir build -N | tail -1 → "Total Tests: 461"
+
+./hetero_healthcheck.py → exit 0, "[healthcheck] ALL GREEN" (handoff probe: .summaries/0.5, no `/`-on-a-str left)
+./hetero_selftest.py    → exit 0, "ALL CONTROLS PASS"
+python3 hetero_orch.py --help | grep -c -- '--handoff-dir' → 3
+
+git status --porcelain -- .summaries/0.4 → empty (exit 0)
 ```
 
-## Still red
-Nothing. All acceptance items are green and the commit landed:
-`07cf679 tools(0.5 A1a): repoint the orchestrator's handoff dir at .summaries/0.5`
-(5 files changed, 306 insertions(+), 54 deletions(-)).
+## Smoke proof (step 6)
 
-## Notes for the next round
-- **`--handoff-dir` takes a path RELATIVE TO THE REPO ROOT.** Every path `hetero_metrics`
-  compares — git porcelain output, `ALWAYS_ALLOWED`, the read audit — is repo-relative, so an
-  absolute path breaks the comparison rather than fixing it. Stated in the flag's own help.
-- `hetero_phase.py` was NOT touched; its `orch_supports_handoff_dir()` probe now flips true and
-  `resolve_handoff_dir()` returns `.summaries/0.5`, so `build_cmd()` passes `--handoff-dir` on
-  every subsequent phase round. That is the intended effect, not a regression.
-- A1b owns the prose: the four documents that still quote `.summaries/0.4/` as the handoff
-  medium and claim the flag does not exist. A1a changed no prose.
-- The selftest fixture is now synthetic (in-memory dirty set + pinned baseline hashes +
-  created-on-disk fixture paths), so it no longer rots with tree state — keep it that way.
-- This RESULT.md is written at `.summaries/0.5/RESULT.md`, the handoff this round established.
-  `.summaries/0.4/RESULT.md` is the archive and still holds the previous round's record;
-  overwriting it would have destroyed that record.
+`ls -l --time-style=+%F_%T` on the four handoff files, all under `.summaries/0.5/`:
+
+```
+4168 2026-11-18_05:53:20 .summaries/0.5/LEDGER.md
+4348 2026-11-18_05:45:50 .summaries/0.5/METRICS.jsonl
+8046 2026-11-18_06:14:19 .summaries/0.5/RESULT.md
+  85 2026-11-18_06:11:49 .summaries/0.5/TASK.md
+```
+
+`git status --porcelain -- .summaries/0.4` → empty. The smoke's own verdict is FAIL/PREFLIGHT by
+construction (A8b's postchecks demand an `IDEAS.md` diff, and the tree is dirty from this round's edits);
+that is not this round's result. The evidence is the four files under 0.5 + clean 0.4, which is exactly
+A1's done-when.
+
+## Scope / guards
+
+`scope_complete` 6/6: `git status --porcelain` shows all six declared files changed —
+`hetero_README.md`, `.summaries/0.5/ORCHESTRATION.md`, `.summaries/0.5/handoff_prompt.md`,
+`.summaries/0.5/NEXT_STEPS.md`, `.summaries/0.5/EVIDENCE.md`, `.summaries/0.5/TASK.md` (new).
+`.summaries/0.5/LEDGER.md` is dirty from the round-start line (pre-existing, not hand-edited here).
+Zero Python / C++ / CMake edits; `.clineignore` untouched; every Do-NOT-touch guard clean.
+
+## Still red / notes for the planner
+
+- Nothing is red. Both greps pass; healthcheck and selftest are green; the suite is 461/461.
+- The A8b smoke could not run to completion because the tree is dirty at item start and this round may not
+  mutate git — the driver commits, then A8a (by hand, not a coder round) is next, then A8b.
+- Next item: **A8a** (driven by hand), then **A8b**. A1 is closed.

@@ -205,6 +205,21 @@ instead of 24 minutes. Keep the ≤25k scope rule at any n_ctx.
     AST-scans every `hetero_*.py` for a surviving `/`, and selftest control (t) proves the
     scan's inverse on a decoy. 23 controls, all DETECTED.
 
+12. **A round never runs the harness, and never writes `TASK.md`.** A1b's `DONE_WHEN` told
+    the coder to "write a one-line `.summaries/0.5/TASK.md`, run
+    `python3 hetero_phase.py --only A8 --skip-plan --max-items 1 --no-commit`" as a smoke
+    proof. It obeyed, precisely: it overwrote its own live work order at 12:11:49Z, launched
+    a nested round, hit the driver's clean-tree preflight — **a running round's tree is dirty
+    by construction, so that nested round could never pass** — and spent 77k characters
+    reading `hetero_phase.py` and `hetero_orch.py` debugging an inevitable failure. Acceptance
+    then parsed the scope from the 85-byte stub: `0 pattern(s) parsed`, `scope_complete 0/0`,
+    and `scope_respected` flagging all six finished edits as out-of-scope. Two rules follow.
+    **A `DONE_WHEN` proof must be a thing the coder RECORDS, never a thing it EXECUTES** — if
+    the proof needs the harness, name the command for the operator in `RESULT.md`. And
+    `task_md_intact` (HARD, selftest control (u)) fingerprints `TASK.md` at baseline, because
+    `touched` is porcelain-based and `TASK.md` is pre-dirty at every baseline, so the round's
+    own contract is the single most invisible file in the tree.
+
 ## Decisions recorded once
 
 **A10 — `.clineignore` and the 0.4 folder. ANSWERED: keep 0.4 visible.** `.clineignore` ignores
@@ -298,11 +313,12 @@ POSTCHECK:
   - python3 -c "import hetero_metrics as M; assert set(M.FORBIDDEN_READS) == {'CONTEXT.md','NEXT_STEPS.md','IDEAS.md'}, M.FORBIDDEN_READS; print('forbidden reads still keyed by basename')"
 DONE_WHEN: hetero_healthcheck.py exits 0; hetero_selftest.py is green at a CLEAN tree with every control printing DETECTED; `python3 hetero_orch.py --help` shows --handoff-dir; `M.HANDOFF_DIR == '.summaries/0.5'` with `.summaries/0.5/RESULT.md` in the derived ALWAYS_ALLOWED; and `python3 -c "import hetero_orch as O; O.ledger('.', 'A1a probe')"` creates `.summaries/0.5/LEDGER.md` while `git status --porcelain -- .summaries/0.4` shows nothing new. Suite 461/461, clean tree.
 ```
-### A1b — Update the four documents that quote the old path — **docs only**
+### A1b — Update the four documents that quote the old path — **docs only** ✅ DONE at 665ea41
 
 ```step0
 ORDER: 2
 ITEM: A1b
+STATUS: done — the four documents are updated and all five postchecks are green (both greps that were RED at 665ea41 now pass, healthcheck ALL GREEN, selftest ALL CONTROLS PASS, suite 461/461). The round scored FAIL only because its DONE_WHEN made it destroy TASK.md; see rule 12. Verify, do not redo.
 TITLE: Update the harness docs to the .summaries/0.5 handoff
 HANDOFF_DIR: .summaries/0.5
 BRIEF: handoff_prompt.md
@@ -345,7 +361,7 @@ POSTCHECK:
   - ./hetero_healthcheck.py
   - ./hetero_selftest.py
   - python3 hetero_orch.py --help | grep -q -- '--handoff-dir'
-DONE_WHEN: All four documents describe .summaries/0.5 as the handoff and list --handoff-dir; A1 is struck in NEXT_STEPS.md; both greps pass; and the smoke proof has been run — write a one-line .summaries/0.5/TASK.md, run `python3 hetero_phase.py --only A8 --skip-plan --max-items 1 --no-commit`, and confirm TASK.md, RESULT.md, LEDGER.md and METRICS.jsonl all appear under .summaries/0.5/ with `git status --porcelain -- .summaries/0.4` empty.
+DONE_WHEN: All four documents describe .summaries/0.5 as the handoff and list --handoff-dir; A1 is struck in NEXT_STEPS.md; both greps pass. The 0.5 handoff round-trip is ALREADY PROVEN at 665ea41 — a real round wrote .summaries/0.5/TASK.md and RESULT.md and appended .summaries/0.5/LEDGER.md and METRICS.jsonl — so CITE THAT COMMIT IN RESULT.md AND RUN NOTHING. Do NOT run hetero_phase.py or hetero_orch.py, and do NOT write TASK.md: TASK.md is this round's own work order, overwriting it destroys the contract the acceptance layer parses, and a nested round can never pass the driver's clean-tree preflight because a running round's tree is dirty by construction. CODER_RULES rule 9; the task_md_intact check (HARD) enforces it.
 
 ```
 
