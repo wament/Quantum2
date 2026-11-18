@@ -17,12 +17,16 @@ Exits 0 only when ALL of these hold, so it can guard a run:
      division on the handoff dir survives anywhere in the harness. A1a converted the dir
      from Path to str and left four of them in planner()/coder(); A1b died 26 s in, and no
      other check calls those functions.
+  8. every harness module references only names it defines. `hetero_phase.py` shipped
+     `os.environ[...]` with no `import os`; py_compile accepts it, the selftest imports the
+     module without running that branch, and the driver died on the first execution.
 
 Run hetero_setup.py first if the role configs are not yet populated.
 """
 from __future__ import annotations
 
 import ast
+import builtins
 import json
 import sys
 from pathlib import Path
@@ -211,6 +215,132 @@ def _probe_handoff() -> bool:
     return True
 
 
+def _target_names(t: ast.AST) -> set[str]:
+    """Names bound by an assignment target.
+
+    `os.environ["K"] = v` binds NOTHING on `os`: the Subscript is the target, and `os` is
+    loaded. Walking into Attribute/Subscript targets is what made the first version of this
+    scanner score `os` as defined and wave the real bug through green.
+    """
+    out: set[str] = set()
+    stack = [t]
+    while stack:
+        n = stack.pop()
+        if isinstance(n, ast.Name):
+            out.add(n.id)
+        elif isinstance(n, ast.Attribute):
+            continue                                   # obj.attr = v: obj pre-exists
+        elif isinstance(n, ast.Subscript):
+            stack.append(n.slice)                      # the index is a load, not a binding
+        elif isinstance(n, (ast.Tuple, ast.List)):
+            stack.extend(n.elts)
+        elif isinstance(n, ast.Starred):
+            stack.append(n.value)
+    return out
+
+
+def _bound_names(node: ast.AST, deep: bool) -> set[str]:
+    """Names a node binds. `deep=False` scans only the node's own statement level."""
+    out: set[str] = set()
+    nodes = ast.walk(node) if deep else [node]
+    for n in nodes:
+        if isinstance(n, (ast.Import, ast.ImportFrom)):
+            for a in n.names:
+                if a.name != "*":
+                    out.add(a.asname or a.name.split(".")[0])
+        elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            out.add(n.name)
+            for p in list(n.args.posonlyargs) + list(n.args.args) + list(n.args.kwonlyargs) \
+                    if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) else []:
+                out.add(p.arg)
+            for extra in (getattr(n.args, "vararg", None), getattr(n.args, "kwarg", None)):
+                if extra:
+                    out.add(extra.arg)
+        elif isinstance(n, ast.Lambda):
+            for p in list(n.args.posonlyargs) + list(n.args.args) + list(n.args.kwonlyargs):
+                out.add(p.arg)
+            for extra in (n.args.vararg, n.args.kwarg):
+                if extra:
+                    out.add(extra.arg)
+        elif isinstance(n, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
+            targets = n.targets if isinstance(n, ast.Assign) else [n.target]
+            for t in targets:
+                out |= _target_names(t)
+        elif isinstance(n, ast.NamedExpr):                      # walrus
+            out |= _target_names(n.target)
+        elif isinstance(n, (ast.For, ast.AsyncFor, ast.comprehension)):
+            out |= _target_names(n.target)
+        elif isinstance(n, ast.With):
+            for item in n.items:
+                if item.optional_vars is not None:
+                    out |= _target_names(item.optional_vars)
+        elif isinstance(n, ast.ExceptHandler) and n.name:
+            out.add(n.name)
+        elif isinstance(n, (ast.Global, ast.Nonlocal)):
+            out.update(n.names)
+        elif isinstance(n, ast.MatchAs) and n.name:
+            out.add(n.name)
+        elif isinstance(n, ast.MatchStar) and n.name:
+            out.add(n.name)
+        elif isinstance(n, ast.MatchMapping) and n.rest:
+            out.add(n.rest)
+    return out
+
+
+def _undefined_attr_roots(files: list[Path]) -> list[str]:
+    """`X.attr` where `X` is never imported, assigned, passed or bound -- a latent NameError.
+
+    `hetero_phase.py` shipped with `os.environ[...]` and no `import os`: the file is
+    pathlib-only by design, so nothing else in it needed `os`, `py_compile` accepts the line,
+    the selftest imports the module without running that branch, and the driver died at
+    line 762 on the way into A3 -- the first time that line ever executed.
+
+    This is the same class as the `/`-on-a-str probe above: a defect that is invisible until
+    the one line that contains it runs. It lives here, in the gate the driver runs before
+    every item, because /tmp scripts get cleaned up -- the scanner that would have caught
+    this was a /tmp script, and it was gone when it was needed.
+    """
+    out: list[str] = []
+    for f in files:
+        try:
+            tree = ast.parse(f.read_text(encoding="utf-8"))
+        except (OSError, SyntaxError) as exc:
+            out.append(f"{f.name}: cannot parse ({type(exc).__name__})")
+            continue
+        if any(a.name == "*" for n in ast.walk(tree)
+               if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names):
+            continue                                   # star imports: names unknowable
+        mod = set(dir(builtins)) | {n.id for n in ast.walk(tree)
+                                    if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+        for stmt in tree.body:
+            mod |= _bound_names(stmt, deep=False)
+        for fn in [n for n in ast.walk(tree)
+                   if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda))]:
+            scope = mod | _bound_names(fn, deep=True)
+            for n in ast.walk(fn):
+                if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name):
+                    root = n.value.id
+                    if root not in scope:
+                        out.append(f"{f.name}:{n.lineno}: `{root}.` is never imported, "
+                                   f"assigned, passed or bound -- NameError when it runs")
+    return sorted(set(out))
+
+
+def _probe_lint() -> bool:
+    """Every hetero_*.py must reference only names it defines."""
+    files = sorted(Path(__file__).resolve().parent.glob("hetero_*.py"))
+    bad = _undefined_attr_roots(files)
+    if bad:
+        print(f"[ !! ] lint            {len(bad)} undefined reference(s) in "
+              f"{len(files)} harness modules:")
+        for b in bad:
+            print(f"       {b}")
+        return False
+    print(f"[ OK ] lint            {len(files)} harness modules scanned; no undefined "
+          f"module/attribute references (the latent-NameError class)")
+    return True
+
+
 def main() -> int:
     cline = H.bootstrap_path()
     if cline is None:
@@ -244,7 +374,10 @@ def main() -> int:
     h_ok = _probe_handoff()
 
     print()
-    if all([cli_ok, p_ok, c_ok, r_ok, cr_ok, pc_ok, cc_ok, ig_ok, m_ok, h_ok]):
+    lint_ok = _probe_lint()
+
+    print()
+    if all([cli_ok, p_ok, c_ok, r_ok, cr_ok, pc_ok, cc_ok, ig_ok, m_ok, h_ok, lint_ok]):
         print("[healthcheck] ALL GREEN — safe to launch the orchestrator.")
         return 0
     print("[healthcheck] BLOCKED — fix the items above before running hetero_orch.py.")

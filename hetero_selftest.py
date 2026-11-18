@@ -613,6 +613,44 @@ bad.append(("ideas mirror is byte-idempotent",
             and not re.search(r"\b[0-9a-f]{7,40}\b", p1),
             f"stable={p1 == p2} :: {[l for l in p1.splitlines() if 'Generated' in l][:1]}"))
 
+# (y) the latent-NameError class: a module referencing a name it never defines. The decoy
+#     carries BOTH the safe forms (param attribute, module subscript, imported module,
+#     with/for/except/comprehension bindings) and the unsafe one, so the scan is proven to
+#     flag the bug WITHOUT crying on the forms that are fine -- the same inverse test the
+#     `/`-on-a-str scan gets.
+decoy_lint = Path(REPO) / "hetero_decoy_lint.py"
+decoy_lint.write_text(
+    "import os\n"
+    "CONST = {}\n"
+    "def safe(obj, k):\n"
+    "    obj.attr = 1\n"
+    "    CONST[k] = 2\n"
+    "    os.environ['K'] = str(1)\n"
+    "    with open('f') as fh:\n"
+    "        pass\n"
+    "    for i in [1]:\n"
+    "        pass\n"
+    "    try:\n"
+    "        pass\n"
+    "    except ValueError as e:\n"
+    "        pass\n"
+    "    y = [x.n for x in [obj]]\n"
+    "    return y, fh, i, e\n"
+    "def broken():\n"
+    "    missing.attr = 1\n"
+    "    return missing\n",
+    encoding="utf-8")
+lint_sites = HC._undefined_attr_roots([decoy_lint])
+bad.append(("lint finds the latent NameError",
+            len(lint_sites) == 1 and ":18:" in lint_sites[0]
+            and "missing." in lint_sites[0],
+            f"{len(lint_sites)} site(s): {lint_sites}"))
+decoy_lint.unlink()
+# ...and the scan must be CLEAN on the real harness, which is what the healthcheck gate asserts.
+real_sites = HC._undefined_attr_roots(
+    sorted(Path(REPO).glob("hetero_*.py")))
+bad.append(("harness has no undefined references", not real_sites, f"{real_sites}"))
+
 for name, detected, detail in bad:
     print(f"  {'DETECTED' if detected else 'MISSED  '} {name:<24} {detail}")
 # Every fixture path must be gone: the selftest measures the checker, it must not leave
