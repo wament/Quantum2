@@ -148,7 +148,7 @@ fixture (today's recorded Daily shoe) already exists, and the two-local-records 
 
 ---
 
-## A3 — The U14 coordinate defect is still live in `Replay.cpp` / `ReplayView.cpp` 🟠
+## A3 — The U14 coordinate defect is still live in `Replay.cpp` / `ReplayView.cpp` ✅ **RESOLVED**
 
 **Recorded in 0.4, never fixed.** U14 (the stats dashboard laid out against `window.getSize()` while
 drawing into the fixed 1600×900 `gameView`, so at 900×560 the whole panel drew at 56% scale into the
@@ -175,6 +175,48 @@ it non-vacuous by breaking the code and watching it go red.
 
 **Done when.** The Replay screens survive all three sizes with a harness that fails at 900×560 if the
 conversion is reverted.
+**Shipped (2026-11-18, round A3).** All nine window-pixel reads are gone — `grep -c "window[.]getSize()"`
+is **0** in both files. The route is the one the rest of the renderer already follows: a file-local
+`worldDrawSize(window)` in each TU reads `window.getView().getSize()` and falls back to
+`Constants::WINDOW_WIDTH/HEIGHT` — deliberately **not** `StatsDashboard`'s fallback, which reads the OS
+window and would reintroduce the basis this file had. Every position now comes from the new
+`ReplayLayout::Geometry` / `geometryFor(worldW, worldH)` (SFML-free, `Game&`-free, so a test TU reaches
+it): `tableW/tableH`, `tableCenterX/dealerY/playerY`, `sliderLeft/sliderTop/sliderW/sliderH`,
+`controlsTop/barW/legendRightX`, `panelX/panelH`, `summaryTop`, `scrollTrackH/visibleRows`. The cursor is
+**converted, never compared raw**: `Replay::processEvents` maps the `MouseMoved` position, the slider
+`MouseButtonPressed` hit-test and the slider drag fraction through `window.mapPixelToCoords` before any
+comparison, and `replayCursorPos` / `sliderBounds` are documented as world geometry.
+
+**Headless test.** `ReplayLayout: the Replay geometry is the same world layout at 1600x900, 1280x800 and
+900x560` (`[Replay][ReplayLayout][U14]`) in `tests/test_replay_layout.cpp` — field-for-field identical
+geometry at the three sizes, `visibleRows == 19` at every size and specifically **not** the 11 the window
+read produced, and a non-positive size falling back to the 1600×900 default. It went red first (the TU
+would not compile: `ReplayLayout::Geometry` / `geometryFor` did not exist), green after. Suite 461 → **462**.
+
+**Harness.** `tools/visual_check/check_replay_sizes.py`, 31 checks, green at all three sizes — see its
+row in `tools/visual_check/README.md` for the measured numbers. The one thing the previous round got
+wrong is what this round fixed: its navigation (main `DailyChallenge` → `dailysummary History` →
+`dailyhistory slot1`) never reached the Replay **PLAYING** screen, so every `rs_*_playing.png` read the
+bare backdrop (0.078/0.078/0.118) at 1600×900 and 1280×800 and the **Daily** list at 900×560, and R1–R4
+/ R7–R9 measured empty space. The path that works is size-independent and derived from layout constants:
+the main menu's `ReviewHistory` row by name, then the Replay list's own **row 0** at world (650, 140)
+from `ReplayLayout`'s four constants mapped through the letterbox. R8 was also provably weak — an ink
+probe on a band whose bare table green already reads luma ~0.14–0.16, above `INK` 0.095 — and is now a
+**gold-pixel count** (328/214/115 with the fix, **0** with it reverted).
+
+**Non-vacuity, measured.** `git stash push -- src/Replay.cpp src/ReplayView.cpp` (header, test and script
+kept so the build compiles) → **17/31**, with R1/R2/R3/R4/R5/R7/R8 red at **both 1280×800 and 900×560**
+and every PLAYING band reading the bare backdrop. The 1600×900 column stays green there — the defect is
+invisible at that size by construction, which is why the old single-size harness could never see it.
+
+**Deliberately NOT built here:** no Decision Fork (B2), no two-replay comparison (A2), no Leak Report,
+no A5 overlap seam, and **no `--print-layout` entry for Replay rows** — the list's geometry comes from
+`ReplayLayout`'s constants, which is layout-constant derivation rather than a new dump section.
+
+**What this makes cheap for the slate:** B2 (#1 Decision Fork) and A2 now draw into a Replay that is
+world-sized at every window, so their panes/rows inherit a coordinate space that survives a resize; the
+`ReplayLayout::Geometry` fields (`summaryTop`, `panelX/panelH`, `controlsTop/barW`) are the slots they
+should read rather than new literals. Part A order continues **A5 → A4 → A9 → the Part B slate → A2**.
 
 ---
 

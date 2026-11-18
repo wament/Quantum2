@@ -184,9 +184,10 @@ public:
     // --- History list navigation ---
     void selectPreviousShoe();
     void selectNextShoe();
-    // Index of the history-list row under `mousePos` (window pixels), or -1 if none.
-    // Shared by drawHistoryList (hover highlight) and processEvents (click selection) so
-    // they agree on which shoe is under the cursor.
+    // Index of the history-list row under `mousePos` (WORLD units -- the caller converts the
+    // cursor with window.mapPixelToCoords first, U14/A3), or -1 if none. Shared by drawHistoryList
+    // (hover highlight) and processEvents (click selection) so they agree on which shoe is under
+    // the cursor.
     int hoveredHistoryRow(sf::Vector2i mousePos) const;
 
     // --- Queries ---
@@ -272,7 +273,8 @@ private:
     // Number of rows scrolled past the top
     int historyScrollOffset = 0;
 
-    // Current cursor (window pixels), updated each frame so the hover highlight and the
+    // Current cursor (WORLD units, U14/A3: the event's window-pixel position is converted with
+    // mapPixelToCoords before it is stored), updated each frame so the hover highlight and the
     // click-selection path agree on which list row is under the mouse.
     sf::Vector2i replayCursorPos{0, 0};
 
@@ -292,6 +294,9 @@ private:
 
     // --- Slider interaction ---
     bool sliderDragging = false;
+    // The slider track in WORLD units -- written from ReplayLayout::geometryFor by both
+    // Replay::update() and ReplayView::drawRoundSlider, and hit-tested against a cursor that
+    // has been converted with mapPixelToCoords. Never window pixels (U14/A3).
     sf::FloatRect sliderBounds;
 
     // --- Round info cache (for slider hover) ---

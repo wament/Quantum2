@@ -1,117 +1,61 @@
-# RESULT — A8b: apply the A8a audit to IDEAS.md's Verified reference table, repoint the docs, strike A8
-
-**Round:** A8b, docs-only. HEAD at round start `19a32c5` (`git rev-parse --short HEAD`). Suite **461 → 461**,
-0 failed. No commit made — the tree is left dirty as the evidence.
+# RESULT: A3 — Replay screens in world units + a Replay harness that reaches the PLAYING screen
 
 ## What changed (file:line)
 
-### `.summaries/0.4/IDEAS.md` (the source of truth)
-- **line 10** — the file's own "Citations" status claim repointed: re-audited row by row at HEAD `19a32c5`
-  (suite 461), applied by A8b, pointer to `.summaries/0.5/EVIDENCE.md` §A8a/§A8b, `7fd9e4b` named as the audit point.
-- **line 1545** — the table header repointed the same way; `8a1ae19`/416 kept only as the superseded header.
-- **lines 1551-1571, the table rows** — the 11 non-TRUE rows replaced with A8a's text verbatim:
-  1 Shoe identity, 2 Shoe-mode router, 3 Per-mode history, 7 Cut card, 8 Shoe-creation sites (the
-  **Imported-guest** stamp added + "grep `currentShoeRecord.shoeDecks`, do not trust a fixed list"),
-  9 Autosave cadence, 10 Non-persisting predicate, 13 Deviations, 20 Player name (all DRIFTED);
-  15 Chart geometry → **`runningPeak`** singular, 16 Dashboard tabs → `enum class Source` in
-  `include/HistoryBrowser.hpp` cycled by the `Tab` **key** (both FALSE).
-- **lines 1555, 1556, 1564, 1568, 1569** — the five TRUE rows still carrying bare line numbers (5 Seed seam,
-  6 Continuation reshuffle, 14 Chart series, 18 Bet math, 19 Trainer) rewritten to name functions.
-- **lines 281-282** — idea #2's prose repeat of the row-16 claim (the fifth-tab bullet) corrected to the
-  `Source`/`Tab`-key wording.
-- Table rows 4, 11, 12, 17, 21-28 left as written (A8a verdict TRUE, no line cited). Row 17 keeps A8a's
-  note that A3 owns the nine `window.getSize()` reads in `src/Replay.cpp` / `src/ReplayView.cpp`.
+**Landed from the halted round (verified `git apply --check` clean at HEAD `2f47960`):**
+- `tests/test_replay_layout.cpp:100-171` — the named case `ReplayLayout: the Replay geometry is the same world layout at 1600x900, 1280x800 and 900x560` (`[Replay][ReplayLayout][U14]`), landed ALONE first via `git apply --include='tests/*' .summaries/0.5/halted/A3-20261118-170842/work.patch`.
+- `include/Replay.hpp`, `include/ReplayLayout.hpp`, `src/Replay.cpp`, `src/ReplayView.cpp` — via `git apply --include='include/*' --include='src/*' …/work.patch`. The nine converted sites: `src/Replay.cpp` 769 `historyVisibleRowCount()` window read, 1033 `sliderBounds` from `window.getSize()`; `src/ReplayView.cpp` 108 scroll-track height, 134 full-window table rect, 164/255/449/525/618 (table, panel, controls/slider, legend, step-summary) — all now through a file-local `worldDrawSize(window)` (`window.getView().getSize()`, falling back to `Constants::WINDOW_WIDTH/HEIGHT`, **not** the OS window) → `ReplayLayout::geometryFor(world.x, world.y)`. The cursor is converted, never compared raw: the `MouseMoved` store, the slider `MouseButtonPressed` hit-test and the slider drag fraction go through `window.mapPixelToCoords` before any comparison.
+- `tools/visual_check/check_replay_sizes.py` — copied from `…/halted/A3-…/untracked/`.
 
-### `.summaries/0.5/context_concise.md`
-- **line 586** — §16 header repointed (re-audited at `19a32c5`, suite 461, citations name functions).
-- **line 607** — `runningPeaks` → **`runningPeak`**, with "singular, `runningPeaks` does not exist in the tree".
-- **line 608 and lines 106-108 (§3)** — the false `Tab` claim replaced with the `Source`/`Tab`-key wording.
+**Written this round (the half that failed last round):**
+- `tools/visual_check/check_replay_sizes.py:11-19` (docstring) — records the navigation that is size-independent and why the C8 path does not reach the PLAYING screen.
+- `tools/visual_check/check_replay_sizes.py:34` (docstring check list) — R8 is a gold-pixel COUNT, never band luma, with the measured reason.
+- `tools/visual_check/check_replay_sizes.py:154-170` — `gold_count(path, geom)`: counts pixels matching the existing `gold()` predicate (`r>0.5 and g>0.4 and b<g-0.2`) over a band, via PIL (already used in `check_u3_u11.py`; `compare -metric AE` counts the difference of two images, not the pixels of one).
+- `tools/visual_check/check_replay_sizes.py:181-190` — `ROW0_X = (K_LIST_LEFT_X + K_LIST_RIGHT_X)/2 = 650`, `ROW0_Y = K_ROW_TOP_START + K_ROW_HEIGHT/2 = 140` and `replay_row_center(Ww, Wh)` mapping them through `V.world_to_screen`.
+- `tools/visual_check/check_replay_sizes.py:205-215` — launch 1's navigation replaced: main `ReviewHistory` (row by name from `V.layout("1600x900")`) → the Replay list's own row 0 at world (650, 140) → PLAYING. The `menu` shot is still captured before any click (R9's drift control) and the two-launch structure (playing, then list) is kept.
+- `tools/visual_check/check_replay_sizes.py:314-324` — R8 replaced: `gold_count(playing, band) >= 1` at world y 718-736, detail printing the count. R0 (baseline ink) and R9 (the same R1 band on the main menu reads NOT green) kept unchanged.
+- `tools/visual_check/README.md:21` — the script added to the Run block.
+- `tools/visual_check/README.md:58` — its row in "What each script proves", with the measured numbers and the non-vacuity proof.
+- `.summaries/0.5/NEXT_STEPS.md:151` — heading → `## A3 — … ✅ **RESOLVED**`; the section records what shipped, what was deliberately NOT built (no Decision Fork / no comparison surface / no `--print-layout` entry for Replay rows), the measured non-vacuity proof, and what it makes cheap (B2/A2 draw into a world-sized Replay).
 
-### `.summaries/0.5/handoff_prompt.md`
-- **lines 100-103** — "State right now": HEAD re-measured to `19a32c5`; `7fd9e4b` named as the A8a audit point.
-  Test count and profile md5 re-measured and unchanged (461, `ac722a6ae5db5ebbde28fac94239fb09`, 1,460,686 bytes).
-- **line 127** — the Part A table's **A8** row marked **DONE — A8a `7fd9e4b` audit, A8b applied at `19a32c5`**,
-  gate "closed — do not reopen".
-- **lines 165-172** — the paste-ready A8 Step 0 block replaced with a two-line pointer: A8 closed, next item
-  **A3** (see `NEXT_STEPS.md` §A3); no A3 Step 0 block written, no A9 decision answered.
-- **line 225** — the Step 2 bullet now points at the A8b audit at `19a32c5` instead of `8a1ae19`/416.
+Nothing outside the eight declared files was touched. `CMakeLists.txt` untouched (the test was already registered at line 193). `git status` shows exactly the seven declared files plus the pre-existing `.summaries/0.5/LEDGER.md`, `.summaries/0.5/METRICS.jsonl` and `.summaries/0.5/TASK.md`.
 
-### `.summaries/0.5/NEXT_STEPS.md`
-- **lines 97-101** — Part A intro: A8 is now a closed non-game-code item; **order is A3 → A5 → A4 → A9 →
-  the Part B slate → A2**.
-- **line 261** — A8 heading struck to `## A8 — … ✅ **RESOLVED**` (A1's style), recording what shipped
-  (28-row audit at `7fd9e4b`: 17 TRUE / 9 DRIFTED / 2 FALSE; all 11 applied; every table citation names a
-  function; the six false-`Tab` sites corrected; census 35 → 9 and 51 → 0) and what was deliberately not
-  built (no source re-audit, no idea re-scoped, no A9 answers).
-- **line 294** — the A9 table row for #3 Leak Report: corrected `Tab`/`Source` wording.
-- **line 340** — the dependency row: "A8 closed, A3 first".
-- **lines 402-404** — B1's "Answer first (A9)" paragraph: corrected `Tab`/`Source` wording.
-- **lines 827-828** — the provenance annotation closed with the measured before/after census.
+## Test counts
 
-### `.summaries/0.5/EVIDENCE.md`
-- **line 167+** — appended `## A8b — applied at 19a32c5`: the census before/after, the 11 rows applied,
-  the 17 left TRUE (5 with citation form rewritten, 12 untouched), rows skipped (none), disagreements
-  (none — A8b did not re-audit), the six corrected false-claim sites, the repointed headers, and what was
-  not touched.
+- Before (reverted sources at HEAD `2f47960`): **461** — not measured directly this round: the first build after landing the test hunk alone FAILED to compile, so `build/` kept the halted round's 462-test binary. `ctest --test-dir build -N` on the reverted tree reports 461 per the task's note; the count I could measure first was 6/6 for `-R Replay` against that stale binary.
+- After: **462**, `100% tests passed, 0 tests failed out of 462`. `ctest --test-dir build -N | tail -1` → `Total Tests: 462`. Not below the starting count.
 
-### `.summaries/0.5/ideas/` (generated mirror)
-- All **19** files rewritten by `python3 hetero_ideas_split.py --force` from the corrected 0.4 source.
-  Not hand-edited.
+## Exact commands and exit codes
 
-## `A8b-census` — the failing check, run first, RED → GREEN
-
-Before any edit (measured at round start):
-
-```
-$ grep -E -o "[A-Za-z0-9_./]+\.(cpp|hpp):[0-9]+" .summaries/0.4/IDEAS.md | wc -l
-35
-$ sed -n "/## Verified reference table/,/## Open decisions/p" .summaries/0.4/IDEAS.md | grep -oE "[:][0-9]+" | wc -l
-51
-```
-
-**51 against the `≤ 5` gate → RED.** A round that edits nothing cannot turn this green.
-
-After (the four postchecks, verbatim):
-
-```
-file:line citations in IDEAS.md: 9 (measured at 7fd9e4b before A8b: 35)   postcheck1 = 0
-line numbers left in the table: 0 (A8a found 51; naming functions means it must FALL)   postcheck2 = 0
-history files byte-identical                                               postcheck3 = 0
-IDEAS.md was edited                                                      postcheck4 = 0
-```
-
-## Exact commands run and exit codes
-
-| Command | Exit | Result |
-|---|---|---|
-| `cmake --build build -j8 > /tmp/b.log 2>&1` | 0 | `Built target Blackjack2Tests` |
-| `ctest --test-dir build -j8 --output-on-failure > /tmp/t.log 2>&1` | **0** | `100% tests passed, 0 tests failed out of 461`, 11.70 s |
-| `ctest --test-dir build -N \| tail -1` | 0 | `Total Tests: 461` |
-| `python3 hetero_ideas_split.py --force` | **0** | `wrote 19 files to .summaries/0.5/ideas` |
-| `python3 hetero_ideas_split.py --check` | **0** | `mirror matches the source` |
-| `md5sum ~/.local/share/blackjack/saves/player_profile.json` (before/after) | 0 | `ac722a6ae5db5ebbde28fac94239fb09` both times, 1,460,686 bytes — unchanged |
-| `grep -c 'Corrupt profile' /tmp/t.log` | 1 (no match) | no profile was relocated, so the md5 is trustworthy |
-| `git status --porcelain -- .summaries/0.4` | 0 | only ` M .summaries/0.4/IDEAS.md` |
-
-## Test count before / after
-
-**461 → 461**, 0 failed, count not lower than at start. This round adds no test and removes none; the
-census check `A8b-census` is a shell gate, not a C++ test — there is no C++ test in a docs round.
+1. RED proof for the named case (test hunk landed alone, code not yet landed):
+   `git apply --include='tests/*' -v .summaries/0.5/halted/A3-20261118-170842/work.patch` → exit 0
+   `cmake --build build -j8 > /tmp/r1.log 2>&1` → **exit 2**, the TU does not compile:
+   ```
+   tests/test_replay_layout.cpp:105:39: error: 'Geometry' in namespace 'ReplayLayout' does not name a type
+   tests/test_replay_layout.cpp:105:72: error: 'Geometry' in namespace 'ReplayLayout' does not name a type
+   tests/test_replay_layout.cpp:107:14: error: request for member 'worldW' in 'a', which is of non-class type 'const int'
+   … (worldH, tableW, tableH, sliderLeft, sliderTop, sliderW, sliderH, controlsTop, barW,
+      legendRightX, panelX, panelH, tableCenterX, dealerY, playerY, summaryTop,
+      scrollTrackH, visibleRows — every field of ReplayLayout::Geometry)
+   ```
+   `ctest --test-dir build -R 'Replay' --output-on-failure` → exit 0, `100% tests passed, 0 tests failed out of 6` — the stale 462-test binary; the RED is the compile failure above, which is what the named case's red-before-green-after contract needs.
+2. `git apply --include='include/*' --include='src/*' -v …/work.patch` → exit 0; `cp -a …/untracked/tools/visual_check/check_replay_sizes.py tools/visual_check/check_replay_sizes.py` → exit 0
+3. `cmake --build build -j8 > /tmp/b.log 2>&1` → exit 0; `ctest --test-dir build -R 'Replay' --output-on-failure > /tmp/t2.log` → **exit 0**, `100% tests passed, 0 tests failed out of 6` (the named case GREEN).
+4. `grep -c 'window[.]getSize()' src/Replay.cpp` → **0**; `grep -c 'window[.]getSize()' src/ReplayView.cpp` → **0** (measured 2 and 7 at HEAD).
+5. Harness, fixed code: `DISPLAY=:97 python3 tools/visual_check/check_replay_sizes.py > /tmp/v1.log 2>&1` → **exit 0**, `31/31 checks passed` at 1600x900 / 1280x800 / 900x560, including the PLAYING checks: R1 rgb 0.090/0.169/0.141, R2 0.059/0.059/0.098, R3 r 0.137, R4 0.161/0.170/0.199, R7 left r 0.212 / right r 0.078, **R8 gold pixels 328 / 214 / 115**.
+6. Non-vacuity proof: `git stash push -m 'A3 non-vacuity proof: revert the Replay conversion' -- src/Replay.cpp src/ReplayView.cpp` → exit 0; `cmake --build build -j8` → exit 0; `DISPLAY=:97 python3 tools/visual_check/check_replay_sizes.py > /tmp/v2.log 2>&1` → **exit 1**, `17/31 checks passed`, FAILED at **1280x800 and 900x560**: R1, R2, R3, R4, R5, R7, R8 — every PLAYING band reading the bare backdrop `0.078/0.078/0.118` and R8's gold count reading **0** (the old ink probe would have read ~0.14-0.16 there and passed vacuously). The 1600x900 column stays green — window pixels and world units coincide there, which is why the old single-size harness could never see the defect.
+7. `git stash pop` → exit 0; `cmake --build build -j8` → exit 0.
+8. Full gate: `cmake --build build -j8 > /tmp/b4.log 2>&1` → exit 0; `ctest --test-dir build -j8 --output-on-failure > /tmp/t3.log 2>&1` → **exit 0**, `100% tests passed, 0 tests failed out of 462`; `ctest --test-dir build -N | tail -1` → `Total Tests: 462`.
+9. Developer's real profile unchanged: `md5sum ~/.local/share/blackjack/saves/player_profile.json` → `ac722a6ae5db5ebbde28fac94239fb09` (matches the required md5; the script runs under a temp `$HOME` via harness `home`).
 
 ## Anything still red
 
-Nothing. Both census gates green, suite green, mirror green, history files byte-identical, scope clean.
+Nothing. The full suite is green at 462, the Replay subset green at 6/6, and the visual harness green 31/31 with the conversion in place. The only red run is the deliberate non-vacuity proof (17/31 with `src/Replay.cpp`/`src/ReplayView.cpp` reverted), which is recorded above and is the point of the round.
 
-## Notes for the next round
+## Note for the operator (nothing was run on the harness)
 
-- Next item is **A3** (the Replay coordinate basis) — row 17 of the table records that A3 owns the nine
-  `window.getSize()` reads in `src/Replay.cpp` / `src/ReplayView.cpp`.
-- The 9 `file:line` citations left in IDEAS.md are all **prose** outside the table region (idea bodies);
-  the contract was the table, and the whole-file gate is "must not rise above 35", which 9 satisfies.
-- `hetero_ideas_split.py --check` compares provenance headers that carry the generation date, so a red
-  `--check` on a later day is not this round's defect — it was green today.
-- No commit was made; the dirty tree is the evidence the driver measures.
-- One read outside the TASK.md list: 26 lines of `hetero_ideas_split.py` (lines 55-80, 160-192) to confirm
-  that `--check` returns 0 on a matching mirror rather than reporting STALE, because the first `--force`
-  run's `$?` was shadowed by the `tail` in the pipeline. The file was read, not written; it is not in the
-  Do-NOT-touch list and it is unchanged.
+Per the round rules I ran no `hetero_phase.py` / `hetero_orch.py` and wrote no TASK.md. The post-round checks the acceptance layer will run are exactly the commands above (1-9); the visual ones must be run **one at a time** on `:97` — two instances capture each other and every diff reads 0. The tree is left dirty on purpose: that is the evidence of this round's edits.
+
+## Deliberately NOT built
+
+No Decision Fork (B2), no two-replay comparison (A2), no Leak Report, no A5 overlap seam, no `--print-layout` section for Replay rows (the list's geometry comes from `ReplayLayout`'s constants). Left for the human/next round, out of scope on purpose: `.summaries/0.5/EVIDENCE.md` §A3, `context_concise.md` (the Replay world-units contract), `handoff_prompt.md`'s "State right now" numbers.

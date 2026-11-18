@@ -13,6 +13,25 @@
 #include <string>
 #include <algorithm>  // std::max for per-card animation elapsed time in the deal-animation draw loops below
 
+// U14 / A3: the Replay screens' single coordinate basis -- the same rule GameRenderer::worldSizeOf
+// and StatsDashboard::worldDrawSize follow. Game::gameView is a FIXED 1600x900 world rect whose
+// viewport is letterboxed into the OS window (resizeView), so window pixels and world units
+// coincide at exactly one size. Draw in WORLD units; convert the cursor with mapPixelToCoords
+// before any hit-test. The fallback is the Constants default -- deliberately NOT the OS window's
+// own extent (StatsDashboard's fallback reads that; copying it verbatim here would leave the
+// window-pixel basis in this file).
+namespace
+{
+sf::Vector2f worldDrawSize(const sf::RenderWindow& window)
+{
+    const sf::Vector2f view = window.getView().getSize();
+    return (view.x > 0.0f && view.y > 0.0f)
+               ? view
+               : sf::Vector2f(static_cast<float>(Constants::WINDOW_WIDTH),
+                              static_cast<float>(Constants::WINDOW_HEIGHT));
+}
+} // namespace
+
 ReplayView::ReplayView(sf::RenderWindow &window, sf::Texture &cardTexture, sf::Font &font, Replay &replay)
     : window(window), cardTexture(cardTexture), font(font), replay(replay)
 {
@@ -105,7 +124,12 @@ void ReplayView::drawHistoryList()
     {
         float trackX = 1258.f;
         float trackW = 10.f;
-        float trackH = window.getSize().y - ReplayLayout::kRowTopStart;
+        // U14 / A3: the track spans the WORLD below the header (kRowTopStart 120 -> worldH 900),
+        // not the window's height -- at 900x560 the old read drew a 440-unit track into a 900-unit
+        // view, leaving the lower half of the list without a track.
+        const sf::Vector2f world = worldDrawSize(window);
+        const ReplayLayout::Geometry g = ReplayLayout::geometryFor(world.x, world.y);
+        float trackH = g.scrollTrackH;
 
         sf::RectangleShape track(sf::Vector2f(trackW, trackH));
         track.setPosition({trackX, ReplayLayout::kRowTopStart});
@@ -131,7 +155,11 @@ void ReplayView::drawReplayView()
     const auto &state = replay.currentState;
 
     // Background (reuse game's table feel)
-    sf::RectangleShape table(sf::Vector2f(static_cast<float>(window.getSize().x), static_cast<float>(window.getSize().y)));
+    // U14 / A3: the table fills the WORLD rect, not the window -- at 900x560 the old read drew a
+    // 900x560 table into the 1600x900 view, so the bottom-right corner showed backdrop.
+    const sf::Vector2f world = worldDrawSize(window);
+    const ReplayLayout::Geometry g = ReplayLayout::geometryFor(world.x, world.y);
+    sf::RectangleShape table(sf::Vector2f(g.tableW, g.tableH));
     table.setFillColor(sf::Color(15, 50, 30));
     window.draw(table);
 
@@ -161,10 +189,12 @@ void ReplayView::drawReplayView()
 
 void ReplayView::drawTable(const ReplayInternals::ReplayState &state)
 {
-    sf::Vector2u size = window.getSize();
-    float centerX = size.x / 2.0f - 200.0f;
-    float dealerY = 100.f;
-    float playerY = size.y - 300.f;
+    // U14 / A3: the dealer/player columns are placed off the WORLD geometry (geometryFor's
+    // tableCenterX / dealerY / playerY), so the arc sits in the same place at every window size.
+    const ReplayLayout::Geometry g = ReplayLayout::geometryFor(worldDrawSize(window).x, worldDrawSize(window).y);
+    const float centerX = g.tableCenterX;
+    const float dealerY = g.dealerY;
+    const float playerY = g.playerY;
 
     // --- Dealer Cards ---
     for (size_t i = 0; i < state.dealerHand.size(); ++i)
@@ -252,14 +282,16 @@ void ReplayView::drawTable(const ReplayInternals::ReplayState &state)
 
 void ReplayView::drawAnalysisOverlay(const ReplayInternals::ReplayState &state)
 {
-    sf::Vector2u size = window.getSize();
-    float panelX = size.x - 280.f;
+    // U14 / A3: the panel is anchored to the WORLD's right edge (geometryFor's panelX / panelH),
+    // so it stands beside the table at every window size instead of mid-table at 900x560.
+    const ReplayLayout::Geometry g = ReplayLayout::geometryFor(worldDrawSize(window).x, worldDrawSize(window).y);
+    const float panelX = g.panelX;
     float y = 45.f;
     const float lineHeight = 22.f;
     int bankrollAtStep = replay.startingBankroll + state.shoeProfit;
 
     // Panel background
-    sf::RectangleShape bg(sf::Vector2f(260.f, size.y - 60.f));
+    sf::RectangleShape bg(sf::Vector2f(260.f, g.panelH));
     bg.setPosition({panelX, 10.f});
     bg.setFillColor(sf::Color(15, 15, 25));
     bg.setOutlineColor(sf::Color(60, 60, 90));
@@ -446,11 +478,12 @@ void ReplayView::drawAnalysisOverlay(const ReplayInternals::ReplayState &state)
 
 void ReplayView::drawRoundSlider(const ReplayInternals::ReplayState &state)
 {
-    sf::Vector2u size = window.getSize();
-    replay.sliderBounds.position.x = 60.0f;
-    replay.sliderBounds.position.y = static_cast<float>(size.y) - 150.0f;
-    replay.sliderBounds.size.x = static_cast<float>(size.x - 120);
-    replay.sliderBounds.size.y = 16.0f;
+    // U14 / A3: this is the duplicate write of Replay::update()'s slider bounds -- both now call
+    // the SAME geometryFor, so the drawn track and the hit-test cannot drift from each other, and
+    // both live in WORLD units (the track sits at world y 750 at every window size).
+    const ReplayLayout::Geometry g = ReplayLayout::geometryFor(worldDrawSize(window).x, worldDrawSize(window).y);
+    replay.sliderBounds.position = sf::Vector2f(g.sliderLeft, g.sliderTop);
+    replay.sliderBounds.size = sf::Vector2f(g.sliderW, g.sliderH);
 
     // Track background
     sf::RectangleShape track(sf::Vector2f(replay.sliderBounds.size.x, replay.sliderBounds.size.y));
@@ -522,12 +555,13 @@ void ReplayView::drawRoundSlider(const ReplayInternals::ReplayState &state)
 
 void ReplayView::drawControls(const ReplayInternals::ReplayState &state)
 {
-    sf::Vector2u size = window.getSize();
-    float y = static_cast<float>(size.y) - 60.f;
-    float centerX = size.x / 2.0f;
+    // U14 / A3: the control bar sits at the WORLD's bottom edge (geometryFor's controlsTop / barW
+    // / legendRightX), so it spans the same world band at every window size.
+    const ReplayLayout::Geometry g = ReplayLayout::geometryFor(worldDrawSize(window).x, worldDrawSize(window).y);
+    const float y = g.controlsTop;
 
     // Control bar background
-    sf::RectangleShape bar(sf::Vector2f(size.x - 120.f, 60.f));
+    sf::RectangleShape bar(sf::Vector2f(g.barW, 60.f));
     bar.setPosition({60.f, y - 55.f});
     bar.setFillColor(sf::Color(20, 20, 30));
     bar.setOutlineColor(sf::Color(60, 60, 80));
@@ -551,7 +585,7 @@ void ReplayView::drawControls(const ReplayInternals::ReplayState &state)
     sf::Text legend(font, "Left/Right Step  *  Space Play/Pause  *  H Skip Hand  *  R Skip Round  *  Esc Exit", 12);
     legend.setString("Left/Right Step  *  Space Play/Pause  *  H Skip Hand  *  R Skip Round  *  Esc Exit");
     sf::FloatRect lb = legend.getLocalBounds();
-    legend.setPosition({size.x - 70.f - lb.size.x, y - 15.f});
+    legend.setPosition({g.legendRightX - lb.size.x, y - 15.f});
     window.draw(legend);
 }
 
@@ -615,7 +649,9 @@ void ReplayView::drawStepSummary(const ReplayInternals::ReplayState &state)
     sf::Text summaryText(font, summary, 14);
     summaryText.setFillColor(sf::Color(255, 215, 0));
 
-    sf::Vector2u size = window.getSize();
-    summaryText.setPosition({60.f, size.y - 180.f});
+    // U14 / A3: the step-summary line sits at the WORLD's summary band (geometryFor's summaryTop),
+    // so it lands at world y 720 at every window size rather than 380 at 900x560.
+    const ReplayLayout::Geometry g = ReplayLayout::geometryFor(worldDrawSize(window).x, worldDrawSize(window).y);
+    summaryText.setPosition({60.f, g.summaryTop});
     window.draw(summaryText);
 }

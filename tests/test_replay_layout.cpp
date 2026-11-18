@@ -86,3 +86,86 @@ TEST_CASE("ReplayLayout: visible row count matches the original formula", "[Repl
     for (int h = 100; h <= 1080; h += 7)
         REQUIRE(ReplayLayout::visibleHistoryRows(h) == originalVisibleRows(h));
 }
+
+// ---------------------------------------------------------------------------
+// U14 / A3 (the Replay coordinate basis): every Replay screen laid itself out from
+// window.getSize(), so the SAME screen drew at three different places at 1600x900, 1280x800 and
+// 900x560 -- at 900x560 the table covered 56% of the view and the panel/controls/slider landed
+// mid-table. The rule the rest of the renderer already follows (GameRenderer::worldSizeOf,
+// StatsDashboard::worldDrawSize) is "draw in WORLD units, convert the cursor". This case locks
+// the new ReplayLayout::Geometry / geometryFor helper: the geometry is the fixed 1600x900 view
+// rect for EVERY window size, so the three geometries below are identical field-for-field.
+// The OLD basis is pinned inside the case (the row counts the window-pixel read produced at
+// each size: 19 / 17 / 11) so a helper that just echoed the window cannot pass vacuously.
+// ---------------------------------------------------------------------------
+
+namespace
+{
+// Field-for-field comparison so "identical at every size" is one assertion, not 18 copies.
+bool sameGeometry(const ReplayLayout::Geometry& a, const ReplayLayout::Geometry& b)
+{
+    return a.worldW == b.worldW && a.worldH == b.worldH && a.tableW == b.tableW &&
+           a.tableH == b.tableH && a.sliderLeft == b.sliderLeft && a.sliderTop == b.sliderTop &&
+           a.sliderW == b.sliderW && a.sliderH == b.sliderH && a.controlsTop == b.controlsTop &&
+           a.barW == b.barW && a.legendRightX == b.legendRightX && a.panelX == b.panelX &&
+           a.panelH == b.panelH && a.tableCenterX == b.tableCenterX && a.dealerY == b.dealerY &&
+           a.playerY == b.playerY && a.summaryTop == b.summaryTop &&
+           a.scrollTrackH == b.scrollTrackH && a.visibleRows == b.visibleRows;
+}
+} // namespace
+
+TEST_CASE("ReplayLayout: the Replay geometry is the same world layout at 1600x900, 1280x800 and 900x560",
+          "[Replay][ReplayLayout][U14]")
+{
+    // The old basis, pinned: what historyVisibleRowCount() returned from window.getSize().y at
+    // each window size. These are the numbers a window-sized helper would still produce.
+    REQUIRE(ReplayLayout::visibleHistoryRows(900) == 19);
+    REQUIRE(ReplayLayout::visibleHistoryRows(800) == 17);
+    REQUIRE(ReplayLayout::visibleHistoryRows(560) == 11);
+
+    const ReplayLayout::Geometry atLarge = ReplayLayout::geometryFor(1600.f, 900.f);
+    const ReplayLayout::Geometry atMedium = ReplayLayout::geometryFor(1280.f, 800.f);
+    const ReplayLayout::Geometry atSmall = ReplayLayout::geometryFor(900.f, 560.f);
+
+    // The world is the view rect, never the window: 1600x900 at every window size.
+    REQUIRE(atLarge.worldW == 1600.f);
+    REQUIRE(atLarge.worldH == 900.f);
+    REQUIRE(atMedium.worldW == 1600.f);
+    REQUIRE(atMedium.worldH == 900.f);
+    REQUIRE(atSmall.worldW == 1600.f);
+    REQUIRE(atSmall.worldH == 900.f);
+
+    // The row count is the world height's, so it is 19 at every size -- and specifically NOT
+    // the 11 the window-pixel read produced at 900x560. This is the non-vacuity pin.
+    REQUIRE(atLarge.visibleRows == 19);
+    REQUIRE(atMedium.visibleRows == 19);
+    REQUIRE(atSmall.visibleRows == 19);
+    REQUIRE(atSmall.visibleRows != ReplayLayout::visibleHistoryRows(560));
+
+    // Every derived field is identical across the three window sizes.
+    REQUIRE(sameGeometry(atLarge, atMedium));
+    REQUIRE(sameGeometry(atMedium, atSmall));
+
+    // The fields the nine converted sites read, derived from the world with the existing
+    // constants -- the exact numbers the converted draws must land on at all three sizes.
+    REQUIRE(atLarge.sliderLeft == 60.f);
+    REQUIRE(atLarge.sliderTop == 750.f); // worldH - 150
+    REQUIRE(atLarge.sliderW == 1480.f);  // worldW - 120
+    REQUIRE(atLarge.sliderH == 16.f);
+    REQUIRE(atLarge.controlsTop == 840.f); // worldH - 60
+    REQUIRE(atLarge.barW == 1480.f);      // worldW - 120
+    REQUIRE(atLarge.legendRightX == 1530.f);
+    REQUIRE(atLarge.panelX == 1320.f);    // worldW - 280
+    REQUIRE(atLarge.panelH == 840.f);     // worldH - 60
+    REQUIRE(atLarge.tableCenterX == 600.f);
+    REQUIRE(atLarge.dealerY == 100.f);
+    REQUIRE(atLarge.playerY == 600.f);
+    REQUIRE(atLarge.summaryTop == 720.f);
+    REQUIRE(atLarge.scrollTrackH == 780.f); // worldH - kRowTopStart
+    REQUIRE(atLarge.tableW == 1600.f);
+    REQUIRE(atLarge.tableH == 900.f);
+
+    // A non-positive size falls back to the Constants default (1600x900), never to a window read.
+    const ReplayLayout::Geometry fallback = ReplayLayout::geometryFor(0.f, 0.f);
+    REQUIRE(sameGeometry(fallback, atLarge));
+}

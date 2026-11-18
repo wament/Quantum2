@@ -49,6 +49,24 @@ float Replay::playerRevealAt(int handIndex, int cardIndex)
 #include <sstream>
 #include <iomanip>
 
+// U14 / A3: the Replay screens' single coordinate basis (the same rule GameRenderer::worldSizeOf
+// and StatsDashboard::worldDrawSize follow). Game::gameView is a FIXED 1600x900 world rect
+// letterboxed into the OS window, so window pixels and world units coincide at exactly one size.
+// Draw in WORLD units; convert the cursor with mapPixelToCoords before any hit-test. The fallback
+// is the Constants default -- deliberately NOT the OS window's own extent, which would reintroduce
+// window-pixel basis every site below had.
+namespace
+{
+sf::Vector2f worldDrawSize(const sf::RenderWindow& window)
+{
+    const sf::Vector2f view = window.getView().getSize();
+    return (view.x > 0.0f && view.y > 0.0f)
+               ? view
+               : sf::Vector2f(static_cast<float>(Constants::WINDOW_WIDTH),
+                              static_cast<float>(Constants::WINDOW_HEIGHT));
+}
+} // namespace
+
 Replay::Replay(sf::RenderWindow &window,
                sf::Texture &cardTexture,
                sf::Font &font)
@@ -738,7 +756,8 @@ void Replay::selectNextShoe()
     }
 }
 
-// Index of the list row under `mousePos` (window pixels), or -1 if none. Row geometry is shared
+// Index of the list row under `mousePos` (WORLD units -- the caller converts the cursor), or -1
+// if none. Row geometry is shared
 // with ReplayView::drawHistoryList via ReplayLayout
 int Replay::hoveredHistoryRow(sf::Vector2i mousePos) const
 {
@@ -766,8 +785,11 @@ int Replay::hoveredHistoryRow(sf::Vector2i mousePos) const
 
 int Replay::historyVisibleRowCount() const
 {
-    int windowHeight = window.getSize().y;
-    return ReplayLayout::visibleHistoryRows(windowHeight);
+    // U14 / A3: the row count is the WORLD height's, not the window's -- the rows are drawn into
+    // the fixed 1600x900 view, so at 900x560 the old read offered 11 rows for a list that still
+    // draws 19. The view size is the basis; the fallback is the Constants default, never the window.
+    const int worldHeight = static_cast<int>(worldDrawSize(window).y);
+    return ReplayLayout::visibleHistoryRows(worldHeight);
 }
 
 int Replay::maxHistoryScrollOffset() const
@@ -819,9 +841,14 @@ void Replay::processEvents(sf::Event &event)
     }
 
     // Track cursor position for history-list hover highlighting and click selection.
+    // U14 / A3: the cursor is stored in WORLD units -- the list's rows are world geometry, so the
+    // window-pixel position the event carries is converted here (mapPixelToCoords) before it is
+    // ever compared. Never mix the two bases in one comparison.
     if (auto mouseMove = event.getIf<sf::Event::MouseMoved>())
     {
-        replayCursorPos = sf::Vector2i(mouseMove->position.x, mouseMove->position.y);
+        const sf::Vector2f world = window.mapPixelToCoords(sf::Vector2i(static_cast<int>(mouseMove->position.x),
+                                                                       static_cast<int>(mouseMove->position.y)));
+        replayCursorPos = sf::Vector2i(static_cast<int>(world.x), static_cast<int>(world.y));
     }
 
     // Left-click a row to load it, matching the Enter/Right keyboard path above so the history
@@ -978,7 +1005,11 @@ void Replay::processEvents(sf::Event &event)
         const auto* mouseEvent = event.getIf<sf::Event::MouseButtonPressed>();
         if (mouseEvent && mouseEvent->button == sf::Mouse::Button::Left)
         {
-            sf::Vector2f mousePos(static_cast<float>(mouseEvent->position.x), static_cast<float>(mouseEvent->position.y));
+            // U14 / A3: sliderBounds is world geometry, so the window-pixel click is converted
+            // before the contains() test -- the two bases are never mixed in one comparison.
+            const sf::Vector2f mousePos =
+                window.mapPixelToCoords(sf::Vector2i(static_cast<int>(mouseEvent->position.x),
+                                                     static_cast<int>(mouseEvent->position.y)));
             if (sliderDragging || sliderBounds.contains(mousePos))
             {
                 sliderDragging = true;
@@ -1004,7 +1035,11 @@ void Replay::processEvents(sf::Event &event)
         const auto* mouseEvent = event.getIf<sf::Event::MouseMoved>();
         if (mouseEvent)
         {
-            sf::Vector2f mousePos(static_cast<float>(mouseEvent->position.x), static_cast<float>(mouseEvent->position.y));
+            // U14 / A3: sliderBounds is world geometry, so the window-pixel drag position is
+            // converted before the fraction is taken -- the two bases are never mixed.
+            const sf::Vector2f mousePos =
+                window.mapPixelToCoords(sf::Vector2i(static_cast<int>(mouseEvent->position.x),
+                                                     static_cast<int>(mouseEvent->position.y)));
             float frac = (mousePos.x - sliderBounds.position.x) / sliderBounds.size.x;
             frac = std::max(0.0f, std::min(1.0f, frac));
 
@@ -1030,11 +1065,12 @@ void Replay::update(float deltaTime)
     }
 
     // Update slider bounds each frame so it stays correct if window resizes
-    sf::Vector2u size = window.getSize();
-    sliderBounds.position.x = 60.0f;
-    sliderBounds.position.y = static_cast<float>(size.y) - 150.0f;
-    sliderBounds.size.x = static_cast<float>(size.x - 120);
-    sliderBounds.size.y = 16.0f;
+    // U14 / A3: the slider lives in WORLD units, and this is the SAME geometryFor the draw path
+// (ReplayView::drawRoundSlider) uses, so the hit-test and the drawn track cannot drift.
+    const sf::Vector2f world = worldDrawSize(window);
+    const ReplayLayout::Geometry g = ReplayLayout::geometryFor(world.x, world.y);
+    sliderBounds.position = sf::Vector2f(g.sliderLeft, g.sliderTop);
+    sliderBounds.size = sf::Vector2f(g.sliderW, g.sliderH);
 
     // -style card-deal animation for replay playback: advance a shared reveal clock each frame
     // slide/flip into their resting slot over time instead of popping. Mirror GameRenderer's model exactly

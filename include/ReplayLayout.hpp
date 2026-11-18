@@ -39,4 +39,84 @@ inline int visibleHistoryRows(int windowHeight)
            1;
 }
 
+// --- U14 / A3: the Replay screens' single coordinate basis -------------------
+// Every Replay screen used to lay itself out from window.getSize(), so the SAME screen drew at
+// three different places at 1600x900, 1280x800 and 900x560 (at 900x560 the table covered 56% of
+// the view and the panel/controls/slider landed mid-table). The rule the rest of the renderer
+// already follows (GameRenderer::worldSizeOf, StatsDashboard::worldDrawSize) is "draw in WORLD
+// units, convert the cursor with mapPixelToCoords" -- Game::gameView is a FIXED 1600x900 world
+// rect letterboxed into the OS window, so window pixels and world units coincide at exactly one
+// size. This is the geometry half of that rule: one struct, derived from the VIEW size, that
+// Replay::update(), ReplayView's seven draws and (later) B2/A2 all read, so no site can drift
+// from another. Deliberately SFML-free and Game&-free -- plain floats in, so it is reachable
+// from a headless test TU and from behind the Graphics link without rendering.
+struct Geometry
+{
+    float worldW, worldH;         // the view rect the Replay draws into (the world), never the window
+    float tableW, tableH;         // the full-table backdrop rect
+    float sliderLeft, sliderTop;  // round-slider track top-left
+    float sliderW, sliderH;       // track extent
+    float controlsTop;            // control-bar baseline (worldH - 60)
+    float barW;                   // control-bar width
+    float legendRightX;           // right anchor the keyboard legend hangs off
+    float panelX, panelH;         // analysis-panel left edge and height
+    float tableCenterX;           // dealer/player column centre
+    float dealerY, playerY;       // dealer / player row baselines
+    float summaryTop;             // step-summary line
+    float scrollTrackH;           // history-list scroll track height
+    int visibleRows;              // history rows visible below the header, in world units
+};
+
+// The Replay geometry for a window of `winW`x`winH` pixels. The world is the view rect --
+// kWorldWidth x kWorldHeight for EVERY positive size -- so the geometry is identical at 1600x900,
+// 1280x800 and 900x560; the window only decides how that rect is letterboxed, which is resizeView's
+// job. A non-positive size (a view that does not exist yet) falls back to the Constants default
+// 1600x900 -- deliberately NOT window.getSize(), which would reintroduce the window-pixel basis.
+inline constexpr float kWorldWidth = 1600.f;
+inline constexpr float kWorldHeight = 900.f;
+
+// Constants::WINDOW_WIDTH/WINDOW_HEIGHT restated so this header stays free of the Constants
+// include (and of SFML). Keep in step with Constants.hpp.
+inline constexpr float kFallbackWidth = 1600.f;
+inline constexpr float kFallbackHeight = 900.f;
+
+inline Geometry geometryFor(float winW, float winH)
+{
+    Geometry g{};
+    // The caller passes whatever size it has on hand -- the view size, or (a caller bug) a window
+    // size. Either way the basis is the fixed view rect: resizeView keeps Game::gameView at
+    // Constants::WINDOW_WIDTH x Constants::WINDOW_HEIGHT and letterboxes it into the OS window, so
+    // a window-sized argument is normalised here rather than propagated. A non-positive size (a
+    // view that does not exist yet) falls back to the same Constants default -- deliberately NOT
+    // window.getSize(), which would reintroduce the window-pixel basis the nine sites had.
+    const bool hasSize = (winW > 0.0f && winH > 0.0f);
+    g.worldW = hasSize ? kWorldWidth : kFallbackWidth;
+    g.worldH = hasSize ? kWorldHeight : kFallbackHeight;
+
+    g.tableW = g.worldW;
+    g.tableH = g.worldH;
+
+    g.sliderLeft = 60.f;
+    g.sliderTop = g.worldH - 150.f;
+    g.sliderW = g.worldW - 120.f;
+    g.sliderH = 16.f;
+
+    g.controlsTop = g.worldH - 60.f;
+    g.barW = g.worldW - 120.f;
+    g.legendRightX = g.worldW - 70.f;
+
+    g.panelX = g.worldW - 280.f;
+    g.panelH = g.worldH - 60.f;
+
+    g.tableCenterX = g.worldW / 2.f - 200.f;
+    g.dealerY = 100.f;
+    g.playerY = g.worldH - 300.f;
+
+    g.summaryTop = g.worldH - 180.f;
+    g.scrollTrackH = g.worldH - kRowTopStart;
+
+    g.visibleRows = visibleHistoryRows(static_cast<int>(g.worldH));
+    return g;
+}
+
 } // namespace ReplayLayout
