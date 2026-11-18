@@ -8,3 +8,4 @@
 - 2026-11-18 13:12Z A8a MANUAL: no round dispatched -- driven by hand. Its postchecks are the proof; run them before the item that depends on it.
 - 2026-11-18 13:13Z A8a MANUAL: no round dispatched -- driven by hand. Its postchecks are the proof; run them before the item that depends on it.
 - 2026-11-18 14:12Z A8b FAIL: tests 461->461, gate True, commit -, 1971.6s -- orchestrator exit 1; acceptance FAIL: task_md_intact,scope_respected,read_budget
+- 2026-11-18 16:49Z A3 FAIL: tests 461->462, gate True, commit -, 5519.2s -- orchestrator exit 1; acceptance FAIL: scope_respected,scope_complete,read_budget,coder_finished_clean; postcheck failed: bash -c 'test -f tools/visual_check/check_replay_sizes.py &
