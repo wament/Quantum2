@@ -6,8 +6,14 @@
 
 #include "HUD.hpp"
 #include "StatBox.hpp"
+#include "PresentationLayout.hpp"
 
 using Catch::Approx;
+
+// The shared rect predicates (rectsOverlap / rectInside) live in PresentationLayout so that every
+// "Layout overlap <screen>" case in the repo -- Menu, Daily, Progress, Replay here and Game below --
+// asserts with the SAME predicates rather than re-deriving them per file.
+using namespace PresentationLayout;
 
 // HUD layout invariants. These exist because the side panels silently drifted apart (left 260 vs right 200) when
 // the charts were added: nothing asserted that the two panels match, that content stays inside its panel, or that
@@ -189,6 +195,88 @@ TEST_CASE("Split-hand clamp band stays clear of both side panels", "[HUD][Layout
     REQUIRE(Constants::HANDS_LEFT_MARGIN >= hud.leftPanelBounds().size.x);
     REQUIRE(Constants::HANDS_RIGHT_MARGIN <= hud.rightPanelBounds().position.x);
     REQUIRE(Constants::HANDS_LEFT_MARGIN < Constants::HANDS_RIGHT_MARGIN);
+}
+
+// ---------------------------------------------------------------------------
+// A5 Seam 1 -- the per-screen layout-overlap assertion for the PLAYING screen.
+//
+// Same contract as the Menu / Daily / Progress / Replay cases in test_presentation_layout.cpp: no two
+// rects the renderer is allowed to DRAW may overlap, asserted at 1600x900 AND at 900x560.
+//
+// The honesty rule for the second size: the HUD authors its panels from Constants::WINDOW_* (src/HUD.cpp),
+// i.e. from the FIXED 1600x900 world, so its rects are size-independent BY CONSTRUCTION. The 900x560
+// pass therefore proves that invariance -- that nothing in the HUD reads a window size -- rather than a
+// reflow. It is the same invariant U14 established for the Replay screens, and it is asserted because a
+// future HUD that started reading window pixels would break it.
+//
+// The hover targets are NOT asserted: the graph panes are clickable and the boxes are hit-tested, and a
+// hit band is deliberately wider than the drawn text. Overlap here is about drawn rects only.
+// ---------------------------------------------------------------------------
+
+TEST_CASE("Layout overlap Game", "[layout][overlap][A5]")
+{
+    // Shared font for the layout tests. Loaded once; it must outlive every HUD built from it.
+    HUD hud;
+    hud.initialize(testFont());
+
+    const sf::Rect<float> left = hud.leftPanelBounds();
+    const sf::Rect<float> right = hud.rightPanelBounds();
+    const sf::Rect<float> bottom = hud.bottomPanelBounds();
+
+    // The three panels tile the world: pairwise disjoint, and each inside it.
+    const std::vector<sf::Rect<float>> panels = {left, right, bottom};
+    for (std::size_t i = 0; i < panels.size(); ++i)
+    {
+        for (std::size_t j = i + 1; j < panels.size(); ++j)
+            REQUIRE_FALSE(rectsOverlap(panels[i], panels[j]));
+        REQUIRE(rectInside(panels[i], sf::Rect<float>(sf::Vector2f(0.f, 0.f),
+                                                     sf::Vector2f(static_cast<float>(Constants::WINDOW_WIDTH),
+                                                                  static_cast<float>(Constants::WINDOW_HEIGHT)))));
+    }
+
+    // The three graph panes sit inside the left panel and never touch each other.
+    const std::vector<sf::Rect<float>> panes = hud.chartPaneBounds();
+    REQUIRE(panes.size() == 3u);
+    for (std::size_t i = 0; i < panes.size(); ++i)
+    {
+        REQUIRE(rectInside(panes[i], left));
+        for (std::size_t j = i + 1; j < panes.size(); ++j)
+            REQUIRE_FALSE(rectsOverlap(panes[i], panes[j]));
+    }
+
+    // The StatBox title bounds inside each panel never collide within their own panel. Values are set so
+    // the measured bounds are the rendered ones ("Bankroll 10000" is the widest pair in the bar).
+    for (StatBox* box : hud.rightPanelStatBoxes())
+        box->setValue("1234");
+    const std::vector<StatBox*> rightBoxes = hud.rightPanelStatBoxes();
+    REQUIRE(rightBoxes.size() == 8u);
+    for (std::size_t i = 0; i < rightBoxes.size(); ++i)
+    {
+        const sf::FloatRect a = rightBoxes[i]->getTitleBounds();
+        REQUIRE(rectInside(a, right));
+        for (std::size_t j = i + 1; j < rightBoxes.size(); ++j)
+            REQUIRE_FALSE(rectsOverlap(a, rightBoxes[j]->getTitleBounds()));
+    }
+
+    for (StatBox* box : hud.bottomPanelStatBoxes())
+        box->setValue("10000");
+    const std::vector<StatBox*> bottomBoxes = hud.bottomPanelStatBoxes();
+    REQUIRE(bottomBoxes.size() == 5u);
+    for (std::size_t i = 0; i < bottomBoxes.size(); ++i)
+    {
+        const sf::FloatRect a = bottomBoxes[i]->getTitleBounds();
+        REQUIRE(rectInside(a, bottom));
+        for (std::size_t j = i + 1; j < bottomBoxes.size(); ++j)
+            REQUIRE_FALSE(rectsOverlap(a, bottomBoxes[j]->getTitleBounds()));
+    }
+
+    // The split-hand clamp band sits between the two side panels, so a clamped hand is never hidden by
+    // a panel. Same predicate as the case above, expressed as rects so the seam is one shape.
+    const sf::Rect<float> handBand(sf::Vector2f(Constants::HANDS_LEFT_MARGIN, 0.f),
+                                   sf::Vector2f(Constants::HANDS_RIGHT_MARGIN - Constants::HANDS_LEFT_MARGIN,
+                                                static_cast<float>(Constants::WINDOW_HEIGHT)));
+    REQUIRE_FALSE(rectsOverlap(handBand, left));
+    REQUIRE_FALSE(rectsOverlap(handBand, right));
 }
 
 TEST_CASE("U12: clicking one graph toggles only that graph between shoe and session", "[HUD][U12]")

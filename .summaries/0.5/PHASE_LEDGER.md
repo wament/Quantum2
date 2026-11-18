@@ -10,3 +10,4 @@
 - 2026-11-18 14:12Z A8b FAIL: tests 461->461, gate True, commit -, 1971.6s -- orchestrator exit 1; acceptance FAIL: task_md_intact,scope_respected,read_budget
 - 2026-11-18 16:49Z A3 FAIL: tests 461->462, gate True, commit -, 5519.2s -- orchestrator exit 1; acceptance FAIL: scope_respected,scope_complete,read_budget,coder_finished_clean; postcheck failed: bash -c 'test -f tools/visual_check/check_replay_sizes.py &
 - 2026-11-18 18:01Z A3 DONE: tests 462->462, gate True, commit dbdaf85, 2886.4s
+- 2026-11-18 19:17Z A5 FAIL: tests 462->508, gate True, commit -, 4561.9s -- orchestrator exit 1; acceptance FAIL: scope_respected,read_budget

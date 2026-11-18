@@ -223,7 +223,7 @@ is a **cheating lens**. Anything shipping on it must be labelled **study**, and 
 inside a Daily — the app can rebuild today's shoe from its date, so a Daily is a solved puzzle to anyone who
 knows that. This binds 0.5's B1 (leak EVs), B2 (the fork), A2 (the comparison) and #4's codes.
 
-**Two more, earned the hard way in 0.4 (not in `IDEAS.md`'s list):**
+**Three more, earned the hard way — two in 0.4, one in 0.5 (not in `IDEAS.md`'s list):**
 
 - **A mode flag set on entry must be cleared on every other entry.**
   `SessionLifecycle::beginExclusiveSession()` is the single place. B25: `tournamentActive_` was set by the
@@ -236,6 +236,30 @@ knows that. This binds 0.5's B1 (leak EVs), B2 (the fork), A2 (the comparison) a
   **481 ms of CPU per second at 60 fps** on a 3.55 MB profile. The test that ships with a cache is the
   **staleness** one, not the speed one.
 
+- **A new screen is testable only through a named overlap case, and a new `HUDState` field only through a
+  named reset case.** Both were earned in 0.5 (A5), and every 0.5 feature inherits them.
+
+  **The shape a new screen must satisfy:** a `TEST_CASE("Layout overlap <screen>")` that asserts, at
+  **1600×900 AND 900×560**, that no two rects the renderer is allowed to **draw** overlap — using the
+  shared `PresentationLayout::rectsOverlap` / `rectInside` predicates, in **world units** only. Three
+  traps are load-bearing: assert on **drawn rects, never hover bands** (hover bands overlap *by design* —
+  `hitTestRowBand` resolves by nearest centre, so a band-based seam reports false positives on the menu
+  forever); a screen that lays out in the **fixed** world (HUD, Replay) is size-independent by construction,
+  so its 900×560 pass proves that invariance rather than a reflow; and a pair that legitimately overlaps —
+  a full-height scroll track crossing a control band — is **excluded with the reason stated in the case**,
+  not hidden in a helper. A check that has only ever reported 0 is indistinguishable from one pointed at
+  empty space, so every new overlap case must be shown red once with the thing it checks broken.
+
+  **The shape a new `HUDState` field must satisfy:** a `TEST_CASE("State field reset <field>")` that
+  drives a real `Game` under `test_support::IsolatedHome` and names its writer and reset path **by
+  function**. Exactly one of four classifications, and the classification is the contract:
+  **per-frame synced** (poison it, re-sync, it must return to the live-derived value — never sticky),
+  **self-expiring timer** (arm it, tick past its lifetime, it reaches 0), **cleared with its partner**
+  (the field is emptied by the path that owns the value it belongs to), or **dead — no writer anywhere**
+  (a placeholder, not a proof: the first round that adds a writer owes a real reset path). A session-
+  scoped preference is the B25 shape — set on entry, it must be cleared in `SessionLifecycle::beginExclusiveSession()`,
+  and when the HUD mirrors a preference per pane, **both halves** go back together or the fix is half a fix.
+  `Game::updateHUDState()` reads `players[0]` unguarded, so every such case must `startNewGame()` first.
 ---
 
 ## 6. Conventions to preserve

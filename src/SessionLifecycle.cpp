@@ -216,6 +216,16 @@ void SessionLifecycle::beginExclusiveSession()
     // the B25 failure shape exactly, one field over. The Daily's seat is ephemeral for the same
     // reason; this flag is the generalisation of it (rule 5).
     game.persistsProgress_ = true;
+    // A5 Seam 2 (the "State field reset graphView" case): HUDState::graphView is the same shape as every
+    // other session-scoped preference -- written by Game::cycleGraphView() and cleared by nothing -- so a
+    // second session inherited the first one's session-wide charts. This is the B25 shape, one field over:
+    // a preference set on entry must be cleared on EVERY other entry, and beginExclusiveSession() is the
+    // single place that does it. The HUD mirrors the same preference per pane (three independent flags),
+    // so resetting one without the other is half a fix -- both go back to per-shoe here.
+    // Deliberately NOT reset in Game::resetShoeAnalytics(): the documented contract is that the view
+    // persists across shoes inside one open play window.
+    game.hudState.graphView = HUDState::GraphViewMode::Shoe;
+    game.hud.setAllGraphScope(false);
 }
 
 void SessionLifecycle::startNewGame()

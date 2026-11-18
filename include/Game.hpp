@@ -199,6 +199,11 @@ class Game
     const std::map<int, int>& sessionBetDistributionForTest() const { return session_.betDistribution; }
     HUDState::GraphViewMode graphViewForTest() const { return hudState.graphView; }
 
+    // A5: the HUD keeps the same preference per pane (three independent flags), so a reset sweep that
+    // clears hudState.graphView without the panes is half a fix. Exposed next to graphViewForTest() so
+    // the "State field reset graphView" case can assert both halves. See hud.graphScopeIsSessionForTest().
+    bool hudGraphScopeIsSessionForTest(std::size_t i) const { return hud.graphScopeIsSessionForTest(i); }
+
     // U12 part 1: expose one side-panel graph's current view for tests. See hud.graphScopeIsSessionForTest().
     bool graphScopeIsSessionForTest(unsigned index) const { return hud.graphScopeIsSessionForTest(index); }
 

@@ -238,24 +238,53 @@ and has been proven red by breaking the code it checks — or is deleted with a 
 
 ---
 
-## A5 — Two test seams 0.4 named as "worth adding" and never built 🟡
+## A5 — Two test seams 0.4 named as "worth adding" and never built ✅ **SHIPPED**
 
-0.4's Testing strategy listed four additions. Two shipped (the persistence round-trip tests #257–#261 and
-the ASCII-only renderer-string test #343). Two did **not**:
+Both seams landed, and each one caught a live defect.
 
-1. **A per-screen layout-overlap assertion** — the class that catches U3: assert no rect overlap at both
-   1600×900 and 900×560. `tests/test_hud_layout.cpp` and `tests/test_presentation_layout.cpp` are the
-   existing shape to extend.
-2. **A sweep for "state field written but never cleared"** — the class that catches B2: grep every
-   `hudState.` field for a reset path. Cheap, mechanical, and it is exactly the defect class the feature
-   rounds keep re-introducing (B25 was the same shape in `SessionLifecycle`).
+**Seam 1 — per-screen layout overlap.** A `TEST_CASE("Layout overlap <screen>")` per screen, each asserting
+at **1600×900 AND 900×560** that no two rects the renderer is allowed to *draw* overlap, using the shared
+`PresentationLayout::rectsOverlap` / `rectInside` / `rowRect` predicates:
+`Menu`, `Daily` and `Progress` in `tests/test_presentation_layout.cpp`; `Replay` there too; `Game` in
+`tests/test_hud_layout.cpp`. Suite went 462 → **508**.
 
-**Why they belong in 0.5 and not in the backlog:** every Part B feature draws a new screen, and both seams
-are how a new screen becomes testable at all. Land them **before** B1 (#3 Leak Report) so the first feature
-is written against them, not around them.
+**What the seam caught (real, fixed here):** `ReplayLayout::geometryFor` set `panelH = worldH − 60`, and
+`ReplayView::drawAnalysisOverlay` draws the analysis panel from y = 10 — so the panel's band ran to world
+y 850, painting empty panel background **across the round-slider track (y 750) and the control bar (y 840)**.
+Fixed in the header: `geometryFor` now carries `panelTop` (the 10 the renderer hard-codes today) and
+`panelH = worldH − 220`, so the band stops at world y 690. `ReplayView` reads `g.panelH`, so the drawn
+rect follows the header — no renderer edit. B2/A2 must read `panelTop`/`panelH`, not new literals.
 
-**Done when.** A layout-overlap case exists for every `AppMode` screen the slate touches, and the
-state-field sweep runs as a test (not a grep) with a named case per field.
+**Seam 2 — the state-field sweep, as a test.** `tests/test_state_resets.cpp`, one named
+`TEST_CASE("State field reset <field>")` per `HUDState` field — **all 41**, driven through
+`Game(true)` + `test_support::IsolatedHome` + `startNewGame()` + `updateHUDStateForTest()` /
+`advanceTurnState()`. Each case names its writer and its reset path **by function**, and classifies the
+field: *per-frame synced* (poison, re-sync, must return to the live-derived value), *self-expiring timer*
+(arm, tick past lifetime, reaches 0), *cleared with its partner*, or **dead — no writer anywhere**
+(`kellyFraction`, `riskSliderDragging`, `decksRemaining`: placeholders, not proofs — the first round that
+writes one owes a real reset path).
+
+**What the seam caught (real, fixed here):** `HUDState::graphView` is written only by
+`Game::cycleGraphView()` and cleared by **nothing** — `Game::resetShoeAnalytics()` deliberately leaves it
+(the view persists across shoes inside one play window), and `SessionLifecycle::beginExclusiveSession()`
+did not name it. A second session inherited the first one's session-wide charts. Fixed by adding the clear
+to `beginExclusiveSession()` — the single B25 clear site — together with `HUD::setAllGraphScope(false)`,
+because the HUD mirrors the same preference per pane and resetting one without the other is half a fix.
+
+**Deliberately NOT built here:** no B1 (Leak Report) surface, no `StatsLayout` header extraction (the
+Progress case mirrors `src/StatsDashboard.cpp`'s chart fractions as literals — that duplication is the
+seam's contract, and extracting the header is the cheap rule-7 follow-up), no per-test HOME guard
+(the process-scope guard already covers it), no new enum value.
+
+**Done when** — met: a `Layout overlap <screen>` case exists for Menu / Game / Replay / Daily / Progress,
+and the state-field sweep runs as a test with a named case per field. Both seams were **shown red** with
+the thing they check broken (the old `panelH`; the two `beginExclusiveSession` lines removed; a Daily
+row pitch moved to `0.02f`), and the red output is in `RESULT.md`.
+
+**Carried forward:** B1 (#3 Leak Report) is unblocked and writes its screen against
+`"Layout overlap <screen>"` and, if it adds a `HUDState` field, against `"State field reset <field>"`.
+Hover bands overlap **by design** (`hitTestRowBand` picks the nearest centre) — any future overlap seam
+must keep the drawn-rect / hover-band distinction or it will report false positives on the menu.
 
 ---
 

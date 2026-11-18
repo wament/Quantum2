@@ -20,6 +20,8 @@
 #include "GameRenderer.hpp"
 #include "GameRules.hpp"
 #include "PresentationLayout.hpp"
+#include "ChartPrimitives.hpp"
+#include "ReplayLayout.hpp"
 
 using Catch::Approx;
 using namespace PresentationLayout;
@@ -325,4 +327,214 @@ TEST_CASE("U13: every hint string that reaches sf::Text is ASCII-only", "[presen
     REQUIRE(game.bettingControlsHint().find("\xE2\x86\x93") == std::string::npos); // no UTF-8 down arrow
     REQUIRE(nameEntryHintText(3).find("3 left") != std::string::npos);
     REQUIRE(nameEntryHintText(3).find("\xE2\x80\xA2") == std::string::npos); // no UTF-2022 bullet
+}
+
+// ---------------------------------------------------------------------------
+// A5 Seam 1 -- per-screen layout-overlap assertions ("Layout overlap <screen>")
+//
+// The class 0.4's testing strategy named and never built: for every screen the slate touches, assert
+// that no two rects the renderer is actually allowed to DRAW overlap, at the default world AND at the
+// squashed one. This is the generalisation of U3 -- U3 was one screen (Achievements) where a fixed
+// pitch overran a footer; this is the same predicate applied to every screen, so the next screen that
+// grows cannot ship without it.
+//
+// Two rules these cases inherit, and both are load-bearing:
+//   * Assert on DRAWN rects, never on hover bands. The hover bands overlap BY DESIGN -- hoveredMainRowAt
+//     uses a 30-unit band on a 40-unit pitch and hoveredDailyHistoryRowAt a 44-unit band on a 30.8-unit
+//     pitch, and hitTestRowBand resolves the ambiguity by nearest centre. A seam that asserted on bands
+//     would report false positives on the menu forever.
+//   * World units only. HUD and Replay lay out in the FIXED 1600x900 world (ReplayLayout::geometryFor
+//     normalises any positive size to it; src/HUD.cpp authors from Constants::WINDOW_*), so their rects
+//     are size-independent BY CONSTRUCTION -- for those two, the 900x560 pass proves the invariance, not
+//     a reflow. Menu / Daily / Progress ARE resolution-parameterised, so 900x560 is a genuine reflow
+//     there and is the case that used to break.
+// ---------------------------------------------------------------------------
+
+// A row's drawn rect for the Menu / Daily cases: the same shape rowRect() already gives, kept local so
+// the cases read as "the rect the renderer draws at this y".
+static sf::Rect<float> drawnRow(float cx, float centreY, float width, float halfHeight)
+{
+    return rowRect(cx, centreY, width, halfHeight);
+}
+
+// Pairwise-disjoint helper: no two rects on the list may overlap.
+static void requirePairwiseDisjoint(const std::vector<sf::Rect<float>>& rects)
+{
+    for (std::size_t i = 0; i < rects.size(); ++i)
+        for (std::size_t j = i + 1; j < rects.size(); ++j)
+            REQUIRE_FALSE(rectsOverlap(rects[i], rects[j]));
+}
+
+TEST_CASE("Layout overlap Replay", "[layout][overlap][A5]")
+{
+    // The five bands ReplayView draws on the Review-History screen, read off the SAME geometryFor the
+    // seven draws read: src/ReplayView.cpp:294-296 (the analysis panel background), :485-490 (the round-
+    // slider track), :559-564 (the control bar), :125-137 (the list's scroll track) and the row band
+    // :105-116 draws its selection highlight into.
+    //
+    // RED TODAY, and the reason is a real defect: geometryFor sets panelH = worldH - 60 = 840 and the
+    // panel is drawn from y = 10, so its band runs to world y 850 -- it crosses the slider track (y 750-
+    // 766) and the control bar (y 840). The panel's own content ends near world y 480, so the band was
+    // 370 units of empty background painted over the controls. A5 fixes it in the header (panelTop +
+    // panelH = worldH - 220); the drawn rect follows because ReplayView reads g.panelH.
+    //
+    // The two sizes below are the two the acceptance layer names. Replay is size-independent by
+    // construction -- geometryFor normalises any positive size to the fixed 1600x900 world -- so the
+    // 900x560 pass proves that invariance holds, which is exactly what U14 was about (the same screen
+    // drawing at three places at three window sizes).
+    const std::vector<sf::Vector2f> sizes = {sf::Vector2f(1600.f, 900.f), sf::Vector2f(900.f, 560.f)};
+
+    for (const sf::Vector2f& ws : sizes)
+    {
+        const ReplayLayout::Geometry g = ReplayLayout::geometryFor(ws.x, ws.y);
+
+        // The panel band exactly as drawAnalysisOverlay draws it: the position is hard-coded y = 10 in
+        // ReplayView today, which is why geometryFor now carries panelTop.
+        const sf::Rect<float> panel(sf::Vector2f(g.panelX, g.panelTop), sf::Vector2f(260.f, g.panelH));
+        const sf::Rect<float> slider(sf::Vector2f(g.sliderLeft, g.sliderTop), sf::Vector2f(g.sliderW, g.sliderH));
+        const sf::Rect<float> controls(sf::Vector2f(60.f, g.controlsTop), sf::Vector2f(g.barW, 30.f));
+
+        // The list's scroll track sits just right of the selectable row band (kListRightX + 8, the
+        // drawn trackX), and the row band is the selectable band itself. Neither may touch the panel,
+        // the slider or the control bar.
+        const sf::Rect<float> scrollTrack(sf::Vector2f(ReplayLayout::kListRightX + 8.f, ReplayLayout::kRowTopStart),
+                                         sf::Vector2f(10.f, g.scrollTrackH));
+        const sf::Rect<float> rowBand(sf::Vector2f(ReplayLayout::kListLeftX, ReplayLayout::kRowTopStart),
+                                      sf::Vector2f(ReplayLayout::kListRightX - ReplayLayout::kListLeftX, g.scrollTrackH));
+
+        // The five rects, and the pairs that are NOT asserted: the list column (rowBand) and the
+        // scroll track legitimately contain the slider band and the control bar -- the scrollbar is
+        // drawn behind the round-slider track (src/ReplayView.cpp:123-137 runs before :479-494) and the
+        // control bar sits under the rows (:556-564) -- so those pairs overlap by construction and are
+        // excluded, with the reason stated here rather than hidden. What must hold, and what the A5
+        // defect breaks, is that the analysis panel touches none of the four.
+        // Containment is asserted against the geometry's OWN world (g.worldW x g.worldH), not against the
+        // size that was passed in: geometryFor normalises any positive size to the fixed 1600x900 view
+        // rect, so at 900x560 the world is still 1600x900 and resizeView letterboxes it. Asserting
+        // containment against 900x560 would be the window-pixel mistake U14 was about.
+        const sf::Rect<float> world(sf::Vector2f(0.f, 0.f), sf::Vector2f(g.worldW, g.worldH));
+        const std::vector<sf::Rect<float>> drawn = {panel, slider, controls, scrollTrack, rowBand};
+        for (const sf::Rect<float>& r : drawn)
+            REQUIRE(rectInside(r, world));
+
+        const std::vector<sf::Rect<float>> panelMustClear = {slider, controls, scrollTrack, rowBand};
+        for (const sf::Rect<float>& other : panelMustClear)
+            REQUIRE_FALSE(rectsOverlap(panel, other));
+
+        // The control bar and the round-slider track are two bands of one control cluster: they may not
+        // merge into one another at any size.
+        REQUIRE_FALSE(rectsOverlap(slider, controls));
+    }
+}
+
+TEST_CASE("Layout overlap Menu", "[layout][overlap][A5]")
+{
+    // The main menu's drawn rows. mainMenuRowYAt() scales the authored 900-height table by worldH/900,
+    // so this screen IS resolution-parameterised and 900x560 is a genuine reflow: the 40-unit design
+    // pitch becomes 24.9, and a 24-unit row band clears it by 0.9 units. That thin margin is the point
+    // of the case -- the menu grows downward (LoadShoeCode was appended), so a row that grew taller or a
+    // hint line that moved up would collide at the squashed size and not at the default one.
+    //
+    // The hover bands are NOT asserted: hoveredMainRowAt uses a 30-unit half-height on a 40-unit design
+    // pitch, so adjacent hover bands overlap by design and hitTestRowBand resolves it by nearest centre.
+    const std::vector<sf::Vector2f> sizes = {sf::Vector2f(1600.f, 900.f), sf::Vector2f(900.f, 560.f)};
+
+    for (const sf::Vector2f& ws : sizes)
+    {
+        const float cx = cxOf(ws);
+        const int count = static_cast<int>(mainMenuItems().size());
+
+        std::vector<sf::Rect<float>> rows;
+        rows.reserve(static_cast<std::size_t>(count));
+        for (int i = 0; i < count; ++i)
+            rows.push_back(drawnRow(cx, mainMenuRowYAt(i, ws.y), 500.f, 12.f));
+
+        requirePairwiseDisjoint(rows);
+
+        // The whole set lies inside the world.
+        const sf::Rect<float> world(sf::Vector2f(0.f, 0.f), ws);
+        for (const sf::Rect<float>& row : rows)
+            REQUIRE(rectInside(row, world));
+
+        // The last row clears the hint line below it -- U3's shape, asserted on the drawn rect rather
+        // than on the hover band.
+        const sf::Rect<float> hint = rowRect(cx, mainMenuHintYAt(ws.y), 500.f, 8.f);
+        REQUIRE_FALSE(rectsOverlap(rows.back(), hint));
+        REQUIRE(rectInside(rows.back(), world));
+    }
+}
+
+TEST_CASE("Layout overlap Daily", "[layout][overlap][A5]")
+{
+    // The Daily's two screens: the summary menu (four options at fixed fractions of the world height) and
+    // the past-dailies window (kDailyHistoryVisibleRows rows on a 0.055 pitch). Both ARE resolution-
+    // parameterised, so 900x560 is a real reflow -- the summary pitch drops to 39.2 units and the history
+    // pitch to 30.8, which is exactly the case U3's fixed-pitch list used to overrun its footer in.
+    //
+    // The history hover bands are deliberately NOT asserted: hoveredDailyHistoryRowAt uses half-height 22
+    // on that 30.8-unit pitch at 560, so adjacent bands overlap by design and hitTestRowBand picks the
+    // nearest centre. Asserting on bands here would be a false positive on a correct screen.
+    const std::vector<sf::Vector2f> sizes = {sf::Vector2f(1600.f, 900.f), sf::Vector2f(900.f, 560.f)};
+
+    for (const sf::Vector2f& ws : sizes)
+    {
+        const float cx = cxOf(ws);
+        const sf::Rect<float> world(sf::Vector2f(0.f, 0.f), ws);
+
+        // --- The summary menu: the four options, at the y the renderer draws them at ---
+        const int summaryCount = static_cast<int>(dailySummaryRows().size());
+        REQUIRE(summaryCount == 4);
+        std::vector<sf::Rect<float>> summary;
+        for (int i = 0; i < summaryCount; ++i)
+            summary.push_back(drawnRow(cx, dailySummaryRowYAt(i, ws.y), 500.f, 12.f));
+        requirePairwiseDisjoint(summary);
+        for (const sf::Rect<float>& row : summary)
+            REQUIRE(rectInside(row, world));
+
+        // --- The past-dailies window ---
+        std::vector<sf::Rect<float>> history;
+        for (int i = 0; i < kDailyHistoryVisibleRows; ++i)
+            history.push_back(drawnRow(cx, dailyHistoryRowYAt(i, ws.y), 700.f, 12.f));
+        requirePairwiseDisjoint(history);
+        for (const sf::Rect<float>& row : history)
+            REQUIRE(rectInside(row, world));
+
+        // The last visible row clears the hint band the renderer draws at 0.88 * worldH -- the same
+        // promise the list's pitch was derived against (0.30 + 0.055*9 = 0.795).
+        const sf::Rect<float> hint = rowRect(cx, 0.88f * ws.y, 700.f, 8.f);
+        REQUIRE_FALSE(rectsOverlap(history.back(), hint));
+    }
+}
+
+TEST_CASE("Layout overlap Progress", "[layout][overlap][A5]")
+{
+    // The Progress tab's two stacked charts. The fractions below are LITERALS mirroring the two calls in
+    // src/StatsDashboard.cpp -- the dashboard does not expose them, so the duplication is deliberate and
+    // is this case's contract: if the dashboard's fractions move, this case must move with it. Extracting
+    // a StatsLayout header is the cheap follow-up (rule 7) and is deliberately not built in A5.
+    const std::vector<sf::Vector2f> sizes = {sf::Vector2f(1600.f, 900.f), sf::Vector2f(900.f, 560.f)};
+
+    for (const sf::Vector2f& ws : sizes)
+    {
+        const chart::Frame top = chart::frame(ws, 0.12f, 0.88f, 0.28f, 0.55f);
+        const chart::Frame bottom = chart::frame(ws, 0.12f, 0.88f, 0.66f, 0.90f);
+
+        const sf::Rect<float> topRect(sf::Vector2f(top.left, top.top),
+                                      sf::Vector2f(top.right - top.left, top.bottom - top.top));
+        const sf::Rect<float> bottomRect(sf::Vector2f(bottom.left, bottom.top),
+                                         sf::Vector2f(bottom.right - bottom.left, bottom.bottom - bottom.top));
+
+        REQUIRE_FALSE(rectsOverlap(topRect, bottomRect));
+
+        const sf::Rect<float> world(sf::Vector2f(0.f, 0.f), ws);
+        REQUIRE(rectInside(topRect, world));
+        REQUIRE(rectInside(bottomRect, world));
+
+        // The title strip each chart draws at frame.top - 26 must be on screen, not clipped off the top.
+        REQUIRE(top.top - 26.f >= 0.f);
+        REQUIRE(bottom.top - 26.f >= 0.f);
+
+        // The hint line the tab draws at worldH - 24 must clear the lower frame.
+        REQUIRE(ws.y - 24.f >= bottomRect.position.y + bottomRect.size.y);
+    }
 }

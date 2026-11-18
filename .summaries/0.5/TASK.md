@@ -1,64 +1,85 @@
-# TASK: A3 — convert the Replay screens from window pixels to world units, and make check_replay_sizes.py actually reach the Replay Playing screen
+# TASK: A5 — build the per-screen layout-overlap seam and the state-field-reset sweep (tests only, plus the two defects they catch)
 
 ## Files in scope
-- `src/Replay.cpp`
-- `src/ReplayView.cpp`
-- `include/Replay.hpp`
+- `tests/test_hud_layout.cpp`
+- `tests/test_presentation_layout.cpp`
+- `tests/test_state_resets.cpp`
+- `CMakeLists.txt`
 - `include/ReplayLayout.hpp`
-- `tests/test_replay_layout.cpp`
-- `tools/visual_check/check_replay_sizes.py`
-- `tools/visual_check/README.md`
+- `src/SessionLifecycle.cpp`
+- `include/Game.hpp`
 - `.summaries/0.5/NEXT_STEPS.md`
+- `.summaries/0.5/context_concise.md`
 
 ## Read first
-Restore first (step 2 of "Do exactly"), THEN read. Sizes are measured; the list is ~50k chars (~12.5k tokens).
-- `.summaries/0.5/halted/A3-20261118-170842/MANIFEST.txt` lines 1-14 — the previous A3 round's verdict, the 9 files it touched, and its paste-ready restore recipe
-- `include/ReplayLayout.hpp` lines 1-122 (whole, post-restore) — the `Geometry` struct + `geometryFor()` the nine sites read
-- `tests/test_replay_layout.cpp` lines 89-172 (post-restore) — the three-size case that is this round's FIRST_RED_TEST
-- run `git diff -- include/Replay.hpp src/Replay.cpp src/ReplayView.cpp` and read that diff (~6.5k chars) — the nine converted sites, in one read; do NOT open `src/Replay.cpp` (1092 lines) or `src/ReplayView.cpp` (621 lines) whole
-- `src/StatsDashboard.cpp` lines 44-56 — `worldDrawSize()`, the renderer's world-size rule this file mirrors (its fallback reads the window; the Replay copy must NOT)
-- `tools/visual_check/check_replay_sizes.py` lines 1-145 (post-restore) — docstring, the 24-shoe seed, the colour predicates with their measured thresholds
-- `tools/visual_check/check_replay_sizes.py` lines 145-303 (post-restore) — `main()`: the navigation that is broken, and R0…R10
-- `tools/visual_check/harness.py` lines 100-190 — `resize()` (Xlib `configure`, never randr), `shot()`, `layout()`, `row_y()`, `world_to_screen()`, `win_size()`
-- `tools/visual_check/check_daily_summary.py` lines 60-130 — `INK`/`NOINK`, `check()`, `mean_luma()`, `mean_pixel()`
-- `tools/visual_check/check_daily_summary.py` lines 119-235 — `win_origin()`, `win_ids()`, `launch()`, `stop()`, `geom()`, `row_center()`, and the "the 1600x900 table is the geometry at every window size" rule
-- `tools/visual_check/check_daily_summary.py` lines 259-310 — `_shoe()`, `seed_daily_profile()`, `profile_daily_fields()`
-- `tools/visual_check/README.md` lines 14-22 — the Run block the new script must be added to
-- `tools/visual_check/README.md` lines 50-52 — the "What each script proves" table header + row shape
-- `.summaries/0.5/NEXT_STEPS.md` lines 151-179 — the A3 section to strike
-- OFF-LIMITS FOR READING (this is what starved the last round: 393,845 chars read, 78% of the window): `src/GameRenderer.cpp`, `src/Game.cpp`, `include/Game.hpp`, `include/Constants.hpp`, `include/PlayerProfile.hpp`, `include/Serialization.hpp`, `include/HistoryBrowser.hpp`, `main.cpp`, `context_concise.md`, `NEXT_STEPS.md` outside 151-179, anything under `.summaries/0.4/`. The world-size rule is quoted below — you do not need to go find it.
+- `tests/test_presentation_layout.cpp` lines 1-56, 120-180 — the seam shape to extend: `worldSizes()`, `textRect`/`footerRect` helpers, and the two existing U3 no-overlap cases
+- `include/PresentationLayout.hpp` lines 194-343 — `ListLayout`, `achievementListLayout`, `gameRulesLayout`, and the shared predicates `rectsOverlap` / `rectInside` / `rowRect` the new cases must use
+- `include/GameRenderer.hpp` lines 18-60, 100-160 — `mainMenuItems()`/`mainMenuRowYAt`/`mainMenuHintYAt`, `dailySummaryRows()`/`dailySummaryRowYAt`, `kDailyHistoryVisibleRows`/`dailyHistoryRowYAt` (the Menu + Daily geometry, read-only)
+- `include/ReplayLayout.hpp` lines 1-122 (whole) — `Geometry` + `geometryFor`: the Replay rects the overlap case asserts, and the file the panel-band fix goes in
+- `src/ReplayView.cpp` lines 120-145, 283-300, 480-500 — the three sites that CONSUME `panelH` / `scrollTrackH` / `sliderBounds`; read only, this file is not writable
+- `include/ChartPrimitives.hpp` lines 20-70 — `chart::Frame` + `chart::frame()`, the Progress-tab rects (read only)
+- `src/StatsDashboard.cpp` lines 485-500, 550-565 — the two `chart::frame(...)` fraction calls and the hint line at `h - 24.f` that the Progress overlap case mirrors
+- `include/HUD.hpp` lines 60-135 — `leftPanelBounds`/`rightPanelBounds`/`bottomPanelBounds`, `chartPaneBounds`, `graphScopeIsSessionForTest`, `setAllGraphScope`
+- `include/HUDState.hpp` lines 1-101 (whole) — the 41 fields the reset sweep enumerates, with their defaults and their documented reset contract
+- `src/Game.cpp` lines 575-600, 826-965 — `cycleGraphView()` (the only writer of `graphView`), `resetShoeAnalytics()`, and `updateHUDState()` + the six `sync*` writers
+- `src/RoundEngine.cpp` lines 1-35 — the timer ticks and the `pendingAchievementName` clear (the reset paths for the timer/toast fields)
+- `src/HandEvaluator.cpp` lines 230-262 — `playerSummaries` / `summaryTimer` write-and-clear path
+- `src/SessionLifecycle.cpp` lines 195-240 — `beginExclusiveSession()` (the single B25 clear site) and the head of `startNewGame()`; the `graphView` reset goes here
+- `include/Game.hpp` lines 130-210, 440-460, 655-690 — the `*ForTest()` accessor block (incl. `graphViewForTest`, `hudStateForTest`), the friend list, `startNewGame()`/`resetShoeAnalytics()` declarations
+- `tests/test_support.hpp` lines 145-180 — `test_support::IsolatedHome` (B17), required by any test that drives a real `Game`
+- `tests/test_hud_layout.cpp` lines 1-58, 148-192 — the font helper and the existing panel/pane cases the Game overlap case extends
+- `CMakeLists.txt` lines 139-235 — the explicit test source list (no glob); `tests/test_state_resets.cpp` must be added there
+- `.summaries/0.5/NEXT_STEPS.md` lines 241-260 — the A5 section to strike
+- `.summaries/0.5/context_concise.md` lines 196-240 — §5 rules 5/7/8 + the two 0.4-earned rules the seams encode
+- Read NOTHING outside this list. Never open `.summaries/0.4/CONTEXT.md`, `.summaries/0.4/IDEAS.md`, `.summaries/0.4/LEDGER.md`, `.summaries/0.4/first_handoff.md` (forbidden reads), and never read `context_concise.md` whole.
 
 ## Do exactly
-1. **FIRST_RED_TEST — write it, confirm it is red, name it.** Test id: **`ReplayLayout: the Replay geometry is the same world layout at 1600x900, 1280x800 and 900x560`** (tags `[Replay][ReplayLayout][U14]`) in `tests/test_replay_layout.cpp`. It is already written in the halted patch; land the test hunk ALONE first — `git apply --include='tests/*' .summaries/0.5/halted/A3-20261118-170842/work.patch` — then `cmake --build build -j8 && ctest --test-dir build -R 'Replay' --output-on-failure` and record the RED (the TU will not compile: `ReplayLayout::Geometry` / `geometryFor` do not exist yet). Paste that red output into `RESULT.md`. `tests/test_replay_layout.cpp` is already registered at `CMakeLists.txt:193` — do not touch `CMakeLists.txt`.
-2. **Land the code half from the halted round** (it is written, compiles, and was gate-green: 461→462, postchecks 1 and 2 passed, do-not-touch 11/11 clean):
-   - `git apply --include='include/*' --include='src/*' .summaries/0.5/halted/A3-20261118-170842/work.patch` (verified `git apply --check` exit 0 at HEAD `2f47960`)
-   - `cp -a .summaries/0.5/halted/A3-20261118-170842/untracked/tools/visual_check/check_replay_sizes.py tools/visual_check/check_replay_sizes.py`
-   - `cmake --build build -j8 && ctest --test-dir build -R 'Replay' --output-on-failure` → the named case goes GREEN. Review the diff (read list item 4) and keep it: it converts all nine sites (`src/Replay.cpp` 769 `windowHeight`, 1033 `size` pair; `src/ReplayView.cpp` 108 track height, 134 full-window table rect, 164, 255, 449, 525, 618) through `worldDrawSize(window)` → `ReplayLayout::geometryFor(world.x, world.y)`, and converts the cursor with `window.mapPixelToCoords` in `Replay::processEvents` (the `MouseMoved` cursor store, the slider `MouseButtonPressed` hit-test, the slider drag fraction) before any comparison.
-3. **Fix the harness — this is the half that failed, and it is the whole point of the round.** Measured from the halted round's own shots (`tools/visual_check/shots/rs_*_{menu,playing,list}.png`, taken with the fix applied): the list checks pass at all three sizes (R0 instructions luma 0.170, R5 top gold 1.000/0.843, R5 bottom grey 0.235, R6 row-0 luma 0.1106 > `INK` 0.095), **but every `rs_*_playing.png` band at 1600x900 and 1280x800 reads the bare backdrop (0.078, 0.078, 0.118) and the 900x560 one shows the replay HISTORY LIST (title band luma 0.2174)** — the C8 navigation (`main DailyChallenge` → `dailysummary History` → `dailyhistory slot1`) never reaches the Replay PLAYING screen, so R1-R4, R7-R9 measure empty space and the postcheck fails. Replace that navigation with the path that is size-independent and derived from layout constants, not invented pixels:
-   - resolve the main-menu row **by name** from `V.layout("1600x900")` → `main` / `ReviewHistory`, click it with `D.row_center(ox, oy, Ww, Wh, ROWS, "main", "ReviewHistory")` (the seeded 24-daily-shoe profile makes `historybrowser::preferredOpen()` open the Daily source, 24 rows > 19 visible, so the scroll track exists);
-   - then click the Replay list's **row 0** at world `x = (kListLeftX + kListRightX)/2 = 650`, `y = kRowTopStart + kRowHeight/2 = 140`, mapped through `V.world_to_screen(Ww, Wh)` — those four constants are `ReplayLayout`'s, and `historyRowTop()` is size-independent in BOTH the broken and fixed basis, so the click opens the PLAYING screen pre-fix and post-fix, which is exactly what lets R1-R4/R7-R9 show the difference;
-   - keep the `menu` shot (captured before any click, for R9's drift control) and keep the two-launch structure (playing screen, then list).
-4. **Make every probe non-vacuous, and fix the two that are provably weak.** With the fix applied, the 900x560 bands measured: R1 table bottom-right (0.088, 0.170, 0.139) green ✓, R2 panel navy (0.059, 0.059, 0.098) ✓, R3 control-bar status line r 0.139 ✓, R4 slider track (0.161, 0.171, 0.199) ✓, R7 legend-left r 0.230 / right r 0.078 ✓. Reverted, those bands read backdrop (0.078, 0.078, 0.118) → red. **R8 (the step-summary ink probe) is vacuous**: the band reads luma 0.1804 with the fix, and the bare table green it replaces reads ~0.14-0.16, already above `INK` 0.095 — replace it with a **gold-pixel count** over the band (the summary text is `sf::Color(255,215,0)`; count pixels with `r>0.5 and g>0.4 and b<g-0.2`, require ≥1 at world y 720 and 0 at the broken y). Keep R0 (baseline ink) as the liveness guard and R9 (the same R1 band on the main menu reads NOT green — measured 0.078, 0.078, 0.118 ✓).
-5. **Prove the harness non-vacuous, and record it.** `git stash push -- src/Replay.cpp src/ReplayView.cpp` (keep the header, the test and the script so the build still compiles), `cmake --build build -j8`, run `DISPLAY=:97 python3 tools/visual_check/check_replay_sizes.py` → it MUST go RED at 900x560 (R1, R2, R3, R4, R7, R8); paste that red output into `RESULT.md`; then `git stash pop` and rebuild. Run visual scripts **one at a time** — two instances on `:97` capture each other and every diff reads 0.
-6. **Docs, in this commit:** add the script to `tools/visual_check/README.md`'s Run block (after line 20) and to the "What each script proves" table with its measured numbers and its non-vacuity proof; strike A3 in `.summaries/0.5/NEXT_STEPS.md` (heading → `## A3 — … ✅ **RESOLVED**`) recording what shipped, what was deliberately NOT built (no Decision Fork / no comparison surface), and what it made cheap (B2/A2 draw into a world-sized Replay).
-7. **Re-run the FULL gate:** `cmake --build build -j8 && ctest --test-dir build -j8 --output-on-failure`, then `ctest --test-dir build -N | tail -1`. The `build/` tree currently carries the halted round's 462-test binary while the sources are reverted, so re-measure the baseline after your first rebuild (expect 461 at the reverted tree, 462 after the test lands) and never finish below the count you started.
+1. **Write the failing tests FIRST and confirm they are red.** Two named cases, nothing else:
+   - `TEST_CASE("Layout overlap Replay", "[layout][overlap][A5]")` in `tests/test_presentation_layout.cpp`. Build the PLAYING-screen rects from `ReplayLayout::geometryFor(1600.f, 900.f)` and `geometryFor(900.f, 560.f)`: the analysis panel band `(panelX, 10.f, 260.f, panelH)` (the rect `src/ReplayView.cpp:294-296` draws), the slider track `(sliderLeft, sliderTop, sliderW, sliderH)`, the control bar band `(60.f, controlsTop, barW, 30.f)`, the scroll track `(kListRightX + 8.f, kRowTopStart, 10.f, scrollTrackH)`, and the history row band `(kListLeftX, kRowTopStart, kListRightX - kListLeftX, scrollTrackH)`. Assert every pair is disjoint via `PresentationLayout::rectsOverlap`, at both sizes. **It is red today and the reason is real:** `geometryFor` sets `panelH = worldH - 60.f = 840` and the panel is drawn from y = 10, so its band runs to world y 850 — it crosses the slider track (y 750–766) and the control bar (y 840). Name that in `RESULT.md`.
+   - `TEST_CASE("State field reset graphView", "[state][reset][A5]")` in the new `tests/test_state_resets.cpp`. Under `test_support::IsolatedHome`, `Game game(true); game.startNewGame();` then `game.cycleGraphView()` and require `game.graphViewForTest() == HUDState::GraphViewMode::Session` (the write happened), then `game.startNewGame()` again and require it is back to `Shoe`. **Red today:** `Game::cycleGraphView()` (src/Game.cpp:583) is the only writer and no reset path clears it — `resetShoeAnalytics()` deliberately leaves it, and `beginExclusiveSession()` (src/SessionLifecycle.cpp:203-219) does not name it.
+   Run `cmake --build build -j8 && ctest --test-dir build -R 'Layout overlap Replay|State field reset' --output-on-failure`, capture both red outputs into `RESULT.md`, and keep them there.
+2. **Fix the Replay panel band, in the header only.** In `include/ReplayLayout.hpp::geometryFor`, add `float panelTop;` to `Geometry` (set to `10.f`, the value `src/ReplayView.cpp` hard-codes today) and change `panelH` so the drawn band stops above the slider: `g.panelH = g.worldH - 220.f;` (band 10 → 690, clearing `sliderTop` 750 and `controlsTop` 840). Keep the A3 comment style and say why in a comment. Do NOT edit `src/ReplayView.cpp` — it reads `g.panelH`, so the drawn rect follows the header. `drawAnalysisOverlay`'s content ends near world y 480, so 680 units of panel is ample.
+3. **Seam 1, the rest of the screens** — one case per screen, each named exactly `"Layout overlap <screen>"` so the postcheck regex selects them, each looping over **1600x900 AND 900x560**:
+   - `"Layout overlap Menu"` (in `test_presentation_layout.cpp`): the drawn main-menu rows from `mainMenuRowYAt(i, worldH)` as `rowRect(cx, y, 500.f, 12.f)` — assert pairwise disjoint, and assert the last row clears `mainMenuHintYAt(worldH)`; assert the whole set lies inside the world.
+   - `"Layout overlap Daily"` (same file): the four `dailySummaryRows()` at `dailySummaryRowYAt(i, worldH)` pairwise disjoint and inside the world; and the `kDailyHistoryVisibleRows` history rows at `dailyHistoryRowYAt(i, worldH)` pairwise disjoint, with the last one clearing the hint band at `0.88f * worldH`.
+   - `"Layout overlap Progress"` (same file): `chart::frame(world, 0.12f, 0.88f, 0.28f, 0.55f)` vs `chart::frame(world, 0.12f, 0.88f, 0.66f, 0.90f)` disjoint, both inside the world, the top frame's title strip (`top - 26.f`) on screen, and the hint line at `worldH - 24.f` clearing the bottom frame. The fractions are literals in the test mirroring `src/StatsDashboard.cpp:491,557` — say so in a comment; that duplication is deliberate and is the seam's contract.
+   - `"Layout overlap Game"` (in `tests/test_hud_layout.cpp`): `HUD hud; hud.initialize(testFont());` then the panel set `{leftPanelBounds, rightPanelBounds, bottomPanelBounds}` pairwise disjoint, each `rectInside` the 1600x900 world, the three `chartPaneBounds()` pairwise disjoint and inside the left panel, the 8 right-panel and 5 bottom-panel `StatBox` title bounds pairwise disjoint within their own panel, and the split-hand band (`Constants::HANDS_LEFT_MARGIN` / `HANDS_RIGHT_MARGIN`) clear of both side panels.
+   - **Honesty rule for the 900x560 half:** the HUD and Replay lay out in the FIXED 1600x900 world (`ReplayLayout::geometryFor` normalises any positive size to it; `src/HUD.cpp:30-43` authors from `Constants::WINDOW_*`), so their rects are size-independent by construction — assert the invariant at both sizes and comment that the 900x560 pass proves invariance, not reflow. Menu / Daily / Progress ARE resolution-parameterised, so 900x560 is a genuine reflow there.
+   - **Trap:** do NOT assert on the hover bands. `hoveredMainRowAt` uses `RowBand{y, 30.f, 250.f}` on a 40-unit pitch and `hoveredDailyHistoryRowAt` uses half-height 22 on a 30.8-unit pitch at 560 — the bands overlap **by design** and `hitTestRowBand` resolves by nearest centre. Assert on the drawn rects.
+4. **Seam 2, the full sweep** in `tests/test_state_resets.cpp`: one `TEST_CASE("State field reset <field>", "[state][reset][A5]")` per field, all 41 fields of `HUDState`, driven through `Game(true)` + `IsolatedHome` + `startNewGame()` + `updateHUDStateForTest()` / `advanceTurnState()` / `hudStateForTest()`. Classify each field in a comment naming the **function** (not the line):
+   - *per-frame synced* (bankroll, currentBet, playerBankrolls, runningCount, trueCount, trueCountHighlighted, countingStyleName, countingBoxLabel, cardsRemaining, soundVolume, musicVolume, soundMuted, isDealerTurn, basicStrategyHint, advisorFeedback, sideBetKind, sideBetWager, sideBetPayout, hasSideBet, shoeAnalytics, sessionAnalytics, currentShoe, currentShoeId, shoeAnalytics-derived: analyticsStdDev, longestWinningStreak, longestLosingStreak, streak, streakIsWin, bankrollSeries, edgeSeries, edgePercent): poison the field, call `updateHUDStateForTest()`, assert it returns to the value derived from live state — i.e. it is not sticky.
+   - *self-expiring timers* (summaryTimer, achievementToastTimer, afterHandTimer, afterShoeTimer): arm it, tick via `advanceTurnState(dt)` past its lifetime, assert it reaches 0.
+   - *cleared with its partner* (playerSummaries → cleared in `HandEvaluator`'s settlement path; pendingAchievementName → cleared by `RoundEngine::tick` when its timer expires): arm, tick/settle, assert empty.
+   - *dead — no writer anywhere* (`kellyFraction`, `riskSliderDragging`, `decksRemaining`): the case asserts the field sits at its default after a driven session and its name carries the suffix `(dead: no writer)` so a future writer forces a reset path. Say plainly in the case comment that this case is a placeholder, not a proof.
+   - *the leak* (`graphView`): the case from step 1.
+   - `Game::updateHUDState()` reads `players[0]` unguarded (`syncBettingAndSideBet`, src/Game.cpp:842-844) — a bare `Game(true)` with no seat **crashes**. Always `startNewGame()` under `IsolatedHome` first.
+5. **Fix the leak.** In `src/SessionLifecycle.cpp::beginExclusiveSession()` (the single B25 clear site, called by every table-building entry point), add `game.hudState.graphView = HUDState::GraphViewMode::Shoe;` and `game.hud.setAllGraphScope(false);` — the HUD mirrors the same preference per pane, and resetting one without the other is half a fix. Comment it as the B25 shape. Do NOT reset `graphView` in `resetShoeAnalytics()`: the documented contract is that it persists across shoes inside one play window (src/Game.cpp:963). Add one accessor to `include/Game.hpp` next to `graphViewForTest()` (line 200): `bool hudGraphScopeIsSessionForTest(std::size_t i) const { return hud.graphScopeIsSessionForTest(i); }`, and extend the `graphView` case to assert all three panes are back to per-shoe after a new session.
+6. **Register the new file.** Add `tests/test_state_resets.cpp` to the `add_executable(Blackjack2Tests ...)` source list in `CMakeLists.txt` (after `tests/test_presentation_layout.cpp`). An unregistered Catch2 TU runs zero tests.
+7. **Prove both seams non-vacuous, and record it in `RESULT.md`.** (a) `git stash push -- include/ReplayLayout.hpp` → `"Layout overlap Replay"` goes RED at both sizes → `git stash pop` → green. (b) Delete the two `beginExclusiveSession` lines → `"State field reset graphView"` goes RED → restore → green. (c) Break one Menu/Daily rect pair by temporarily editing a production constant (e.g. `dailyHistoryRowYAt`'s `0.055f` → `0.02f`), watch `"Layout overlap Daily"` RED, then `git checkout -- include/GameRenderer.hpp`. A check that has only ever reported 0 is indistinguishable from one pointed at empty space.
+8. **Re-run the full suite:** `cmake --build build -j8 && ctest --test-dir build -j8 --output-on-failure`, then `ctest --test-dir build -N | tail -1`. Also `cmake -B /tmp/bj_clean -S . && cmake --build /tmp/bj_clean -j8` exits 0, and a 10x `-j8` soak is 10 clean / 0 failing. Record the developer profile md5 (`~/.local/share/blackjack/saves/player_profile.json`) before and after the suite — it must be unchanged.
+9. **Docs in the same commit:** strike A5 in `.summaries/0.5/NEXT_STEPS.md` (lines 241-260) — record what shipped, the two defects the seams caught (Replay panel band; `graphView`), and what was deliberately NOT built (no B1 surface, no `StatsLayout` extraction, no per-test HOME guard). Add the two seams to `.summaries/0.5/context_concise.md` §5 as contracts: the shape a new screen must satisfy (a named `"Layout overlap <screen>"` case at 1600x900 and 900x560, drawn rects not hover bands, world units only) and the shape a new `HUDState` field must satisfy (a named `"State field reset <field>"` case, with the three classifications).
 
 ## Acceptance
-- All nine window-pixel reads are gone from the two files: `grep -c "window[.]getSize()" src/Replay.cpp` → **0** and `grep -c "window[.]getSize()" src/ReplayView.cpp` → **0** (measured 2 and 7 at HEAD `2f47960`).
-- The Replay screens survive 1600x900 / 1280x800 / 900x560 under a harness that resolves rows by name: `ctest --test-dir build -R 'Replay' --output-on-failure` green, and `test -f tools/visual_check/check_replay_sizes.py && DISPLAY=:97 python3 tools/visual_check/check_replay_sizes.py` prints **PASS on every check at all three sizes** — including the PLAYING-screen checks (R1-R4, R7, R8), which the last round never measured.
-- That harness has been **shown to go RED at 900x560** when the conversion is reverted, with the red output recorded in `RESULT.md`, and R8 is no longer an ink probe that passes on bare table green.
-- The named case `ReplayLayout: the Replay geometry is the same world layout at 1600x900, 1280x800 and 900x560` went red before the code and green after; the full suite is green at or above the starting count; the developer's real profile md5 (`ac722a6ae5db5ebbde28fac94239fb09`) is unchanged; the tree is clean apart from the declared scope.
+- A `Layout overlap <screen>` case exists for **Menu, Game, Replay, Daily, Progress**, each asserting no pair of drawn rects overlaps at **both 1600x900 and 900x560**.
+- The state-field sweep runs as a **test** (not a grep) with one named `State field reset <field>` case per `HUDState` field, each naming its writer and its reset path by **function**.
+- `tests/test_state_resets.cpp` is registered in `CMakeLists.txt`; `grep -q "test_state_resets.cpp" CMakeLists.txt` succeeds.
+- `ctest --test-dir build -N` reports **more than 461** (it is 462 at round start — A3 landed), and the full suite is green at `-j4` and `-j8`, 10x soak 10 clean / 0 failing, clean fresh-dir configure exits 0, profile md5 unchanged.
+- `ctest --test-dir build -R 'Layout overlap'` and `-R 'State field reset'` both pass.
+- Both seams have been **shown red** with the thing they check broken, and the red output is in `RESULT.md`.
+- The two defects the seams caught are fixed: the Replay analysis-panel band clears the slider and control bar; `graphView` returns to `Shoe` on every session entry (with the HUD's three pane scopes).
+- `git status --porcelain` is empty apart from the orchestrator's own `LEDGER.md`/`TASK.md`; `.summaries/0.4` prints nothing.
 
 ## Guardrails
-- **Layout is in world units.** Derive every Replay position from the view size (`window.getView().getSize()`, guarded to the `Constants::WINDOW_WIDTH/HEIGHT` 1600x900 default), never from `window.getSize()` and never from an absolute literal. `Game::gameView` is a fixed 1600x900 world rect letterboxed by `resizeView`, so window pixels and world units coincide at exactly one size.
-- **The cursor is converted, never compared raw.** Any hit-test against world geometry goes through `window.mapPixelToCoords` first; never mix the two bases in one comparison.
-- **One item.** A3 only. No Decision Fork (B2), no two-replay comparison (A2), no Leak Report, no A5 seams, no "while I'm here" edits.
-- **Read budget.** Stay inside the read list. The last round died at 393,845 chars read (biggest: `src/GameRenderer.cpp` 86,820, `src/Game.cpp` 81,515, `src/Replay.cpp` 42,113) and `coder_finished_clean` FAILED. Grep for a site; never read a large file whole.
-- **Scope is enforced both ways.** Every declared file must be written; nothing outside the eight may be touched. The last round FAILED `scope_respected` by editing `hetero_overnight.py` and `hetero_selftest.py`.
-- **Visual-harness traps:** run one script at a time; resize the APP WINDOW with Xlib `configure` (harness `resize()`), never randr mode-setting (`Xlib.ext.randr.BadRRModeError` on `:97`, three occurrences last round); resolve rows by name from `--print-layout=1600x900` and map through the letterbox (a `=900x560` dump prints a SCALED table and crops onto the wrong band); crop in world units; assert baseline ink before trusting any 0 diff; never press Escape at the main menu (it closes the window); set `os.environ["BJ_BIN"]` to `build/Blackjack2` BEFORE importing `harness` (its default is the stale preset tree at 458 tests).
-- **Headless-first + ASCII:** the geometry helper stays SFML-free and `Game&`-free so a test TU can reach it; every string reaching `sf::Text` is ASCII.
-- **Never touch the developer's real profile** — the script runs under a temp `$HOME` (harness `home`); add no per-test HOME guard.
-- **Prove, don't assert:** a check that has only ever reported 0 is indistinguishable from one pointed at empty space.
+- **One item.** A5 only. Build **no** Leak Report (B1) surface, no Decision Fork, no A3/A4/A9 work, no "while I'm here" change — a feature built inside a fresh seam makes a red run name two suspects.
+- Headless only: `Game(true)`, `*ForTest()` accessors, no display, no audio device, no filesystem outside the isolated temp `$HOME`. Any test driving a real `Game`/`Player` runs under `test_support::IsolatedHome` (B17). **Never add a per-test HOME guard** — the process-scope guard already covers it.
+- Layout is in **world units**; never `window.getSize()`, never absolute pixels. Window pixels and world units coincide only at 1600x900.
+- Every new test file is registered in `CMakeLists.txt`'s explicit source list (no glob). Every new check is proven non-vacuous.
+- ASCII only for any string reaching `sf::Text`.
+- `AppMode`, `ShoeMode`, `MenuOption`, `Tab`: **append, never insert**, and every range bound names the last value. No new enum value is needed here — do not add one.
+- Do not touch the developer's real profile; check the run log for `Corrupt profile … relocated` before trusting a result.
+- Do not invent a number: get counts from `ctest -N`, HEAD from `git rev-parse --short HEAD`, md5 from `md5sum`.
+- Do not delete `ChartPrimitives` (it has no live consumer and stays) and do not touch `.clineignore`.
+- Name the **function**, not the line, in anything you write into the docs.
 
 ## Do NOT touch
 - `.summaries/0.4/CONTEXT.md`
@@ -67,24 +88,18 @@ Restore first (step 2 of "Do exactly"), THEN read. Sizes are measured; the list 
 - `.summaries/0.4/IDEAS.md`
 - `.summaries/0.4/hist_proof.cpp`
 - `main.cpp`
-- `CMakeLists.txt`
-- `src/StatsDashboard.cpp`
-- `src/GameRenderer.cpp`
+- `src/Replay.cpp`
+- `src/ReplayView.cpp`
 - `include/ChartPrimitives.hpp`
 - `tests/test_logger.cpp`
-- `hetero_overnight.py`
-- `hetero_selftest.py`
-- `hetero_phase.py`
-- `hetero_orch.py`
-- `tools/visual_check/harness.py`
-- `tools/visual_check/check_daily_summary.py`
+- Also off-limits (not declared writable): `src/Game.cpp`, `src/HUD.cpp`, `src/GameRenderer.cpp`, `src/StatsDashboard.cpp`, `include/PresentationLayout.hpp`, `include/HUDState.hpp`, `include/HUD.hpp`, `include/GameRenderer.hpp`, `include/Constants.hpp`, `.summaries/0.5/LEDGER.md`, `.clineignore`.
 
 ## Carry over
-- The code half is DONE and gate-green in `.summaries/0.5/halted/A3-20261118-170842/` (`work.patch` applies clean at `2f47960`; `untracked/…/check_replay_sizes.py` is the harness to fix) — restore it, do not re-derive it.
-- The last round's ONLY real failure was the harness: `rs_*_playing.png` at 1600x900 / 1280x800 is bare backdrop and at 900x560 is the history list, so the PLAYING-screen checks measured nothing; the list checks (R0/R5/R6) are sound.
-- `Replay::loadShoe()` sets `mode = Mode::Playing` and `Replay::draw()` clears to `sf::Color(20,20,30)` — identical to the control-bar fill, which is why the bar's FILL is invisible and its white status line is the only probe for it.
-- The Replay list has no `--print-layout` section; its geometry comes from `ReplayLayout`'s constants (`kRowTopStart` 120, `kRowHeight` 40, `kListLeftX` 50, `kListRightX` 1250) — that is layout-constant derivation, not an invented pixel, and it is size-independent in both bases.
-- `build/` is stale: sources reverted at 11:08, binaries from 10:12; `ctest -N` reports 462 from the halted round's binary. Re-measure after rebuilding.
-- Deliberately NOT built this round: any Decision Fork (B2) or two-replay comparison (A2) surface, the A5 overlap seam, and any `--print-layout` entry for Replay rows.
-- Left for the human/next round (out of scope on purpose, so `scope_complete` cannot fail them): `.summaries/0.5/EVIDENCE.md` §A3, `context_concise.md` (the Replay world-units contract), `handoff_prompt.md`'s "State right now" numbers.
-- After A3, the Part A order is **A5 → A4 → A9 → the Part B slate → A2**; B2 (#1 Decision Fork) is now unblocked and draws into a world-sized Replay.
+- Suite at round start is **462** (A3 landed at `f73039a`), not 461 — the postcheck's `> 461` floor is met by any A5 growth; report the real number.
+- Seam 1 caught a live defect: `ReplayLayout::geometryFor`'s `panelH` (worldH − 60) put the analysis panel's drawn band across the round slider (y 750) and the control bar (y 840). A5 fixes it in the header; B2/A2 draw their panes into that band and must read `panelTop`/`panelH`, not new literals.
+- Seam 2 caught `HUDState::graphView`: written only by `Game::cycleGraphView()`, cleared by nothing until A5 added the clear in `SessionLifecycle::beginExclusiveSession()`. The HUD's three per-pane scope flags are reset with it.
+- Three `HUDState` fields are **dead** (no writer): `kellyFraction`, `riskSliderDragging`, `decksRemaining`. Their sweep cases are placeholders, not proofs — the first round that writes one owes a real reset path.
+- The Progress overlap case mirrors `src/StatsDashboard.cpp`'s chart fractions as literals; if the dashboard's fractions move, that case must be updated. Extracting a `StatsLayout` header is the cheap follow-up (rule 7) and is deliberately not built here.
+- Hover bands overlap **by design** (`hitTestRowBand` picks the nearest centre) — the overlap seam asserts on drawn rects. Any future overlap seam must keep that distinction or it will report false positives on the menu.
+- `Game::updateHUDState()` reads `players[0]`/`players[0].hands[0]` unguarded, so every reset-sweep case must `startNewGame()` under `IsolatedHome` first.
+- B1 (#3 Leak Report) is now unblocked: it writes its screen against `"Layout overlap <screen>"` and, if it adds a `HUDState` field, against `"State field reset <field>"`.

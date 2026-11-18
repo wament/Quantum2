@@ -60,6 +60,7 @@ struct Geometry
     float barW;                   // control-bar width
     float legendRightX;           // right anchor the keyboard legend hangs off
     float panelX, panelH;         // analysis-panel left edge and height
+    float panelTop;               // analysis-panel top edge (the value ReplayView hard-coded as y = 10)
     float tableCenterX;           // dealer/player column centre
     float dealerY, playerY;       // dealer / player row baselines
     float summaryTop;             // step-summary line
@@ -106,7 +107,16 @@ inline Geometry geometryFor(float winW, float winH)
     g.legendRightX = g.worldW - 70.f;
 
     g.panelX = g.worldW - 280.f;
-    g.panelH = g.worldH - 60.f;
+    // A5 (the "Layout overlap Replay" seam caught this): the panel band used to run worldH - 60 tall
+    // from y = 10, i.e. to world y 850, so the analysis panel's background was painted ACROSS the round-
+    // slider track (sliderTop 750) and the control bar (controlsTop 840) -- 370 units of empty panel over
+    // live controls. drawAnalysisOverlay's own content ends near world y 480, so the band now stops at
+    // world y 690 (panelTop 10 + panelH worldH - 220), clearing sliderTop and controlsTop with room to
+    // spare while leaving 680 units of panel, which is ample for the overlay's lines.
+    // panelTop is carried here rather than left as ReplayView's hard-coded 10.f so B2/A2, which draw
+    // their panes into this band, read the same two values instead of new literals.
+    g.panelTop = 10.f;
+    g.panelH = g.worldH - 220.f;
 
     g.tableCenterX = g.worldW / 2.f - 200.f;
     g.dealerY = 100.f;

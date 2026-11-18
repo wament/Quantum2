@@ -108,7 +108,7 @@ bool sameGeometry(const ReplayLayout::Geometry& a, const ReplayLayout::Geometry&
            a.tableH == b.tableH && a.sliderLeft == b.sliderLeft && a.sliderTop == b.sliderTop &&
            a.sliderW == b.sliderW && a.sliderH == b.sliderH && a.controlsTop == b.controlsTop &&
            a.barW == b.barW && a.legendRightX == b.legendRightX && a.panelX == b.panelX &&
-           a.panelH == b.panelH && a.tableCenterX == b.tableCenterX && a.dealerY == b.dealerY &&
+           a.panelH == b.panelH && a.panelTop == b.panelTop && a.tableCenterX == b.tableCenterX && a.dealerY == b.dealerY &&
            a.playerY == b.playerY && a.summaryTop == b.summaryTop &&
            a.scrollTrackH == b.scrollTrackH && a.visibleRows == b.visibleRows;
 }
@@ -156,7 +156,13 @@ TEST_CASE("ReplayLayout: the Replay geometry is the same world layout at 1600x90
     REQUIRE(atLarge.barW == 1480.f);      // worldW - 120
     REQUIRE(atLarge.legendRightX == 1530.f);
     REQUIRE(atLarge.panelX == 1320.f);    // worldW - 280
-    REQUIRE(atLarge.panelH == 840.f);     // worldH - 60
+    // A5 changed this one: the analysis panel's band used to run worldH - 60 = 840 tall from y = 10,
+    // i.e. to world y 850, painting empty panel across the round-slider track (sliderTop 750) and the
+    // control bar (controlsTop 840). The "Layout overlap Replay" seam caught it; the band now stops at
+    // world y 690, which clears both. The A3 invariant above -- one basis, identical at every window
+    // size -- is unchanged and still holds; only the band's extent moved.
+    REQUIRE(atLarge.panelTop == 10.f);    // the value ReplayView::drawAnalysisOverlay draws at
+    REQUIRE(atLarge.panelH == 680.f);     // worldH - 220, so panelTop + panelH = 690 < sliderTop 750
     REQUIRE(atLarge.tableCenterX == 600.f);
     REQUIRE(atLarge.dealerY == 100.f);
     REQUIRE(atLarge.playerY == 600.f);

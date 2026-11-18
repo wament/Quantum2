@@ -214,6 +214,7 @@ add_executable(Blackjack2Tests
     tests/test_counting_box_label.cpp
     tests/test_side_bet_paytable.cpp
     tests/test_presentation_layout.cpp
+    tests/test_state_resets.cpp
     tests/test_process_isolation.cpp
     tests/test_shoe_mode.cpp
     tests/test_history_browser.cpp
