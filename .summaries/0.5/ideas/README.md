@@ -35,7 +35,7 @@ see #6 in place for the evidence and what it leaves behind.
 
 ---
 
-Generated from `/home/william-ament/Documents/Quantum2/.summaries/0.4/IDEAS.md` (source at `8213eaf`) by `hetero_ideas_split.py`. The 0.4 file is
+Generated from `/home/william-ament/Documents/Quantum2/.summaries/0.4/IDEAS.md` (source at `8f43ca6`) by `hetero_ideas_split.py`. The 0.4 file is
 the archive: edit it, re-run the split, never edit these mirrors. `--check` re-derives
 the split and compares it against what is on disk.
 
@@ -44,23 +44,23 @@ properties of the current tree, not preferences.
 
 | File | chars | ~tokens |
 |---|---:|---:|
-| `01-decision-fork-what-would-have-happened.md` | 7,091 | ~1,772 |
-| `02-the-simulation-lab-monte-carlo.md` | 7,497 | ~1,874 |
-| `03-leak-report-pricing-your-mistakes-in-dolla.md` | 6,186 | ~1,546 |
-| `04-shoe-codes-daily-challenge.md` | 26,047 | ~6,511 |
-| `05-bet-spread-designer.md` | 5,565 | ~1,391 |
-| `06-bankroll-chart-tab-shelved-2026-11-13-the-.md` | 9,998 | ~2,499 |
-| `07-achievements-and-challenges.md` | 15,704 | ~3,926 |
-| `08-practice-tool-counting-or-basic-strategy.md` | 11,452 | ~2,863 |
-| `09-ghost-rival.md` | 9,812 | ~2,453 |
-| `10-onboarding-campaign.md` | 6,139 | ~1,534 |
-| `_build-order.md` | 6,847 | ~1,711 |
-| `_not-proposed.md` | 1,548 | ~387 |
-| `_one-paragraph.md` | 2,658 | ~664 |
-| `_open-decisions.md` | 10,441 | ~2,610 |
-| `_reference-table.md` | 7,396 | ~1,849 |
-| `_rules.md` | 6,381 | ~1,595 |
-| `_runners-up.md` | 1,761 | ~440 |
-| `_seed-ideas.md` | 1,895 | ~473 |
+| `01-decision-fork-what-would-have-happened.md` | 7,081 | ~1,770 |
+| `02-the-simulation-lab-monte-carlo.md` | 7,487 | ~1,871 |
+| `03-leak-report-pricing-your-mistakes-in-dolla.md` | 6,176 | ~1,544 |
+| `04-shoe-codes-daily-challenge.md` | 26,037 | ~6,509 |
+| `05-bet-spread-designer.md` | 5,555 | ~1,388 |
+| `06-bankroll-chart-tab-shelved-2026-11-13-the-.md` | 9,988 | ~2,497 |
+| `07-achievements-and-challenges.md` | 15,694 | ~3,923 |
+| `08-practice-tool-counting-or-basic-strategy.md` | 11,442 | ~2,860 |
+| `09-ghost-rival.md` | 9,802 | ~2,450 |
+| `10-onboarding-campaign.md` | 6,129 | ~1,532 |
+| `_build-order.md` | 6,817 | ~1,704 |
+| `_not-proposed.md` | 1,538 | ~384 |
+| `_one-paragraph.md` | 2,648 | ~662 |
+| `_open-decisions.md` | 10,431 | ~2,607 |
+| `_reference-table.md` | 7,386 | ~1,846 |
+| `_rules.md` | 6,371 | ~1,592 |
+| `_runners-up.md` | 1,751 | ~437 |
+| `_seed-ideas.md` | 1,885 | ~471 |
 
 Each idea file is self-contained apart from `_rules.md`.

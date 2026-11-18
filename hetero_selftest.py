@@ -609,7 +609,8 @@ import hetero_ideas_split as IS
 p1 = IS.provenance("The rules every idea inherits", Path(".summaries/0.4/IDEAS.md"), "8213eaf", 5877)
 p2 = IS.provenance("The rules every idea inherits", Path(".summaries/0.4/IDEAS.md"), "8213eaf", 5877)
 bad.append(("ideas mirror is byte-idempotent",
-            p1 == p2 and not re.search(r"\b\d{4}-\d{2}-\d{2}\b", p1),
+            p1 == p2 and not re.search(r"\b\d{4}-\d{2}-\d{2}\b", p1)
+            and not re.search(r"\b[0-9a-f]{7,40}\b", p1),
             f"stable={p1 == p2} :: {[l for l in p1.splitlines() if 'Generated' in l][:1]}"))
 
 for name, detected, detail in bad:
