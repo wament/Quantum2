@@ -555,6 +555,34 @@ def summary_table(results: list[dict]) -> str:
 
 
 
+def phase_footer(items: list[dict], results: list[dict]) -> tuple[str, int]:
+    """The one-line phase verdict and the exit code. Split out so it can be tested directly.
+
+    The denominator is the SELECTED list, and a halt `break`s the loop -- so on a halted run
+    `results` holds one row while `items` holds five, and the footer used to print
+    `0/5 item(s) DONE` under a summary table with a single row. That reads as "five items
+    attempted, none shipped" when the truth was "one attempted, four never started". So the
+    line names all three numbers and the item that stopped the loop.
+
+    A MANUAL item is not a round the driver can complete, so it must not read as a failure
+    once every round ships: 5 DONE + 1 MANUAL is a finished phase, not 5/6.
+    """
+    done = sum(1 for r in results if r["verdict"] == "DONE")
+    manual = sum(1 for r in results if r["verdict"] == "MANUAL")
+    attempted = len(results)
+    not_started = len(items) - attempted
+    stopper = next((r["item"] for r in reversed(results)
+                    if r["verdict"] not in ("DONE", "MANUAL")), None)
+    tail = (f", {manual} MANUAL (driven by hand -- its postchecks are the proof)"
+            if manual else "")
+    if not_started:
+        tail += (f" -- {attempted} item(s) ATTEMPTED, {not_started} NOT STARTED "
+                 f"(the loop broke after {stopper or 'the last item'}); the denominator is the "
+                 f"{len(items)} selected item(s), not the whole manifest")
+    return (f"{done}/{attempted} ATTEMPTED item(s) DONE{tail}",
+            0 if done + manual == len(items) else 1)
+
+
 # -------------------------------------------------------------------------- main
 
 def main() -> int:
@@ -782,13 +810,9 @@ def main() -> int:
     print("\n" + summary_table(results))
     print(f"[phase] logs:   {log_root}")
     print(f"[phase] ledger: {phase_dir(repo) / PHASE_LEDGER_FILE}")
-    done = sum(1 for r in results if r["verdict"] == "DONE")
-    manual = sum(1 for r in results if r["verdict"] == "MANUAL")
-    print(f"[phase] {done}/{len(items)} item(s) DONE"
-          + (f", {manual} MANUAL (driven by hand -- its postchecks are the proof)" if manual else ""))
-    # A manual item is not a round the driver can complete, so it must not read as a failure
-    # once every round shipped: 5 DONE + 1 MANUAL is a finished phase, not 5/6.
-    return 0 if done + manual == len(items) else 1
+    line, rc = phase_footer(items, results)
+    print(f"[phase] {line}")
+    return rc
 
 
 if __name__ == "__main__":
