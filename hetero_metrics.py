@@ -228,7 +228,23 @@ def file_hash(path: str) -> str | None:
     return h.hexdigest()
 
 
-def baseline(repo: str, build_dir: str, watch: list[str] | None = None) -> dict:
+def task_fingerprint(task_md: str) -> str:
+    """A short hash of the work order, snapshotted at baseline and re-checked at acceptance.
+
+    `touched` is `after.porcelain - base.porcelain`, and porcelain is relative to HEAD, so a
+    file that was ALREADY dirty at baseline can be rewritten under the round's nose and never
+    enter the touched set. TASK.md is always pre-dirty -- the planner writes it moments before
+    the baseline -- which makes the round's own contract the single most invisible file in the
+    tree. A1b's coder overwrote it at 12:11:49Z, 18 minutes into a 24-minute round, on
+    instruction from its own DONE_WHEN; acceptance then parsed the scope from an 85-byte
+    one-line file, printed `0 pattern(s) parsed`, and flagged all six of the round's real
+    edits as out-of-scope. The work was complete and the round scored as a failure.
+    """
+    return hashlib.sha256(task_md.encode("utf-8")).hexdigest()[:12]
+
+
+def baseline(repo: str, build_dir: str, watch: list[str] | None = None,
+             task_md: str | None = None) -> dict:
     """Snapshot the tree at a point in time.
 
     `watch` is the plan's `## Do NOT touch` list, hashed here so the after-state can be
@@ -239,6 +255,7 @@ def baseline(repo: str, build_dir: str, watch: list[str] | None = None) -> dict:
     """
     return {"ts": _now(), "tests": test_count(repo, build_dir), "md5": profile_md5(),
             "head": head_sha(repo),
+            "task_md_hash": task_fingerprint(task_md) if task_md is not None else None,
             "porcelain": sorted(porcelain(repo)),
             "watch": {p: file_hash(str(Path(repo) / p)) for p in (watch or [])}}
 
@@ -611,6 +628,21 @@ def acceptance(repo: str, base: dict, task_md: str, build_dir: str,
         f"{len(allowed)} pattern(s) parsed from '## Files in scope'"
         + ("" if allowed else " -- the scope check below is VACUOUS, read the touched list"),
         hard=False)
+    # The reason a vacuous scope happens at all, named where it is visible. TASK.md is
+    # pre-dirty at every baseline, so porcelain cannot see it being rewritten; only a content
+    # fingerprint can. HARD whenever the baseline recorded one.
+    base_tm, now_tm = base.get("task_md_hash"), task_fingerprint(task_md)
+    tm_moved = base_tm is not None and base_tm != now_tm
+    add("task_md_intact", not tm_moved,
+        (f"TASK.md fingerprint {base_tm} -> {now_tm}: the round OVERWROTE ITS OWN WORK ORDER. "
+         "Every scope check below is parsed from the destroyed contract, so scope_declared "
+         "goes vacuous and scope_respected then flags EVERY touched file -- including the "
+         "work that was already finished. A1b did this on instruction from its own DONE_WHEN, "
+         "which told the coder to write a one-line TASK.md and run a nested round."
+         if tm_moved else
+         f"TASK.md fingerprint {now_tm} unchanged since baseline"
+         + ("" if base_tm is not None else " (baseline recorded none, so this is soft)")),
+        hard=base_tm is not None)
     # A round that commits mid-flight blinds `touched`: porcelain is relative to HEAD, so
     # the commit erases the round's own edits from the list every scope check reads. A1a's
     # coder ran `git add` + `git commit` + two `--amend`s, and the acceptance layer scored

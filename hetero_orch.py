@@ -284,7 +284,17 @@ CODER_RULES = (
     "blinded the measurement: `touched` is computed from `git status`, so the commit "
     "deleted the round's five real edits from the list the scope checks read, and the "
     "round was scored on the two files it wrote afterwards. Leave the tree dirty; a dirty "
-    "tree is the evidence.\n\n"
+    "tree is the evidence.\n"
+    "  9. NEVER write TASK.md, and NEVER run the harness: no `hetero_phase.py`, no "
+    "`hetero_orch.py`, no nested round, at any scope, with any flag. TASK.md is the work "
+    "order YOU are executing -- overwriting it destroys the contract the acceptance layer "
+    "parses, and a round that already finished its work then scores as a failure. A1b's "
+    "coder wrote a one-line TASK.md to satisfy a DONE_WHEN smoke proof, ran a nested "
+    "round, hit the driver's clean-tree preflight (a running round's tree is dirty by "
+    "construction, so that nested round could NEVER pass), and burned 77k characters "
+    "reading harness Python to debug an inevitable failure. If a DONE_WHEN asks you to "
+    "prove something by running the harness, RUN NOTHING: record the proof in RESULT.md "
+    "and name the command the operator should run.\n\n"
     "When done, write {result_rel} containing: what you changed (file:line), the test count "
     "before and after, the exact command you ran and its exit code, and anything still red. "
     "If you could not finish, say so plainly in RESULT.md rather than stopping silently -- a "
@@ -616,7 +626,8 @@ def main() -> int:
     # a further edit to a pre-dirty file never enters the touched set, so the round would be
     # scored as having skipped a file it really did write.
     scope_lit, _scope_glob = M.scope_required(str(repo), plan)
-    base = M.baseline(str(repo), build_dir, watch=sorted(set(watch) | set(scope_lit)))
+    base = M.baseline(str(repo), build_dir, watch=sorted(set(watch) | set(scope_lit)),
+                      task_md=plan)
     print(f"[metrics] baseline: {base.get('tests')} tests in '{build_dir}', "
           f"{len(base['porcelain'])} pre-dirty path(s), md5 {str(base.get('md5'))[:12]}..., "
           f"{len(base['watch'])} path(s) hashed for the do-not-touch + in-scope checks "

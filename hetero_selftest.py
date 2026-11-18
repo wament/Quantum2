@@ -510,6 +510,43 @@ bad.append(("scan detects the bug",
             f"expected exactly the unsafe line 3, got {decoy_sites}"))
 decoy.unlink()
 
+# (u) the round's own contract must survive the round. TASK.md is pre-dirty at every
+#     baseline -- the planner writes it moments before the snapshot -- so porcelain's set
+#     difference is structurally blind to it being rewritten: it never enters `touched`.
+#     A1b's coder overwrote it 18 minutes in, on instruction from its own DONE_WHEN, and
+#     acceptance then parsed the scope from an 85-byte one-line file: `0 pattern(s)
+#     parsed`, `scope_complete 0/0`, and `scope_respected` flagging all six of the round's
+#     finished edits as out-of-scope. Only a content fingerprint can see this.
+tm_fp = M.task_fingerprint(tmd)
+b23 = dict(base, task_md_hash="deadbeefdead")   # pinned: TASK.md moved under the round
+a23 = M.acceptance(REPO, b23, tmd, "build", gate, reads)
+c23 = [c for c in a23["checks"] if c["name"] == "task_md_intact"][0]
+bad.append(("TASK.md rewrite caught",
+            not c23["ok"] and c23["hard"] and not a23["ok"] and "->" in c23["detail"],
+            f"intact ok={c23['ok']} hard={c23['hard']} round ok={a23['ok']} "
+            f":: {c23['detail'][:90]}"))
+# ...and its inverse: an intact contract must pass, and must be HARD when the baseline
+# recorded a fingerprint (a soft pass here is how the A1b round would have been caught).
+b24 = dict(base, task_md_hash=tm_fp)
+a24 = M.acceptance(REPO, b24, tmd, "build", gate, reads)
+c24 = [c for c in a24["checks"] if c["name"] == "task_md_intact"][0]
+bad.append(("intact TASK.md passes", c24["ok"] and c24["hard"],
+            f"intact ok={c24['ok']} hard={c24['hard']} :: {c24['detail'][:90]}"))
+# The A1b signature, reproduced: a destroyed contract AND a scope-less work order. That is
+# the pair that made a finished round score as a failure -- the fingerprint must go HARD, the
+# vacuous-scope warning must be LOUD, and the round must not pass.
+empty_task = "# TASK: docs only -- update the four harness docs\n\n## Do exactly\n" \
+             "1. Rewrite the stale handoff claims.\n"
+b25 = dict(base, task_md_hash="deadbeefdead")
+a25 = M.acceptance(REPO, b25, empty_task, "build", gate, reads)
+c25 = [c for c in a25["checks"] if c["name"] == "task_md_intact"][0]
+d25 = [c for c in a25["checks"] if c["name"] == "scope_declared"][0]
+bad.append(("A1b signature loud",
+            not c25["ok"] and c25["hard"] and not d25["ok"] and "VACUOUS" in d25["detail"]
+            and not a25["ok"],
+            f"intact ok={c25['ok']} hard={c25['hard']} declared ok={d25['ok']} "
+            f"round ok={a25['ok']} :: {d25['detail'][:80]}"))
+
 for name, detected, detail in bad:
     print(f"  {'DETECTED' if detected else 'MISSED  '} {name:<24} {detail}")
 # Every fixture path must be gone: the selftest measures the checker, it must not leave
