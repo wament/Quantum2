@@ -66,9 +66,22 @@ def set_handoff_dir(d: str) -> None:
     hetero_orch.main() calls this once, from --handoff-dir, BEFORE the first baseline()
     -- the measurement layer and the orchestrator must agree on one directory, and a
     round measured against the wrong one is a round nobody can audit.
+
+    Rebuilding ALWAYS_ALLOWED is the point of the function, and the body used to only
+    rebind HANDOFF_DIR -- so the tuple kept the import-time directory. That worked by
+    luck: hetero_orch sets HETERO_HANDOFF_DIR in the environment before importing this
+    module, so the import-time read happened to be right. Set the dir any other way (an
+    import, a test, a driver that rebinds mid-run) and every handoff write scores as an
+    out-of-scope edit. A docstring that promises more than the body does is its own bug.
     """
-    global HANDOFF_DIR
+    global HANDOFF_DIR, ALWAYS_ALLOWED
     HANDOFF_DIR = str(d)
+    ALWAYS_ALLOWED = _always_allowed()
+
+
+# The five names that ARE the handoff medium, independent of which directory holds them.
+HANDOFF_ARTIFACTS: tuple[str, ...] = ("RESULT.md", "TASK.md", "LEDGER.md", "EVIDENCE.md",
+                                      "METRICS.jsonl")
 
 
 def _always_allowed() -> tuple[str, ...]:
@@ -77,8 +90,26 @@ def _always_allowed() -> tuple[str, ...]:
     Hard-coding `.summaries/0.4/RESULT.md` here is how a round that writes the RESULT.md
     of the CURRENT handoff scored as an out-of-scope edit once the handoff moved.
     """
-    return tuple(f"{HANDOFF_DIR}/{n}" for n in
-                 ("RESULT.md", "TASK.md", "LEDGER.md", "EVIDENCE.md", "METRICS.jsonl"))
+    return tuple(f"{HANDOFF_DIR}/{n}" for n in HANDOFF_ARTIFACTS)
+
+
+def is_handoff_medium(rel: str) -> bool:
+    """Is this path a handoff artifact under ANY `.summaries/<dir>/`?
+
+    The transition case `ALWAYS_ALLOWED` structurally cannot cover, measured on a real
+    round: A1a's GOAL is "writing `.summaries/0.5/RESULT.md` stops scoring as an
+    out-of-scope edit". During that round the resolved dir is still `.summaries/0.4` --
+    the flag that repoints it is the thing the round is adding -- so the round that fixes
+    the exemption is killed by the exemption it fixes. The coder, having just repointed
+    the dir, correctly wrote `.summaries/0.5/{RESULT,LEDGER}.md`, and `scope_respected`
+    failed a round that had already delivered 5/5 files with the gate green.
+
+    Deliberately narrow: exactly `.summaries/<one dir>/<one of the five names>`. A round
+    writing `.summaries/0.5/notes.md` is NOT the handoff medium and stays a violation --
+    selftest control (q) proves that, and control (r) proves this one.
+    """
+    parts = str(rel).replace("\\", "/").split("/")
+    return len(parts) == 3 and parts[0] == ".summaries" and parts[2] in HANDOFF_ARTIFACTS
 
 
 ALWAYS_ALLOWED: tuple[str, ...] = _always_allowed()
@@ -169,6 +200,22 @@ def profile_md5() -> str | None:
     return h.hexdigest()
 
 
+def head_sha(repo: str) -> str | None:
+    """HEAD, short form. A round that runs `git commit` moves it, and that is measurable.
+
+    A1a's coder committed its own work. The damage is not the commit, it is what the
+    commit hides: `touched` is `after.porcelain - base.porcelain`, so the moment the round
+    commits, its five real edits leave the porcelain output, `touched` shrinks to whatever
+    was written AFTER the commit, and `scope_respected` scores the bookkeeping while blind
+    to the work. The hash-based checks (`scope_complete`, `do_not_touch_clean`) survived
+    because they compare content, not porcelain -- which is exactly why they read 5/5 and
+    16/16 while the porcelain-based one failed.
+    """
+    proc = subprocess.run(["git", "-C", repo, "rev-parse", "--short", "HEAD"],
+                          text=True, capture_output=True)
+    return proc.stdout.strip() or None
+
+
 def file_hash(path: str) -> str | None:
     """Content hash of one file, or None if it does not exist (a deleted file is a change)."""
     p = Path(path)
@@ -191,6 +238,7 @@ def baseline(repo: str, build_dir: str, watch: list[str] | None = None) -> dict:
     never made -- and CONTEXT.md is precisely the file a doc round must leave alone.
     """
     return {"ts": _now(), "tests": test_count(repo, build_dir), "md5": profile_md5(),
+            "head": head_sha(repo),
             "porcelain": sorted(porcelain(repo)),
             "watch": {p: file_hash(str(Path(repo) / p)) for p in (watch or [])}}
 
@@ -268,7 +316,15 @@ def _matches(path: str, patterns: list[str]) -> bool:
 
 
 def scope_check(touched: list[str], allowed: list[str]) -> list[str]:
-    return [p for p in touched if not _matches(p, list(allowed) + list(ALWAYS_ALLOWED))]
+    """Edits outside the declared scope. The handoff medium is exempt in every directory.
+
+    `is_handoff_medium` is the transition exemption above; without it a round that MOVES
+    the handoff dir cannot pass its own first round, which is not a constraint on coders,
+    it is a bug in the checker.
+    """
+    return [p for p in touched
+            if not _matches(p, list(allowed) + list(ALWAYS_ALLOWED))
+            and not is_handoff_medium(p)]
 
 
 def scope_required(repo: str, task_md: str) -> tuple[list[str], list[str]]:
@@ -555,9 +611,25 @@ def acceptance(repo: str, base: dict, task_md: str, build_dir: str,
         f"{len(allowed)} pattern(s) parsed from '## Files in scope'"
         + ("" if allowed else " -- the scope check below is VACUOUS, read the touched list"),
         hard=False)
+    # A round that commits mid-flight blinds `touched`: porcelain is relative to HEAD, so
+    # the commit erases the round's own edits from the list every scope check reads. A1a's
+    # coder ran `git add` + `git commit` + two `--amend`s, and the acceptance layer scored
+    # only the two files written AFTER the commit. HARD on purpose: the driver owns the
+    # commit policy, and a commit a halt cannot revert is not a small thing.
+    moved = after.get("head") != base.get("head")
+    add("head_unchanged", not moved,
+        (f"HEAD {base.get('head')} -> {after.get('head')}: the coder committed mid-round. "
+         "`touched` is porcelain-based, so the commit erased the round's own edits from it "
+         "and the scope checks scored the bookkeeping written after the commit. The DRIVER "
+         "commits; a coder commit is unreviewed and a halt cannot undo it."
+         if moved else f"HEAD {after.get('head')} unchanged since baseline"))
+    handoff_exempt = [p for p in touched
+                      if is_handoff_medium(p) and not _matches(p, list(ALWAYS_ALLOWED))]
     add("scope_respected", not violations,
         f"{len(touched)} touched, {len(violations)} outside 'Files in scope'"
-        + (f": {violations}" if violations else ""))
+        + (f": {violations}" if violations else "")
+        + (f"; {len(handoff_exempt)} handoff artifact(s) under a MOVED dir exempt: "
+           f"{handoff_exempt}" if handoff_exempt else ""))
     # The reverse of the check above, and the one this repo was missing. `scope_respected`
     # proves the coder stayed inside the lines; it says nothing about whether it filled them
     # in. A round that declares two files and edits one is under-delivery, and the gate used

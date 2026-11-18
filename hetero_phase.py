@@ -83,7 +83,7 @@ IGNORABLE_DIRT = {"Testing/Temporary/LastTest.log", "Testing/Temporary/LastTests
 
 SCALAR_KEYS = ("ORDER", "ITEM", "TITLE", "HANDOFF_DIR", "BRIEF", "GOAL", "CHECK_CMD",
                "VISION", "COMMIT", "FIRST_RED_TEST", "OPEN_DECISIONS", "DONE_WHEN",
-               "READ_BUDGET", "DRIVER")
+               "READ_BUDGET", "DRIVER", "STATUS")
 LIST_KEYS = ("SCOPE", "DO_NOT_TOUCH", "MILESTONES", "POSTCHECK")
 KEY_RE = re.compile(r"^([A-Z][A-Z_]*):\s*(.*)$")
 BULLET_RE = re.compile(r"^\s*[-*]\s+(.*)$")
@@ -621,6 +621,10 @@ def main() -> int:
         print(f"[phase] coder window: n_ctx {_n_ctx:,} - Cline's {CLINE_BASELINE:,} = "
               f"~{usable:,} usable tokens")
         for item in items:
+            if (item.get("STATUS") or "").strip().lower().startswith(("done", "shipped", "landed")):
+                print(f"\n--- {item['ITEM']} {item['TITLE']} -- STATUS: "
+                      f"{item['STATUS'].strip()}, no round dispatched (verify, do not redo) ---")
+                continue
             if (item.get("DRIVER") or "").strip().lower() in ("manual", "none", "cline"):
                 print(f"\n--- {item['ITEM']} {item['TITLE']} -- DRIVER: "
                       f"{item['DRIVER'].strip()}, no round dispatched ---")
@@ -658,6 +662,32 @@ def main() -> int:
                 / datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S"))
     results: list[dict] = []
     for item in items:
+        # STATUS: done -- the manifest closes an item that already shipped, so a full phase
+        # run verifies it instead of redoing it. A1a is the case that motivated this: the
+        # round delivered 5/5 declared files, kept the suite at 461/461, passed every
+        # postcheck and was committed at 07cf679 -- while the acceptance layer scored the
+        # harness's OWN bookkeeping (`.summaries/0.5/{RESULT,LEDGER}.md`, written into the
+        # dir the round had just repointed) as out-of-scope edits and recorded FAIL. The
+        # work is in history; re-running the round would burn 88 minutes to redo it.
+        # Skipped LOUDLY, with its postchecks printed as the proof to run by hand.
+        status = (item.get("STATUS") or "").strip().lower()
+        if status.startswith(("done", "shipped", "landed")):
+            print(f"\n=== {item['ITEM']} -- {item['TITLE']} ===")
+            print(f"[phase] SKIPPED: STATUS: {(item.get('STATUS') or '').strip()} -- shipped "
+                  f"before this run. VERIFY it, do not redo it:")
+            for p in item["postchecks"]:
+                print(f"    $ {p}")
+            results.append({"item": item["ITEM"], "title": item["TITLE"], "verdict": "DONE",
+                            "tests": "-", "gate": None, "commit": None,
+                            "reasons": [f"STATUS: {(item.get('STATUS') or '').strip()} -- "
+                                        "shipped before this run; re-verify by running its "
+                                        "postchecks, which the driver did not run"],
+                            "secs": 0.0, "handoff": item["HANDOFF_DIR"], "log": None,
+                            "orchestrator_exit": None, "record_seen": False,
+                            "coder_input": None, "coder_output": None, "coder_finish": [],
+                            "touched": [], "postchecks": []})
+            continue
+
         # DRIVER: manual -- the item is not a coder round. A8's audit is the case that
         # motivated it: the audit needs the 257k planner window to read the row list, and a
         # coder round that reads 34k tokens of IDEAS.md is the A1 failure mode. So the audit

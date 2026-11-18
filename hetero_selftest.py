@@ -36,6 +36,10 @@ BASE_DIRTY: list[str] = []
 FIXTURES: list[tuple[str, str | None]] = []
 PERMANENT: list[tuple[str, str | None]] = []
 
+# The only content a fixture is allowed to write. Named so `_fixture_undo` can recognise a
+# synthetic file left behind by a crashed run and delete it, rather than preserving it.
+SYNTH = "synthetic selftest fixture -- not a real round's output\n"
+
 
 def _fixture_touch(rel: str) -> str:
     """Create one fixture path so the control that names it is OBSERVABLE, not vacuous.
@@ -48,11 +52,11 @@ def _fixture_touch(rel: str) -> str:
     p.parent.mkdir(parents=True, exist_ok=True)
     if p.exists():
         original = p.read_text(encoding="utf-8")
-        p.write_text(original + "synthetic selftest fixture -- not a real round\'s output\n",
+        p.write_text(original + SYNTH,
                      encoding="utf-8")
     else:
         original = None
-        p.write_text("synthetic selftest fixture -- not a real round\'s output\n",
+        p.write_text(SYNTH,
                      encoding="utf-8")
     FIXTURES.append((rel, original))
     return rel
@@ -64,18 +68,26 @@ def _fixture_touch_permanent(rel: str) -> str:
     p.parent.mkdir(parents=True, exist_ok=True)
     if p.exists():
         original = p.read_text(encoding="utf-8")
-        p.write_text(original + "synthetic selftest fixture -- not a real round\'s output\n",
+        p.write_text(original + SYNTH,
                      encoding="utf-8")
     else:
         original = None
-        p.write_text("synthetic selftest fixture -- not a real round\'s output\n",
+        p.write_text(SYNTH,
                      encoding="utf-8")
     PERMANENT.append((rel, original))
     return rel
 
 
 def _fixture_undo(entries: list[tuple[str, str | None]]) -> None:
-    """Undo one fixture list: the selftest must not leave the tree dirty."""
+    """Undo one fixture list: the selftest must not leave the tree dirty.
+
+    Restoring `original` is not enough. If an EARLIER selftest run crashed between
+    `_fixture_touch` and its undo, the synthetic file is left in the tree; the next run
+    then sees it as pre-existing content, records it as `original`, and "restores" the
+    synthetic bytes forever -- a leak that outlives the crash that caused it. Measured:
+    `.summaries/0.4/pre_dirty_probe.md` sat untracked in the tree through a full round.
+    So a file whose whole content is the synthetic marker is DELETED, whoever wrote it.
+    """
     for rel, original in entries:
         p = Path(REPO) / rel
         try:
@@ -83,6 +95,8 @@ def _fixture_undo(entries: list[tuple[str, str | None]]) -> None:
                 p.unlink()
             else:
                 p.write_text(original, encoding="utf-8")
+                if p.read_text(encoding="utf-8") == SYNTH:
+                    p.unlink()   # a leak from a crashed run, not a real round's output
         except FileNotFoundError:
             pass
     entries.clear()
@@ -155,6 +169,11 @@ live = M.baseline(REPO, "build")
 HARD = M.not_touch_from_task(tmd)[0]
 B9_FILE = "tests/test_logger.cpp"
 base = {"ts": "2026-11-16T12:13:43Z", "tests": 458, "md5": live["md5"],
+        # B9 committed nothing, so its fixture claims the HEAD it is measured against --
+        # the same rule as `porcelain`: the fixture owns its own premise rather than
+        # inheriting the luck of the tree. A literal here would fail `head_unchanged` the
+        # moment any commit lands, for a reason that has nothing to do with B9.
+        "head": live["head"],
         "porcelain": sorted(set(live["porcelain"]) | set(BASE_DIRTY)),
         "watch": {p: M.file_hash(str(Path(REPO) / p)) for p in HARD}}
 base["watch"][B9_FILE] = "deadbeef"   # pinned: the round moved the file's content
@@ -413,6 +432,45 @@ bad.append(("0.5 out-of-scope edit caught",
             and st19.get(OUT5) == "changed",
             f"respected ok={c19['ok']} obs ok={obs19['ok']} states={st19}"))
 _fixture_clear()
+
+# (r) the transition case, measured on the round that actually died of it. A1a's job is to
+#     MOVE the handoff dir, so during that round the resolved dir is `.summaries/0.5` while
+#     the round's own TASK/RESULT/LEDGER land in the OLD `.summaries/0.4`. `ALWAYS_ALLOWED`
+#     is derived from the resolved dir and structurally cannot name 0.4, so the writes the
+#     protocol REQUIRES scored as out-of-scope and the round was failed after delivering
+#     5/5 declared files with the gate green and every postcheck passing. The handoff medium
+#     is exempt under ANY `.summaries/<dir>/` -- and only the five artifact names, which is
+#     what control (q) above proves. The path is created on disk, so it is genuinely dirty
+#     and genuinely OBSERVABLE: naming it in `touched` is the proof.
+OLD_HANDOFF = _fixture_touch(".summaries/0.4/RESULT.md")
+r_task = ("# TASK: repoint the handoff dir and report\n\n## Files in scope\n"
+          "- `hetero_selftest.py`\n\n## Do NOT touch\n- `CMakeLists.txt`\n")
+b20 = _base_clean_at(OLD_HANDOFF)
+b20["watch"]["hetero_selftest.py"] = "deadbeef"   # pinned: the in-scope file was delivered
+a20 = M.acceptance(REPO, b20, r_task, "build", gate, reads)
+c20 = [c for c in a20["checks"] if c["name"] == "scope_respected"][0]
+bad.append(("moved-handoff exempt",
+            c20["ok"] and OLD_HANDOFF in a20["touched"] and not a20["scope_violations"],
+            f"respected ok={c20['ok']} touched={a20['touched']} "
+            f"violations={a20['scope_violations']}"))
+_fixture_clear()
+
+# (s) a round that commits mid-flight must be NAMED, not silently rescored. A1a's coder ran
+#     `git add` + `git commit` + two `--amend`s. `touched` is `after.porcelain -
+#     base.porcelain` and porcelain is relative to HEAD, so the commit erased the round's
+#     five real edits from the list every scope check reads -- the acceptance layer scored
+#     the two files written AFTER the commit and called the work's own scope a violation.
+#     The commit is measurable as HEAD moving between baseline and acceptance.
+b21 = dict(base, head="deadbeef")   # pinned: HEAD moved under the round
+a21 = M.acceptance(REPO, b21, r_task, "build", gate, reads)
+c21 = [c for c in a21["checks"] if c["name"] == "head_unchanged"][0]
+bad.append(("mid-round commit caught",
+            not c21["ok"] and not a21["ok"] and "->" in c21["detail"],
+            f"head ok={c21['ok']} round ok={a21['ok']} :: {c21['detail'][:110]}"))
+# ...and its inverse, so the control is not a tautology: an unchanged HEAD must pass.
+a22 = M.acceptance(REPO, base, r_task, "build", gate, reads)
+c22 = [c for c in a22["checks"] if c["name"] == "head_unchanged"][0]
+bad.append(("unchanged HEAD passes", c22["ok"], c22["detail"][:110]))
 
 for name, detected, detail in bad:
     print(f"  {'DETECTED' if detected else 'MISSED  '} {name:<24} {detail}")
