@@ -77,9 +77,16 @@ HANDOFF_DIR = H.handoff_dir()
 
 
 def set_handoff_dir(d: str) -> None:
-    """Rebind the module-level dir that planner(), coder() and ledger() build paths from."""
+    """Rebind the module-level dir that planner(), coder() and ledger() build paths from.
+
+    Also republishes it in the environment, because hetero_lib.handoff_path() -- the single
+    source of truth every handoff path now goes through -- reads the env at call time. A
+    module global that can drift from the env is how a round ends up writing TASK.md into
+    one directory while measuring another.
+    """
     global HANDOFF_DIR
     HANDOFF_DIR = str(d)
+    os.environ["HETERO_HANDOFF_DIR"] = str(d)
 
 TASK_FILE = "TASK.md"
 RESULT_FILE = "RESULT.md"
@@ -300,8 +307,8 @@ def planner(role_config: str, task: str, provider: str, model: str, cwd: str,
     """
     handoff = Path(cwd) / HANDOFF_DIR
     handoff.mkdir(parents=True, exist_ok=True)
-    task_rel = str(HANDOFF_DIR / TASK_FILE)
-    brief_rel = str(HANDOFF_DIR / brief)
+    task_rel = H.handoff_path(TASK_FILE)
+    brief_rel = H.handoff_path(brief)
 
     ev_block = ""
     if evidence:
@@ -357,8 +364,8 @@ def coder(role_config: str, provider: str, model: str, cwd: str, extra: str = ""
     so the round's own metrics said "1 leg(s): completed" over a silent death. Reasoning
     belongs on the planner (262k window); the coder is a 1-bit model doing mechanical edits.
     """
-    task_rel = str(HANDOFF_DIR / TASK_FILE)
-    result_rel = str(HANDOFF_DIR / RESULT_FILE)
+    task_rel = H.handoff_path(TASK_FILE)
+    result_rel = H.handoff_path(RESULT_FILE)
     prompt = CODER_RULES.format(task_rel=task_rel, result_rel=result_rel)
     if extra:
         prompt += "\n\n" + extra
@@ -464,7 +471,7 @@ def verify_loop(role_config: str, check_cmd: str, provider: str, model: str, cwd
 
 def ledger(cwd: str, line: str) -> None:
     """Append one dated line to the round log (the durable half of the handoff)."""
-    path = Path(cwd) / HANDOFF_DIR / LEDGER_FILE
+    path = Path(cwd) / H.handoff_path(LEDGER_FILE)
     path.parent.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%MZ")
     with path.open("a", encoding="utf-8") as fh:

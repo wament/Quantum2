@@ -87,6 +87,26 @@ def handoff_dir() -> str:
     return os.environ.get("HETERO_HANDOFF_DIR", HETERO_HANDOFF_DIR)
 
 
+def handoff_path(name: str, *more: str) -> str:
+    """One path under the handoff dir, as a repo-relative STRING.
+
+    The dir is a str on purpose (see HETERO_HANDOFF_DIR), which means the `/` operator is
+    NOT available on it -- and A1a shipped exactly that bug. It converted HANDOFF_DIR from
+    Path to str and left four `HANDOFF_DIR / X` expressions behind in hetero_orch.planner()
+    and coder(); the A1b round died 26 seconds in on the first line of planner() with
+    `unsupported operand type(s) for /: 'str' and 'str'`. Nothing in the suite, the
+    selftest, the healthcheck or A1a's own postchecks calls those functions, and A1a's
+    DONE_WHEN probe exercised `ledger()` -- which builds its path as
+    `Path(cwd) / HANDOFF_DIR` and so survived. One of three handoff users was probed, and
+    it was the one that worked.
+
+    Every handoff path now comes through here, and hetero_healthcheck._probe_handoff()
+    calls it for each name, and scans the harness for a surviving `/`, BEFORE a round is
+    allowed to launch.
+    """
+    return "/".join([handoff_dir(), name, *more])
+
+
 def resolve_cline() -> str | None:
     """Return a usable path to the Cline CLI binary (`clite` or `cline`), or None.
 

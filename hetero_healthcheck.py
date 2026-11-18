@@ -13,11 +13,16 @@ Exits 0 only when ALL of these hold, so it can guard a run:
      -- the handoff dir is hetero_lib.handoff_dir() (default .summaries/0.5), NOT the 0.4 archive.
   6. hetero_metrics imports and exposes the measurement API (a broken checker otherwise
      surfaces only after the coder has run, with the round's work already in the tree).
+  7. the handoff paths are buildable by the code that builds them, and no `/`-on-a-str
+     division on the handoff dir survives anywhere in the harness. A1a converted the dir
+     from Path to str and left four of them in planner()/coder(); A1b died 26 s in, and no
+     other check calls those functions.
 
 Run hetero_setup.py first if the role configs are not yet populated.
 """
 from __future__ import annotations
 
+import ast
 import json
 import sys
 from pathlib import Path
@@ -129,6 +134,83 @@ def _probe_metrics() -> bool:
     return True
 
 
+def _handoff_div_sites(files: list[Path]) -> list[str]:
+    """Every `SOME_HANDOFF_DIR / x` expression in the harness source.
+
+    The handoff dir is a repo-relative str, so `/` on it is a TypeError at runtime -- and a
+    runtime error that fires only inside planner()/coder(), which no C++ test, no selftest
+    and no healthcheck calls. A1a shipped four of them and A1b died 26 seconds in; the
+    static scan is the only check that sees all of them at once, before a round starts.
+
+    Only the LEFTMOST leaf of a division chain matters: `Path(cwd) / HANDOFF_DIR /
+    LEDGER_FILE` is safe (Path on the left, and that is why ledger() survived A1a),
+    `HANDOFF_DIR / TASK_FILE` is not.
+    """
+    hits: list[str] = []
+    for f in files:
+        try:
+            tree = ast.parse(f.read_text(encoding="utf-8"))
+        except (OSError, SyntaxError) as exc:
+            hits.append(f"{f.name}: unparseable ({type(exc).__name__})")
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+                left = node.left
+                while isinstance(left, ast.BinOp) and isinstance(left.op, ast.Div):
+                    left = left.left
+                if isinstance(left, ast.Name) and left.id.endswith("HANDOFF_DIR"):
+                    hits.append(f"{f.name}:{node.lineno}: `{left.id} / ...` -- `/` on a str")
+    return hits
+
+
+def _probe_handoff() -> bool:
+    """The handoff paths must be buildable, by the code that builds them, BEFORE a round.
+
+    A1a converted HANDOFF_DIR from Path to str -- deliberately, because every path
+    hetero_metrics compares is repo-relative -- and left four `HANDOFF_DIR / X` expressions
+    behind in hetero_orch.planner() and coder(). The A1b round died 26 seconds in on the
+    FIRST LINE of planner(), with `unsupported operand type(s) for /: 'str' and 'str'`.
+    Nothing caught it: the 461-test C++ suite never imports hetero_orch, hetero_selftest
+    imports hetero_metrics, A1a's postcheck greps --help for a flag string, and A1a's
+    DONE_WHEN probe called ledger() -- which builds its path as `Path(cwd) / HANDOFF_DIR`
+    and so survived. One of the three handoff users was probed, and it was the one that
+    worked. A probe that touches one of N call sites proves 1/N of the change.
+    """
+    d = H.handoff_dir()
+    if not isinstance(d, str):
+        print(f"[ !! ] handoff paths   handoff_dir() returned {type(d).__name__}, not str -- "
+              f"every repo-relative comparison in hetero_metrics depends on a str")
+        return False
+    try:
+        import hetero_orch as O
+    except Exception as exc:  # noqa: BLE001
+        print(f"[ !! ] handoff paths   importing hetero_orch failed "
+              f"({type(exc).__name__}: {exc}) -- the round dies at dispatch")
+        return False
+    if O.HANDOFF_DIR != d:
+        print(f"[ !! ] handoff paths   hetero_orch.HANDOFF_DIR = {O.HANDOFF_DIR!r} but "
+              f"hetero_lib.handoff_dir() = {d!r} -- a round writes TASK.md into one "
+              f"directory while measuring another")
+        return False
+    names = (O.TASK_FILE, O.RESULT_FILE, O.LEDGER_FILE, O.EVIDENCE_FILE)
+    for n in names:
+        p = H.handoff_path(n)
+        if not isinstance(p, str) or not p.startswith(d + "/") or Path(p).name != n:
+            print(f"[ !! ] handoff paths   handoff_path({n!r}) = {p!r} -- must be a str "
+                  f"under {d!r} (this is the expression planner() and coder() build with)")
+            return False
+    sites = _handoff_div_sites(sorted(Path(__file__).resolve().parent.glob("hetero_*.py")))
+    if sites:
+        print(f"[ !! ] handoff paths   {len(sites)} `/`-on-a-str site(s) left in the harness "
+              f"-- route them through hetero_lib.handoff_path():")
+        for s in sites:
+            print(f"       {s}")
+        return False
+    print(f"[ OK ] handoff paths    {d} -> {', '.join(names)}; all str, repo-relative, "
+          f"no `/`-on-a-str left in the harness")
+    return True
+
+
 def main() -> int:
     cline = H.bootstrap_path()
     if cline is None:
@@ -159,7 +241,10 @@ def main() -> int:
     m_ok = _probe_metrics()
 
     print()
-    if all([cli_ok, p_ok, c_ok, r_ok, cr_ok, pc_ok, cc_ok, ig_ok, m_ok]):
+    h_ok = _probe_handoff()
+
+    print()
+    if all([cli_ok, p_ok, c_ok, r_ok, cr_ok, pc_ok, cc_ok, ig_ok, m_ok, h_ok]):
         print("[healthcheck] ALL GREEN — safe to launch the orchestrator.")
         return 0
     print("[healthcheck] BLOCKED — fix the items above before running hetero_orch.py.")

@@ -472,6 +472,44 @@ a22 = M.acceptance(REPO, base, r_task, "build", gate, reads)
 c22 = [c for c in a22["checks"] if c["name"] == "head_unchanged"][0]
 bad.append(("unchanged HEAD passes", c22["ok"], c22["detail"][:110]))
 
+# (t) the handoff paths must be buildable BY THE CODE THAT BUILDS THEM, and no `/`-on-a-str
+#     division on the dir may survive anywhere in the harness. A1a converted HANDOFF_DIR
+#     from Path to str -- deliberately, because every path hetero_metrics compares is
+#     repo-relative -- and left four `HANDOFF_DIR / X` expressions in hetero_orch.planner()
+#     and coder(). A1b died 26 seconds in on the FIRST LINE of planner(). Nothing caught
+#     it: the 461-test C++ suite never imports hetero_orch, this file imports
+#     hetero_metrics, A1a's postcheck greps --help for a flag string, and A1a's DONE_WHEN
+#     probe called ledger() -- which builds `Path(cwd) / HANDOFF_DIR` and so survived.
+#     Probing 1 of N call sites proves 1/N of a change, so this control builds every name
+#     and then scans every harness file statically for the pattern.
+import hetero_healthcheck as HC
+import hetero_orch as O
+
+names = (O.TASK_FILE, O.RESULT_FILE, O.LEDGER_FILE, O.EVIDENCE_FILE)
+paths = {n: H.handoff_path(n) for n in names}
+bad.append(("handoff paths buildable",
+            all(isinstance(p, str) and p.startswith(M.HANDOFF_DIR + "/")
+                and Path(p).name == n for n, p in paths.items())
+            and O.HANDOFF_DIR == M.HANDOFF_DIR == H.handoff_dir(),
+            f"metrics={M.HANDOFF_DIR!r} orch={O.HANDOFF_DIR!r} lib={H.handoff_dir()!r} "
+            f"paths={sorted(paths.values())}"))
+sites = HC._handoff_div_sites(sorted(Path(REPO).glob("hetero_*.py")))
+bad.append(("no /-on-a-str left", not sites, f"{len(sites)} site(s): {sites}"))
+# The inverse of the scan, so it is not a scanner that finds nothing: the pattern A1a
+# shipped must be DETECTED when it is present. Proven end to end in /tmp/negtest_handoff.py,
+# which copies the harness, re-introduces the bug and asserts the healthcheck goes BLOCKED.
+decoy = Path("/tmp/hetero_decoy_scan/hetero_decoy.py")
+decoy.parent.mkdir(parents=True, exist_ok=True)
+decoy.write_text("HANDOFF_DIR = '.summaries/0.5'\n"
+                 "def f(TASK_FILE):\n    return str(HANDOFF_DIR / TASK_FILE)\n"
+                 "def g(cwd, LEDGER_FILE):\n    return Path(cwd) / HANDOFF_DIR / LEDGER_FILE\n",
+                 encoding="utf-8")
+decoy_sites = HC._handoff_div_sites([decoy])
+bad.append(("scan detects the bug",
+            len(decoy_sites) == 1 and ":3:" in decoy_sites[0],
+            f"expected exactly the unsafe line 3, got {decoy_sites}"))
+decoy.unlink()
+
 for name, detected, detail in bad:
     print(f"  {'DETECTED' if detected else 'MISSED  '} {name:<24} {detail}")
 # Every fixture path must be gone: the selftest measures the checker, it must not leave
