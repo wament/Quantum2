@@ -81,6 +81,15 @@ PHASE_OWN = {".summaries/0.5/PHASE_A.md", "hetero_phase.py",
 IGNORABLE_DIRT = {"Testing/Temporary/LastTest.log", "Testing/Temporary/LastTestsFailed.log",
                   "Testing/Temporary/CTestCostData.txt", "Testing/Temporary/CTestCache.json"}
 
+# The handoff medium itself. The planner writes TASK.md moments before every baseline and it
+# is never committed, so it sits in `porcelain` at the start of every item; RESULT.md,
+# LEDGER.md and METRICS.jsonl are written by the harness mid-round for the same reason. A
+# clean-tree gate that the harness's own bookkeeping trips is a gate that halts every phase
+# -- the same trap as the ctest log above. These are not work and not the coder's doing;
+# hetero_metrics already exempts them via ALWAYS_ALLOWED, and `touched` measures the delta.
+HANDOFF_ARTIFACTS = {f".summaries/0.5/{n}" for n in
+                     ("TASK.md", "RESULT.md", "LEDGER.md", "METRICS.jsonl", "EVIDENCE.md")}
+
 SCALAR_KEYS = ("ORDER", "ITEM", "TITLE", "HANDOFF_DIR", "BRIEF", "GOAL", "CHECK_CMD",
                "VISION", "COMMIT", "FIRST_RED_TEST", "OPEN_DECISIONS", "DONE_WHEN",
                "READ_BUDGET", "DRIVER", "STATUS")
@@ -434,7 +443,8 @@ def preflight(repo: str) -> str | None:
     rc = subprocess.run([sys.executable, "hetero_healthcheck.py"], cwd=repo).returncode
     if rc != 0:
         return f"hetero_healthcheck.py exited {rc} -- a round cannot start broken"
-    dirty = [p for p in porcelain(repo) if p not in PHASE_OWN and p not in IGNORABLE_DIRT]
+    dirty = [p for p in porcelain(repo)
+             if p not in PHASE_OWN and p not in IGNORABLE_DIRT | HANDOFF_ARTIFACTS]
     if dirty:
         return ("tree is not clean at this item's start: " + ", ".join(dirty[:8])
                 + (" ..." if len(dirty) > 8 else "")
@@ -746,6 +756,10 @@ def main() -> int:
         print(f"\n=== {item['ITEM']} -- {item['TITLE']} ===")
         sb = scope_bytes(item, repo)
         _n_ctx, usable = coder_window()
+        # Hand the LIVE window to the metrics layer. `read_budget`'s hard line is a fraction
+        # of the window, and hetero_lib's CODER_HEADROOM constant (60,705) describes a
+        # 65,536-token server this box no longer runs.
+        os.environ["HETERO_CODER_ROOM"] = str(int(usable))
         if sb / 4 > READ_BUDGET_TOKENS:
             print(f"[phase] WARNING: declared scope is {sb:,} chars (~{sb/4/1000:.1f}k tokens) "
                   f"against a ~{usable/1000:.1f}k coder window and a {READ_BUDGET_TOKENS/1000:.0f}k "

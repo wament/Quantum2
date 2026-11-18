@@ -9,7 +9,9 @@ exactly how the first version of this file was wrong, and how the checker's own
 re.escape(title) bug (spaces escaped into `\\ `, a regex that cannot match a space) hid
 until the controls were written.
 """
+import re
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -546,6 +548,69 @@ bad.append(("A1b signature loud",
             and not a25["ok"],
             f"intact ok={c25['ok']} hard={c25['hard']} declared ok={d25['ok']} "
             f"round ok={a25['ok']} :: {d25['detail'][:80]}"))
+
+# (v) the contract fingerprint must be INVARIANT to the newline the writer appends. A8b
+#     scored task_md_intact HARD-fail on a round whose coder only READ TASK.md: planner()
+#     writes `body + "\n"` and returns `body`, main() baselined the returned string, and
+#     acceptance fingerprinted the file. 12,380 chars vs 12,381 -- a check that fires on
+#     every planner-written round. The fix normalizes trailing whitespace on both sides.
+fp_a = M.task_fingerprint(tmd)
+fp_b = M.task_fingerprint(tmd + "\n")
+fp_c = M.task_fingerprint(tmd.rstrip() + "\n\n\n")
+fp_moved = M.task_fingerprint(tmd + "\n- the coder appended a line\n")
+bad.append(("fingerprint ignores the writer's newline",
+            fp_a == fp_b == fp_c and fp_moved != fp_a,
+            f"a={fp_a} b={fp_b} c={fp_c} moved={fp_moved}"))
+
+# (w) read accounting: charge the LINES a call admits, not the file's size, and not the sum
+#     of events. A8b was billed 301,823 chars for `git diff --quiet -- CONTEXT.md` (prints
+#     nothing) and 746,107 for fifteen greps that each printed two lines. Both are lies about
+#     the window; the union of admitted lines is the only honest measure of it.
+with tempfile.TemporaryDirectory() as td:
+    fx = Path(td) / "fixture.md"
+    fx.write_text("".join(f"line {i} of the fixture file, padded out to a realistic length\n"
+                          for i in range(1, 101)), encoding="utf-8")
+    full = len(fx.read_text(encoding="utf-8"))
+    span_all = M._span_chars(fx.read_text(encoding="utf-8"), None)
+    span_none = M._span_chars(fx.read_text(encoding="utf-8"), set())
+    span_meta = M._span_for(fx, None, f"git diff --quiet -- {fx} && echo 'byte-identical'")
+    span_wc = M._span_for(fx, None, f"wc -l {fx}")
+    span_sed = M._span_for(fx, None, f"sed -n '10,20p' {fx}")
+    span_grep = M._span_for(fx, None, f"grep -n 'line 7 of' {fx}")
+    span_cnt = M._span_for(fx, None, f"grep -c 'line' {fx}")
+    span_rf = M._span_for(fx, {"start_line": 1, "end_line": 5}, None)
+    span_cat = M._span_for(fx, None, f"cat {fx}")
+    n = lambda s: M._span_chars(fx.read_text(encoding="utf-8"), s)
+    bad.append(("read: metadata commands cost nothing",
+                n(span_meta) == 0 and n(span_wc) == 0 and n(span_cnt) == 0,
+                f"diff={n(span_meta)} wc={n(span_wc)} grep-c={n(span_cnt)}"))
+    bad.append(("read: ranged reads cost the range",
+                n(span_sed) < full * 0.2 and n(span_rf) < full * 0.1 and n(span_grep) < full * 0.05,
+                f"sed10-20={n(span_sed)} rf1-5={n(span_rf)} grep={n(span_grep)} full={full}"))
+    bad.append(("read: a whole-file read costs the file",
+                span_all == full and n(span_cat) == full and span_none == 0,
+                f"all={span_all} cat={n(span_cat)} full={full} none={span_none}"))
+    # The union property: reading the same range twice must not double the window's content.
+    acc: dict = {}
+    for cmd in (f"sed -n '10,20p' {fx}",) * 5:
+        s = M._span_for(fx, None, cmd)
+        a = acc.setdefault("fx", {"full": False, "lines": set()})
+        a["lines"] |= (s or set())
+    bad.append(("read: repeats do not grow the window",
+                M._span_chars(fx.read_text(encoding="utf-8"), acc["fx"]["lines"]) == n(span_sed),
+                f"5x the same range charged {M._span_chars(fx.read_text(), acc['fx']['lines'])} "
+                f"vs {n(span_sed)} once"))
+
+# (x) the ideas mirror must be byte-idempotent. Its provenance header carried
+#     `strftime('%Y-%m-%d')`, so the A8b round -- obeying the header's own "re-run the split"
+#     instruction -- dirtied all 19 mirror files with a one-character date change, and
+#     scope_respected scored 19 out-of-scope edits. A derived artifact must be reproducible.
+import hetero_ideas_split as IS
+p1 = IS.provenance("The rules every idea inherits", Path(".summaries/0.4/IDEAS.md"), "8213eaf", 5877)
+p2 = IS.provenance("The rules every idea inherits", Path(".summaries/0.4/IDEAS.md"), "8213eaf", 5877)
+bad.append(("ideas mirror is byte-idempotent",
+            p1 == p2 and not re.search(r"\b\d{4}-\d{2}-\d{2}\b", p1),
+            f"stable={p1 == p2} :: {[l for l in p1.splitlines() if 'Generated' in l][:1]}"))
 
 for name, detected, detail in bad:
     print(f"  {'DETECTED' if detected else 'MISSED  '} {name:<24} {detail}")

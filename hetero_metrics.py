@@ -125,6 +125,13 @@ FORBIDDEN_READS = {"CONTEXT.md": "hard", "NEXT_STEPS.md": "soft", "IDEAS.md": "s
 # a round against it and goes HARD at 2x -- the first A1 round read ~60k tokens against a
 # 60.7k window and wrote nothing, which is 2.4x this budget.
 READ_BUDGET_TOKENS = int(os.environ.get("HETERO_READ_BUDGET_TOKENS", "25000"))
+# The usable coder window, live. `hetero_phase.py` exports HETERO_CODER_ROOM from the live
+# server config; the fallback is hetero_lib's constant, which is 60,705 and describes a
+# 65,536-token server that this box no longer runs (the coder is at 131,072).
+CODER_ROOM = int(os.environ.get("HETERO_CODER_ROOM", "0") or 0) or H.CODER_HEADROOM
+# Past this fraction of the window there is not enough room left to EDIT in, which is the
+# failure the first A1 round actually was: 56.8k of scope read, 0 files written.
+READ_BUDGET_HARD_FRAC = float(os.environ.get("HETERO_READ_BUDGET_HARD_FRAC", "0.6"))
 
 # The handoff medium is never a scope violation: CODER_RULES *requires* the coder to write
 # RESULT.md, and the orchestrator itself writes TASK.md / LEDGER.md / METRICS.jsonl.
@@ -239,8 +246,16 @@ def task_fingerprint(task_md: str) -> str:
     instruction from its own DONE_WHEN; acceptance then parsed the scope from an 85-byte
     one-line file, printed `0 pattern(s) parsed`, and flagged all six of the round's real
     edits as out-of-scope. The work was complete and the round scored as a failure.
+
+    Trailing whitespace is normalized away, because both sides must be the SAME artifact.
+    `planner()` writes `body + "\n"` to disk and returns `body` without it; `main()` baselined
+    the returned string while acceptance fingerprinted the file, so the two differed by exactly
+    the newline the harness's own writer appends. A8b scored this check HARD-fail on a round
+    whose coder only ever READ TASK.md — `89093939cccf -> 572c775bf92b`, 12,380 chars vs 12,381
+    — and dragged `scope_respected` down with it. A check that fires on every planner-written
+    round is not a check.
     """
-    return hashlib.sha256(task_md.encode("utf-8")).hexdigest()[:12]
+    return hashlib.sha256((task_md.rstrip() + "\n").encode("utf-8")).hexdigest()[:12]
 
 
 def baseline(repo: str, build_dir: str, watch: list[str] | None = None,
@@ -528,6 +543,138 @@ def _readable_paths(target: str, repo: str) -> list[Path]:
     return out
 
 
+def _line_slice(text: str, a, b) -> int:
+    """Chars in lines [a, b] (1-based, inclusive, None = open-ended).
+
+    Coerced: session payloads are JSON from a model, so `end_line` arrives as "120" as often
+    as it arrives as 120, and a string bound crashed the audit mid-round.
+    """
+    def _n(v):
+        try:
+            return int(v)
+        except (TypeError, ValueError):
+            return None
+    a, b = _n(a), _n(b)
+    lines = text.splitlines(keepends=True)
+    lo = 0 if not a else max(0, a - 1)
+    hi = len(lines) if not b else min(len(lines), b)
+    return sum(len(l) for l in lines[lo:hi])
+
+
+# A command that COUNTS, COMPARES or FLAGS is not a read: it puts a number, a filename or a
+# boolean into the window, never the file's bytes. `wc -l F`, `grep -c`, `grep -q`,
+# `git diff --quiet -- F`, `md5sum F`, `ls -la F`, `test -f F` all cost a few tokens.
+# A command that PRINTS costs the slice it prints: `cat F` the file, `sed -n 'A,Bp' F` lines
+# A..B, `head -n N F` the first N, `grep PAT F` the matching lines.
+_META_ONLY = re.compile(
+    r"\b(wc\s+-[lwcm]+|md5sum|sha256sum|stat\s|du\s|ls\s|test\s+-[fdesx]|find\s|sort\s|uniq\s|"
+    r"cut\s|tr\s|chmod|touch|mkdir|rm\s|cmake\s+--build|ctest\b|py_compile|"
+    r"git\s+(diff\s+--quiet|status|add|commit|checkout|rev-parse|log|show\s+--stat))\b")
+_GREP_COUNTY = re.compile(r"\bgrep\b[^|;&]*\s-[a-z]*[cql][a-z]*\b|\bgrep\s+-[a-z]*[cql]\b")
+_SED_RANGE = re.compile(r"sed\s+-n\s+'?(\d+)(?:,(\d+))?p")
+_HEAD_TAIL = re.compile(r"\b(head|tail)\s+(?:-n\s*)?(\d+)")
+
+
+def _segment_containing(cmd: str, token: str) -> str:
+    """The `&&`/`;`/`|`-delimited segment of `cmd` that mentions `token`."""
+    for seg in re.split(r"&&|;|\||\n", cmd):
+        if token and token in seg:
+            return seg
+    return cmd
+
+
+def _grep_lines(text: str, seg: str):
+    """1-based line numbers a printing `grep PATTERN FILE` emits; None if not a grep."""
+    m = re.search(r"\bgrep\b((?:\s+[-]{1,2}[A-Za-z-]+(?:=\S+)?)+)\s+(?:-e\s+)?(['\"])(.+?)\2",
+                  seg, re.S)
+    if not m:
+        return None
+    opts, pat = m.group(1), m.group(3)
+    if re.search(r"[-]{1,2}[a-zA-Z]*[cql]\b", opts) or "--count" in opts or "--quiet" in opts:
+        return set()
+    try:
+        rx = re.compile(pat, re.I if re.search(r"[-]{1,2}i\b", opts) else 0)
+    except re.error:
+        return None
+    return {i for i, l in enumerate(text.splitlines(), 1) if rx.search(l)}
+
+
+def _sed_pat_lines(text: str, seg: str):
+    """1-based line numbers a `sed -n '/A/,/B/p' FILE` emits; None if that is not the form."""
+    m = re.search(r"sed\s+-n\s+['\"]?/([^/]+)/\s*,\s*/([^/]+)/p", seg)
+    if not m:
+        return None
+    try:
+        a, b = re.compile(m.group(1)), re.compile(m.group(2))
+    except re.error:
+        return None
+    lines = text.splitlines()
+    start = next((i for i, l in enumerate(lines) if a.search(l)), None)
+    if start is None:
+        return set()
+    end = next((j for j in range(start + 1, len(lines)) if b.search(lines[j])), len(lines) - 1)
+    return set(range(start + 1, end + 2))
+
+
+def _span_for(p: Path, spec, cmd: str | None):
+    """Which LINES of `p` this call admits into the coder's window.
+
+    Returns `None` for "the whole file" and a set of 1-based line numbers for a slice. The
+    audit unions these per file, because the window holds the UNION of what was read: reading
+    the same 40 lines twice does not grow it, and the re-send cost of doing so is already
+    measured by the coder's input-token count (A1a: 9,779,921).
+
+    Two earlier models were both wrong. Charging `st_size` for every path MENTIONED in any
+    payload billed A8b 301,823 chars for `git diff --quiet -- CONTEXT.md`, a command that
+    prints nothing. Summing per call then billed 746,107 chars for IDEAS.md across fifteen
+    `grep -n '<row label>'` calls that each printed two lines. The union of the lines actually
+    admitted is the only one of the three that tracks the context wall.
+    """
+    try:
+        text = p.read_text(encoding="utf-8", errors="replace")
+    except (OSError, MemoryError):
+        return set()
+    nlines = len(text.splitlines())
+    if isinstance(spec, dict):                      # read_files: whole file, or a range
+        a, b = spec.get("start_line"), spec.get("end_line")
+        try:
+            lo = 1 if a is None else max(1, int(a))
+            hi = nlines if b is None else min(nlines, int(b))
+        except (TypeError, ValueError):
+            return None                             # unparseable bound: assume the file
+        return set() if lo > hi else set(range(lo, hi + 1)) if a or b else None
+    if not cmd:
+        return None
+    seg = _segment_containing(cmd, p.name)
+    if _META_ONLY.search(seg) or _GREP_COUNTY.search(seg):
+        return set()                                # counts/compares/flags: prints no content
+    m = _SED_RANGE.search(seg)
+    if m:
+        lo = max(1, int(m.group(1)))
+        hi = nlines if not m.group(2) else min(nlines, int(m.group(2)))
+        return set(range(lo, hi + 1))
+    lines = _sed_pat_lines(text, seg)
+    if lines is not None:
+        return lines
+    lines = _grep_lines(text, seg)
+    if lines is not None:
+        return lines
+    m = _HEAD_TAIL.search(seg)
+    if m:
+        n = int(m.group(2))
+        rng = range(1, n + 1) if m.group(1) == "head" else range(max(1, nlines - n + 1), nlines + 1)
+        return set(rng)
+    return None                                     # cat / nl / awk / unknown: assume the file
+
+
+def _span_chars(text: str, span) -> int:
+    """Chars covered by a span (None = whole file, else a set of 1-based line numbers)."""
+    if span is None:
+        return len(text)
+    lines = text.splitlines(keepends=True)
+    return sum(len(lines[i - 1]) for i in span if 1 <= i <= len(lines))
+
+
 def audit_reads(coder_config: str, since_ts: float, max_sessions: int = 20,
                 repo: str = ".", until_ts: float | None = None) -> dict:
     """Which files the coder ACTUALLY opened, every forbidden read, and what it cost.
@@ -545,45 +692,61 @@ def audit_reads(coder_config: str, since_ts: float, max_sessions: int = 20,
     that round.
     """
     sessions = [s for s in T.newest_sessions(coder_config, max_sessions)
-                if s.stat().st_mtime >= since_ts - 2.0
+                if s.stat().st_mtime >= since_ts - 120.0
                 and (until_ts is None or s.stat().st_mtime <= until_ts + 2.0)]
     files: set[str] = set()
-    opened: dict[str, int] = {}
+    spans: dict[str, dict] = {}        # rel -> {"full": bool, "lines": set[int]}
     forbidden: list[dict] = []
     calls = 0
     for s in sessions:
         for _name, inp in _tool_calls(s):
             calls += 1
-            targets: list[str] = []
+            targets: list[tuple[str, object]] = []
             if isinstance(inp, dict):
                 for key in ("path", "filePath", "absolutePath", "file_path"):
                     v = inp.get(key)
                     if isinstance(v, str):
-                        targets.append(v)
+                        targets.append((v, None))
                 for f in (inp.get("files") or []):
                     if isinstance(f, dict) and isinstance(f.get("path"), str):
-                        targets.append(f["path"])
+                        targets.append((f["path"], f))
                 cmds = inp.get("commands") or inp.get("command") or []
                 if isinstance(cmds, str):
                     cmds = [cmds]
                 if isinstance(cmds, list):
-                    targets.extend(c for c in cmds if isinstance(c, str))
-            for t in targets:
+                    targets.extend((c, c) for c in cmds if isinstance(c, str))
+            for t, spec in targets:
                 files.add(t)
                 base = Path(t).name
                 if base in FORBIDDEN_READS:
                     forbidden.append({"file": base, "severity": FORBIDDEN_READS[base],
                                       "session": s.name, "evidence": t[:200]})
+                cmd = spec if isinstance(spec, str) else None
+                rd = spec if isinstance(spec, dict) else None
                 for p in _readable_paths(t, repo):
                     try:
                         rel = str(p.resolve().relative_to(Path(repo).resolve()))
                     except (ValueError, OSError):
                         rel = str(p)
-                    try:
-                        opened[rel] = p.stat().st_size
-                    except OSError:
-                        continue
+                    span = _span_for(p, rd, cmd)
+                    acc = spans.setdefault(rel, {"full": False, "lines": set()})
+                    if span is None:
+                        acc["full"] = True          # a whole-file read covers every line
+                    else:
+                        acc["lines"] |= span
     hard = sum(1 for f in forbidden if f["severity"] == "hard")
+
+    def _covered(rel: str, acc: dict) -> int:
+        p = Path(repo) / rel
+        if not p.is_file():
+            p = Path(rel)
+        try:
+            text = p.read_text(encoding="utf-8", errors="replace")
+        except (OSError, MemoryError):
+            return 0
+        return _span_chars(text, None if acc["full"] else acc["lines"])
+
+    opened = {rel: _covered(rel, acc) for rel, acc in spans.items() if _covered(rel, acc)}
     chars = sum(opened.values())
     biggest = sorted(opened.items(), key=lambda kv: -kv[1])[:5]
     return {"sessions": [s.name for s in sessions], "tool_calls": calls,
@@ -708,11 +871,18 @@ def acceptance(repo: str, base: dict, task_md: str, build_dir: str,
     rtok = reads.get("read_tokens", 0)
     big = "; ".join(f"{b['path']} {b['chars']:,}"
                     for b in (reads.get("biggest_reads") or [])[:3])
+    # The hard line is a FRACTION OF THE WINDOW, not a multiple of the target. The old
+    # `> 2x budget` rule was calibrated on the pre-union measure and on a 60.7k window; with
+    # the coder at 131,072 it failed rounds that had plenty of room left. A1 read ~84k tokens
+    # into a 60.7k window and died at the wall; A8b read ~87k into a 126.2k window and shipped.
+    # Same number, opposite outcomes — so the threshold has to be the window's, not a constant.
+    frac = rtok / CODER_ROOM if CODER_ROOM else 0.0
     add("read_budget", rtok <= READ_BUDGET_TOKENS,
-        f"{reads.get('read_chars', 0):,} chars ~= {rtok:,} tokens across "
-        f"{reads.get('opened_files', 0)} file(s) (budget {READ_BUDGET_TOKENS:,} tok"
+        f"{reads.get('read_chars', 0):,} chars ~= {rtok:,} tokens of window content across "
+        f"{reads.get('opened_files', 0)} file(s) = {frac * 100:.0f}% of the "
+        f"{CODER_ROOM:,}-token coder window (target {READ_BUDGET_TOKENS:,} tok"
         + (f"; biggest: {big}" if big else "") + ")",
-        hard=rtok > READ_BUDGET_TOKENS * 2)
+        hard=rtok > READ_BUDGET_HARD_FRAC * CODER_ROOM)
     read_list = read_list_from_task(task_md)
     if read_list:
         allow = set(read_list) | set(allowed) | {Path(p).name for p in ALWAYS_ALLOWED}

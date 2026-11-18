@@ -220,6 +220,23 @@ instead of 24 minutes. Keep the ≤25k scope rule at any n_ctx.
     `touched` is porcelain-based and `TASK.md` is pre-dirty at every baseline, so the round's
     own contract is the single most invisible file in the tree.
 
+13. **A derived mirror is in scope with the file it mirrors, and every postcheck threshold
+    must be MEASURED in the session that writes it.** Two more A8b findings, both mine.
+    **(a)** The `.summaries/0.5/ideas/` mirror's provenance header carried
+    `strftime('%Y-%m-%d')`, and its own header instructs "edit `IDEAS.md` and re-run the split".
+    The coder obeyed that instruction, `--force` dirtied all 19 mirror files with a
+    one-character date change, and `scope_respected` scored **19 out-of-scope edits** out of a
+    round that had done nothing wrong. A derived artifact must be **byte-idempotent** — same
+    source, same bytes, no generation date (selftest control (x)) — and any directory generated
+    from a file in scope is **itself in scope**, which is why `.summaries/0.5/ideas/` is now
+    listed in A8b's `SCOPE`. **(b)** A8b's postcheck 1 required `≤ 23` `file:line` citations,
+    annotated "phase open: 23". The file was at **35** the day that check was written — the 23
+    came from a narrower pattern run over the table region only. **The check could not have
+    passed on an unedited file**, and the round would have failed after doing its work. Run
+    every threshold against the live tree in the same session that writes it, and put the
+    measured number and its HEAD in the check's own text (`measured at 7fd9e4b before A8b: 35`).
+    A threshold you remember is a claim; a threshold you ran is a measurement.
+
 ## Decisions recorded once
 
 **A10 — `.clineignore` and the 0.4 folder. ANSWERED: keep 0.4 visible.** `.clineignore` ignores
@@ -416,6 +433,7 @@ DONE_WHEN: .summaries/0.5/EVIDENCE.md carries a `## A8a` section at the current 
 ```step0
 ORDER: 4
 ITEM: A8b
+STATUS: done
 TITLE: Apply the audited row corrections to IDEAS.md and repoint the docs that cite it
 HANDOFF_DIR: .summaries/0.5
 BRIEF: handoff_prompt.md
@@ -430,6 +448,7 @@ SCOPE:
   - `.summaries/0.5/NEXT_STEPS.md`
   - `.summaries/0.5/context_concise.md`
   - `.summaries/0.5/handoff_prompt.md`
+  - `.summaries/0.5/ideas/`
 DO_NOT_TOUCH:
   - `.summaries/0.4/CONTEXT.md`
   - `.summaries/0.4/first_handoff.md`

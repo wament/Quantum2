@@ -626,8 +626,17 @@ def main() -> int:
     # a further edit to a pre-dirty file never enters the touched set, so the round would be
     # scored as having skipped a file it really did write.
     scope_lit, _scope_glob = M.scope_required(str(repo), plan)
+    # Baseline the contract from the FILE, not from the string planner() returned: acceptance
+    # re-reads the file, and any difference between what was written and what is returned
+    # (the appended newline, a preamble strip) would read as the coder rewriting its own work
+    # order. Same artifact on both sides, so `task_md_intact` can only fire on a real rewrite.
+    _task_disk = handoff / TASK_FILE
+    try:
+        task_contract = _task_disk.read_text(encoding="utf-8")
+    except OSError:
+        task_contract = plan
     base = M.baseline(str(repo), build_dir, watch=sorted(set(watch) | set(scope_lit)),
-                      task_md=plan)
+                      task_md=task_contract)
     print(f"[metrics] baseline: {base.get('tests')} tests in '{build_dir}', "
           f"{len(base['porcelain'])} pre-dirty path(s), md5 {str(base.get('md5'))[:12]}..., "
           f"{len(base['watch'])} path(s) hashed for the do-not-touch + in-scope checks "
