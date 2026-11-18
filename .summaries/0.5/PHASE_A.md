@@ -169,6 +169,31 @@ instead of 24 minutes. Keep the ≤25k scope rule at any n_ctx.
    egregious, because a coder that discovers one more file is doing the job the handoff asks
    for. `audit_reads` takes `until_ts`: a round's measurement must cover that round and not
    every session since.
+8. **The coder never touches git, and a commit it makes is a measured failure.** A1a's coder
+   ran `git add`, `git commit` and two `--amend`s. `touched` is `after.porcelain −
+   base.porcelain`, and porcelain is relative to HEAD — so the commit deleted the round's five
+   real edits from the list every scope check reads, and the acceptance layer scored the two
+   files written *after* the commit. The hash-based checks (`scope_complete` 5/5,
+   `do_not_touch_clean` 16/16) survived because they compare content, not porcelain; the
+   porcelain-based one failed. `head_unchanged` is now a HARD check (baseline records
+   `git rev-parse --short HEAD`, acceptance compares), CODER_RULES rule 8 bans every mutating
+   git command, and selftest control (s) proves the check goes red on a moved HEAD and green
+   on an unchanged one. The driver commits; a commit a halt cannot undo is not a small thing.
+9. **The handoff medium is exempt under *any* `.summaries/<dir>/`, and only the five artifact
+   names.** A1a's GOAL is "writing `.summaries/0.5/RESULT.md` stops scoring as an out-of-scope
+   edit" — and during that round the resolved dir is still `.summaries/0.4`, because the flag
+   that repoints it is the thing the round is adding. `ALWAYS_ALLOWED` is derived from the
+   resolved dir and structurally cannot name 0.4, so the round that fixes the exemption was
+   killed by the exemption it fixes: `scope_respected` failed a round that had already delivered
+   5/5 files with the gate green and every postcheck passing. `is_handoff_medium` closes it,
+   narrowly — `.summaries/<one dir>/<one of RESULT|TASK|LEDGER|EVIDENCE|METRICS.jsonl>` — so
+   control (q) still catches `.summaries/0.5/notes.md` and control (r) proves the transition
+   case passes. `set_handoff_dir` also now rebuilds `ALWAYS_ALLOWED`, which its docstring always
+   promised and its body never did (it worked only because the env var is set before import).
+10. **A red selftest at a clean tree is a phase blocker, not a background task.** A1a's own
+    milestone list owned it and A1a shipped it: the fixture set is synthesised in memory,
+    control #1 stopped rebuilding the B9 baseline from `live["porcelain"]`, and the negative
+    controls source their own paths. 20 controls, every one printing DETECTED.
 
 ## Decisions recorded once
 
@@ -203,7 +228,7 @@ round never changes, so the planner drops any listed file it will not write and 
 discovers it must write. `DO_NOT_TOUCH` is the opposite: it is a floor, and every entry must resolve.
 
 
-### A1a — Repoint the harness at `.summaries/0.5/` — **code only** 🔴 do this first
+### A1a — Repoint the harness at `.summaries/0.5/` — **code only** ✅ DONE at `07cf679`
 
 **Why A1 is split.** A1 as one round asks the coder to read and write 227,312 chars — **~56.8k
 tokens of reading inside a 60,705-token window**, before it writes a token, and every token is
@@ -214,6 +239,7 @@ rule* above). A1a is the 93,461 chars of Python (~23.4k tokens); A1b is the 133,
 ```step0
 ORDER: 1
 ITEM: A1a
+STATUS: done — shipped at 07cf679 (5 files, +306/−54), all five postchecks green. Verify, do not redo.
 TITLE: Repoint the harness's handoff dir at .summaries/0.5/ (the code)
 HANDOFF_DIR: .summaries/0.4
 BRIEF: handoff_prompt.md

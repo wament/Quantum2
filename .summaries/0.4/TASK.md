@@ -1,49 +1,51 @@
-# TASK: A1 — Repoint the orchestrator's handoff dir at `.summaries/0.5/` with a single source of truth
-
+# TASK: A1a — Repoint the harness's handoff dir at `.summaries/0.5/` (code only)
 ## Files in scope
-- `hetero_lib.py` — add `HETERO_HANDOFF_DIR` (default `.summaries/0.5`) + a resolver helper; the single source of truth.
-- `hetero_orch.py` — drop its module constant, add `--handoff-dir DIR`, derive every handoff path and every handoff string from the resolved dir.
-- `hetero_metrics.py` — drop its module constant, build `ALWAYS_ALLOWED` from the resolved dir, keep `FORBIDDEN_READS` keyed by basename.
-- `hetero_healthcheck.py` — derive the `.clineignore` failure message from the resolved dir and probe the resolved dir.
-- `hetero_selftest.py` — the new 0.5 control (step 1) + make the file green at a CLEAN tree.
-- `hetero_README.md` — its `## The handoff files (.summaries/0.4/)` heading (line 49), the `METRICS.jsonl` sentence (line 225) and the flags table (line ~42) become false the moment the flag exists.
-- `.summaries/0.5/ORCHESTRATION.md` — the `⚠ --handoff-dir does not exist yet` block (lines 198-200, 232), the §6 table, §12-A (lines 420-427).
-- `.summaries/0.5/handoff_prompt.md` — the `⚠ The harness is still hard-wired to .summaries/0.4/` bullet (lines 76-79) and Step 0 (lines 155-169).
-- `.summaries/0.5/NEXT_STEPS.md` — strike A1 (lines 105-140); record what shipped and what was deliberately not built.
-
+- `hetero_lib.py`
+- `hetero_orch.py`
+- `hetero_metrics.py`
+- `hetero_healthcheck.py`
+- `hetero_selftest.py`
+## Read first
+- `hetero_lib.py` lines 28-70 -- where the shared constants live; the new resolver goes here (single source of truth)
+- `hetero_orch.py` lines 1-30 -- module docstring line 19, "The communication medium is MARKDOWN, in .summaries/0.4/"
+- `hetero_orch.py` lines 55-90 -- the `HANDOFF_DIR = Path(".summaries") / "0.4"` constant at line 69 and its neighbours
+- `hetero_orch.py` lines 195-270 -- `PLANNER_RULES` / `CODER_RULES` text: the literal 0.4 paths that must be derived (the archive citations at 244-249 stay)
+- `hetero_orch.py` lines 270-300 -- `planner()` builds `handoff`, `task_rel`, `brief_rel` from the module constant
+- `hetero_orch.py` lines 330-350 -- `coder()` builds `task_rel` / `result_rel` from the module constant
+- `hetero_orch.py` lines 440-505 -- `ledger()` (line 446) and argparse: description (456), `--brief` help (460), `--no-metrics` help (499)
+- `hetero_orch.py` lines 505-545 -- `main()`: `handoff = repo / HANDOFF_DIR` (512), the brief-not-found message (517), the metrics baseline call
+- `hetero_metrics.py` lines 40-110 -- `HANDOFF_DIR` (54), `FORBIDDEN_READS` (60), the literal `ALWAYS_ALLOWED` tuple (69-76)
+- `hetero_metrics.py` lines 205-250 -- `scope_from_task` / `scope_check`, the consumer that appends `ALWAYS_ALLOWED`
+- `hetero_metrics.py` lines 580-600 -- `reads_from_read_list`, the other `ALWAYS_ALLOWED` consumer
+- `hetero_healthcheck.py` lines 1-100 -- docstring line 12 and `_probe_ignore()` (74-84), the failure text naming "the 0.4 handoff"
+- `hetero_selftest.py` lines 1-140 -- the inline B9 fixture, control #1 (62-77), `DIRTY = live["porcelain"]` (84)
+- `hetero_selftest.py` lines 140-261 -- controls (g)-(o) and the final `assert all(...)`, where the new controls attach
+- Note (no read needed): `hetero_metrics.py:641` `write_metrics` builds `Path(repo) / HANDOFF_DIR / METRICS_FILE`; it follows the resolver automatically once the constant is derived. `hetero_phase.py` needs no change — its `orch_supports_handoff_dir()` probe flips true the moment `--handoff-dir` appears in `--help`, and `build_cmd` then passes the flag.
 ## Do exactly
-1. **Write the failing test FIRST and confirm it is red.** Add control **(p)** to `hetero_selftest.py` — the **0.5-scope control**, printed as `out-of-scope edit in .summaries/0.5` plus `0.5 RESULT.md exempt`. It asserts three things: (i) `M.scope_check([".summaries/0.5/RESULT.md"], ["hetero_lib.py"]) == []` (the handoff medium is exempt through the **derived** list); (ii) a synthetic after-state whose porcelain contains `.summaries/0.5/EVIDENCE.md` makes `scope_respected` go **red** and name that path, and the control asserts `M._observable(repo, ".summaries/0.5/EVIDENCE.md") is True` first — a control that passes because the path resolves to nothing is the bug this project has hit three times; (iii) `M.scope_check([".summaries/0.4/RESULT.md"], ["hetero_lib.py"])` **names** `.summaries/0.4/RESULT.md` (0.4 is no longer exempt).
-   Confirm red now, before touching any code, with the direct probe (the in-file control is unreachable until step 6, because `hetero_selftest.py` aborts at line 70):
-   `python3 -c "import hetero_metrics as M; print(M.scope_check(['.summaries/0.5/RESULT.md'],['hetero_lib.py'])); print(M.ALWAYS_ALLOWED)"`
-   — today it returns `['.summaries/0.5/RESULT.md']` and the five literal `.summaries/0.4/...` strings. **Paste that red output into `RESULT.md`.**
-2. `hetero_lib.py`: add `HETERO_HANDOFF_DIR = ".summaries/0.5"` and `def handoff_dir(cli_value: str | None = None) -> str` — precedence `cli_value` → `os.environ["HETERO_HANDOFF_DIR"]` → the constant; strip a trailing `/`; **never** `resolve()` it (every path `hetero_metrics` compares is repo-relative). Stdlib only; do not import `hetero_metrics` (cycle).
-3. `hetero_orch.py`: delete `HANDOFF_DIR` (line 69). Add `--handoff-dir DIR` to the parser (help text states the path is **relative to the repo root**, default from `HETERO_HANDOFF_DIR`). In `main()`, right after `args = ap.parse_args()`: resolve, set `os.environ["HETERO_HANDOFF_DIR"]`, and call the metrics setter from step 4 — before `M.baseline` / `M.acceptance` / `M.write_metrics`. Derive from the resolved dir: the module docstring's "MARKDOWN, in .summaries/0.4/" (line 19), `CODER_RULES`' forbidden-read sentence (line 227), the parser `description` (416), the `--brief` help (420), the `--no-metrics` help (453), the "Pass --brief <file> that exists in …" line (471), and the startup/ledger lines. Keep the historical prose at line 347 alone.
-4. `hetero_metrics.py`: delete `HANDOFF_DIR` (line 53); `import hetero_lib as H`; `HANDOFF_DIR = H.handoff_dir()` at import (the postcheck reads `str(M.HANDOFF_DIR)`); build `ALWAYS_ALLOWED` (lines 64-69) as **strings** `f"{HANDOFF_DIR}/RESULT.md"` etc. for `RESULT.md, TASK.md, LEDGER.md, EVIDENCE.md, METRICS.jsonl` — a tuple of `Path` fails the `in` postcheck. Add `def set_handoff_dir(p: str)` that rebinds `HANDOFF_DIR` and rebuilds `ALWAYS_ALLOWED` (both are read as globals at call time in `scope_check`:239 and `write_metrics`:532, so rebinding is enough). **Leave `FORBIDDEN_READS` (line 60) keyed by basename** — `CONTEXT.md` hard, `NEXT_STEPS.md`/`IDEAS.md` soft; do not key it by path.
-5. `hetero_healthcheck.py`: derive the `.clineignore` message (line 80) and docstring line 12 from the resolved dir, and fail when the resolved dir itself is a `.clineignore` line (today only `.summaries/0.0/`–`.summaries/0.3/` are, so it stays green).
-6. `hetero_selftest.py` — **make it green at a CLEAN tree** (measured: `git status --porcelain` is only `.summaries/0.4/LEDGER.md`, and the file currently dies at line 70, `the real B9 round must PASS`, because `tests/test_logger.cpp` was committed at `9a29148`). Control #1 (lines 53-70) and the negative controls (lines 77-118) source their dirty paths from `live["porcelain"]`, so they are no-ops on a clean tree. Synthesize the fixture's dirty-path set **in memory** — a temp git repo under `/tmp` (create, commit, dirty, score, delete) is the recommended shape; monkeypatching the after-state is acceptable. Constraints: no mutation of this repo, nothing written inside the tree, every control prints `DETECTED`, and the synthesized set is printed so non-vacuity is visible.
-7. Docs, same commit: `hetero_README.md`, `ORCHESTRATION.md` (delete the `--handoff-dir does not exist yet` warning, add the flag to the table, rewrite §12-A), `handoff_prompt.md` (rewrite the hard-wired bullet; replace Step 0 with the A8 block), `NEXT_STEPS.md` (strike A1). Name the **function**, not the line, in anything you write down.
-8. Re-run the full suite and every postcheck, then commit as `tools(0.5 A1): repoint the orchestrator's handoff dir at .summaries/0.5`.
-
+1. **Write the failing test FIRST and confirm it is red.** Add two controls to `hetero_selftest.py`, in the `bad` list style of controls (a)-(o), labelled exactly **`0.5 handoff scope exempt`** (control p) and **`0.5 out-of-scope edit caught`** (control q). Control p: a synthetic plan whose scope is `.summaries/0.5/RESULT.md`, with that path's baseline hash pinned to a wrong value so it reads as delivered — assert `scope_respected` is OK (the derived `ALWAYS_ALLOWED` exempts it). Control q: a synthetic plan scoped to `hetero_selftest.py` with `.summaries/0.5/notes.md` pinned as touched — assert `scope_respected` FAILS and names the path, and assert `do_not_touch_observable` proves the path is OBSERVABLE (a control that passes because the path resolves to nothing is the bug this project has hit three times). Run `./hetero_selftest.py` and record the red output verbatim in `RESULT.md`: before the fix both go MISSED, because `ALWAYS_ALLOWED` is built from literal `.summaries/0.4/...` strings, so `.summaries/0.5/RESULT.md` is not exempt and an out-of-scope `.summaries/0.4/...` edit is not named.
+2. `hetero_lib.py`: add `HETERO_HANDOFF_DIR = ".summaries/0.5"` and a `handoff_dir()` resolver that returns `os.environ.get("HETERO_HANDOFF_DIR", HETERO_HANDOFF_DIR)` **read at call time**, as a repo-relative **string** (no `Path` normalisation to absolute). This is the single source of truth; orch and metrics both call it.
+3. `hetero_orch.py`: delete the `HANDOFF_DIR` constant at line 69; add a `--handoff-dir DIR` flag (metavar `DIR`, help states the path is **relative to the repo root**, default from `H.handoff_dir()`); in `main()` resolve it and propagate it once — set `os.environ["HETERO_HANDOFF_DIR"]` and call the metrics setter — **before** the first `M.baseline()` call, and rebind the module-level dir used by `planner()`, `coder()` and `ledger()`. Derive from the resolved dir: the docstring line 19, the argparse description (456), the `--brief` help (460), the startup/brief-not-found line (517), the `--no-metrics` help (499), and the coder's handoff-path text. Leave the archive citations at 244-249 (`.summaries/0.4/CONTEXT.md`, `.summaries/0.4/IDEAS.md`) as literal 0.4 paths — they name the archive, not the handoff.
+4. `hetero_metrics.py`: delete the constant at line 54; set `HANDOFF_DIR = H.handoff_dir()` and build `ALWAYS_ALLOWED` as `tuple(f"{HANDOFF_DIR}/{n}" for n in ("RESULT.md","TASK.md","LEDGER.md","EVIDENCE.md","METRICS.jsonl"))`; add `set_handoff_dir(d)` that rebinds both. **Keep `FORBIDDEN_READS` keyed by BASENAME** (`CONTEXT.md` hard, `NEXT_STEPS.md`/`IDEAS.md` soft) — do not key it by path.
+5. `hetero_healthcheck.py`: derive the `.clineignore` failure message from the resolved dir and probe the resolved dir rather than 0.4.
+6. `hetero_selftest.py`: make it green at a CLEAN tree. Control #1 must stop rebuilding the B9 baseline from `live["porcelain"]` (it only passes while `tests/test_logger.cpp` is dirty, and that file was committed at `9a29148`); the negative controls must stop sourcing their paths from `live["porcelain"]` (line 84). Synthesize the fixture's dirty-path set in memory (pin baseline hashes as controls (j)-(m) already do) so every control is non-vacuous with a clean tree, and every control prints `DETECTED`.
+7. Re-run everything: `cmake --build build -j8 > /tmp/b.log 2>&1; tail -20 /tmp/b.log`, then `ctest --test-dir build -j8 --output-on-failure > /tmp/t.log 2>&1; grep -E 'Failed|tests passed' /tmp/t.log` (expect 461/461), then `./hetero_selftest.py`, `./hetero_healthcheck.py`, and the four POSTCHECK one-liners.
+8. Commit only if green: `tools(0.5 A1a): repoint the orchestrator's handoff dir at .summaries/0.5`.
 ## Acceptance
-- `./hetero_healthcheck.py` exits **0**; `./hetero_selftest.py` is **green at a clean tree** (all controls `DETECTED`, including the new (p)).
-- `python3 hetero_orch.py --help` shows `--handoff-dir`.
-- `M.HANDOFF_DIR == '.summaries/0.5'`, `'.summaries/0.5/RESULT.md' in M.ALWAYS_ALLOWED`, and `set(M.FORBIDDEN_READS) == {'CONTEXT.md','NEXT_STEPS.md','IDEAS.md'}`.
-- A direct write proves the plumbing without a coder leg: `python3 -c "import hetero_orch as O; O.ledger('.', 'A1 smoke')"` creates `.summaries/0.5/LEDGER.md`, and `M.write_metrics('.', {...})` appends to `.summaries/0.5/METRICS.jsonl`; `git status --porcelain -- .summaries/0.4` shows **nothing new**.
-- Suite **461/461** at `-j8` (no C++ is touched; never finish below the starting count), clean tree at the end.
-- **Operator, after this commit lands** (not inside this round): write a one-line `.summaries/0.5/TASK.md`, run `python3 hetero_phase.py --only A8 --skip-plan --max-items 1 --no-commit`, and confirm `TASK.md`, `RESULT.md`, `LEDGER.md`, `METRICS.jsonl` all appear under `.summaries/0.5/` with `.summaries/0.4` untouched.
-
+- `./hetero_healthcheck.py` exits 0.
+- `./hetero_selftest.py` is green at a CLEAN tree with every control printing `DETECTED` (including the two new 0.5 controls, which were red in step 1).
+- `python3 hetero_orch.py --help | grep -q -- '--handoff-dir'` succeeds.
+- `python3 -c "import hetero_metrics as M; d=str(M.HANDOFF_DIR); assert d == '.summaries/0.5', d; assert '.summaries/0.5/RESULT.md' in M.ALWAYS_ALLOWED, M.ALWAYS_ALLOWED; print('handoff dir', d, '- ALWAYS_ALLOWED derived')"` succeeds.
+- `python3 -c "import hetero_metrics as M; assert set(M.FORBIDDEN_READS) == {'CONTEXT.md','NEXT_STEPS.md','IDEAS.md'}, M.FORBIDDEN_READS; print('forbidden reads still keyed by basename')"` succeeds.
+- `python3 -c "import hetero_orch as O; O.ledger('.', 'A1a probe')"` creates `.summaries/0.5/LEDGER.md`, and `git status --porcelain -- .summaries/0.4` shows nothing new.
+- Suite **461/461** in `build/`; tree clean apart from the five scope files and the harness's own `.summaries/0.5/LEDGER.md`.
 ## Guardrails
-- **One item only.** A1 and nothing else: no A8/A3/A5/A4/A9/A10, no Part B slate item, no "while I'm here" change.
-- `--handoff-dir` takes a path **relative to the repo root** (the open decision — every path `hetero_metrics` compares is repo-relative). A9's decisions belong to the Part B ideas; answer none of them here.
-- `hetero_phase.py` needs **no change** — it probes `--help` for `--handoff-dir` (line 217) and starts passing the flag the moment it exists. Leave `LEGACY_HANDOFF` alone.
-- **Do not run `hetero_phase.py` during this round**: it writes `.summaries/0.5/PHASE_LEDGER.md` and `.summaries/0.5/PHASE_METRICS.jsonl`, which are not in `ALWAYS_ALLOWED`, so they would fail `scope_respected` on the round that is creating the exemption.
-- This round's **own** handoff stays in `.summaries/0.4/` (the running orchestrator imported the old constant). Write `.summaries/0.4/RESULT.md`; do not hand-write a 0.5 `RESULT.md`.
-- Do not add `HETERO_HANDOFF_DIR` to `.hetero.env` — the default in `hetero_lib.py` is the single source of truth; an env entry is a second one.
-- Do not touch `.clineignore`, and never add a blanket `.summaries/` rule (the healthcheck fails on it; A10 owns that decision).
-- Do not correct history: `.summaries/0.4/CONTEXT.md`, `first_handoff.md` and `LEDGER.md` stay byte-identical; `LEDGER.md` is appended by the orchestrator, never by an agent.
-- Keep the `hetero_selftest.py` `TASK.md` fixture **inlined** — do not re-couple it to a live `TASK.md`.
-- Do not invent a number: `ctest -N | tail -1`, `git rev-parse --short HEAD`, `md5sum ~/.local/share/blackjack/saves/player_profile.json` before and after.
-
+- Read by line range only, from the list above. `hetero_lib.py` is the only whole-file read allowed. Never dump a whole file, never `grep -n '' FILE | sed -n 'X,Yp'`, never read a full build/test log (redirect, then `tail`/`grep` the verdict lines).
+- Open **no `.md` file at all**. Target ≤25k tokens read; if you catch yourself reading instead of editing, make the next call an edit.
+- Code only. The prose that quotes the old path belongs to A1b.
+- `--handoff-dir` takes a path **relative to the repo root** — every path `hetero_metrics` compares is repo-relative. State this in `RESULT.md`.
+- One item only: no other Part A / Part B work, nothing written outside the five scope files.
+- Never finish with a test count lower than 461. No production C++ change; no `.clineignore` change (A10: 0.4 stays visible, the coder is kept out by measurement, not by the ignore file).
+- A control that passes because its path resolves to nothing is a failure, not a pass — assert observability.
 ## Do NOT touch
 - `.summaries/0.4/CONTEXT.md`
 - `.summaries/0.4/first_handoff.md`
@@ -56,3 +58,15 @@
 - `src/Replay.cpp`
 - `src/ReplayView.cpp`
 - `tests/test_logger.cpp`
+- `hetero_README.md`
+- `.summaries/0.5/ORCHESTRATION.md`
+- `.summaries/0.5/handoff_prompt.md`
+- `.summaries/0.5/NEXT_STEPS.md`
+- `hetero_phase.py` (its `--handoff-dir` probe is meant to flip true; do not "help" it)
+- `.clineignore`
+## Carry over
+- A1b owns every word of the four documents that still quote `.summaries/0.4/` as the handoff medium and claim the flag does not exist; A1a changed no prose.
+- `hetero_phase.py:resolve_handoff_dir()` now returns `.summaries/0.5` and `build_cmd()` passes `--handoff-dir` on every subsequent phase round — that is the intended effect, not a regression.
+- `.summaries/0.5/LEDGER.md` and `.summaries/0.5/METRICS.jsonl` are created by the harness, not by hand; `.summaries/0.4/` stays visible and stays the archive.
+- The selftest fixture is now synthetic (in-memory dirty set + pinned baseline hashes), so it no longer rots with tree state — keep it that way when adding controls.
+- A9's open decisions belong to the Part B ideas and were deliberately not answered here.
