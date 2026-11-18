@@ -194,6 +194,16 @@ instead of 24 minutes. Keep the ≤25k scope rule at any n_ctx.
     milestone list owned it and A1a shipped it: the fixture set is synthesised in memory,
     control #1 stopped rebuilding the B9 baseline from `live["porcelain"]`, and the negative
     controls source their own paths. 20 controls, every one printing DETECTED.
+11. **A probe that touches 1 of N call sites proves 1/N of the change.** A1a converted
+    `HANDOFF_DIR` from `Path` to `str` and left four `HANDOFF_DIR / X` expressions in
+    `planner()`/`coder()`. Its `DONE_WHEN` probe called `ledger()` — which builds
+    `Path(cwd) / HANDOFF_DIR` and survived — so the item shipped green and A1b died 26 s in
+    on the first line of `planner()`. The C++ suite never imports `hetero_orch`; the selftest
+    imports `hetero_metrics`; the postcheck greps `--help` for a string. When a change alters
+    a **type**, the check must exercise **every** consumer of that type: `hetero_healthcheck`
+    probe 7 now builds all four handoff names through the single `handoff_path()` helper and
+    AST-scans every `hetero_*.py` for a surviving `/`, and selftest control (t) proves the
+    scan's inverse on a decoy. 23 controls, all DETECTED.
 
 ## Decisions recorded once
 
