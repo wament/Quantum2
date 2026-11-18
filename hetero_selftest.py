@@ -485,6 +485,7 @@ bad.append(("unchanged HEAD passes", c22["ok"], c22["detail"][:110]))
 #     Probing 1 of N call sites proves 1/N of a change, so this control builds every name
 #     and then scans every harness file statically for the pattern.
 import hetero_healthcheck as HC
+import hetero_overnight as Q
 import hetero_orch as O
 
 names = (O.TASK_FILE, O.RESULT_FILE, O.LEDGER_FILE, O.EVIDENCE_FILE)
@@ -650,6 +651,60 @@ decoy_lint.unlink()
 real_sites = HC._undefined_attr_roots(
     sorted(Path(REPO).glob("hetero_*.py")))
 bad.append(("harness has no undefined references", not real_sites, f"{real_sites}"))
+
+# (z) the overnight queue's rescue rule: the policy that decides, with no human awake, what
+#     gets committed. It must rescue a FAIL whose postchecks are ALL green (the A1a/A1b/A8b
+#     shape: complete work, harness-caused FAIL) and refuse every shape that means the work
+#     did NOT land. Validated against all 8 real records in PHASE_METRICS.jsonl: the three
+#     genuinely-incomplete rounds (A1's context-wall death, A1b's 26 s crash, and A1's own
+#     red postchecks) STOP; the three genuinely-complete rounds RESCUE.
+def _pc(ok):
+    return {"cmd": "x", "exit": "0" if ok else "1", "ok": str(ok), "tail": ""}
+
+_good = {"verdict": "FAIL", "postchecks": [_pc(True), _pc(True)], "gate": True,
+         "record_seen": True, "tests": "461->461", "touched": ["a.cpp"]}
+bad.append(("rescue: green postchecks + green gate", Q.rescue_rule(_good)[0],
+            Q.rescue_rule(_good)[1]))
+for label, mut in (
+        ("red postcheck", {"postchecks": [_pc(True), _pc(False)]}),
+        ("gate not True", {"gate": None}),
+        ("NO-OP, 0 touched", {"touched": []}),
+        ("no postchecks at all", {"postchecks": []}),
+        ("no measurement record", {"record_seen": False}),
+        ("test count FELL", {"tests": "461->455"})):
+    case = dict(_good)
+    case.update(mut)
+    ok, why = Q.rescue_rule(case)
+    bad.append((f"rescue refuses: {label}", not ok and bool(why), why))
+# the rule must be non-vacuous: it says WHY it refuses, never a bare False
+ok, why = Q.rescue_rule({"verdict": "FAIL"})
+bad.append(("rescue explains itself", not ok and len(why) == 1, why))
+
+# (aa) the cascade policy: the queue's answer to "a job halted, do the others get a chance".
+_good_pc = {"verdict": "FAIL", "postchecks": [_pc(True)], "gate": True,
+            "record_seen": True, "tests": "461->462", "touched": ["a.cpp"]}
+_red_pc = {"verdict": "FAIL", "postchecks": [_pc(False)], "gate": True,
+           "record_seen": True, "tests": "461->462", "touched": ["a.cpp"]}
+bad.append(("cascade: green round ships", Q.decide_action({"verdict": "DONE"}, True)[0] == "ship", ""))
+bad.append(("cascade: rescued round commits", Q.decide_action(_good_pc, False)[0] == "commit", ""))
+bad.append(("cascade: halt STOPS without --cascade",
+            Q.decide_action(_red_pc, False)[0] == "stop", Q.decide_action(_red_pc, False)))
+bad.append(("cascade: halt PRESERVES with --cascade",
+            Q.decide_action(_red_pc, True)[0] == "preserve", Q.decide_action(_red_pc, True)))
+bad.append(("cascade: stop explains the halt",
+            bool(Q.decide_action(_red_pc, False)[1]), ""))
+# the keep-set: harness + handoff + report are protected; round work is fair game
+_pl = [" M hetero_selftest.py", "?? hetero_overnight.py", "?? .summaries/0.5/TASK.md",
+       "?? .summaries/0.5/NIGHT_REPORT.md", " M src/Replay.cpp",
+       "?? tools/visual_check/check_replay_sizes.py", " M .summaries/0.5/LEDGER.md"]
+_keep = Q._keep_paths(_pl)
+bad.append(("cascade keeps the harness", "hetero_selftest.py" in _keep and "hetero_overnight.py" in _keep, _keep))
+bad.append(("cascade keeps the handoff", ".summaries/0.5/TASK.md" in _keep
+            and ".summaries/0.5/LEDGER.md" in _keep, _keep))
+bad.append(("cascade keeps the report", ".summaries/0.5/NIGHT_REPORT.md" in _keep, _keep))
+bad.append(("cascade does NOT protect round work",
+            "src/Replay.cpp" not in _keep and "tools/visual_check/check_replay_sizes.py" not in _keep,
+            _keep))
 
 for name, detected, detail in bad:
     print(f"  {'DETECTED' if detected else 'MISSED  '} {name:<24} {detail}")

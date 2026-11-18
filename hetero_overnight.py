@@ -1,0 +1,535 @@
+#!/usr/bin/env python3
+"""hetero_overnight.py -- run a queue of Part A items unattended, and wake you to a report.
+
+Why this exists: the driver halts on the first failure, so an overnight run of `--from A3`
+stops at A3 and A5 never starts. Halting is right -- a human inspects the tree between
+items. Asleep, there is no human, so the queue needs a rule for what to do in the morning's
+absence. It has one, and it is the rule this session established four times over:
+
+    **A round whose own postchecks are green has finished its work, even when the
+    acceptance layer scores it FAIL.** A1a, A1b and A8b all did that -- every cause traced
+    to the harness (the handoff-dir transition paradox, a DONE_WHEN that told the coder to
+    overwrite its own TASK.md, a fingerprint that compared a file to the string that wrote
+    it). Each shipped complete work. Each was committed by hand in the morning.
+
+So: postchecks green + gate green + tests not lower  ->  commit as NEEDS-REVIEW and
+continue. Anything else  ->  STOP, leave the tree exactly as the round left it, and write
+the report. The queue never reverts, never pushes, never reboots, and never runs a second
+round after a red postcheck -- a red postcheck is the one signal that says "a human must
+look at this", and it is the only one worth waking you for.
+
+Suspend is the real threat, not the models: this box is set to `sleep-inactive-ac-type =
+'suspend'`, which kills a round mid-generation. Launch under systemd-inhibit (see the
+command in the report header) and the queue refuses to start if the inhibitor is absent.
+
+Usage:
+    systemd-inhibit --what=idle:sleep --who=hetero-overnight \
+        --why="Part A rounds" python3 hetero_overnight.py --from A5 --yes
+
+`--what=idle:sleep` is the valid specification. `idle:sleep:suspend` is REJECTED by
+systemd-inhibit with "Invalid what specification" -- that is how the first version of this
+documented command failed, which would have left the queue blocked all night dispatching
+nothing. The queue's own gate is what turns that from a silent loss into a visible refusal.
+"""
+from __future__ import annotations
+
+import argparse
+import fcntl
+import fnmatch
+import json
+import shutil
+import os
+import re
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent
+MANIFEST = REPO / ".summaries" / "0.5" / "PHASE_A.md"
+PHASE_METRICS = REPO / ".summaries" / "0.5" / "PHASE_METRICS.jsonl"
+REPORT = REPO / ".summaries" / "0.5" / "NIGHT_REPORT.md"
+REL_REPORT = ".summaries/0.5/NIGHT_REPORT.md"
+LOCK = Path("/tmp/hetero_overnight.lock")
+LOGDIR = Path.home() / ".cache" / "hetero_overnight"
+
+sys.path.insert(0, str(REPO))
+import hetero_phase as P  # noqa: E402  (the driver owns manifest parsing; do not fork it)
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def log(msg: str) -> None:
+    print(f"[queue {datetime.now().strftime('%H:%M:%S')}] {msg}", flush=True)
+
+
+def count_records() -> int:
+    if not PHASE_METRICS.exists():
+        return 0
+    return sum(1 for l in PHASE_METRICS.read_text(encoding="utf-8").splitlines() if l.strip())
+
+
+def newest_record(after: int) -> dict | None:
+    """The record the just-finished item wrote. Read the driver's own numbers."""
+    if not PHASE_METRICS.exists():
+        return None
+    lines = [l for l in PHASE_METRICS.read_text(encoding="utf-8").splitlines() if l.strip()]
+    if len(lines) <= after:
+        return None
+    try:
+        return json.loads(lines[-1])
+    except json.JSONDecodeError:
+        return None
+
+
+def rounds_running() -> list[str]:
+    out = subprocess.run(["ps", "-eo", "cmd"], text=True, capture_output=True).stdout
+    hits = []
+    for line in out.splitlines():
+        if re.search(r"python3? (hetero_phase\.py|hetero_orch\.py)", line):
+            hits.append(line.strip()[:120])
+    return hits
+
+
+
+def rescue_rule(rec: dict) -> tuple[bool, list[str]]:
+    """May a FAIL be committed and the queue continue? Returns (allowed, reasons).
+
+    Every condition here is a signal that the WORK landed, measured from the driver's own
+    record. `postchecks` is the item's DONE_WHEN executed as commands -- the only layer
+    that checks the item's actual goal, and the layer that was right every time the
+    acceptance layer was wrong.
+    """
+    reasons: list[str] = []
+    pcs = rec.get("postchecks") or []
+    if not pcs:
+        return False, ["no postchecks ran -- nothing measures this item's own goal"]
+    red = [p for p in pcs if str(p.get("ok")).lower() != "true"]
+    if red:
+        return False, [f"postcheck RED: {p['cmd'][:70]}" for p in red]
+    if rec.get("gate") is not True:
+        return False, [f"gate is {rec.get('gate')!r}, not True -- the suite is not green"]
+    if not rec.get("record_seen"):
+        return False, ["no METRICS record -- the round produced no measurement"]
+    m = re.match(r"(\d+)->(\d+)", str(rec.get("tests", "")))
+    if m and int(m.group(2)) < int(m.group(1)):
+        return False, [f"test count FELL {rec.get('tests')}"]
+    if not (rec.get("touched") or []):
+        return False, ["NO-OP: the round touched 0 files"]
+    return True, reasons
+
+
+def commit_rescue(item: str, rec: dict) -> str | None:
+    """Commit a rescued round so the NEXT item's clean-tree preflight can pass."""
+    porcelain = subprocess.run(["git", "-C", str(REPO), "status", "--porcelain"],
+                               text=True, capture_output=True).stdout.strip()
+    if not porcelain:
+        return "clean"
+    subprocess.run(["git", "-C", str(REPO), "add", "-A"], check=True)
+    body = (f"item: {item}\n"
+            f"verdict: {rec.get('verdict')} (acceptance), postchecks: ALL GREEN\n"
+            f"acceptance reasons: {'; '.join(rec.get('reasons') or [])}\n"
+            f"gate: {rec.get('gate')}  tests: {rec.get('tests')}  secs: {rec.get('secs')}\n"
+            f"touched: {', '.join(rec.get('touched') or [])}\n"
+            f"log: {rec.get('log')}\n"
+            f"Rescued by hetero_overnight.py: the item's own DONE_WHEN commands all pass, "
+            f"so the work landed. Read the acceptance reasons above before trusting the "
+            f"score -- in this phase every FAIL with green postchecks traced to the "
+            f"harness, not the coder.\n")
+    msg = f"rescue(0.5 {item}): round scored FAIL with ALL postchecks green -- NEEDS-REVIEW\n\n{body}"
+    subprocess.run(["git", "-C", str(REPO), "commit", "-q", "-F", "-"],
+                   input=msg, text=True, check=True)
+    sha = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"],
+                         text=True, capture_output=True).stdout.strip()
+    return sha
+
+
+def run_item(item: str, xvfb: bool, timeout: int) -> dict:
+    """One item through the driver. The driver commits a round it scores green."""
+    cmd = [sys.executable, "hetero_phase.py", "--only", item]
+    if xvfb:
+        cmd.append("--xvfb")
+    before = count_records()
+    log(f"{item}: dispatching (timeout {timeout}s)")
+    t0 = time.time()
+    try:
+        proc = subprocess.run(cmd, cwd=str(REPO), text=True, capture_output=True,
+                              timeout=timeout)
+        rc, out = proc.returncode, proc.stdout
+    except subprocess.TimeoutExpired as exc:
+        rc, out = 124, (exc.stdout or "") if isinstance(exc.stdout, str) else ""
+        log(f"{item}: TIMED OUT after {timeout}s")
+    dur = round(time.time() - t0, 1)
+    rec = newest_record(before) or {}
+    rec.setdefault("item", item)
+    rec["queue_exit"] = rc
+    rec["queue_secs"] = dur
+    rec["queue_stdout_tail"] = [l for l in out.splitlines() if l.startswith("[postcheck]")][:12]
+    return rec
+
+def inhibited() -> bool:
+    """True when a sleep inhibitor is held. `sleep-inactive-ac-type = 'suspend'` on this
+    box kills a round mid-generation, so the queue refuses to run without one."""
+    lst = subprocess.run(["systemd-inhibit", "--list"], text=True,
+                         capture_output=True).stdout
+    return "hetero-overnight" in lst or "Part A rounds" in lst
+
+
+def write_report(rows: list[dict], stopped: str | None, started: str) -> None:
+    lines = [
+        "# Overnight queue report",
+        "",
+        f"Started {started}  ·  finished {now()}",
+        "",
+        "Generated by `hetero_overnight.py`. Read this before touching the tree: the queue",
+        "commits a round whose postchecks are green and stops on anything it cannot verify.",
+        "",
+        "| pass | item | verdict | postchecks | tests | gate | commit | secs |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    for r in rows:
+        pcs = r.get("postchecks") or []
+        green = sum(1 for p in pcs if str(p.get("ok")).lower() == "true")
+        commit = r.get("commit_sha") or ("PRESERVED" if r.get("preserved") else "-")
+        lines.append(f"| {r.get('pass', 0)} | {r.get('item')} | {r.get('verdict')} "
+                     f"| {green}/{len(pcs)} green "
+                     f"| {r.get('tests')} | {r.get('gate')} | {commit} "
+                     f"| {r.get('secs')} |")
+    lines.append("")
+    for r in rows:
+        lines.append(f"## pass {r.get('pass', 0)} · {r.get('item')}")
+        lines.append("")
+        lines.append(f"- verdict **{r.get('verdict')}**, queue exit {r.get('queue_exit')}, "
+                     f"{r.get('queue_secs')}s")
+        if r.get("reasons"):
+            lines.append(f"- acceptance said: **{'; '.join(r['reasons'])}**")
+        if r.get("halt_reason"):
+            lines.append(f"- the queue's own rule said: **{r['halt_reason']}**")
+        if r.get("preserved"):
+            lines.append(f"- **work preserved, not discarded**: `{r['preserved']}` — "
+                         f"read its `MANIFEST.txt`, which carries the restore commands")
+        for p in (r.get("postchecks") or []):
+            mark = "ok " if str(p.get("ok")).lower() == "true" else "RED"
+            lines.append(f"- postcheck `{mark}` :: `{p['cmd'][:96]}`")
+            if mark == "RED" and p.get("tail"):
+                lines.append(f"  - `{str(p['tail'])[:180]}`")
+        if r.get("touched"):
+            lines.append(f"- touched: {', '.join((r['touched'] or [])[:12])}")
+        if r.get("log"):
+            lines.append(f"- full log: `{r['log']}`")
+        lines.append("")
+    if stopped:
+        lines += ["## STOPPED", "", f"**{stopped}**", "",
+                  "The tree is left exactly as the round left it. Nothing was reverted.",
+                  "Decide, then resume: `python3 hetero_phase.py --from <item> --xvfb`"]
+    else:
+        lines += ["## QUEUE FINISHED", "",
+                  "Every queued item reached DONE or was rescued and committed.",
+                  "Verify: `./hetero_selftest.py && ./hetero_healthcheck.py`"]
+    REPORT.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    log(f"report written: {REPORT}")
+
+HARNESS_ALLOW = ("hetero_*.py", ".summaries/0.5/PHASE_A.md", ".summaries/0.5/PHASE_LEDGER.md",
+                 ".summaries/0.5/PHASE_METRICS.jsonl", ".summaries/0.5/NIGHT_REPORT.md")
+
+
+def decide_action(rec: dict, cascade: bool) -> tuple[str, str]:
+    """The queue's whole policy, as a pure function: (action, reason).
+
+      ship     the driver scored it green; the driver already committed
+      commit   FAIL, but the rescue rule says the work landed -> NEEDS-REVIEW commit
+      preserve FAIL, work not verified, cascade on -> park it, clean the tree, continue
+      stop     FAIL, work not verified, cascade off -> leave the tree for a human
+    """
+    verdict = rec.get("verdict")
+    if verdict in ("DONE", "MANUAL"):
+        return "ship", ""
+    ok, why = rescue_rule(rec)
+    if ok:
+        return "commit", ""
+    reason = "; ".join(why)
+    return ("preserve", reason) if cascade else ("stop", reason)
+
+
+def harness_paths(porcelain_lines: list[str]) -> list[str]:
+    """The allowlisted subset of a dirty tree. Pure, so it can be tested without committing.
+
+    A halted round's src/, tests/ and doc edits are evidence; sweeping them into a
+    housekeeping commit would destroy the thing the morning review needs to read.
+    """
+    out = []
+    for line in porcelain_lines:
+        p = line[3:].strip()
+        if p and any(fnmatch.fnmatch(p, pat) for pat in HARNESS_ALLOW):
+            out.append(p)
+    return out
+
+
+PRESERVE_DIR = REPO / ".summaries" / "0.5" / "halted"
+
+
+def _strip(line: str) -> str:
+    return line[3:].strip()
+
+
+def _keep_paths(porcelain_lines: list[str]) -> set[str]:
+    """Paths cascade mode must NOT remove: the harness, the handoff medium, the phase's own
+    files, ctest's scratch log. A blanket `git clean -fd` would delete the untracked
+    hetero_overnight.py that is running, TASK.md, and the ledger -- and kill the queue."""
+    keep = set(harness_paths(porcelain_lines))
+    keep |= set(P.HANDOFF_ARTIFACTS) | set(P.IGNORABLE_DIRT) | set(P.PHASE_OWN)
+    keep.add(REL_REPORT)
+    return {_strip(l) for l in porcelain_lines if _strip(l) in keep}
+
+
+def preserve_and_clean(item: str, rec: dict) -> Path | None:
+    """Cascade: park a halted round's work on disk, verify it is restorable, clean the tree.
+
+    The driver's clean-tree preflight makes "continue to the next item" impossible while the
+    tree is dirty -- so the queue must resolve the dirt, and the two options are commit
+    (only when postchecks are green) and preserve. Preserving is not discarding: the patch
+    is verified with `git apply --check` BEFORE the tree is touched, and untracked files are
+    copied out, not deleted. Nothing is destroyed to make room.
+    """
+    # -uall: plain --porcelain COLLAPSES an untracked directory to one line (`?? .summaries/`),
+    # and a keep-filter over collapsed paths cannot protect a file inside one -- cascade would
+    # delete a new directory that holds TASK.md. Every file must be named.
+    porcelain = subprocess.run(["git", "-C", str(REPO), "status", "--porcelain", "-uall"],
+                               text=True, capture_output=True).stdout.splitlines()
+    keep = _keep_paths(porcelain)
+    tracked = [p for l in porcelain if l[:2] != "??" and (p := _strip(l)) not in keep]
+    untracked = [p for l in porcelain if l[:2] == "??" and (p := _strip(l)) not in keep]
+    if not tracked and not untracked:
+        return None
+
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    dest = PRESERVE_DIR / f"{item}-{stamp}"
+    (dest / "untracked").mkdir(parents=True, exist_ok=True)
+
+    patch = dest / "work.patch"
+    if tracked:
+        d = subprocess.run(["git", "-C", str(REPO), "diff", "--", *tracked],
+                           text=True, capture_output=True)
+        patch.write_text(d.stdout, encoding="utf-8")
+        # Verify with a REVERSE apply against the dirty tree. Forward `--check` can never
+        # pass: the tree already contains the work, so the patch always conflicts with it --
+        # the first version of this refused to clean every round for that reason. Reverse
+        # applying proves the patch describes exactly what is in the tree, which is the
+        # property that matters: after the revert, a forward apply restores it.
+        chk = subprocess.run(["git", "-C", str(REPO), "apply", "--check", "-R", str(patch)],
+                             text=True, capture_output=True)
+        if chk.returncode != 0:
+            log(f"{item}: REFUSING to clean -- the preserved patch does not describe the "
+                f"tree: {chk.stderr[:120]}")
+            return None
+    for rel in untracked:
+        src = REPO / rel
+        if src.is_file():
+            tgt = dest / "untracked" / rel
+            tgt.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, tgt)
+
+    (dest / "MANIFEST.txt").write_text(
+        f"item: {item}\nverdict: {rec.get('verdict')}\n"
+        f"acceptance reasons: {'; '.join(rec.get('reasons') or [])}\n"
+        f"postchecks: {[(str(p.get('ok')), p.get('cmd', '')[:60]) for p in rec.get('postchecks') or []]}\n"
+        f"gate: {rec.get('gate')}  tests: {rec.get('tests')}  secs: {rec.get('secs')}\n"
+        f"log: {rec.get('log')}\n"
+        f"preserved: {stamp}\n\n"
+        f"tracked (in work.patch): {', '.join(tracked)}\n"
+        f"untracked (copied): {', '.join(untracked)}\n\n"
+        f"RESTORE:\n  cd {REPO} && git apply {dest}/work.patch\n"
+        + "".join(f"  cp -a {dest}/untracked/{p} {p}\n" for p in untracked)
+        + f"  rm -rf {dest}\n", encoding="utf-8")
+
+    if tracked:
+        subprocess.run(["git", "-C", str(REPO), "checkout", "--", *tracked], check=True)
+    for rel in untracked:
+        f = REPO / rel
+        if f.is_file():
+            f.unlink()
+    log(f"{item}: work preserved at {dest} -- tree cleaned, queue continues")
+    return dest
+
+
+def prequeue_commit() -> str | None:
+    """Commit pending HARNESS changes once no round is in flight.
+
+    The queue is launched while a round is running, so it cannot commit at startup: moving
+    HEAD mid-round makes `head_unchanged` accuse that round's coder of a commit they did
+    not make. After the wait, no round is in flight, and a dirty harness tree would just
+    trip the driver's clean-tree preflight on the first item.
+
+    Allowlisted to harness paths: a halted round's leftovers (src/, tests/, docs) are
+    evidence and must NOT be swept into a housekeeping commit.
+    """
+    porcelain = subprocess.run(["git", "-C", str(REPO), "status", "--porcelain", "-uall"],
+                               text=True, capture_output=True).stdout.splitlines()
+    paths = harness_paths(porcelain)
+    if not paths:
+        return None
+    subprocess.run(["git", "-C", str(REPO), "add", "--", *paths], check=True)
+    msg = ("chore(harness): pre-queue commit of harness files\n\n"
+           f"staged by hetero_overnight.py after the in-flight round finished, so the first "
+           f"item's clean-tree preflight can pass.\npaths: {', '.join(paths)}\n"
+           "Allowlisted to hetero_*.py and the phase's own files -- a halted round's source "
+           "and doc edits are evidence and are never swept here.\n")
+    subprocess.run(["git", "-C", str(REPO), "commit", "-q", "-F", "-"],
+                   input=msg, text=True, check=True)
+    sha = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"],
+                         text=True, capture_output=True).stdout.strip()
+    log(f"pre-queue commit {sha}: {', '.join(paths)}")
+    return sha
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Unattended Part A queue with a morning report.")
+    ap.add_argument("--from", dest="from_item", help="start at this item")
+    ap.add_argument("--only", dest="only", action="append",
+                    help="run exactly this item (repeatable)")
+    ap.add_argument("--xvfb", action="store_true", help="pass --xvfb to the driver")
+    ap.add_argument("--item-timeout", type=int, default=10800,
+                    help="wall clock per item (default 10800s = 3h)")
+    ap.add_argument("--total-budget", type=int, default=25200,
+                    help="stop dispatching past this many seconds (default 7h)")
+    ap.add_argument("--wait-for-current", type=int, default=14400,
+                    help="seconds to wait for a round already in flight (default 4h)")
+    ap.add_argument("--allow-suspend", action="store_true",
+                    help="run without a sleep inhibitor (not recommended)")
+    ap.add_argument("--yes", action="store_true", help="confirm an unattended run")
+    ap.add_argument("--cascade", action="store_true",
+                    help="a halt does not stop the queue: preserve the round's work, clean "
+                         "the tree, run the remaining items")
+    ap.add_argument("--retry-passes", type=int, default=0,
+                    help="with --cascade, re-dispatch halted items this many times after "
+                         "the first pass, each with a fresh planner and coder context")
+    ap.add_argument("--dry-run", action="store_true")
+    args = ap.parse_args()
+
+    if not args.yes and not args.dry_run:
+        print("[queue] refusing to run unattended without --yes: this queue commits rounds "
+              "it cannot fully verify. Re-run with --yes.")
+        return 2
+
+    lock = LOCK.open("w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        print("[queue] another overnight queue holds the lock -- refusing to run two")
+        return 1
+
+    items = P.parse_manifest(MANIFEST)
+    ids = [i["ITEM"] for i in items]
+    if args.only:
+        picked = [i for i in args.only if i in ids]
+        if len(picked) != len(args.only):
+            print(f"[queue] not in the manifest: {sorted(set(args.only) - set(ids))}")
+            return 1
+    elif args.from_item:
+        if args.from_item not in ids:
+            print(f"[queue] {args.from_item!r} not in the manifest: {ids}")
+            return 1
+        picked = ids[ids.index(args.from_item):]
+    else:
+        picked = ids
+    log(f"queue: {' -> '.join(picked)}   (manifest {MANIFEST.name})")
+
+    if args.dry_run:
+        for i in picked:
+            it = next(x for x in items if x["ITEM"] == i)
+            print(f"  {i}: {it.get('DRIVER') or 'round'} :: {it.get('TITLE', '')[:60]}")
+        print("[queue] dry run: nothing dispatched.")
+        return 0
+
+    if not args.allow_suspend and not inhibited():
+        print("[queue] BLOCKED: no sleep inhibitor. This box suspends on idle AC "
+              "(sleep-inactive-ac-type='suspend'), which kills a round mid-generation.\n"
+              "  systemd-inhibit --what=idle:sleep --who=hetero-overnight \\\n"
+              "      --why='Part A rounds' python3 hetero_overnight.py --from A5 --yes")
+        return 1
+
+    started = now()
+    t0 = time.time()
+    if args.wait_for_current:
+        deadline = time.time() + args.wait_for_current
+        while rounds_running():
+            if time.time() > deadline:
+                write_report([], f"never got the tree: a round was still running after "
+                                 f"{args.wait_for_current}s", started)
+                return 1
+            log(f"a round is in flight ({len(rounds_running())} proc) -- waiting")
+            # Clamp the sleep to the remaining budget: sleeping a fixed 60s made
+            # --wait-for-current 1 block for a full minute, because the deadline was only
+            # ever checked AFTER a whole interval had elapsed.
+            time.sleep(max(1.0, min(20.0, deadline - time.time())))
+
+    prequeue_commit()
+
+    rows: list[dict] = []
+    stopped: str | None = None
+    pending = list(picked)
+    passes = 1 + (args.retry_passes if args.cascade else 0)
+    for p in range(passes):
+        if not pending:
+            break
+        if p:
+            log(f"retry pass {p} (fresh context): {' -> '.join(pending)}")
+        retryable: list[str] = []
+        for item in pending:
+            if time.time() - t0 > args.total_budget:
+                stopped = (f"total budget {args.total_budget}s exhausted; "
+                           f"{', '.join(pending)} never dispatched")
+                rows.append({"item": item, "verdict": "NOT RUN", "postchecks": [],
+                             "tests": "-", "gate": None, "commit_sha": None,
+                             "secs": None, "queue_exit": None, "queue_secs": None})
+                break
+            rec = run_item(item, args.xvfb, args.item_timeout)
+            rec["pass"] = p
+            rows.append(rec)
+            action, reason = decide_action(rec, args.cascade)
+            rec["action"] = action
+            if action == "ship":
+                rec["commit_sha"] = rec.get("commit")
+                log(f"{item}: {rec.get('verdict')}")
+                continue
+            if action == "commit":
+                sha = commit_rescue(item, rec)
+                rec["commit_sha"] = sha
+                log(f"{item}: FAIL -> postchecks ALL GREEN, committed {sha} as NEEDS-REVIEW")
+                continue
+            rec["commit_sha"] = None
+            rec["halt_reason"] = reason
+            if action == "stop":
+                stopped = (f"{item} scored {rec.get('verdict')} and the rescue rule "
+                           f"refused: {reason}")
+                log(f"{item}: STOP -- {stopped}")
+                break
+            dest = preserve_and_clean(item, rec)
+            if dest is None:
+                stopped = (f"{item}: cascade could not preserve-and-clean the tree, so no "
+                           f"later item can run -- the tree is left as the round left it")
+                log(f"{item}: STOP -- {stopped}")
+                break
+            rec["preserved"] = str(dest)
+            retryable.append(item)
+        if stopped:
+            break
+        pending = retryable
+
+    write_report(rows, stopped, started)
+    print()
+    for r in rows:
+        extra = f"  preserved={Path(str(r['preserved'])).name}" if r.get("preserved") else ""
+        print(f"  pass{r.get('pass', 0)} {str(r.get('item')):5s} "
+              f"{str(r.get('verdict')):8s} commit={r.get('commit_sha')}{extra}")
+    print(f"\n[queue] report: {REPORT}")
+    return 0 if not stopped else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+
+

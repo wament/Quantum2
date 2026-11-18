@@ -75,6 +75,21 @@ DEFAULT_CHECK_CMD = "cmake --build build -j8 && ctest --test-dir build -j8 --out
 PHASE_OWN = {".summaries/0.5/PHASE_A.md", "hetero_phase.py",
              f".summaries/0.5/{PHASE_LEDGER_FILE}", f".summaries/0.5/{PHASE_METRICS_FILE}"}
 
+# The harness's own modules. A3's round scored `scope_respected FAIL: 2 out of scope` and
+# named `hetero_overnight.py` and `hetero_selftest.py` -- files the operator edited DURING
+# the round, which entered after.porcelain and were attributed to the coder. The harness is
+# not the coder's work and must never be measured as such.
+#
+# This is a PATTERN, not a literal list: a fixed set is how PHASE_OWN missed
+# hetero_selftest.py in the first place. A coder that edits harness Python is still caught,
+# by the hash-based do_not_touch checks, which survive this change because they compare
+# content, not porcelain.
+HARNESS_GLOB = "hetero_"
+
+
+def _is_harness(path: str) -> bool:
+    return Path(path).name.startswith(HARNESS_GLOB) and path.endswith(".py")
+
 # ctest's own scratch log. This repo TRACKS Testing/, and every `ctest -N` -- including the
 # driver's own test-count baseline -- rewrites LastTest.log. A clean-tree gate that the
 # driver's own measuring trips is a gate that halts every phase, so this dirt is tolerated.
@@ -445,7 +460,8 @@ def preflight(repo: str) -> str | None:
     if rc != 0:
         return f"hetero_healthcheck.py exited {rc} -- a round cannot start broken"
     dirty = [p for p in porcelain(repo)
-             if p not in PHASE_OWN and p not in IGNORABLE_DIRT | HANDOFF_ARTIFACTS]
+             if p not in PHASE_OWN and not _is_harness(p)
+             and p not in IGNORABLE_DIRT | HANDOFF_ARTIFACTS]
     if dirty:
         return ("tree is not clean at this item's start: " + ", ".join(dirty[:8])
                 + (" ..." if len(dirty) > 8 else "")
@@ -455,7 +471,7 @@ def preflight(repo: str) -> str | None:
 
 def open_phase_commit(repo: str) -> None:
     """Commit the phase's own files so round 1 starts from a clean tree."""
-    own = [p for p in porcelain(repo) if p in PHASE_OWN]
+    own = [p for p in porcelain(repo) if p in PHASE_OWN or _is_harness(p)]
     if not own:
         return
     print(f"[phase] opening commit for the phase's own files: {', '.join(own)}")

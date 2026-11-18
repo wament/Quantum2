@@ -1,0 +1,15 @@
+item: A3
+verdict: FAIL
+acceptance reasons: orchestrator exit 1; acceptance FAIL: scope_respected,scope_complete,read_budget,coder_finished_clean; postcheck failed: bash -c 'test -f tools/visual_check/check_replay_sizes.py && DISPLAY=:97 python3 tools/visual_check/check_replay_sizes.py'
+postchecks: [('True', 'bash -c \'a=$(grep -c "window[.]getSize()" src/Replay.cpp); b'), ('True', "ctest --test-dir build -R 'Replay' --output-on-failure"), ('False', "bash -c 'test -f tools/visual_check/check_replay_sizes.py &&")]
+gate: True  tests: 461->462  secs: 5519.2
+log: /home/william-ament/.cache/hetero_phase/20261118-151746/A3.log
+preserved: 20261118-170842
+
+tracked (in work.patch): include/Replay.hpp, include/ReplayLayout.hpp, src/Replay.cpp, src/ReplayView.cpp, tests/test_replay_layout.cpp, tools/visual_check/README.md
+untracked (copied): tools/visual_check/check_replay_sizes.py
+
+RESTORE:
+  cd /home/william-ament/Documents/Quantum2 && git apply /home/william-ament/Documents/Quantum2/.summaries/0.5/halted/A3-20261118-170842/work.patch
+  cp -a /home/william-ament/Documents/Quantum2/.summaries/0.5/halted/A3-20261118-170842/untracked/tools/visual_check/check_replay_sizes.py tools/visual_check/check_replay_sizes.py
+  rm -rf /home/william-ament/Documents/Quantum2/.summaries/0.5/halted/A3-20261118-170842

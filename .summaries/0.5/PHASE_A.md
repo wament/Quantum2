@@ -507,7 +507,7 @@ GOAL: Fix the U14 defect class that 0.4 recorded as still live in Replay: nine w
 CHECK_CMD: cmake --build build -j8 && ctest --test-dir build -j8 --output-on-failure
 VISION: DISPLAY=:97 python3 tools/visual_check/check_replay_sizes.py
 COMMIT: fix(0.5 A3): the Replay screens lay out in world units and survive 1600x900 / 1280x800 / 900x560
-READ_BUDGET: grep -n 'window.getSize()' in the two src files and read ±40 lines around each of the 9 sites — do NOT read Replay.cpp (large) whole. Read include/ReplayLayout.hpp and tests/test_replay_layout.cpp whole (both small), tools/visual_check/harness.py by range (its layout() / print-layout reader and the letterbox crop). Strike NEXT_STEPS.md's A3 section by range only (±50 lines). Target: ≤25k tokens read.
+READ_BUDGET: grep -n 'window.getSize()' in the two src files and read ±40 lines around each of the 9 sites — do NOT read Replay.cpp (large) whole. Read include/ReplayLayout.hpp and tests/test_replay_layout.cpp whole (both small), tools/visual_check/harness.py by range (its layout() / print-layout reader and the letterbox crop). Strike NEXT_STEPS.md's A3 section by range only (±50 lines). Target: ≤25k tokens read. **Xvfb :97 is ONE fixed 1600x1024 screen: randr mode-setting raises `Xlib.ext.randr.BadRRModeError` (measured in A3 round 1, three occurrences) — resize the APP WINDOW with Xlib `ConfigureWindow`, never the screen. The geometry rule is provable headlessly with `--print-layout=WxH`, measured at this HEAD: PlayGame y=220.00 at 1600x900 → 136.89 at 900x560 (= ×560/900), DailyChallenge 260.00 → 161.78, PlayerCount 300.00 → 186.67. Assert the scaling there, where it is exact, and keep pixel sampling as the on-screen half.**
 SCOPE:
   - `src/Replay.cpp`
   - `src/ReplayView.cpp`
