@@ -237,6 +237,23 @@ instead of 24 minutes. Keep the ≤25k scope rule at any n_ctx.
     measured number and its HEAD in the check's own text (`measured at 7fd9e4b before A8b: 35`).
     A threshold you remember is a claim; a threshold you ran is a measurement.
 
+14. **A fix is not verified until the line that was broken has EXECUTED.** `hetero_phase.py`
+    shipped `os.environ["HETERO_CODER_ROOM"] = ...` at line 762 with no `import os`. The file is
+    pathlib-only by design, so nothing else in it needed `os`; `py_compile` accepts the line, the
+    selftest imports the module without running that branch, and every dry-run stopped before it.
+    It died on the **first execution** — on the way into A3, the first item to reach the line.
+    Rule 11 is the same class one level up: a probe that touches 1 of N call sites proves 1/N, and
+    a check that never *executes* the changed line proves 0/N. `py_compile` proves parseability,
+    nothing more.
+    **`hetero_healthcheck` probe 8 is the durable gate**: it AST-scans every `hetero_*.py` for
+    `X.attr` where `X` is never imported, assigned, passed or bound, and the driver runs the
+    healthcheck before every item, so this class now costs 0 seconds to find. Selftest control (y)
+    proves the scan's inverse on a decoy carrying the unsafe form *and* the safe forms (param
+    attribute, module subscript, `with`/`for`/`except`/comprehension bindings): it flags exactly the
+    unsafe line and none of the safe ones.
+    **Write the scanner where it survives.** The AST check that would have caught this was a `/tmp`
+    script, and `/tmp` gets cleaned up — it was gone when it was needed.
+
 ## Decisions recorded once
 
 **A10 — `.clineignore` and the 0.4 folder. ANSWERED: keep 0.4 visible.** `.clineignore` ignores
