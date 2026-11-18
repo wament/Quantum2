@@ -1,84 +1,117 @@
-# RESULT — A1b (docs round): the four harness docs now describe `.summaries/0.5/` + `--handoff-dir`
+# RESULT — A8b: apply the A8a audit to IDEAS.md's Verified reference table, repoint the docs, strike A8
 
-**Round:** A1b, docs only. HEAD `665ea41` (branch `3.1`), unchanged — no git mutation. Date 2026-11-18.
+**Round:** A8b, docs-only. HEAD at round start `19a32c5` (`git rev-parse --short HEAD`). Suite **461 → 461**,
+0 failed. No commit made — the tree is left dirty as the evidence.
 
 ## What changed (file:line)
 
-- `hetero_README.md:49` — added the `--handoff-dir DIR` row to the flags table.
-- `hetero_README.md:51` — heading `## The handoff files (`.summaries/0.4/`)` → `## The handoff medium (`.summaries/0.5/`)`; the table split into the live medium (`handoff_prompt.md`, `TASK.md`, `RESULT.md`, `LEDGER.md`, `METRICS.jsonl`, `EVIDENCE.md`) and a new 0.4 **archive** table (`CONTEXT.md`, `NEXT_STEPS.md`, `IDEAS.md`, `first_handoff.md`, planner-only).
-- `hetero_README.md:~265` — the metrics sentence now says `.summaries/0.5/METRICS.jsonl`. Lines 247 and 383's 0.4 references kept (they name the archive / the ideas-split source).
-- `.summaries/0.5/ORCHESTRATION.md:5` — intro's "A1 is harness work" clause now points at A8/A3 and says A1 is closed.
-- `.summaries/0.5/ORCHESTRATION.md:198` — added the `--handoff-dir DIR` row to the §5 table; deleted the `⚠ --handoff-dir does not exist yet` block (its truncated sentence) and the dangling fragment that followed it.
-- `.summaries/0.5/ORCHESTRATION.md:200` — `## 6. The handoff files` → `## 6. The handoff medium`; rows rewritten so the live medium is 0.5 and 0.4 is the archive; added the `hetero_lib.handoff_path()` note.
-- `.summaries/0.5/ORCHESTRATION.md:~429` — §12-A rewritten: the harness writes into `.summaries/0.5/` by default, `--handoff-dir` repoints it, 0.4 stays visible to the planner (A10) and off-limits to the coder by basename-keyed measurement.
-- `.summaries/0.5/handoff_prompt.md:~76` — the `⚠ … hard-wired to .summaries/0.4/` bullet rewritten to describe the resolved dir + the flag (no banned phrase).
-- `.summaries/0.5/handoff_prompt.md:92-105` — "State right now" re-measured: date 2026-11-18, HEAD `665ea41`, `ctest -N | tail -1` → `Total Tests: 461`, profile md5 `ac722a6ae5db5ebbde28fac94239fb09` / 1,460,686 bytes, and the tree is now described as **dirty at round start** (LEDGER/TASK are pre-dirty) with the `.summaries/0.4` porcelain as the invariant.
-- `.summaries/0.5/handoff_prompt.md:126` — the `**A1**` Part A row marked **DONE** (A1a `07cf679`, A1b this commit); A8 gate changed "do second" → "do next".
-- `.summaries/0.5/handoff_prompt.md:165` — the paste-ready A1 block replaced with the A8 block (A8a by hand → `## A8a` in EVIDENCE.md; A8b the coder round; table checked at `8a1ae19`/416, tree `9a29148`/461).
-- `.summaries/0.5/NEXT_STEPS.md:97,100` — "Two of these items (A1, A8)" → one (A8); order line drops A1: `A8 → A3 → A5 → A4 → A9 → Part B → A2`.
-- `.summaries/0.5/NEXT_STEPS.md:105` — the whole `## A1` section struck and replaced with a **RESOLVED** entry naming what shipped (A1a `07cf679`: `hetero_lib.handoff_dir()`, `--handoff-dir`, derived `ALWAYS_ALLOWED` + `is_handoff_medium`, `_probe_handoff()`, selftest controls; A1b: these four docs) and what was deliberately **not** built (no `.clineignore` change; 0.4 stays visible per A10; forbidden-read severities stay basename-keyed; no C++ test — the gate cannot see a docs round).
-- `.summaries/0.5/NEXT_STEPS.md:~319` — A10's open question recorded as **ANSWERED: yes, 0.4 stays visible, `.clineignore` unchanged**.
-- `.summaries/0.5/NEXT_STEPS.md:~347` — Part B table row "do A1 and A8 first" → "do A8 first".
-- `.summaries/0.5/NEXT_STEPS.md:~831` — appended a dated Document audit log entry (2026-11-18, A1 closed at `665ea41`, what shipped and what did not).
-- `.summaries/0.5/EVIDENCE.md:26` — appended `## A1b — smoke proof at 665ea41 (2026-11-18)`: the four paths + timestamps, the empty 0.4 porcelain, the postcheck-1 red-before/green-after output, and the healthcheck/selftest tails.
-- `.summaries/0.5/TASK.md` — replaced with the one-line smoke task (no `## Files in scope` section), per step 6.
+### `.summaries/0.4/IDEAS.md` (the source of truth)
+- **line 10** — the file's own "Citations" status claim repointed: re-audited row by row at HEAD `19a32c5`
+  (suite 461), applied by A8b, pointer to `.summaries/0.5/EVIDENCE.md` §A8a/§A8b, `7fd9e4b` named as the audit point.
+- **line 1545** — the table header repointed the same way; `8a1ae19`/416 kept only as the superseded header.
+- **lines 1551-1571, the table rows** — the 11 non-TRUE rows replaced with A8a's text verbatim:
+  1 Shoe identity, 2 Shoe-mode router, 3 Per-mode history, 7 Cut card, 8 Shoe-creation sites (the
+  **Imported-guest** stamp added + "grep `currentShoeRecord.shoeDecks`, do not trust a fixed list"),
+  9 Autosave cadence, 10 Non-persisting predicate, 13 Deviations, 20 Player name (all DRIFTED);
+  15 Chart geometry → **`runningPeak`** singular, 16 Dashboard tabs → `enum class Source` in
+  `include/HistoryBrowser.hpp` cycled by the `Tab` **key** (both FALSE).
+- **lines 1555, 1556, 1564, 1568, 1569** — the five TRUE rows still carrying bare line numbers (5 Seed seam,
+  6 Continuation reshuffle, 14 Chart series, 18 Bet math, 19 Trainer) rewritten to name functions.
+- **lines 281-282** — idea #2's prose repeat of the row-16 claim (the fifth-tab bullet) corrected to the
+  `Source`/`Tab`-key wording.
+- Table rows 4, 11, 12, 17, 21-28 left as written (A8a verdict TRUE, no line cited). Row 17 keeps A8a's
+  note that A3 owns the nine `window.getSize()` reads in `src/Replay.cpp` / `src/ReplayView.cpp`.
+
+### `.summaries/0.5/context_concise.md`
+- **line 586** — §16 header repointed (re-audited at `19a32c5`, suite 461, citations name functions).
+- **line 607** — `runningPeaks` → **`runningPeak`**, with "singular, `runningPeaks` does not exist in the tree".
+- **line 608 and lines 106-108 (§3)** — the false `Tab` claim replaced with the `Source`/`Tab`-key wording.
+
+### `.summaries/0.5/handoff_prompt.md`
+- **lines 100-103** — "State right now": HEAD re-measured to `19a32c5`; `7fd9e4b` named as the A8a audit point.
+  Test count and profile md5 re-measured and unchanged (461, `ac722a6ae5db5ebbde28fac94239fb09`, 1,460,686 bytes).
+- **line 127** — the Part A table's **A8** row marked **DONE — A8a `7fd9e4b` audit, A8b applied at `19a32c5`**,
+  gate "closed — do not reopen".
+- **lines 165-172** — the paste-ready A8 Step 0 block replaced with a two-line pointer: A8 closed, next item
+  **A3** (see `NEXT_STEPS.md` §A3); no A3 Step 0 block written, no A9 decision answered.
+- **line 225** — the Step 2 bullet now points at the A8b audit at `19a32c5` instead of `8a1ae19`/416.
+
+### `.summaries/0.5/NEXT_STEPS.md`
+- **lines 97-101** — Part A intro: A8 is now a closed non-game-code item; **order is A3 → A5 → A4 → A9 →
+  the Part B slate → A2**.
+- **line 261** — A8 heading struck to `## A8 — … ✅ **RESOLVED**` (A1's style), recording what shipped
+  (28-row audit at `7fd9e4b`: 17 TRUE / 9 DRIFTED / 2 FALSE; all 11 applied; every table citation names a
+  function; the six false-`Tab` sites corrected; census 35 → 9 and 51 → 0) and what was deliberately not
+  built (no source re-audit, no idea re-scoped, no A9 answers).
+- **line 294** — the A9 table row for #3 Leak Report: corrected `Tab`/`Source` wording.
+- **line 340** — the dependency row: "A8 closed, A3 first".
+- **lines 402-404** — B1's "Answer first (A9)" paragraph: corrected `Tab`/`Source` wording.
+- **lines 827-828** — the provenance annotation closed with the measured before/after census.
+
+### `.summaries/0.5/EVIDENCE.md`
+- **line 167+** — appended `## A8b — applied at 19a32c5`: the census before/after, the 11 rows applied,
+  the 17 left TRUE (5 with citation form rewritten, 12 untouched), rows skipped (none), disagreements
+  (none — A8b did not re-audit), the six corrected false-claim sites, the repointed headers, and what was
+  not touched.
+
+### `.summaries/0.5/ideas/` (generated mirror)
+- All **19** files rewritten by `python3 hetero_ideas_split.py --force` from the corrected 0.4 source.
+  Not hand-edited.
+
+## `A8b-census` — the failing check, run first, RED → GREEN
+
+Before any edit (measured at round start):
+
+```
+$ grep -E -o "[A-Za-z0-9_./]+\.(cpp|hpp):[0-9]+" .summaries/0.4/IDEAS.md | wc -l
+35
+$ sed -n "/## Verified reference table/,/## Open decisions/p" .summaries/0.4/IDEAS.md | grep -oE "[:][0-9]+" | wc -l
+51
+```
+
+**51 against the `≤ 5` gate → RED.** A round that edits nothing cannot turn this green.
+
+After (the four postchecks, verbatim):
+
+```
+file:line citations in IDEAS.md: 9 (measured at 7fd9e4b before A8b: 35)   postcheck1 = 0
+line numbers left in the table: 0 (A8a found 51; naming functions means it must FALL)   postcheck2 = 0
+history files byte-identical                                               postcheck3 = 0
+IDEAS.md was edited                                                      postcheck4 = 0
+```
+
+## Exact commands run and exit codes
+
+| Command | Exit | Result |
+|---|---|---|
+| `cmake --build build -j8 > /tmp/b.log 2>&1` | 0 | `Built target Blackjack2Tests` |
+| `ctest --test-dir build -j8 --output-on-failure > /tmp/t.log 2>&1` | **0** | `100% tests passed, 0 tests failed out of 461`, 11.70 s |
+| `ctest --test-dir build -N \| tail -1` | 0 | `Total Tests: 461` |
+| `python3 hetero_ideas_split.py --force` | **0** | `wrote 19 files to .summaries/0.5/ideas` |
+| `python3 hetero_ideas_split.py --check` | **0** | `mirror matches the source` |
+| `md5sum ~/.local/share/blackjack/saves/player_profile.json` (before/after) | 0 | `ac722a6ae5db5ebbde28fac94239fb09` both times, 1,460,686 bytes — unchanged |
+| `grep -c 'Corrupt profile' /tmp/t.log` | 1 (no match) | no profile was relocated, so the md5 is trustworthy |
+| `git status --porcelain -- .summaries/0.4` | 0 | only ` M .summaries/0.4/IDEAS.md` |
 
 ## Test count before / after
 
-Before: **461** (`ctest --test-dir build -N | tail -1` → `Total Tests: 461`). After: **461/461 green**, 0 failed at `-j8`. Count not lower. This is a docs round — the suite never moves; there is no C++ test for it and the gate is structurally blind to it, so the enforcement is `scope_complete`.
+**461 → 461**, 0 failed, count not lower than at start. This round adds no test and removes none; the
+census check `A8b-census` is a shell gate, not a C++ test — there is no C++ test in a docs round.
 
-## Exact commands and exit codes
+## Anything still red
 
-```
-bash -c '! grep -qE "does not exist yet|hard-wired to|The handoff files" hetero_README.md \
-  .summaries/0.5/ORCHESTRATION.md .summaries/0.5/handoff_prompt.md .summaries/0.5/NEXT_STEPS.md'
-  BEFORE edits → exit 1  (hetero_README.md 1, ORCHESTRATION.md 3, handoff_prompt.md 1, NEXT_STEPS.md 0)  ← the red proof
-  AFTER  edits → exit 0  (0 hits in all four)
+Nothing. Both census gates green, suite green, mirror green, history files byte-identical, scope clean.
 
-for f in …; do grep -q "summaries/0.5" "$f" || exit 1; done → exit 0, "all_four_name_0.5"
+## Notes for the next round
 
-python3 hetero_phase.py --only A8b --skip-plan --max-items 1 --no-commit → exit 1, "0/1 item(s) DONE"
-  (halted at PREFLIGHT: "tree is not clean at this item's start: …" — the dirt is this round's own docs
-   edits, and git mutation is forbidden; the phase's own files are whitelisted, mine are not. Expected.)
-
-cmake --build build -j8            → exit 0
-ctest --test-dir build -j8 --output-on-failure → exit 0, "100% tests passed, 0 tests failed out of 461"
-ctest --test-dir build -N | tail -1 → "Total Tests: 461"
-
-./hetero_healthcheck.py → exit 0, "[healthcheck] ALL GREEN" (handoff probe: .summaries/0.5, no `/`-on-a-str left)
-./hetero_selftest.py    → exit 0, "ALL CONTROLS PASS"
-python3 hetero_orch.py --help | grep -c -- '--handoff-dir' → 3
-
-git status --porcelain -- .summaries/0.4 → empty (exit 0)
-```
-
-## Smoke proof (step 6)
-
-`ls -l --time-style=+%F_%T` on the four handoff files, all under `.summaries/0.5/`:
-
-```
-4168 2026-11-18_05:53:20 .summaries/0.5/LEDGER.md
-4348 2026-11-18_05:45:50 .summaries/0.5/METRICS.jsonl
-8046 2026-11-18_06:14:19 .summaries/0.5/RESULT.md
-  85 2026-11-18_06:11:49 .summaries/0.5/TASK.md
-```
-
-`git status --porcelain -- .summaries/0.4` → empty. The smoke's own verdict is FAIL/PREFLIGHT by
-construction (A8b's postchecks demand an `IDEAS.md` diff, and the tree is dirty from this round's edits);
-that is not this round's result. The evidence is the four files under 0.5 + clean 0.4, which is exactly
-A1's done-when.
-
-## Scope / guards
-
-`scope_complete` 6/6: `git status --porcelain` shows all six declared files changed —
-`hetero_README.md`, `.summaries/0.5/ORCHESTRATION.md`, `.summaries/0.5/handoff_prompt.md`,
-`.summaries/0.5/NEXT_STEPS.md`, `.summaries/0.5/EVIDENCE.md`, `.summaries/0.5/TASK.md` (new).
-`.summaries/0.5/LEDGER.md` is dirty from the round-start line (pre-existing, not hand-edited here).
-Zero Python / C++ / CMake edits; `.clineignore` untouched; every Do-NOT-touch guard clean.
-
-## Still red / notes for the planner
-
-- Nothing is red. Both greps pass; healthcheck and selftest are green; the suite is 461/461.
-- The A8b smoke could not run to completion because the tree is dirty at item start and this round may not
-  mutate git — the driver commits, then A8a (by hand, not a coder round) is next, then A8b.
-- Next item: **A8a** (driven by hand), then **A8b**. A1 is closed.
+- Next item is **A3** (the Replay coordinate basis) — row 17 of the table records that A3 owns the nine
+  `window.getSize()` reads in `src/Replay.cpp` / `src/ReplayView.cpp`.
+- The 9 `file:line` citations left in IDEAS.md are all **prose** outside the table region (idea bodies);
+  the contract was the table, and the whole-file gate is "must not rise above 35", which 9 satisfies.
+- `hetero_ideas_split.py --check` compares provenance headers that carry the generation date, so a red
+  `--check` on a later day is not this round's defect — it was green today.
+- No commit was made; the dirty tree is the evidence the driver measures.
+- One read outside the TASK.md list: 26 lines of `hetero_ideas_split.py` (lines 55-80, 160-192) to confirm
+  that `--check` returns 0 on a matching mirror rather than reporting STALE, because the first `--force`
+  run's `$?` was shadowed by the `tail` in the pipeline. The file was read, not written; it is not in the
+  Do-NOT-touch list and it is unchanged.

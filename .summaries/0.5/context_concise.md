@@ -103,9 +103,10 @@ Achievements, GameRules, StatsDashboard, NameEntry, ShoeCodeEntry, DailySummary,
 predicate), and `mainMenuItems()` / `gameRuleRows()` — the one source of truth shared by drawing, hover,
 click, keyboard nav and `--print-layout`.
 
-**`Tab`** (`StatsDashboard::Tab` = Overview / Hands / Profits / Progress, appended not inserted) is
-**overloaded**: `Tab` is *also* the history-browser source switch inside `Replay`'s history list. **A new
-`Tab` binding must check both uses** — this matters for 0.5 B1 (a `Tab::Leaks`) and B4 (a results tab).
+**`Tab`** (`StatsDashboard::Tab` = Overview / Hands / Profits / Progress, appended not inserted) is **not**
+overloaded: the history-browser source switch is a **different enum** — `enum class Source` in
+`include/HistoryBrowser.hpp`, cycled by the `Tab` **key** (`sf::Keyboard::Key::Tab`) in `src/Replay.cpp`
+(label string `"Tab: switch history"` in `src/ReplayView.cpp`). **A new `Tab` binding must check which of the two it means** — this matters for 0.5 B1 (a `Tab::Leaks`) and B4 (a results tab).
 
 ---
 
@@ -583,8 +584,8 @@ written. Prove the checker can go red with `./hetero_selftest.py`; inspect what 
 
 ## 16. The rows 0.5 builds on (from `IDEAS.md`'s Verified reference table)
 
-**Checked at `8a1ae19`, suite 416. The tree is `9a29148`, suite 461 — re-verify before building (A8).**
-Naming the function beats naming the line.
+**Re-audited row by row at HEAD `19a32c5`, suite 461, applied by A8b — citations name functions, never lines.**
+The audit point was `7fd9e4b`; the earlier `8a1ae19`/416 header is kept only as the audit point. See `.summaries/0.5/EVIDENCE.md` §A8a/§A8b.
 
 | Thing | Where it lives |
 |---|---|
@@ -604,8 +605,8 @@ Naming the function beats naming the line.
 | HUD fields | `HUDState` carries `bankroll`, `currentBet`, `runningCount`, `trueCount`, `edgePercent`, `basicStrategyHint`, `cardsRemaining`, `countingStyleName` — **B5's mask** |
 | Achievements | `AchievementManager` (static table, `HandEvent` feed, `onNewShoe()`, per-shoe accumulators, `resetPerShoe()`) + `AchievementFeeder` (game → manager + toast) — **B6's shared feed** |
 | Daily | `include/DailyChallenge.hpp` — FNV-1a date seed, `makeDateKey`, fixed rule set, streak, one-attempt gate; `DailyHistoryRows.hpp` |
-| Chart series / geometry | `HUD::m_bankrollSeries` / `m_edgeSeries` + scoped accessors; `include/ChartPrimitives.hpp` (`frame`, `range`, `scaleY`, `polyline`, `runningPeaks`, `drawdownBands`, `bucketExtremes`) — **no live consumer (A7)** |
-| Dashboard tabs | `StatsDashboard::Tab` = Overview / Hands / Profits / Progress, **appended**; `Tab` is *also* the history-browser source switch inside `Replay` |
+| Chart series / geometry | `HUD::m_bankrollSeries` / `m_edgeSeries` + scoped accessors; `include/ChartPrimitives.hpp` (`frame`, `range`, `scaleY`, `polyline`, **`runningPeak`** — singular, `runningPeaks` does not exist in the tree — `drawdownBands`, `bucketExtremes`) — **no live consumer (A7)** |
+| Dashboard tabs | `StatsDashboard::Tab` = Overview / Hands / Profits / Progress, **appended**; the history-browser source switch is a **different enum** — `enum class Source` in `include/HistoryBrowser.hpp`, cycled by the `Tab` **key** in `src/Replay.cpp`. A new `Tab` binding must check which of the two it means |
 | Coordinate basis | `StatsDashboard::worldDrawSize()`; `GameRenderer::worldSizeOf()`. Window pixels and world units coincide only at 1600×900. **`Replay.cpp`/`ReplayView.cpp` still use `window.getSize()` — A3** |
 | Menu row identity | `MenuOption` enum + `mainMenuItems()` + the `--print-layout` key (`include/LayoutDump.hpp`). **B5's rename touches the label switch in `src/GameRenderer.cpp` and nothing else** |
 | Autosave cadence | `Constants::AUTO_SAVE_EVERY_HANDS = 5`, enforced in `HandEvaluator.cpp` — **B4's stall** |

@@ -164,3 +164,78 @@ and which a round that edits nothing cannot pass.
 Source: hand audit at `7fd9e4b`, 2026-11-18. Method: `grep -n '<symbol>'` in the cited file, read
 the hit; 28 rows, 61 symbol lookups. `.summaries/0.4/IDEAS.md` was **not** modified by A8a.
 
+## A8b — applied at `19a32c5` (2026-11-18)
+
+**A8b — applied at HEAD `19a32c5`** (`git rev-parse --short HEAD` at round start), suite **461/461**
+(`ctest --test-dir build -N | tail -1` → `Total Tests: 461`). A8a's audit point remains `7fd9e4b`.
+This round **applied** A8a's verdicts; it did not re-audit and invented no verdict.
+
+### Census, measured before and after
+
+| Measure | Before A8b | After A8b |
+|---|---|---|
+| `grep -E -o "[A-Za-z0-9_./]+\.(cpp\|hpp):[0-9]+" .summaries/0.4/IDEAS.md \| wc -l` (whole file) | **35** | **9** |
+| `sed -n "/## Verified reference table/,/## Open decisions/p" … \| grep -oE "[:][0-9]+" \| wc -l` (table region) | **51** | **0** |
+
+`A8b-census` (the citation census; there is no C++ test in a docs round) went **RED → GREEN**: 51 against
+the `≤ 5` gate before, 0 after. The whole-file count fell 35 → 9 and never rose above 35. The 9 that
+remain are all **prose** citations outside the table region (idea bodies; one line carries two) and are
+deliberately left alone: this round's contract is the table.
+
+### Rows applied (11) — replacement text written as A8a wrote it
+
+| row | verdict | what was written |
+|---|---|---|
+| 1 Shoe identity | DRIFTED | B21 identity block + shoe-status fields named by struct in `include/GameRecord.hpp` |
+| 2 Shoe-mode router | DRIFTED | `PlayerProfile::addShoeRecord()` → `addCareerShoe()`/`addModeShoe()`, both named |
+| 3 Per-mode history + aggregates | DRIFTED | members named in `PlayerProfile.hpp`; `ModeStats`/`handsWonInShoe()`; namespace-qualified `MAX_HISTORY_SHOES` caps named, never lined |
+| 7 Cut card consumes two cards | DRIFTED | `Deck::draw()` + the `B8 guard` comments inside the same function |
+| 8 Shoe-creation sites | DRIFTED and INCOMPLETE | sites that stamp `currentShoeRecord`; the **Imported-guest** stamp in `src/SessionLifecycle.cpp` added, with the "grep `currentShoeRecord.shoeDecks`, do not trust a fixed list" instruction |
+| 9 Autosave cadence | DRIFTED | `Constants::AUTO_SAVE_EVERY_HANDS = 5` (`include/Constants.hpp`), enforced where read in `src/HandEvaluator.cpp` |
+| 10 Non-persisting predicate | DRIFTED | `persistsProgress()`/`setPersistsProgress()` + `persistsProgress_` field; "grep `persistsProgress` to enumerate the call sites" |
+| 13 Deviations | DRIFTED | `recentDeviations` named; cap site named by grep; clear named in `src/HandEvaluator.cpp` |
+| 20 Player name | DRIFTED | `DEFAULT_PLAYER_NAME` (`include/Constants.hpp`); `Player::savePath()` (`include/Player.hpp`) |
+| 15 Chart geometry | **FALSE** | **`runningPeak`** (singular) + the `runningPeak[i] - values[i]` drawdown note |
+| 16 Dashboard tabs | **FALSE** | the source switch is `enum class Source` in `include/HistoryBrowser.hpp`, cycled by the `Tab` **key** in `src/Replay.cpp`; "a new `Tab` binding must check which of the two it means" |
+
+### Rows left TRUE (17) — verdict unchanged, citation form rewritten where it carried a bare line
+
+Rewritten to name functions (A8a verdict TRUE, the citation still pointed at a line): **5 Seed seam**,
+**6 Continuation reshuffle**, **14 Chart series**, **18 Bet math**, **19 Trainer**. Left exactly as written
+(no line cited, already verified): **4, 11, 12, 17, 21, 22, 23, 24, 25, 26, 27, 28**. Row 17 keeps A8a's
+note that **A3 owns the nine `window.getSize()` reads in `src/Replay.cpp` / `src/ReplayView.cpp`** — A3 is
+the next item.
+
+### Rows skipped
+
+None. All 28 rows were visited; 11 were corrected, 5 had their citation form rewritten, 12 were already
+line-free and TRUE.
+
+### Disagreements between a replacement text and the line
+
+None recorded. A8b did not re-audit, so no replacement text was contradicted by a line it read; the two
+rows A8a called FALSE were written with A8a's corrected wording, not with an improvised verdict.
+
+### The same false claim, corrected everywhere it existed (six places)
+
+IDEAS.md table row 16 · IDEAS.md idea #2 prose (the fifth-tab bullet) · `context_concise.md` §3 ·
+`context_concise.md` §16 (including `runningPeaks` → `runningPeak`) · `NEXT_STEPS.md` A9 table row for
+#3 Leak Report · `NEXT_STEPS.md` B1 "Answer first (A9)" paragraph. All six now say the source switch is
+`enum class Source` in `include/HistoryBrowser.hpp` and that `Tab` there is a keyboard key.
+
+### Headers repointed
+
+IDEAS.md line ~10 (the file's own "Citations" status claim) and the table header at ~1543 now read
+"re-audited row by row at HEAD `19a32c5` (suite 461), applied by A8b … naming the function beats naming
+the line", with `7fd9e4b` kept as the audit point and `8a1ae19`/416 named only as the superseded header.
+`context_concise.md` §16's header (line ~586) was repointed the same way.
+
+### Not touched
+
+`.summaries/0.4/CONTEXT.md`, `first_handoff.md`, `LEDGER.md`, `NEXT_STEPS.md`, `hist_proof.cpp`,
+`main.cpp`, `CMakeLists.txt`, `src/GameRenderer.cpp`, `src/Replay.cpp`, `src/ReplayView.cpp`,
+`tests/test_logger.cpp` — byte-identical. `git status --porcelain -- .summaries/0.4` lists **only**
+`.summaries/0.4/IDEAS.md`. No code, no test, no A3/A5/A9/Part B work. The ideas mirror under
+`.summaries/0.5/ideas/` was **regenerated**, not edited: `python3 hetero_ideas_split.py --force`, then
+`--check` → exit 0.
+

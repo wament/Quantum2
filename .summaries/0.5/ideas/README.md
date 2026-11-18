@@ -7,9 +7,7 @@ sequenced (see **Build order**); the rest are propositions, not committed, and a
 is still the **source of truth** for the feature ideas under consideration. Read `CONTEXT.md` for the state of the
 code these would build on, and `NEXT_STEPS.md` for what is actually scheduled, phase by phase.
 
-**Effort scale:** S ≈ under a day · M ≈ 1–2 days · L ≈ 3–5 days · XL ≈ a week or more.
-
-**Citations.** Every `file:line` reference below was checked against source at HEAD `8a1ae19`, suite **416/416**. A
+**Citations.** The Verified reference table below was re-audited row by row at HEAD `19a32c5` (suite 461), applied by A8b — see `.summaries/0.5/EVIDENCE.md` §A8a/§A8b; naming the function beats naming the line. The audit point was `7fd9e4b`. A
 citation in these documents has a **half-life of one feature** — prefer naming the function over the line, and
 re-verify before building on any of them. §Verified reference table is where that drift shows up.
 
@@ -46,23 +44,23 @@ properties of the current tree, not preferences.
 
 | File | chars | ~tokens |
 |---|---:|---:|
-| `01-decision-fork-what-would-have-happened.md` | 7,104 | ~1,776 |
-| `02-the-simulation-lab-monte-carlo.md` | 7,314 | ~1,828 |
-| `03-leak-report-pricing-your-mistakes-in-dolla.md` | 6,199 | ~1,549 |
-| `04-shoe-codes-daily-challenge.md` | 26,060 | ~6,515 |
-| `05-bet-spread-designer.md` | 5,578 | ~1,394 |
-| `06-bankroll-chart-tab-shelved-2026-11-13-the-.md` | 10,011 | ~2,502 |
-| `07-achievements-and-challenges.md` | 15,717 | ~3,929 |
-| `08-practice-tool-counting-or-basic-strategy.md` | 11,465 | ~2,866 |
-| `09-ghost-rival.md` | 9,825 | ~2,456 |
-| `10-onboarding-campaign.md` | 6,152 | ~1,538 |
-| `_build-order.md` | 6,886 | ~1,721 |
-| `_not-proposed.md` | 1,561 | ~390 |
-| `_one-paragraph.md` | 2,671 | ~667 |
-| `_open-decisions.md` | 10,454 | ~2,613 |
-| `_reference-table.md` | 6,361 | ~1,590 |
-| `_rules.md` | 6,394 | ~1,598 |
-| `_runners-up.md` | 1,774 | ~443 |
-| `_seed-ideas.md` | 1,908 | ~477 |
+| `01-decision-fork-what-would-have-happened.md` | 7,091 | ~1,772 |
+| `02-the-simulation-lab-monte-carlo.md` | 7,497 | ~1,874 |
+| `03-leak-report-pricing-your-mistakes-in-dolla.md` | 6,186 | ~1,546 |
+| `04-shoe-codes-daily-challenge.md` | 26,047 | ~6,511 |
+| `05-bet-spread-designer.md` | 5,565 | ~1,391 |
+| `06-bankroll-chart-tab-shelved-2026-11-13-the-.md` | 9,998 | ~2,499 |
+| `07-achievements-and-challenges.md` | 15,704 | ~3,926 |
+| `08-practice-tool-counting-or-basic-strategy.md` | 11,452 | ~2,863 |
+| `09-ghost-rival.md` | 9,812 | ~2,453 |
+| `10-onboarding-campaign.md` | 6,139 | ~1,534 |
+| `_build-order.md` | 6,847 | ~1,711 |
+| `_not-proposed.md` | 1,548 | ~387 |
+| `_one-paragraph.md` | 2,658 | ~664 |
+| `_open-decisions.md` | 10,441 | ~2,610 |
+| `_reference-table.md` | 7,396 | ~1,849 |
+| `_rules.md` | 6,381 | ~1,595 |
+| `_runners-up.md` | 1,761 | ~440 |
+| `_seed-ideas.md` | 1,895 | ~473 |
 
 Each idea file is self-contained apart from `_rules.md`.

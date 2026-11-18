@@ -94,11 +94,11 @@ the binary gets deleted, and the next ctest reports stale results.
 
 **Read this first: 0.4 closed almost everything.** The B-series, the U-series and T1/T2/MS1 are all
 Resolved, each with a fix commit and a named regression test; the suite grew 264 → **461** to carry them.
-What is listed below is the complete remainder, and it is short. One of these items (**A8**) is
-not game-code work at all — it is the citation table, and it gates everything else. (A1 was the other one;
-it is closed, see below.)
+What is listed below is the complete remainder, and it is short. Two of these items (**A1**, **A8**) are
+not game-code work at all — A1 is the harness, A8 is the citation table — and both are now **closed**, so
+the table no longer gates anything: every row of it names a function.
 
-**Order: A8 → A3 → A5 → A4 → A9 → the Part B slate → A2 last (it is blocked on B2).** A6 and A7 are
+**Order: A3 → A5 → A4 → A9 → the Part B slate → A2 last (it is blocked on B2).** A6 and A7 are
 watch items, not tasks.
 
 ---
@@ -258,23 +258,29 @@ line, units or legend). `include/ChartPrimitives.hpp` survives with `drawProgres
 **Done when.** Nothing. This row exists so a future window does not "helpfully" delete it.
 
 ---
-## A8 — `IDEAS.md`'s Verified reference table is stale 🔴 **re-verify before building on it**
+## A8 — `IDEAS.md`'s Verified reference table is stale ✅ **RESOLVED**
 
-The table (`IDEAS.md`, "Verified reference table") was checked at HEAD **`8a1ae19`, suite 416**. The tree is
-now **`9a29148`, suite 461** — 45 tests and several features later, including the whole of #4.
+**Shipped (A8a, audit at `7fd9e4b`, driven by hand; A8b, applied at `19a32c5`, suite 461):** A8a audited
+all **28 rows** of the Verified reference table by grepping each cited symbol and reading the hit —
+**17 TRUE / 9 DRIFTED / 2 FALSE** — and wrote paste-ready replacement text into `.summaries/0.5/EVIDENCE.md`
+§A8a. A8b applied all **11** non-TRUE rows verbatim (rows 1, 2, 3, 7, 8, 9, 10, 13, 20 DRIFTED; rows 15, 16
+FALSE), rewrote the TRUE rows that still carried bare line numbers (5, 6, 14, 18, 19) to name functions, and
+repointed the table's and the file's own status headers. The two flatly-false claims were `ChartPrimitives::runningPeaks`
+(the real symbol is **`runningPeak`, singular** — `runningPeaks` exists nowhere in the tree) and "`Tab` is *also*
+the history-browser source switch inside `Replay`" (the source switch is **`enum class Source` in `include/HistoryBrowser.hpp`**;
+inside `Replay`, `Tab` is a **keyboard key**, `sf::Keyboard::Key::Tab`, labelled `"Tab: switch history"` in `src/ReplayView.cpp`).
+That false `Tab` claim existed in **six** places — the IDEAS.md table, idea #2's prose, `context_concise.md` §3 and §16,
+the A9 table row and the B1 paragraph — all six corrected this round.
 
-**A `file:line` citation in these docs has a half-life of one feature.** A full pass over that table found
-**eight rows that had drifted within a day and one that was flatly false.** So:
+**Census, measured:** whole-file `file.cpp:NNN`/`file.hpp:NNN` citations in `IDEAS.md` **35 → 9**; line numbers
+inside the table region **51 → 0**. The table now names no bare line anywhere.
 
-- **Name the function, not the line**, in anything you write down.
-- Re-verify every row your feature touches **against source**, in the round that uses it, and report the
-  result **before** writing code.
-- Test **IDs** shift when tests are inserted, and the shift is not uniform across citations made on
-  different dates. Treat numeric IDs as **provenance, not addresses** — locate a test by its **name**, and
-  get current numbers from `ctest -N`.
+**Deliberately not built:** no source re-audit (A8b applies A8a's verdicts, it does not re-derive them), no idea
+re-scoped, no A9 decision answered while the table was open, no code touched.
 
-**Done when.** The rows the current feature builds on have been re-checked at the current HEAD and any
-drift is corrected in `IDEAS.md` in the same round.
+**Standing rule, unchanged.** A `file:line` citation in these docs has a half-life of one feature — **name the
+function, not the line**. Test **IDs** shift when tests are inserted: treat numeric IDs as provenance, not addresses,
+locate a test by its **name**, and get current numbers from `ctest -N`.
 
 ---
 
@@ -285,7 +291,7 @@ mid-commit is how a feature lands half-built. Answer in the round's opening repo
 
 | Idea | The decision to close first |
 |---|---|
-| **#3 Leak Report** | Where does it live — a new `AppMode` row, a dashboard tab, or a panel inside the existing Overview? (The project's rule prefers a mode with its own state machine; a tab is cheaper, and `Tab` is **also** the history-browser source switch inside `Replay`, so a new `Tab` binding must check both.) |
+| **#3 Leak Report** | Where does it live — a new `AppMode` row, a dashboard tab, or a panel inside the existing Overview? (The project's rule prefers a mode with its own state machine; a tab is cheaper, and `Tab` is **not** the history-browser source switch — that is `enum class Source` in `include/HistoryBrowser.hpp`, cycled by the `Tab` **key** in `src/Replay.cpp`. A new `Tab` binding must check **which of the two it means**.) |
 | **#1 Decision Fork** | Fork depth: one decision, or a walk? And the cut-card question — `Deck::draw()` consumes **two** cards at the cut card, so a fork at the cut is not a fork at a round. |
 | **#2 Simulation Lab** | Decision **#5**: a mode, or a dashboard panel? A mode matches the project's rule; a panel is cheaper. |
 | **#8 Practice Tool** | Decision **#10**: is the counting branch a **state inside the tool** (smaller, keeps the row's identity stable) or a **new `AppMode`** (what the project's rule prefers for a thing with its own machine)? |
@@ -331,7 +337,7 @@ idea end to end before writing code; this section is the sequencing and the gate
 
 | # | Item | Size | Section | Depends on |
 |---|---|---|---|---|
-| — | The A-series harness + seam work | S | Part A | nothing — **do A8 first** |
+| — | The A-series harness + seam work | S | Part A | nothing — **A8 closed, A3 first** |
 | **3** | **Leak Report** — pricing your mistakes in dollars | M | **B1** | nothing. **First up**: self-contained, best value-to-effort on the list |
 | **1** | **Decision Fork** — "what would have happened" | L | **B2** | nothing hard; the reconstruction it needs is built and tested. Largest of the approved three, so it goes second, once the cheap seams exist |
 | — | **The determinism harness** (`IDEAS.md`, *Ideas the seed makes possible* #4) | S | **B3** | Infrastructure, not a feature. Retires the shuffle-flake class suite-wide |
@@ -399,9 +405,9 @@ important case, and the one most likely to be "fixed" wrongly later — pin it b
 - **Say which mode you are pricing** (rule 4) — a career number covering Regular play only has to say so.
 
 **Answer first (A9):** where it lives — a new `AppMode` row, a `Tab::Leaks` appended to `StatsDashboard`,
-or folded into `Hands`. Remember `Tab` is **also** the history-browser source switch inside `Replay`, so a
-new `Tab` binding must check both uses. Append, never insert: `Tab`'s numeric order drives the tab cycle
-and the label table.
+or folded into `Hands`. Remember `Tab` is **not** the history-browser source switch — that is `enum class Source`
+in `include/HistoryBrowser.hpp`, cycled by the `Tab` **key** in `src/Replay.cpp`; a new `Tab` binding must check
+**which of the two it means**. Append, never insert: `Tab`'s numeric order drives the tab cycle and the label table.
 
 **Done when.** The pure module is registered in `CMakeLists.txt` and its tests went red first; the ranked
 list renders from the module's data (one source of truth for draw and test); the new strings pass
@@ -824,8 +830,11 @@ Claims established in this pass, and where they came from:
 - **A6 (B9) is recorded as CLOSED, not open.** 0.4's Definition of done closes it by attribution to the
   developer's own manual playtesting. `context_concise.md` §9's phrasing ("stays unreproducible and carries
   no test") reads as open; it is not. This file states the closed form and the standing reopen rule.
-- **A8 (the stale citation table) is arithmetic, not opinion:** the table says "checked at `8a1ae19`, suite
-  416"; the tree is `9a29148` at 461.
+- **A8 (the stale citation table) was arithmetic, not opinion:** the table said "checked at `8a1ae19`, suite
+  416" while the tree was `9a29148` at 461. **Closed 2026-11-18: A8a audited all 28 rows at `7fd9e4b` (17 TRUE /
+  9 DRIFTED / 2 FALSE), A8b applied the 11 non-TRUE rows and rewrote the rest to name functions at `19a32c5`
+  (suite 461). Census: whole-file `file:line` citations in `IDEAS.md` 35 → 9; line numbers in the table region
+  51 → 0.** See `.summaries/0.5/EVIDENCE.md` §A8a/§A8b.
 - **A5's two unbuilt seams** were listed as "also worth adding" in 0.4's Testing strategy and are not ticked
   in its Definition of done; the other two are.
 - **The 0.4 tree is committed.** `9a29148` carries `tests/test_logger.cpp` (+82), the whole harness and the

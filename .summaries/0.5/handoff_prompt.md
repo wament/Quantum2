@@ -98,9 +98,10 @@ Measured **2026-11-18**. Re-measure every one before quoting it: `git rev-parse 
   10 clean / 0 failing). `ctest --test-dir build -N | tail -1` → `Total Tests: 461`. The preset tree
   `out/build/GCC 13.3.0 x86_64-linux-gnu` is **stale at 458** — never quote its number.
 - Branch **`3.1`**, with docs-only commits for this folder on top of the code baseline. HEAD reads
-  **`665ea41`**; last **code** commit **`9a29148`**; last **gameplay** commit **`b59d7de`** (milestone 4a
-  — shoe-record share). A higher HEAD than `9a29148` is docs/harness, not code; the code baseline is
-  `9a29148`.
+  **`19a32c5`** (measured at this round's start: `git rev-parse --short HEAD`); last **code** commit
+  **`9a29148`**; last **gameplay** commit **`b59d7de`** (milestone 4a — shoe-record share). A higher HEAD
+  than `9a29148` is docs/harness, not code; the code baseline is `9a29148`. The A8a audit point is
+  **`7fd9e4b`**; A8b applies it at `19a32c5`.
 - Working tree **dirty at round start** — `.summaries/0.5/LEDGER.md` and `.summaries/0.5/TASK.md` are
   pre-dirty because the orchestrator writes them before the round begins. That is not this round's doing;
   `scope_complete` judges by content hash for exactly this reason. Keep **`.summaries/0.4`** clean:
@@ -124,7 +125,7 @@ Measured **2026-11-18**. Re-measure every one before quoting it: `git rev-parse 
 | Item | What | Size | Gate |
 |---|---|---|---|
 | **A1** | **DONE** — repoint the orchestrator at `.summaries/0.5/`: `hetero_lib.handoff_dir()` as the single source of truth, `--handoff-dir DIR`, derived `ALWAYS_ALLOWED` + `is_handoff_medium`, healthcheck probe 7, selftest controls. A1a `07cf679`, A1b the four docs | S | closed — do not reopen |
-| **A8** | Re-verify `IDEAS.md`'s Verified reference table (checked at `8a1ae19`/416; tree is `9a29148`/461) | S | **do second — every feature builds on it** |
+| **A8** | **DONE — A8a `7fd9e4b` audit, A8b applied at `19a32c5`**: 28-row audit (17 TRUE / 9 DRIFTED / 2 FALSE), all 11 non-TRUE rows applied, every table citation now names a function | S | closed — do not reopen |
 | **A3** | The U14 coordinate defect is live in `Replay.cpp` / `ReplayView.cpp` (9 `window.getSize()` reads) | M | **before B2** — the fork and 4b both live in Replay |
 | **A5** | Two test seams 0.4 named and never built: per-screen layout-overlap; "state field written, never cleared" | S | **before B1** |
 | **A4** | U15: rewrite the five retired pixel-driven visual-check scripts | M | **post-slate** |
@@ -162,14 +163,8 @@ FIRST RED TEST:  <the test that must fail before the code exists, and why it fai
 VISION:          <the tools/visual_check/ script this round needs, if it draws anything>
 ```
 
-**Paste-ready for the next round (A8 — audit the reference table):**
-
-> A8a (driven by hand, not a coder round): audit every row of the `## Verified reference table` in
-> `.summaries/0.4/IDEAS.md` at the current HEAD — 28 rows, verdict TRUE/DRIFTED/FALSE, current location
-> named BY FUNCTION, paste-ready replacement text — into a `## A8a` section of
-> `.summaries/0.5/EVIDENCE.md`. A8b (coder round): apply every DRIFTED/FALSE row in place, rewrite
-> citations as function names, keep CONTEXT.md/first_handoff.md/LEDGER.md byte-identical, strike A8 in
-> `NEXT_STEPS.md`. The table was checked at `8a1ae19`/suite 416; the tree is `9a29148`/461.
+**A8 is CLOSED — write no A8 Step 0 block.** A8a audited the table at `7fd9e4b` (28 rows: 17 TRUE / 9 DRIFTED / 2 FALSE); A8b applied all 11 non-TRUE rows and rewrote the rest to name functions at `19a32c5`.
+The next item is **A3** (the Replay coordinate basis) — see `NEXT_STEPS.md` §A3; answer no A9 decision while the table is open.
 
 ---
 
@@ -221,8 +216,8 @@ Blackjack2 --print-layout=1600x900 | head                 # the row table, if yo
 Then report back, **BEFORE writing any code**:
 
 - current test count and pass/fail (baseline **461/461**; never finish with a lower count than you started);
-- **the reference-table rows your idea builds on, re-verified against source** — the table was checked at
-  `8a1ae19` (suite 416) and a citation's half-life is one feature. **Name the function, not the line,** in
+- **the reference-table rows your idea builds on, re-verified against source** — the table was re-audited row by row
+  by A8a at `7fd9e4b` and applied by A8b at `19a32c5` (suite 461); see `.summaries/0.5/EVIDENCE.md` §A8a/§A8b. A citation's half-life is one feature. **Name the function, not the line,** in
   anything you write down;
 - which `IDEAS.md` **Open decisions** block this feature, and the answer you propose for each;
 - the **pure helper** you will extract (module, functions, what it does *not* depend on) and the **test that
