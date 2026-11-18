@@ -473,7 +473,7 @@ POSTCHECK:
   - bash -c 'n=$(grep -E -o "[A-Za-z0-9_./]+\\.(cpp|hpp):[0-9]+" .summaries/0.4/IDEAS.md | wc -l); echo "file:line citations in IDEAS.md: $n (measured at 7fd9e4b before A8b: 35)"; test "$n" -le 35'
   - bash -c 'n=$(sed -n "/## Verified reference table/,/## Open decisions/p" .summaries/0.4/IDEAS.md | grep -oE "[:][0-9]+" | wc -l); echo "line numbers left in the table: $n (A8a found 51; naming functions means it must FALL)"; test "$n" -le 5'
   - bash -c 'git diff --quiet -- .summaries/0.4/CONTEXT.md .summaries/0.4/first_handoff.md .summaries/0.4/LEDGER.md && echo "history files byte-identical"'
-  - bash -c 'git diff --stat -- .summaries/0.4/IDEAS.md | tail -1 | grep -q insertion && echo "IDEAS.md was edited"'
+  - bash -c '! git diff --quiet 19a32c5 -- .summaries/0.4/IDEAS.md && echo "IDEAS.md was edited (measured against 19a32c5, the commit A8b started from)"'
 DONE_WHEN: Every DRIFTED and FALSE row from the A8a audit is corrected in .summaries/0.4/IDEAS.md, no citation in the table names a bare line number, the whole-file file:line count has not risen above 35 AND the table region's line-number count has fallen from 51 to 5 or fewer, CONTEXT.md / first_handoff.md / LEDGER.md are byte-identical, and EVIDENCE.md records what was applied.
 
 ```
