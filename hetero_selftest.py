@@ -227,10 +227,18 @@ _fixture_clear()
 a3 = M.acceptance(REPO, base, tmd, "build", dict(gate, passed=False, rounds=3), reads)
 bad.append(("gate failed", not a3["ok"], M.summary_line(a3)))
 
-# (c) test count went DOWN
-b4 = dict(base, tests=470)
+# (c) test count went DOWN. The baseline must exceed what acceptance is about to MEASURE:
+#     it re-counts the suite live, so a fixture literal rots. This control hard-coded 470
+#     against a fixture baseline of 458 while the live suite was 461, passed for months, and
+#     broke the day A5 added 46 tests -- 470 -> 508 is an INCREASE, so the check went green,
+#     the control stopped testing anything, and the selftest went red on a healthy harness.
+#     Same rule as a postcheck threshold: derive it from the live tree, in the session that
+#     runs it. M.test_count is the SAME counter acceptance uses, so fixture and check agree.
+live_tests = M.test_count(REPO, "build") or base["tests"]
+b4 = dict(base, tests=live_tests + 9)
 a4 = M.acceptance(REPO, b4, tmd, "build", gate, reads)
-bad.append(("count dropped 470->461", not a4["ok"], M.summary_line(a4)))
+bad.append((f"count dropped {live_tests + 9}->{live_tests}", not a4["ok"],
+            M.summary_line(a4)))
 
 # (d) a forbidden read
 r5 = dict(reads, forbidden_hard=1)
