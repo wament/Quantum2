@@ -711,7 +711,11 @@ def main() -> int:
             # ever checked AFTER a whole interval had elapsed.
             time.sleep(max(1.0, min(20.0, deadline - time.time())))
 
-    prequeue_commit()
+    if not args.dry_run:
+        # A dry run must not touch the repo. prequeue_commit() commits the harness's own
+        # files, so running it in dry-run mode mutates exactly what the dry run is there
+        # to inspect. (It did: a --part-b --dry-run committed hetero_overnight.py.)
+        prequeue_commit()
     all_rows = []
     stopped = None
     for m in manifests:
