@@ -10,6 +10,7 @@ re.escape(title) bug (spaces escaped into `\\ `, a regex that cannot match a spa
 until the controls were written.
 """
 import re
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -737,6 +738,26 @@ Q.configure(Path(REPO) / ".summaries/0.5/PHASE_A.md")
 a_ok = Q.REL_REPORT == ".summaries/0.5/NIGHT_REPORT.md"
 bad.append(("configure() isolates each manifest's report", b1_ok and a_ok,
             f"B1 report={Q.REL_REPORT if not b1_ok else 'ok'} A restored={Q.REL_REPORT}"))
+# (cc) --dry-run must be a pure observation. The multi-manifest refactor moved
+#     prequeue_commit() above the manifest loop, and a --part-b --dry-run then COMMITTED
+#     the harness file being edited at the time. A dry run that mutates the repo makes
+#     the next real run's baseline a lie, so this is asserted end to end.
+head0 = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO,
+                       text=True, capture_output=True).stdout.strip()
+por0 = subprocess.run(["git", "status", "--porcelain"], cwd=REPO,
+                      text=True, capture_output=True).stdout
+dr = subprocess.run([sys.executable, "hetero_overnight.py", "--part-b", "--dry-run"],
+                    cwd=REPO, text=True, capture_output=True, timeout=180)
+head1 = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO,
+                       text=True, capture_output=True).stdout.strip()
+por1 = subprocess.run(["git", "status", "--porcelain"], cwd=REPO,
+                      text=True, capture_output=True).stdout
+planned = sum(1 for l in dr.stdout.splitlines() if l.startswith("  B") and ": " in l)
+bad.append(("--dry-run is pure (no commit, no tree change)",
+            dr.returncode == 0 and head0 == head1 and por0 == por1 and planned == 13,
+            f"exit={dr.returncode} head {head0[:7]}->{head1[:7]} "
+            f"porcelain_same={por0 == por1} rounds_planned={planned} (want 13)"))
+
 for name, detected, detail in bad:
     print(f"  {'DETECTED' if detected else 'MISSED  '} {name:<24} {detail}")
 # Every fixture path must be gone: the selftest measures the checker, it must not leave
