@@ -48,6 +48,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent
 MANIFEST = REPO / ".summaries" / "0.5" / "PHASE_A.md"
+MANIFEST_DEFAULT = MANIFEST   # configure() rebinds MANIFEST; the default must not move
 PHASE_METRICS = REPO / ".summaries" / "0.5" / "PHASE_METRICS.jsonl"
 REPORT = REPO / ".summaries" / "0.5" / "NIGHT_REPORT.md"
 REL_REPORT = ".summaries/0.5/NIGHT_REPORT.md"
@@ -512,99 +513,10 @@ def prequeue_commit() -> str | None:
     return sha
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser(description="Unattended phase queue with a morning report.")
-    ap.add_argument("--manifest", default=str(MANIFEST),
-                    help="the phase manifest to drive (default: PHASE_A.md). Part B runs "
-                         "one manifest per item: PHASE_B1.md ... PHASE_B6.md. Each gets its "
-                         "own NIGHT_REPORT_<stem>.md so a Part B run cannot overwrite A's.")
-    ap.add_argument("--from", dest="from_item", help="start at this item")
-    ap.add_argument("--only", dest="only", action="append",
-                    help="run exactly this item (repeatable)")
-    ap.add_argument("--xvfb", action="store_true", help="pass --xvfb to the driver")
-    ap.add_argument("--item-timeout", type=int, default=10800,
-                    help="wall clock per item (default 10800s = 3h)")
-    ap.add_argument("--total-budget", type=int, default=25200,
-                    help="stop dispatching past this many seconds (default 7h)")
-    ap.add_argument("--wait-for-current", type=int, default=14400,
-                    help="seconds to wait for a round already in flight (default 4h)")
-    ap.add_argument("--allow-suspend", action="store_true",
-                    help="run without a sleep inhibitor (not recommended)")
-    ap.add_argument("--yes", action="store_true", help="confirm an unattended run")
-    ap.add_argument("--cascade", action="store_true",
-                    help="a halt does not stop the queue: preserve the round's work, clean "
-                         "the tree, run the remaining items")
-    ap.add_argument("--retry-passes", type=int, default=0,
-                    help="with --cascade, re-dispatch halted items this many times after "
-                         "the first pass, each with a fresh planner and coder context")
-    ap.add_argument("--status", action="store_true",
-                    help="print where a running queue got to and exit (no dispatch)")
-    ap.add_argument("--dry-run", action="store_true")
-    args = ap.parse_args()
-    configure(Path(args.manifest))
-
-    if args.status:
-        return status()
-
-    if not args.yes and not args.dry_run:
-        print("[queue] refusing to run unattended without --yes: this queue commits rounds "
-              "it cannot fully verify. Re-run with --yes.")
-        return 2
-
-    lock = LOCK.open("w")
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        print("[queue] another overnight queue holds the lock -- refusing to run two")
-        return 1
-
-    items = P.parse_manifest(MANIFEST)
-    ids = [i["ITEM"] for i in items]
-    if args.only:
-        picked = [i for i in args.only if i in ids]
-        if len(picked) != len(args.only):
-            print(f"[queue] not in the manifest: {sorted(set(args.only) - set(ids))}")
-            return 1
-    elif args.from_item:
-        if args.from_item not in ids:
-            print(f"[queue] {args.from_item!r} not in the manifest: {ids}")
-            return 1
-        picked = ids[ids.index(args.from_item):]
-    else:
-        picked = ids
-    log(f"queue: {' -> '.join(picked)}   (manifest {MANIFEST.name})")
-
-    if args.dry_run:
-        for i in picked:
-            it = next(x for x in items if x["ITEM"] == i)
-            print(f"  {i}: {it.get('DRIVER') or 'round'} :: {it.get('TITLE', '')[:60]}")
-        print("[queue] dry run: nothing dispatched.")
-        return 0
-
-    if not args.allow_suspend and not inhibited():
-        print("[queue] BLOCKED: no sleep inhibitor. This box suspends on idle AC "
-              "(sleep-inactive-ac-type='suspend'), which kills a round mid-generation.\n"
-              "  systemd-inhibit --what=idle:sleep --who=hetero-overnight \\\n"
-              "      --why='Part A rounds' python3 hetero_overnight.py --from A5 --yes")
-        return 1
-
-    started = now()
-    t0 = time.time()
-    if args.wait_for_current:
-        deadline = time.time() + args.wait_for_current
-        while rounds_running():
-            if time.time() > deadline:
-                write_report([], f"never got the tree: a round was still running after "
-                                 f"{args.wait_for_current}s", started)
-                return 1
-            log(f"a round is in flight ({len(rounds_running())} proc) -- waiting")
-            # Clamp the sleep to the remaining budget: sleeping a fixed 60s made
-            # --wait-for-current 1 block for a full minute, because the deadline was only
-            # ever checked AFTER a whole interval had elapsed.
-            time.sleep(max(1.0, min(20.0, deadline - time.time())))
-
-    prequeue_commit()
-
+def run_passes(args, picked, t0, started):
+    """One manifest, all its passes. The dispatch/rescue/preserve policy is the Part A
+    policy MOVED VERBATIM -- retyping it is how a queue silently loses a rule.
+    """
     rows: list[dict] = []
     stopped: str | None = None
     pending = list(picked)
@@ -659,13 +571,184 @@ def main() -> int:
             break
         pending = retryable
 
-    write_report(rows, stopped, started)
-    print()
+    return rows, stopped
+
+
+def pick(manifest, args):
+    """The items to run from one manifest, honouring --only / --from."""
+    items = P.parse_manifest(manifest)
+    ids = [i["ITEM"] for i in items]
+    if args.only:
+        picked = [i for i in args.only if i in ids]
+        if len(picked) != len(args.only):
+            return items, [], f"{manifest.name}: not in the manifest: {sorted(set(args.only) - set(ids))}"
+    elif args.from_item:
+        if args.from_item not in ids:
+            return items, [], f"{manifest.name}: {args.from_item!r} not in the manifest: {ids}"
+        picked = ids[ids.index(args.from_item):]
+    else:
+        picked = ids
+    return items, picked, None
+
+
+def write_master(rows, stopped, started, manifests):
+    """The morning view across EVERY manifest. Each manifest writes its own report
+    (configure() points REPORT at it); a six-manifest night needs one place that says
+    how far the WHOLE queue got. Written after every manifest, so it is live."""
+    master = REPO / ".summaries" / "0.5" / "NIGHT_MASTER_REPORT.md"
+    lines = ["# Overnight queue -- all manifests", "",
+             f"Started {started.isoformat()}Z   manifests: "
+             + ", ".join(m.name for m in manifests), ""]
+    by = {}
     for r in rows:
+        by.setdefault(r.get("pass", 0), []).append(r)
+    lines += ["| pass | item | verdict | postchecks | tests | gate | commit | secs |",
+              "|---|---|---|---|---|---|---|---|"]
+    for pn in sorted(by):
+        for r in by[pn]:
+            pc = r.get("postchecks") or []
+            lines.append(f"| {pn} | {r.get('item')} | {r.get('verdict')} "
+                         f"| {len([c for c in pc if c.get('ok')])}/{len(pc)} "
+                         f"| {r.get('tests')} | {r.get('gate')} "
+                         f"| {r.get('commit_sha')} | {r.get('secs')} |")
+    lines.append("")
+    for m in manifests:
+        stem = m.stem.replace("PHASE_", "")
+        rep = "NIGHT_REPORT.md" if stem == "A" else f"NIGHT_REPORT_{stem}.md"
+        lines.append(f"- `{m.name}` -> `.summaries/0.5/{rep}`")
+    if stopped:
+        lines += ["", "## STOPPED", "", str(stopped), "",
+                  "Resume with the manifests that did not finish.",
+                  "Check: `python3 hetero_overnight.py --status`"]
+    else:
+        lines += ["", "## QUEUE FINISHED", "",
+                  "Every queued item reached DONE or was rescued and committed.",
+                  "Verify: `./hetero_selftest.py && ./hetero_healthcheck.py`"]
+    master.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    log(f"master report written: {master}")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Unattended phase queue with a morning report.")
+    ap.add_argument("--manifest", dest="manifests", action="append",
+                    help="the phase manifest to drive (repeatable, run in the order given; "
+                         "default: PHASE_A.md). Each manifest gets its own "
+                         "NIGHT_REPORT_<stem>.md, so a Part B run cannot overwrite A's.")
+    ap.add_argument("--part-b", action="store_true",
+                    help="shorthand for --manifest .summaries/0.5/PHASE_B{1..6}.md in the "
+                         "slate order")
+    ap.add_argument("--from", dest="from_item", help="start at this item")
+    ap.add_argument("--only", dest="only", action="append",
+                    help="run exactly this item (repeatable)")
+    ap.add_argument("--xvfb", action="store_true", help="pass --xvfb to the driver")
+    ap.add_argument("--item-timeout", type=int, default=10800,
+                    help="wall clock per item (default 10800s = 3h)")
+    ap.add_argument("--total-budget", type=int, default=25200,
+                    help="stop dispatching past this many seconds (default 7h)")
+    ap.add_argument("--wait-for-current", type=int, default=14400,
+                    help="seconds to wait for a round already in flight (default 4h)")
+    ap.add_argument("--allow-suspend", action="store_true",
+                    help="run without a sleep inhibitor (not recommended)")
+    ap.add_argument("--yes", action="store_true", help="confirm an unattended run")
+    ap.add_argument("--cascade", action="store_true",
+                    help="a halt does not stop the queue: preserve the round's work, clean "
+                         "the tree, run the remaining items")
+    ap.add_argument("--retry-passes", type=int, default=0,
+                    help="with --cascade, re-dispatch halted items this many times after "
+                         "the first pass, each with a fresh planner and coder context")
+    ap.add_argument("--status", action="store_true",
+                    help="print where a running queue got to and exit (no dispatch)")
+    ap.add_argument("--dry-run", action="store_true")
+    args = ap.parse_args()
+    manifests = [Path(m) for m in (args.manifests or [str(MANIFEST_DEFAULT)])]
+    if args.part_b:
+        manifests = [REPO / ".summaries" / "0.5" / f"PHASE_B{n}.md" for n in range(1, 7)]
+    for m in manifests:
+        if not m.exists():
+            print(f"[queue] manifest not found: {m}")
+            return 1
+    if len(manifests) > 1 and (args.only or args.from_item):
+        print("[queue] --only/--from name an ITEM, which is ambiguous across several\n"
+              "  manifests. Pass one manifest with them, or several manifests without.")
+        return 1
+
+    configure(manifests[0])
+
+    if args.status:
+        return status()
+
+    if not args.yes and not args.dry_run:
+        print("[queue] refusing to run unattended without --yes: this queue commits rounds "
+              "it cannot fully verify. Re-run with --yes.")
+        return 2
+
+    lock = LOCK.open("w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        print("[queue] another overnight queue holds the lock -- refusing to run two")
+        return 1
+
+    if not args.dry_run and not args.allow_suspend and not inhibited():
+        print("[queue] BLOCKED: no sleep inhibitor. This box suspends on idle AC "
+              "(sleep-inactive-ac-type='suspend'), which kills a round mid-generation.\n"
+              "  systemd-inhibit --what=idle:sleep --who=hetero-overnight \\\n"
+              "      --why='phase rounds' python3 hetero_overnight.py --part-b --yes")
+        return 1
+
+    started = now()
+    t0 = time.time()
+    if args.wait_for_current:
+        deadline = time.time() + args.wait_for_current
+        while rounds_running():
+            if time.time() > deadline:
+                write_report([], f"never got the tree: a round was still running after "
+                                 f"{args.wait_for_current}s", started)
+                return 1
+            log(f"a round is in flight ({len(rounds_running())} proc) -- waiting")
+            # Clamp the sleep to the remaining budget: sleeping a fixed 60s made
+            # --wait-for-current 1 block for a full minute, because the deadline was only
+            # ever checked AFTER a whole interval had elapsed.
+            time.sleep(max(1.0, min(20.0, deadline - time.time())))
+
+    prequeue_commit()
+    all_rows = []
+    stopped = None
+    for m in manifests:
+        configure(m)
+        items, picked, err = pick(m, args)
+        if err:
+            print(f"[queue] {err}")
+            return 1
+        log(f"queue: {' -> '.join(picked)}   (manifest {m.name})")
+        if args.dry_run:
+            for i in picked:
+                it = next(x for x in items if x["ITEM"] == i)
+                print(f"  {i}: {it.get('DRIVER') or 'round'} :: {it.get('TITLE', '')[:60]}")
+            continue
+        left = args.total_budget - (time.time() - t0)
+        if left <= 0:
+            stopped = f"total budget {args.total_budget}s exhausted before {m.name}"
+            log(f"STOP -- {stopped}")
+            break
+        log(f"{m.name}: {int(left)}s of the {args.total_budget}s budget left")
+        rows, stopped = run_passes(args, picked, t0, started)
+        all_rows.extend(rows)
+        write_master(all_rows, stopped, started, manifests)
+        if stopped and not args.cascade:
+            log(f"{m.name}: stopped -- not starting the next manifest (no --cascade)")
+            break
+
+    if args.dry_run:
+        print("[queue] dry run: nothing dispatched.")
+        return 0
+
+    print()
+    for r in all_rows:
         extra = f"  preserved={Path(str(r['preserved'])).name}" if r.get("preserved") else ""
         print(f"  pass{r.get('pass', 0)} {str(r.get('item')):5s} "
               f"{str(r.get('verdict')):8s} commit={r.get('commit_sha')}{extra}")
-    print(f"\n[queue] report: {REPORT}")
+    print(f"\n[queue] master report: {REPO / '.summaries' / '0.5' / 'NIGHT_MASTER_REPORT.md'}")
     return 0 if not stopped else 1
 
 
