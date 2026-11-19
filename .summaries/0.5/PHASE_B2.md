@@ -1,0 +1,168 @@
+# PHASE B2 — `IDEAS.md` #1: Decision Fork (L) — the flagship
+
+Source section: `.summaries/0.5/NEXT_STEPS.md:492-553` (range-read; 16.5k whole). Shared
+rules and measured thresholds: `PHASE_B.md`.
+
+**Three rounds, one commit series.** The largest item in the slate: the pure module (B2a),
+the mode and state machine (B2b), the drawing and on-screen proof (B2c). Each is a commit;
+each has its own red test. The split is of the *layers*, not the feature.
+
+**A3 has landed** (`dbdaf85`), so the Replay pane can be verified at sizes other than
+1600×900 — B2's stated prerequisite, now satisfied. Postcheck 5 re-asserts it rather than
+trusting the ledger.
+
+**Design constraints, settled — do not re-open** (verbatim in force): fork scope is **this
+round only** for v1; forks are **never authoritative** (never touch `PlayerStats`,
+`longHistory`, achievements or the bankroll — run on a throwaway headless `Game` with
+`setPersistsProgress(false)`, the shared predicate, not a fork-specific conditional);
+unlimited forks per view, cap **stored concurrent forks per shoe (8)**; legal fork points
+are **player decisions only** (hit/stand/double/split/surrender/insurance — betting what-ifs
+belong to the postponed #5); **label it study** (rule 8) because a fork reveals the dealer's
+hole card, and keep it out of the Daily and out of any race; forks live **in memory only**,
+keyed by `(shoeIndex, roundIndex, handIndex)`.
+
+**Do not write `reshuffleWithRemainingWithSeed(played, seed)` speculatively.** Detect
+`ShoeRecord::isContinuation` and **refuse to fork past a reshuffle** rather than inventing
+an answer. Postcheck 4 asserts the speculative function was not written.
+
+```step0
+ORDER: 1
+ITEM: B2a
+TITLE: DecisionFork -- the pure module, exact reconstruction, byte-identical profile
+GOAL: Add include/DecisionFork.hpp and src/DecisionFork.cpp: owns a headless Game, a restored Deck and the resulting RoundRecord; plus deckStateAtDeal(shoe, cardsDealtSoFar), which reconstructs from the seed and drops the first n dealt cards FROM THE BACK (the back is right because Deck::draw() pops cards.back()). No SFML beyond types. Register the files and the test in CMakeLists.txt.
+SCOPE:
+  - include/DecisionFork.hpp
+  - src/DecisionFork.cpp
+  - tests/test_decision_fork.cpp
+  - CMakeLists.txt
+DO_NOT_TOUCH:
+  - src/Deck.cpp
+  - include/Deck.hpp
+  - src/GameRenderer.cpp
+  - src/ReplayView.cpp
+  - src/Replay.cpp
+  - include/Serialization.hpp
+  - src/PlayerProfile.cpp
+  - include/nlohmann/json.hpp
+  - .summaries/0.4/CONTEXT.md
+  - .summaries/0.4/first_handoff.md
+  - .summaries/0.4/LEDGER.md
+READ_BUDGET: include/Deck.hpp whole (3,449) and src/Deck.cpp whole (6,310) -- the reconstruction seam is the subject and the cut-card double-pop lives in Deck::draw(). include/GameRecord.hpp by range: grep -n 'ShoeRecord|RoundRecord|HandOutcome|isContinuation' then +/-40 lines. include/Game.hpp by range ONLY (12.4k): grep -n 'persistsProgress' then +/-20 lines. NEVER open src/Game.cpp (19.9k), src/GameRenderer.cpp (21.2k), include/nlohmann/json.hpp (225k), IDEAS.md whole. Target: <=15k tokens read.
+FIRST_RED_TEST: tests/test_decision_fork.cpp, red before the module exists, four named cases: (1) restore a recorded shoe to just before a known decision, apply each legal action, assert the resulting RoundRecord matches a hand-written expectation EXACTLY (the deck order is fixed, so outcomes are exact); (2) the fork-marker set for a recorded shoe equals EXACTLY the set of rounds where the human had a choice -- no more, no less; (3) a fork leaves the saved profile BYTE-IDENTICAL (the never-authoritative rule as a test); (4) the cut card: a reconstruction that replays one card per deal lands one card out and prints a confidently wrong verdict, so assert the double-pop is modelled -- name this case after the bug.
+MILESTONES:
+  - 1. The four cases are red and name the missing header.
+  - 2. deckStateAtDeal drops dealt cards from the BACK and case 1 is exact.
+  - 3. The cut-card double-pop is modelled explicitly and case 4 is green.
+  - 4. Surrender and insurance are modelled explicitly -- they change the card count.
+  - 5. The fork-marker set equals the human-choice set exactly, asserted by size AND membership.
+  - 6. isContinuation is detected and forking past a reshuffle REFUSES with a named refusal, inventing nothing.
+  - 7. The headless Game runs with setPersistsProgress(false) and case 3 (byte-identical profile) is green.
+OPEN_DECISIONS: A9 answers, recorded in RESULT.md before coding: fork depth (one decision, or a walk) and the cut-card question. v1 is this-round-only per the settled constraints -- record the answer, do not re-open the scope.
+POSTCHECK:
+  - bash -c 'test -f include/DecisionFork.hpp && test -f src/DecisionFork.cpp && grep -q DecisionFork CMakeLists.txt && grep -q test_decision_fork CMakeLists.txt && echo "module and test registered"'
+  - bash -c 'ctest --test-dir build -N | grep -q test_decision_fork && echo "the fork test is registered with ctest"'
+  - bash -c '! grep -rn "SFML" include/DecisionFork.hpp && echo "the module is pure: no SFML in the header"'
+  - bash -c '! grep -rn "reshuffleWithRemainingWithSeed" src include && echo "no speculative reshuffle-with-seed was written (the source forbids it)"'
+  - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 508 at df2959d)"; test "$n" -ge 508'
+DONE_WHEN: The four named cases went red first and are green; the reconstruction is exact including the cut-card double-pop; surrender and insurance are modelled; the marker set equals the human-choice set exactly; forking past a reshuffle refuses by name; the profile is byte-identical after a fork; the header has no SFML; the suite is green at or above 508. Record the proof in RESULT.md -- run no harness command.
+COMMIT: feat(B2a): DecisionFork pure module -- exact seed reconstruction, back-drop deck state, cut-card model, byte-identical profile
+```
+
+```step0
+ORDER: 2
+ITEM: B2b
+TITLE: AppMode::ReplayFork -- the mode and its state machine
+GOAL: Append AppMode::ReplayFork with its own tick/draw/input path, per the rule that a mode owns its state machine. Forks are keyed in memory by (shoeIndex, roundIndex, handIndex), capped at 8 stored concurrent forks per shoe, and the mode runs on a throwaway headless Game with setPersistsProgress(false).
+SCOPE:
+  - include/Game.hpp
+  - src/Game.cpp
+  - include/InputHandler.hpp
+  - src/InputHandler.cpp
+  - tests/test_replay_fork_mode.cpp
+  - CMakeLists.txt
+DO_NOT_TOUCH:
+  - include/DecisionFork.hpp
+  - src/DecisionFork.cpp
+  - tests/test_decision_fork.cpp
+  - src/Deck.cpp
+  - include/Deck.hpp
+  - src/GameRenderer.cpp
+  - include/Serialization.hpp
+  - src/PlayerProfile.cpp
+  - include/nlohmann/json.hpp
+  - .summaries/0.4/CONTEXT.md
+  - .summaries/0.4/first_handoff.md
+  - .summaries/0.4/LEDGER.md
+READ_BUDGET: include/Game.hpp by range ONLY (12.4k): grep -n 'enum class AppMode' then +/-30 lines (the enum is the append site), and grep -n 'persistsProgress' then +/-20. src/Game.cpp by range ONLY (19.9k): grep -n 'AppMode::' for the dispatch sites, +/-25 each. src/InputHandler.cpp by range ONLY (12.8k): grep -n 'AppMode::' then +/-25. NEVER open any of them whole, never open include/nlohmann/json.hpp (225k). Target: <=15k tokens read.
+FIRST_RED_TEST: tests/test_replay_fork_mode.cpp, red first: entering ReplayFork from a Replay decision point lands in the fork state; the mode owns its tick/draw/input path (no other mode's handler runs while it is up); the click that chooses a branch does not also act inside the branch; the fork cap is enforced (a 9th concurrent fork on one shoe is refused by name); and the profile is byte-identical after entering, forking and leaving.
+MILESTONES:
+  - 1. The mode test is red.
+  - 2. AppMode::ReplayFork is APPENDED -- no existing enumerator is renumbered, because numeric order drives the mode dispatch and the label tables.
+  - 3. The mode owns its tick/draw/input path; the input event that chooses does not double-fire.
+  - 4. Forks are keyed (shoeIndex, roundIndex, handIndex) and live in memory only -- no schema change, no `forks` array on ShoeRecord.
+  - 5. The cap is 8 stored concurrent forks per shoe, enforced and named.
+  - 6. setPersistsProgress(false) is the gate -- the shared predicate, NOT a fork-specific conditional.
+  - 7. The Daily is unreachable from this mode (rule 8: out of the Daily, out of any race).
+OPEN_DECISIONS: Record in RESULT.md: the exact refusal behaviour at the cap (refuse the new fork, or evict the oldest -- pick one and name it).
+POSTCHECK:
+  - bash -c 'ctest --test-dir build -N | grep -q test_replay_fork_mode && echo "the mode test is registered"'
+  - bash -c 'grep -q "ReplayFork" include/Game.hpp && echo "the mode is appended to AppMode"'
+  - bash -c '! grep -rn "forks" include/Serialization.hpp && echo "no forks array reached the schema (forks are in memory only)"'
+  - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 508 at df2959d)"; test "$n" -ge 508'
+DONE_WHEN: The mode test went red first and is green; ReplayFork is appended with no renumbering; the mode owns its tick/draw/input path with no double-fire; the key, the cap of 8 and the in-memory-only rule are asserted; setPersistsProgress(false) is the gate; the profile is byte-identical across a full fork visit; the suite is green at or above 508. Record the proof in RESULT.md -- run no harness command.
+COMMIT: feat(B2b): AppMode::ReplayFork -- appended mode, own tick/draw/input, in-memory forks keyed by (shoe, round, hand), cap 8
+```
+
+```step0
+ORDER: 3
+ITEM: B2c
+TITLE: The two-line strip, the fork markers, the study label, the docs
+GOAL: Draw the fork markers and the two-line comparison strip, label the mode as study unmissably (it reveals the dealer's hole card), state the card-drift caveat on screen, ship the on-screen check that resolves rows BY NAME, and mark IDEAS.md #1 Built in place.
+SCOPE:
+  - src/GameRenderer.cpp
+  - src/ReplayView.cpp
+  - include/ReplayLayout.hpp
+  - tools/visual_check/check_fork.py
+  - tests/test_fork_render.cpp
+  - CMakeLists.txt
+  - .summaries/0.4/IDEAS.md
+  - .summaries/0.5/NEXT_STEPS.md
+DO_NOT_TOUCH:
+  - include/DecisionFork.hpp
+  - src/DecisionFork.cpp
+  - include/Game.hpp
+  - src/Game.cpp
+  - src/InputHandler.cpp
+  - src/Deck.cpp
+  - include/LayoutDump.hpp
+  - tests/test_layout_dump.cpp
+  - include/nlohmann/json.hpp
+  - .summaries/0.4/CONTEXT.md
+  - .summaries/0.4/first_handoff.md
+  - .summaries/0.4/LEDGER.md
+READ_BUDGET: src/GameRenderer.cpp by range ONLY (21.2k): grep -n 'ReplayFork|drawReplay|label' then +/-25 lines at each site. src/ReplayView.cpp by range (10.3k): grep -n 'drawTable|drawHistoryList' then +/-30. include/ReplayLayout.hpp whole (7,025) -- it is the world-units layer A3 shipped. tools/visual_check/harness.py by range. tools/visual_check/README.md by range ONLY (4.9k). Strike NEXT_STEPS.md B2 by range 492-553. Mark IDEAS.md #1 by range. NEVER open GameRenderer.cpp whole, IDEAS.md whole (33.7k), NEXT_STEPS.md whole (16.5k), include/nlohmann/json.hpp. Target: <=15k tokens read.
+FIRST_RED_TEST: tests/test_fork_render.cpp, red first: the strip's rows come from the fork module's data (one source of truth for draw and test); the fork marker is the ASCII literal ">>" and every new string passes isSfmlSafeAscii; the study label and the card-drift caveat are present in the drawn data, not in a tooltip.
+MILESTONES:
+  - 1. The render test is red.
+  - 2. The marker is ASCII ">>" only -- a multi-byte literal reaching sf::Text is decoded as ANSI and renders as tofu (U13).
+  - 3. The two lines and the divergence point render from the module's data.
+  - 4. The study label is unmissable and the card-drift caveat is on screen (drift on long forks is realistic, not a bug -- say so, or players read the second line as fate).
+  - 5. The on-screen check resolves rows BY NAME from --print-layout=1600x900 (11 rows today) and runs on :97.
+  - 6. Verify at a size OTHER than 1600x900 -- A3 landed, so 1600x900-only verification is verifying nothing.
+  - 7. Mark IDEAS.md #1 Built in place with the three-part note.
+OPEN_DECISIONS: Record in RESULT.md: the strip's layout in world units (never window pixels -- the coordinate-basis rule A3 enforced), and the exact wording of the study label.
+POSTCHECK:
+  - bash -c 'test -f tools/visual_check/check_fork.py && echo "the on-screen check ships with the feature"'
+  - bash -c 'n=$(grep -cP "\"[^\"]*[^\x00-\x7F][^\"]*\"" src/GameRenderer.cpp); echo "non-ASCII inside STRING LITERALS in GameRenderer.cpp: $n (comments may hold em-dashes; a literal reaching sf::Text renders as tofu, U13)"; test "$n" -eq 0'
+  - bash -c 'grep -q "study" src/GameRenderer.cpp src/ReplayView.cpp && echo "the study label is in the drawing code"'
+  - bash -c 'n=$(grep -c "window.getSize()" src/Replay.cpp src/ReplayView.cpp | awk -F: "{s+=\$2} END {print s}"); echo "window.getSize() in the Replay pair: $n (A3 landed, must be 0)"; test "$n" -eq 0'
+  - bash -c 'grep -n "Built" .summaries/0.4/IDEAS.md | grep -qi "fork" && echo "IDEAS.md marks #1 Built"'
+  - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 508 at df2959d)"; test "$n" -ge 508'
+DONE_WHEN: The render test went red first and is green; the marker is ASCII ">>"; the strip renders from the module's data; the study label and the drift caveat are on screen; the on-screen check runs on :97, resolves rows by name, and verifies at a size other than 1600x900; the suite is green at or above 508, clean at -j4/-j8, 10x soak clean, profile md5 unmoved, clean configure into a fresh directory exits 0; IDEAS.md marks #1 Built. Record the proof in RESULT.md -- run no harness command.
+COMMIT: feat(B2c): Decision Fork on-screen -- two-line strip, ASCII >> markers, study label, drift caveat, IDEAS.md #1 Built
+```
+
+**Deliberately not built in B2:** rest-of-shoe forks (v2, they drift); pinning forks to the
+profile (a `forks` array on `ShoeRecord` under the schema policy, later); betting what-ifs
+(the postponed #5); `reshuffleWithRemainingWithSeed` (written by the first feature that
+genuinely needs exact order past a reshuffle).
