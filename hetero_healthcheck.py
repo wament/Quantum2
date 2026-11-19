@@ -323,6 +323,21 @@ def _undefined_attr_roots(files: list[Path]) -> list[str]:
                     if root not in scope:
                         out.append(f"{f.name}:{n.lineno}: `{root}.` is never imported, "
                                    f"assigned, passed or bound -- NameError when it runs")
+        # Module-level statements too. hetero_selftest.py is a top-level script: a control
+        # that calls `OV.configure(...)` with no `import ... as OV` is a NameError at the
+        # top level, and a scan of function bodies alone waves it through -- which is what
+        # this probe did on its first run against its own file.
+        funcs = {id(n) for n in ast.walk(tree)
+                 if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda))}
+        for stmt in tree.body:
+            if id(stmt) in funcs:
+                continue
+            for n in ast.walk(stmt):
+                if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name):
+                    root = n.value.id
+                    if root not in mod:
+                        out.append(f"{f.name}:{n.lineno}: `{root}.` is never imported, "
+                                   f"assigned, passed or bound -- NameError at module level")
     return sorted(set(out))
 
 

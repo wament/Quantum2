@@ -495,6 +495,7 @@ bad.append(("unchanged HEAD passes", c22["ok"], c22["detail"][:110]))
 import hetero_healthcheck as HC
 import hetero_overnight as Q
 import hetero_orch as O
+import hetero_phase as P
 
 names = (O.TASK_FILE, O.RESULT_FILE, O.LEDGER_FILE, O.EVIDENCE_FILE)
 paths = {n: H.handoff_path(n) for n in names}
@@ -714,6 +715,28 @@ bad.append(("cascade does NOT protect round work",
             "src/Replay.cpp" not in _keep and "tools/visual_check/check_replay_sizes.py" not in _keep,
             _keep))
 
+# (bb) the Part B manifest plumbing. Two silent-failure classes in one control:
+#     _is_phase_own is a PATTERN, and a pattern that is too broad makes the driver tolerate
+#     the coder's own artifacts (RESULT.md, NEXT_STEPS.md) and stop measuring them; and
+#     configure() must give each manifest its own report, or a Part B run overwrites A's.
+own_cases = [(".summaries/0.5/PHASE_B1.md", True), (".summaries/0.5/PHASE_A.md", True),
+             (".summaries/0.5/PHASE_LEDGER_B1.md", True),
+             (".summaries/0.5/NIGHT_REPORT_B1.md", True),
+             (".summaries/0.5/RESULT.md", False), (".summaries/0.5/NEXT_STEPS.md", False),
+             (".summaries/0.5/TASK.md", False), (".summaries/0.4/PHASE_A.md", False),
+             (".summaries/0.5/PHASE_B1.md.bak", False)]
+own_bad = [p for p, want in own_cases if P._is_phase_own(p) != want]
+bad.append(("phase-own pattern is exact", not own_bad, f"wrong: {own_bad}"))
+
+b1 = Path(REPO) / ".summaries/0.5/PHASE_B1.md"
+Q.configure(b1)
+b1_ok = (Q.REL_REPORT == ".summaries/0.5/NIGHT_REPORT_B1.md"
+         and Q.MANIFEST == b1
+         and ".summaries/0.5/PHASE_B1.md" in Q.HARNESS_ALLOW)
+Q.configure(Path(REPO) / ".summaries/0.5/PHASE_A.md")
+a_ok = Q.REL_REPORT == ".summaries/0.5/NIGHT_REPORT.md"
+bad.append(("configure() isolates each manifest's report", b1_ok and a_ok,
+            f"B1 report={Q.REL_REPORT if not b1_ok else 'ok'} A restored={Q.REL_REPORT}"))
 for name, detected, detail in bad:
     print(f"  {'DETECTED' if detected else 'MISSED  '} {name:<24} {detail}")
 # Every fixture path must be gone: the selftest measures the checker, it must not leave

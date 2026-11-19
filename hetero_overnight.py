@@ -150,7 +150,7 @@ def commit_rescue(item: str, rec: dict) -> str | None:
 
 def run_item(item: str, xvfb: bool, timeout: int) -> dict:
     """One item through the driver. The driver commits a round it scores green."""
-    cmd = [sys.executable, "hetero_phase.py", "--only", item]
+    cmd = [sys.executable, "hetero_phase.py", "--manifest", str(MANIFEST), "--only", item]
     if xvfb:
         cmd.append("--xvfb")
     before = count_records()
@@ -315,6 +315,37 @@ def coder_activity() -> str:
                 f"session idle {age}s")
     except Exception as exc:  # noqa: BLE001
         return f"unavailable ({type(exc).__name__})"
+
+
+def configure(manifest: Path) -> None:
+    """Point the queue at a manifest, and at that manifest's own report and ledger.
+
+    Part B is deliberately split across PHASE_B1..B6 so no single document gets long
+    enough to starve a coder round, which means the queue has to drive one manifest at a
+    time. Hard-wiring PHASE_A.md would make the documented Part B command die on an
+    unrecognized flag, and sharing one report would let a Part B run overwrite Part A's.
+    """
+    global MANIFEST, REPORT, REL_REPORT, PHASE_LEDGER, HARNESS_ALLOW
+    MANIFEST = manifest
+    stem = manifest.stem.replace("PHASE_", "")          # PHASE_A.md -> A, PHASE_B1.md -> B1
+    report = "NIGHT_REPORT.md" if stem == "A" else f"NIGHT_REPORT_{stem}.md"
+    ledger = "PHASE_LEDGER.md" if stem == "A" else f"PHASE_LEDGER_{stem}.md"
+    REPORT = REPO / ".summaries" / "0.5" / report
+    REL_REPORT = f".summaries/0.5/{report}"
+    PHASE_LEDGER = REPO / ".summaries" / "0.5" / ledger
+    # The preserve step refuses to commit files the queue did not author. The active
+    # manifest must be allowed, or a round that strikes its own section cannot be rescued.
+    HARNESS_ALLOW = ("hetero_*.py", REL_MANIFEST(manifest), REL_REPORT,
+                     ".summaries/0.5/PHASE_LEDGER.md",
+                     f".summaries/0.5/{ledger}",
+                     ".summaries/0.5/PHASE_METRICS.jsonl")
+
+
+def REL_MANIFEST(manifest: Path) -> str:
+    try:
+        return manifest.resolve().relative_to(REPO).as_posix()
+    except ValueError:
+        return manifest.as_posix()
 
 
 def status() -> int:
@@ -482,7 +513,11 @@ def prequeue_commit() -> str | None:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Unattended Part A queue with a morning report.")
+    ap = argparse.ArgumentParser(description="Unattended phase queue with a morning report.")
+    ap.add_argument("--manifest", default=str(MANIFEST),
+                    help="the phase manifest to drive (default: PHASE_A.md). Part B runs "
+                         "one manifest per item: PHASE_B1.md ... PHASE_B6.md. Each gets its "
+                         "own NIGHT_REPORT_<stem>.md so a Part B run cannot overwrite A's.")
     ap.add_argument("--from", dest="from_item", help="start at this item")
     ap.add_argument("--only", dest="only", action="append",
                     help="run exactly this item (repeatable)")
@@ -506,6 +541,7 @@ def main() -> int:
                     help="print where a running queue got to and exit (no dispatch)")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
+    configure(Path(args.manifest))
 
     if args.status:
         return status()

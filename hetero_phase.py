@@ -75,6 +75,19 @@ DEFAULT_CHECK_CMD = "cmake --build build -j8 && ctest --test-dir build -j8 --out
 PHASE_OWN = {".summaries/0.5/PHASE_A.md", "hetero_phase.py",
              f".summaries/0.5/{PHASE_LEDGER_FILE}", f".summaries/0.5/{PHASE_METRICS_FILE}"}
 
+
+def _is_phase_own(p: str) -> bool:
+    """The driver's own files, by pattern.
+
+    PHASE_OWN names PHASE_A.md literally, so a Part B manifest (PHASE_B1.md ... PHASE_B6.md)
+    is not the driver's own file: its opening commit would skip it and its preflight would
+    treat a round's manifest edit as unexplained dirt. The comment below this block already
+    records the lesson -- a fixed set is how PHASE_OWN missed hetero_selftest.py -- so the
+    fix is the pattern, not a longer list.
+    """
+    return p in PHASE_OWN or bool(re.fullmatch(
+        r"\.summaries/0\.5/(PHASE|NIGHT_REPORT)[A-Za-z0-9_]*\.(md|jsonl)", p))
+
 # The harness's own modules. A3's round scored `scope_respected FAIL: 2 out of scope` and
 # named `hetero_overnight.py` and `hetero_selftest.py` -- files the operator edited DURING
 # the round, which entered after.porcelain and were attributed to the coder. The harness is
@@ -460,7 +473,7 @@ def preflight(repo: str) -> str | None:
     if rc != 0:
         return f"hetero_healthcheck.py exited {rc} -- a round cannot start broken"
     dirty = [p for p in porcelain(repo)
-             if p not in PHASE_OWN and not _is_harness(p)
+             if p not in _is_phase_own(p) and not _is_harness(p)
              and p not in IGNORABLE_DIRT | HANDOFF_ARTIFACTS]
     if dirty:
         return ("tree is not clean at this item's start: " + ", ".join(dirty[:8])
@@ -471,7 +484,7 @@ def preflight(repo: str) -> str | None:
 
 def open_phase_commit(repo: str) -> None:
     """Commit the phase's own files so round 1 starts from a clean tree."""
-    own = [p for p in porcelain(repo) if p in PHASE_OWN or _is_harness(p)]
+    own = [p for p in porcelain(repo) if _is_phase_own(p) or _is_harness(p)]
     if not own:
         return
     print(f"[phase] opening commit for the phase's own files: {', '.join(own)}")
