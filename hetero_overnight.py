@@ -51,6 +51,7 @@ MANIFEST = REPO / ".summaries" / "0.5" / "PHASE_A.md"
 PHASE_METRICS = REPO / ".summaries" / "0.5" / "PHASE_METRICS.jsonl"
 REPORT = REPO / ".summaries" / "0.5" / "NIGHT_REPORT.md"
 REL_REPORT = ".summaries/0.5/NIGHT_REPORT.md"
+PHASE_LEDGER = REPO / ".summaries" / "0.5" / "PHASE_LEDGER.md"
 LOCK = Path("/tmp/hetero_overnight.lock")
 LOGDIR = Path.home() / ".cache" / "hetero_overnight"
 
@@ -254,6 +255,101 @@ def decide_action(rec: dict, cascade: bool) -> tuple[str, str]:
     return ("preserve", reason) if cascade else ("stop", reason)
 
 
+WRITE_TOOLS = {"apply_patch", "write_to_file", "replace_in_file", "editor", "write_file",
+               "attempt_completion"}
+
+
+def _ps(fields: str, pattern: str, skip: str = "") -> list[str]:
+    """`skip` excludes the caller's own command line: `--status` grepping ps for
+    `hetero_overnight.py` matches ITSELF, so a finished queue reported `ALIVE pid <self>
+    elapsed 0:00:00 :: --status` -- a liveness check that measures itself is worth nothing.
+    """
+    out = subprocess.run(["ps", "-eo", fields], text=True, capture_output=True).stdout
+    hits = []
+    for line in out.splitlines():
+        if not re.search(pattern, line) or "grep" in line:
+            continue
+        if skip and skip in line:
+            continue
+        if line.split()[0] == str(os.getpid()):
+            continue
+        hits.append(line)
+    return hits
+
+
+def queue_process() -> str:
+    hits = _ps("pid,etimes,cmd", r"python3? hetero_overnight\.py", skip="--status")
+    if not hits:
+        return "NOT RUNNING (finished, or it never started)"
+    pid, et, rest = hits[0].split(None, 2)
+    h, m, s = int(int(et) // 3600), int(int(et) % 3600 // 60), int(et) % 60
+    flags = " ".join(w for w in rest.split() if w.startswith("--"))
+    return f"ALIVE pid {pid} elapsed {h}:{m:02d}:{s:02d} :: {flags[:110]}"
+
+
+def current_round() -> str:
+    hits = _ps("etimes,cmd", r"python3? hetero_phase\.py")
+    if not hits:
+        return "no round in flight"
+    et, cmd = hits[0].split(None, 1)
+    h, m, s = int(int(et) // 3600), int(int(et) % 3600 // 60), int(et) % 60
+    item = re.search(r"--only\s+(\S+)", cmd)
+    return f"{item.group(1) if item else '?'} running {h}:{m:02d}:{s:02d}"
+
+
+def coder_activity() -> str:
+    """Tool calls and WRITES from the newest coder session. Writes are the only true
+    progress signal: the A1 round made 22 calls, opened 28 files, and wrote zero."""
+    try:
+        import hetero_trace as T
+        dirs = T.newest_sessions(T.ROLE_DIRS["coder"], 1)
+        if not dirs:
+            return "no coder session"
+        d = dirs[0]
+        evs = T.events(d / f"{d.name}.messages.json")
+        tools = [e["text"].split()[0] for e in evs if e["kind"] == "tool_use"]
+        writes = [t for t in tools if t in WRITE_TOOLS]
+        age = int(time.time() - d.stat().st_mtime)
+        last = tools[-1] if tools else "-"
+        return (f"{len(tools)} tool calls, {len(writes)} WRITES, last={last}, "
+                f"session idle {age}s")
+    except Exception as exc:  # noqa: BLE001
+        return f"unavailable ({type(exc).__name__})"
+
+
+def status() -> int:
+    """Where the queue got to. The report is written at the END, so mid-run this is the
+    only single-command answer -- which is why the report is now also written per item."""
+    print(f"[status] queue  : {queue_process()}")
+    print(f"[status] round  : {current_round()}")
+    print(f"[status] coder  : {coder_activity()}")
+    if PHASE_METRICS.exists():
+        recs = [json.loads(l) for l in PHASE_METRICS.read_text(encoding="utf-8").splitlines()
+                if l.strip()]
+        print(f"[status] items  : {len(recs)} measured round(s) total; last 4:")
+        for r in recs[-4:]:
+            pcs = r.get("postchecks") or []
+            green = sum(1 for p in pcs if str(p.get("ok")).lower() == "true")
+            print(f"           {r.get('ts')} {r.get('item'):4s} {r.get('verdict'):6s} "
+                  f"gate={r.get('gate')} tests={r.get('tests')} "
+                  f"postchecks {green}/{len(pcs)} commit={r.get('commit')}")
+    if PHASE_LEDGER.exists():
+        tail = PHASE_LEDGER.read_text(encoding="utf-8").splitlines()[-3:]
+        print("[status] ledger :")
+        for l in tail:
+            print(f"           {l[:110]}")
+    newest = sorted(LOGDIR.glob("*/"), key=lambda p: p.name)[-1:] if LOGDIR.exists() else []
+    if newest:
+        logs = [p for p in newest[0].glob("*.log")]
+        for p in logs:
+            print(f"[status] log    : {p} ({p.stat().st_size} bytes, "
+                  f"idle {int(time.time() - p.stat().st_mtime)}s)")
+    print(f"[status] report : {REPORT} "
+          f"({'exists' if REPORT.exists() else 'written when the queue finishes'})")
+    print(f"[status] live   : tail -f /tmp/overnight.out")
+    return 0
+
+
 def harness_paths(porcelain_lines: list[str]) -> list[str]:
     """The allowlisted subset of a dirty tree. Pure, so it can be tested without committing.
 
@@ -406,8 +502,13 @@ def main() -> int:
     ap.add_argument("--retry-passes", type=int, default=0,
                     help="with --cascade, re-dispatch halted items this many times after "
                          "the first pass, each with a fresh planner and coder context")
+    ap.add_argument("--status", action="store_true",
+                    help="print where a running queue got to and exit (no dispatch)")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
+
+    if args.status:
+        return status()
 
     if not args.yes and not args.dry_run:
         print("[queue] refusing to run unattended without --yes: this queue commits rounds "
@@ -515,6 +616,9 @@ def main() -> int:
                 break
             rec["preserved"] = str(dest)
             retryable.append(item)
+        # Write the report after every pass, not only at the end: a queue that runs for
+        # hours is unreadable mid-flight if the only report appears when it finishes.
+        write_report(rows, stopped, started)
         if stopped:
             break
         pending = retryable
