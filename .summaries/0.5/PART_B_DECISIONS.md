@@ -56,25 +56,36 @@ round does not honour it**:
 | **#8** | **yes, tagged** | `PHASE_B6.md` B6a | recorded; enforced by B6a's existing tagged-record milestones |
 | **#9** | **one active**, no picker | `PHASE_B6.md` B6a + B6b | `! grep -rniE "ChallengePicker\|chooseChallenge\|selectChallenge" src include` |
 
-**One is still yours: B2c's wording.** `PHASE_B2.md:172` carries two tokens:
+**B2c's wording: FILLED by the operator (2026-11-20).** `PHASE_B2.md:172` now carries:
 
 ```
-STUDY_LABEL = "<FILL ME>"; DRIFT_CAVEAT = "<FILL ME>"
+STUDY_LABEL   = "STUDY - reveals the dealer's hole card"
+DRIFT_CAVEAT  = "Exact for this hand. After it the shoe drifts, so the second line is a what-if, not a fate."
 ```
 
-`hetero_healthcheck.py` now scans every `PHASE_*.md` for `FILL ME` / `<TBD>` / `<TODO>`, and
-`hetero_phase.py` runs the healthcheck in **every item's preflight** — so **the launch is
-currently BLOCKED** and names the line:
+**The label is not new text — B2b already ships it**, hard-coded at `src/Game.cpp:155` and
+`:1177`, exposed by `Game::replayForkStudyLabelForTest()` and locked ASCII-safe by
+`tests/test_replay_fork_mode.cpp:129`. It is set in **both** ctors (full and headless) precisely
+so a headless test can assert it. And **`src/Game.cpp` is on B2c's `DO_NOT_TOUCH` list** — B2c
+owns `GameRenderer.cpp`, `ReplayView.cpp` and `ReplayLayout.hpp`. So the manifest now instructs
+B2c to **render that string, not reword it**, and the token was verified to **byte-match** the
+shipped literal. Changing the wording later means widening B2c's scope to `Game.cpp` — a real
+trade, not a free edit.
 
-```
-[ !! ] manifests       1 unfilled operator placeholder(s) -- these are the operator's words, not the model's:
-       PHASE_B2.md:172: OPEN_DECISIONS: Record in RESULT.md: the strip's layout in world units (never
-[healthcheck] BLOCKED — fix the items above before running hetero_orch.py.
-```
+**The caveat is genuinely new.** Every `drift` hit in `src/`, `include/`, `tests/`, `tools/` is an
+unrelated code comment about things not drifting apart, so no such string exists. It lands in the
+drawing data (`GameRenderer.cpp` / `ReplayView.cpp`, both in scope) — **not a tooltip**, per
+B2c's `FIRST_RED_TEST`.
 
-That is deliberate and it fails **closed**: an unfilled honesty label blocks the whole slate
-rather than letting a model write the sentence that tells a player the fork revealed the
-dealer's hole card. Fill the two tokens and the gate opens.
+Verified on the filled strings: label byte-matches the shipped literal, **both pure ASCII**, no
+em-dash / curly quote / typographic arrow (U13 — a multi-byte literal reaching `sf::Text` renders
+as tofu), and **0 `FILL ME` tokens remain** in any manifest.
+
+`hetero_healthcheck.py` scans every `PHASE_*.md` for `FILL ME` / `<TBD>` / `<TODO>`, and
+`hetero_phase.py` runs the healthcheck in **every item's preflight** — so an unfilled token is a
+launch gate AND a per-item gate at once. It fails **closed**: an unfilled honesty label blocks the
+whole slate rather than letting a model write the sentence that tells a player the fork revealed
+the dealer's hole card. **With the tokens filled, the gate is now ALL GREEN (exit 0).**
 
 Each is a fork in the design. `NEXT_STEPS.md` §A9 is explicit: *"each one is a fork in the design,
 and answering it mid-commit is how a feature lands half-built. Answer in the round's opening
@@ -170,28 +181,19 @@ challenge-picker screen appears in `--print-layout`.
 round's opening report. The risk is not that a decision goes unmade — it is that a load-bearing
 one gets made by a model that defaults to option 1, which is the documented B2b failure.
 
-## 7. Ready to run — the one edit left
+## 7. Ready to run
 
-**Fill the two tokens in `PHASE_B2.md:172`.** They become C++ string literals rendered by
-`sf::Text`, so **ASCII only** — no em-dash, no curly quote, no typographic arrow. A multi-byte
-literal is decoded as ANSI and renders as tofu (U13), and B2c's render test asserts
-`isSfmlSafeAscii` on every new string. Keep them short: they are drawn on the strip.
+**The operator edit is DONE (2026-11-20):** both tokens in `PHASE_B2.md:172` are filled, the
+placeholder probe reports **0 hits**, and `./hetero_healthcheck.py` prints **ALL GREEN (exit 0)**.
+Nothing stands between this tree and a launch.
 
-```bash
-cd ~/Documents/Quantum2
-python3 - <<'PY'
-import pathlib
-p = pathlib.Path(".summaries/0.5/PHASE_B2.md")
-s = p.read_text(encoding="utf-8")
-s = s.replace('STUDY_LABEL = "<FILL ME>"',
-              'STUDY_LABEL = "<YOUR WORDS, ASCII ONLY>"')
-s = s.replace('DRIFT_CAVEAT = "<FILL ME>"',
-              'DRIFT_CAVEAT = "<YOUR WORDS, ASCII ONLY>"')
-p.write_text(s, encoding="utf-8")
-PY
-```
+To change the wording later, edit the two quoted strings on that line. They become C++ literals
+rendered by `sf::Text`, so **ASCII only** — no em-dash, no curly quote, no typographic arrow
+(U13 renders a multi-byte literal as tofu) — keep them short, and note that `STUDY_LABEL` must
+keep byte-matching `src/Game.cpp:155`/`:1177` unless you widen B2c's scope. Leaving a `FILL ME`
+token in any `PHASE_*.md` re-arms the blocker and stops the launch.
 
-Then the gate, and the launch:
+The gate, then the launch:
 
 ```bash
 ./hetero_healthcheck.py        # must print ALL GREEN -- the placeholder probe is the gate

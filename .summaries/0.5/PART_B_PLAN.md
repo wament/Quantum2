@@ -209,6 +209,11 @@ set -a; source .hetero.env; set +a
 git status --porcelain                      # EMPTY
 ```
 
+**The launch is unblocked (2026-11-20):** the operator filled both tokens in `PHASE_B2.md:172`
+(`PART_B_DECISIONS.md` §6 records the wording and why the study label is a *render*, not a
+reword — B2b already ships it and `Game.cpp` is on B2c's `DO_NOT_TOUCH` list). The placeholder
+probe reports **0 hits** and the healthcheck is **ALL GREEN (exit 0)**.
+
 Then the whole slate, in one launch, from B1:
 
 ```bash
