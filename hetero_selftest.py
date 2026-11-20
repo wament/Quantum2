@@ -10,6 +10,7 @@ re.escape(title) bug (spaces escaped into `\\ `, a regex that cannot match a spa
 until the controls were written.
 """
 import ast
+import os
 import re
 import shutil
 import subprocess
@@ -1018,29 +1019,70 @@ for _v in ("PREFLIGHT", "DEADLINE", "TIMEOUT"):
 # (ll) THE LIVENESS WATCHDOG. The B2b coder livelocked client-side for 73 minutes: clite at
 #     57% CPU, the coder server idle, the transcript frozen at 05:14:57. Nothing noticed,
 #     because hetero_orch._run passes NO timeout to subprocess.run and run_stream called
-#     proc.wait() with none. A leg whose coder transcript never advances must be killed.
-_sl = Path('/tmp/hetero_selftest_stall.log')
-_rc, _why = P.run_stream([sys.executable, '-c', 'import time; time.sleep(60)'],
-                         '/tmp', _sl, stall_seconds=1, label='ctl')
-bad.append(("run_stream kills a stalled leg",
-            _rc == 128 + 9 and bool(_why) and 'STALL' in (_why or ''),
-            f"rc={_rc} why={(_why or 'None')[:64]}"))
-_sl.unlink(missing_ok=True)
-# ...and a leg that finishes is NOT killed: the watchdog must not eat healthy rounds.
-_ok = Path('/tmp/hetero_selftest_ok.log')
-_rc2, _why2 = P.run_stream([sys.executable, '-c', 'print("healthy")'], '/tmp', _ok,
-                           stall_seconds=600, label='ctl')
-bad.append(("run_stream leaves a healthy leg alone", _rc2 == 0 and _why2 is None,
-            f"rc={_rc2} why={_why2}"))
-_ok.unlink(missing_ok=True)
-# ...and a leg past its own deadline dies, so a leg can never outlive the driver's budget.
-_dl = Path('/tmp/hetero_selftest_deadline.log')
-_rc3, _why3 = P.run_stream([sys.executable, '-c', 'import time; time.sleep(60)'],
-                           '/tmp', _dl, deadline=time.time() - 1, label='ctl')
-bad.append(("run_stream kills a leg past its deadline",
-            _rc3 == 128 + 9 and 'DEADLINE' in (_why3 or ''),
-            f"rc={_rc3} why={(_why3 or 'None')[:64]}"))
-_dl.unlink(missing_ok=True)
+#     proc.wait() with none. A leg whose coder transcript stops advancing must be killed.
+#
+#     ...AND THE WATCHDOG MUST NOT FIRE ON A ROUND WHOSE CODER HAS NOT STARTED. The first
+#     version baselined "last move" at leg start, so during the PLANNER leg -- which runs
+#     first and spends 10-15 min authoring TASK.md while the newest coder transcript on disk
+#     is the PREVIOUS round's, frozen for hours -- it measured that stale age and killed B2c
+#     at 745s on its first live run. `--retry-passes 1` would have done it twice per item,
+#     to every item in the queue. A watchdog with a false positive is a guaranteed FAIL.
+_ctl = Path('/tmp/hetero_ctl_sessions')
+_ctl_live = _ctl / 'ctl_live'
+_ctl_live.mkdir(parents=True, exist_ok=True)
+_ctl_tx = _ctl_live / 'ctl_live.messages.json'
+_ctl_tx.write_text('[]', encoding='utf-8')
+os.environ['HETERO_CODER_SESSIONS'] = str(_ctl)          # the watchdog reads this in-process
+try:
+    # (ll-1) a transcript that belongs to this leg and then stops moving -> STALL kill.
+    #        The LEG creates the transcript itself, so its mtime is AFTER leg_start; a
+    #        fixture touched before the call would be older than the leg and correctly
+    #        ignored -- that is the gate under test, not a bug.
+    _sl = Path('/tmp/hetero_selftest_stall.log')
+    _rc, _why = P.run_stream(
+        [sys.executable, '-c',
+         f'import pathlib, time; pathlib.Path({str(_ctl_tx)!r}).touch(); time.sleep(120)'],
+        '/tmp', _sl, stall_seconds=1, label='ctl')
+    bad.append(("watchdog kills a stalled leg",
+                _rc == 128 + 9 and 'STALL' in (_why or ''),
+                f"rc={_rc} why={(_why or 'None')[:60]}"))
+    _sl.unlink(missing_ok=True)
+
+    # (ll-2) THE FALSE-POSITIVE NET: no coder session for this leg at all (the planner-leg
+    #        case) -> the stall clock must not run, so a 20s leg finishes green.
+    _ctl_empty = _ctl / 'empty'
+    _ctl_empty.mkdir(parents=True, exist_ok=True)
+    os.environ['HETERO_CODER_SESSIONS'] = str(_ctl_empty)
+    _fp = Path('/tmp/hetero_selftest_falsepositive.log')
+    _rc2, _why2 = P.run_stream([sys.executable, '-c',
+                                'import time; time.sleep(20); print("planner leg")'],
+                               '/tmp', _fp, stall_seconds=1, label='ctl')
+    bad.append(("watchdog does NOT fire during the planner leg",
+                _rc2 == 0 and _why2 is None,
+                f"rc={_rc2} why={(_why2 or 'None')[:60]} -- the B2c false positive is back"))
+    _fp.unlink(missing_ok=True)
+
+    # (ll-3) a leg that finishes normally is left alone.
+    os.environ['HETERO_CODER_SESSIONS'] = str(_ctl_live)
+    _ctl_tx.touch()
+    _ok = Path('/tmp/hetero_selftest_ok.log')
+    _rc3, _why3 = P.run_stream([sys.executable, '-c', 'print("healthy")'], '/tmp', _ok,
+                               stall_seconds=600, label='ctl')
+    bad.append(("watchdog leaves a healthy leg alone", _rc3 == 0 and _why3 is None,
+                f"rc={_rc3} why={_why3}"))
+    _ok.unlink(missing_ok=True)
+
+    # (ll-4) a leg past its own deadline dies, so a leg can never outlive the driver's budget.
+    _dl = Path('/tmp/hetero_selftest_deadline.log')
+    _rc4, _why4 = P.run_stream([sys.executable, '-c', 'import time; time.sleep(60)'],
+                               '/tmp', _dl, deadline=time.time() - 1, label='ctl')
+    bad.append(("watchdog kills a leg past its deadline",
+                _rc4 == 128 + 9 and 'DEADLINE' in (_why4 or ''),
+                f"rc={_rc4} why={(_why4 or 'None')[:60]}"))
+    _dl.unlink(missing_ok=True)
+finally:
+    os.environ.pop('HETERO_CODER_SESSIONS', None)
+    shutil.rmtree(_ctl, ignore_errors=True)
 
 for name, detected, detail in bad:
     print(f"  {'DETECTED' if detected else 'MISSED  '} {name:<24} {detail}")

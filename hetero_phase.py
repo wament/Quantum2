@@ -438,16 +438,20 @@ def build_cmd(item: dict, args, repo: str, handoff_dir: str, goal: str,
     return cmd
 
 
-def coder_transcript_mtime(now: float | None = None) -> tuple[float, str]:
+def coder_transcript_mtime() -> tuple[float, str]:
     """The newest coder session transcript's mtime, and its path.
 
     This is the round's LIVENESS signal, and it is NOT the server's /health endpoint: the
     B2b coder livelocked client-side for 73 minutes with `clite` at 57% CPU while the
     coder server sat idle and answered /health perfectly. A real iteration moves the
     transcript file; a livelock does not. Returns (-1, "") when nothing is readable.
+
+    `HETERO_CODER_SESSIONS` repoints the scan at a fixture dir, so the watchdog has a
+    control in hetero_selftest.py. The first version of the watchdog had no such control,
+    shipped a false positive, and killed B2c's leg at 745s on the first live run.
     """
-    t = now if now is not None else time.time()
-    base = Path(H.CODER_DIR) / "state" / "sessions"
+    base = Path(os.environ.get("HETERO_CODER_SESSIONS")
+                or (Path(H.CODER_DIR) / "state" / "sessions"))
     best, newest = 0.0, ""
     try:
         for d in base.iterdir():
@@ -485,6 +489,15 @@ def run_stream(cmd: list[str], cwd: str, log_path: Path,
                      long -- the livelock signature (clite burning CPU, server idle).
     A killed leg returns (128+signal, reason); the caller preserves the tree, it does not
     discard it.
+
+    THE STALL CLOCK STARTS ONLY WHEN THIS LEG'S CODER SESSION EXISTS. The planner leg runs
+    FIRST and spends 10-15 minutes authoring TASK.md; the whole time, the newest coder
+    transcript on disk is the PREVIOUS round's, frozen for hours. The first version of this
+    watchdog baselined "last move" at leg start and so measured the previous round's age:
+    it killed B2c at 745s, 12 minutes into a round whose coder had not started yet, and
+    `--retry-passes 1` would have done it twice before the cascade moved on. A watchdog that
+    fires on a round that has not begun is worse than no watchdog: it is a guaranteed FAIL
+    on every item in the queue.
     """
     log_path.parent.mkdir(parents=True, exist_ok=True)
     printable = " ".join(repr(c) if re.search(r"[\s|;&]", c) else c for c in cmd)
@@ -501,8 +514,9 @@ def run_stream(cmd: list[str], cwd: str, log_path: Path,
                                 start_new_session=True)
 
         def _watch() -> None:
-            _m, transcript = coder_transcript_mtime()
-            base_mtime, last_move = _m, time.time()
+            leg_start = time.time()
+            base_mtime, last_move = 0.0, leg_start
+            seen = ""
             while proc.poll() is None:
                 now = time.time()
                 if deadline and now > deadline:
@@ -510,15 +524,18 @@ def run_stream(cmd: list[str], cwd: str, log_path: Path,
                                      f"wall-clock deadline by {now - deadline:.0f}s")
                     break
                 if stall_seconds > 0:
-                    m, _p = coder_transcript_mtime()
-                    if m > base_mtime:
-                        base_mtime, last_move = m, now
-                    elif m > 0 and now - last_move > stall_seconds:
-                        killed["why"] = (f"{label.upper()}-STALL: the coder transcript "
-                                         f"({Path(transcript).name}) has not advanced in "
-                                         f"{int(now - last_move)}s -- clite is livelocked, "
-                                         f"the server is idle")
-                        break
+                    m, path = coder_transcript_mtime()
+                    if m >= leg_start:
+                        # A transcript that moved after the leg began belongs to THIS leg.
+                        if m > base_mtime:
+                            base_mtime, last_move, seen = m, now, path
+                        elif now - last_move > stall_seconds:
+                            killed["why"] = (
+                                f"{label.upper()}-STALL: the coder transcript "
+                                f"({Path(seen).name}) has not advanced in "
+                                f"{int(now - last_move)}s -- clite is livelocked, the "
+                                f"coder server is idle")
+                            break
                 time.sleep(15)
             if killed.get("why"):
                 print(f"[phase] {killed['why']} -- killing the leg's process group")
