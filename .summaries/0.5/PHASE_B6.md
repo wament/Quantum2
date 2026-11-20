@@ -70,13 +70,14 @@ MILESTONES:
   - 5. Evaluation is at BOOKING time, not by scanning later (the per-mode vectors are capped 30/20/20).
   - 6. The constrained shoe is tagged in its record, additive under the schema policy, and old profiles load.
   - 7. The un-completable-pair validation happens at construction (or challenges are generated from the active rule set).
-OPEN_DECISIONS: A9 decisions #7, #8, #9, recorded in RESULT.md before coding: do challenges pay out (cosmetic-only for v1 keeps the economy out of scope); do constraint shoes feed the aggregates (current answer: yes, tagged); how many active at once, and where one is chosen.
+OPEN_DECISIONS: ANSWERED by the operator (2026-11-20), all three: #7 = challenges do NOT pay out, cosmetic-only for v1, so NO economy enters scope and no reward field exists in the challenge module; #8 = constraint shoes DO feed the career aggregates and the Progress tab, TAGGED, because hiding them makes career history silently incomplete and the tag keeps the charts honest (the alternative needs a filter on every chart); #9 = exactly ONE challenge active at a time, so there is no choose-of-three screen. Record all three in RESULT.md with these reasons; do NOT re-open any of them.
 POSTCHECK:
   - bash -c 'n=$(grep -cE "^ +(FirstDeal|Natural21|SplitSuccess|CountersEdge|BigBet|KellyMaster|ComebackKing|PerfectShoe|SplitMaster|BlackJackStreak|TextbookPlayer|DeviationFree) *=" include/Achievement.hpp); echo "Achievement::Id entries: $n (measured 12 at df2959d -- MUST be unchanged)"; test "$n" -eq 12'
   - bash -c 'git diff --quiet -- include/Achievement.hpp src/Achievement.cpp tests/test_achievements.cpp && echo "the achievement definitions, ids, feed and locking test are byte-identical: they cannot regress"'
   - bash -c 'ctest --test-dir build -R "AchievementManager defines all 12" > /tmp/b6a_ach.log 2>&1; n=$(grep -c "100% tests passed" /tmp/b6a_ach.log); echo "the 12-achievement lock test is untouched and green: $n"; test "$n" -eq 1'
   - bash -c 'git diff --quiet -- include/GameRules.hpp && echo "GameRules was NOT widened (rule 2: the constraint is a value)"'
   - bash -c 'grep -q tests/test_challenge_streak CMakeLists.txt && echo "the streak test is registered"'
+  - bash -c 'test -f include/Challenge.hpp && test -f include/ChallengeManager.hpp && ! grep -qiE "payout|reward|currency|coins" include/Challenge.hpp include/ChallengeManager.hpp && echo "A9 #7 honoured: the challenge module pays out nothing (test -f FIRST, so a missing file cannot pass by grep-error inversion)"'
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 508 at df2959d)"; test "$n" -ge 508'
 DONE_WHEN: The four named cases went red first and are green; the twelve achievement definitions, ids, feed and persistence are byte-identical and the achievement tests are green untouched; GameRules is not widened; the streak break lives in exactly one place; a continuation shoe does not move a streak; evaluation is at booking time; the record tag is additive and old profiles load; the un-completable pair is rejected at construction; the suite is green at or above 508. Record the proof in RESULT.md -- run no harness command.
 COMMIT: feat(B6a): Challenge + ChallengeManager beside AchievementManager -- constraint as a GameRules value, streak at booking time, tagged shoe record
@@ -128,13 +129,14 @@ MILESTONES:
   - 6. The active constraint is visible on the shoe, and the tagged-shoe rule is visible wherever aggregates are shown.
   - 7. The on-screen check resolves rows BY NAME from --print-layout, runs on :97, at a size other than 1600x900.
   - 8. Mark IDEAS.md #7 Built in place with the three-part note.
-OPEN_DECISIONS: A9 #9 (how many active at once, where one is chosen) is decided in B6a's answer; record the UI placement here. Do NOT answer #12.
+OPEN_DECISIONS: ANSWERED by the operator (2026-11-20): A9 #9 = ONE active challenge, decided in B6a -- so B6b shows the active challenge and its progress and builds NO challenge-picker screen (a choice of three is a whole extra screen). Record the UI placement in RESULT.md. Do NOT answer #12.
 POSTCHECK:
   - bash -c 'n=$(grep -cE "^ +(FirstDeal|Natural21|SplitSuccess|CountersEdge|BigBet|KellyMaster|ComebackKing|PerfectShoe|SplitMaster|BlackJackStreak|TextbookPlayer|DeviationFree) *=" include/Achievement.hpp); echo "Achievement::Id entries: $n (must stay 12)"; test "$n" -eq 12'
   - bash -c 'git diff --quiet -- include/Achievement.hpp include/Challenge.hpp src/Challenge.cpp && echo "the achievement definitions and the challenge module are byte-identical"'
   - bash -c 'grep -q tests/test_toast_queue CMakeLists.txt && echo "the toast-queue test is registered"'
   - bash -c 'grep -q "Challenges never run inside the Daily" src/GameRenderer.cpp && echo "the UI states that a challenge never runs inside the Daily (exact phrase, authored by milestone 5 -- a bare grep for daily+challenge matches today by coincidence)"'
   - bash -c 'test -f tools/visual_check/check_challenges.py && echo "the on-screen check ships with the feature"'
+  - bash -c '! grep -rniE "ChallengePicker|chooseChallenge|selectChallenge" src include && echo "A9 #9 honoured: ONE active challenge, no picker screen was built"'
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 508 at df2959d)"; test "$n" -ge 508'
 DONE_WHEN: Both tests went red first and are green, including the same-hand two-toast case; the feeder feeds both evaluators with no new round-path plumbing; the twelve achievements are byte-identical and the achievement tests are green untouched; the Daily is excluded in the UI; the on-screen check runs on :97 resolving rows by name at a size other than 1600x900; the suite is green at or above 508, clean at -j4/-j8, 10x soak clean, profile md5 unmoved, clean configure into a fresh directory exits 0; IDEAS.md marks #7 Built. Record the proof in RESULT.md -- run no harness command.
 COMMIT: feat(B6b): challenge screen, AchievementFeeder feeds both evaluators, toast queue with a real lifetime, IDEAS.md #7 Built

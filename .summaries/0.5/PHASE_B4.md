@@ -153,12 +153,13 @@ MILESTONES:
   - 5. The seed is printed next to the result on screen.
   - 6. Results are ephemeral by default: NO simulations array on the profile.
   - 7. The on-screen check resolves rows BY NAME from --print-layout, runs on :97, at a size other than 1600x900.
-OPEN_DECISIONS: A9 #5 (mode vs panel, and menu placement) is the decision; record it before coding. Do NOT answer #12.
+OPEN_DECISIONS: ANSWERED by the operator (2026-11-20): A9 #5 = a MODE, not a dashboard panel -- the project's rule is that a thing with its own state machine owns a mode, and the Lab has one (setup, run, progress, results). Record the answer in RESULT.md with that reason; do NOT re-open it. Menu placement: APPEND the row, never insert -- AppMode and Tab numeric order drive dispatch and the label table. Do NOT answer #12 (deferred with the postponed #10).
 POSTCHECK:
   - bash -c 'test -f tools/visual_check/check_simulation_lab.py && echo "the on-screen check ships with the feature"'
   - bash -c '! grep -rn "simulations" include/Serialization.hpp && echo "no simulations array reached the schema (results are ephemeral by default)"'
   - bash -c 'grep -rni "seed" src/GameRenderer.cpp | grep -qi "sim" && echo "the seed is displayed with the result"'
   - bash -c 'grep -n "Built" .summaries/0.4/IDEAS.md | grep -qi "simulation" && echo "IDEAS.md marks #2 Built"'
+  - bash -c 'grep -q "Simulation" include/Game.hpp && echo "A9 #5 honoured (operator answer: a MODE): AppMode carries the Lab, it is not a dashboard panel"'
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 508 at df2959d)"; test "$n" -ge 508'
 DONE_WHEN: The surface test went red first and is green; the results screen renders from SimResult's data; the seed, hands count and real-time estimate are displayed; the plot uses ChartPrimitives in world units; no schema array was added; the on-screen check runs on :97 resolving rows by name at a size other than 1600x900; the suite is green at or above 508, clean at -j4/-j8, 10x soak clean, profile md5 unmoved, clean configure into a fresh directory exits 0; the A9 #5 answer is recorded; IDEAS.md marks #2 Built. Record the proof in RESULT.md -- run no harness command.
 COMMIT: feat(B4c): Simulation Lab surface -- convergence plot from SimResult, seed printed with the result, IDEAS.md #2 Built

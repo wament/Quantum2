@@ -10,6 +10,8 @@ re.escape(title) bug (spaces escaped into `\\ `, a regex that cannot match a spa
 until the controls were written.
 """
 import ast
+import contextlib
+import io
 import os
 import re
 import shutil
@@ -526,6 +528,29 @@ bad.append(("scan detects the bug",
             len(decoy_sites) == 1 and ":3:" in decoy_sites[0],
             f"expected exactly the unsafe line 3, got {decoy_sites}"))
 decoy.unlink()
+
+# (v) AN UNFILLED OPERATOR PLACEHOLDER MUST BLOCK THE LAUNCH. Some decisions are the
+#     operator's words, not the model's: B2c's study label is an HONESTY label -- a fork
+#     reveals the dealer's hole card -- and the drift caveat decides what the app tells a
+#     player about fate. Ship the token unfilled and the planner invents the wording, the
+#     coder renders it verbatim, and the app says out loud what the operator never wrote.
+#     The probe lives in the healthcheck because hetero_phase runs THAT in every item's
+#     preflight, so it gates the launch and each item at once.
+#     It asserts RED and that the fixture is NAMED. It deliberately does not assert
+#     green-when-clean: PHASE_B2.md legitimately carries a token right now, waiting for
+#     the operator, so a clean tree is not the current state of this repo.
+_ctl_ph = Path(REPO) / ".summaries" / "0.5" / "PHASE_CTL_PLACEHOLDER.md"
+_ctl_ph.write_text('```step0\nITEM: CTL-PH\nTITLE: unfilled token\n'
+                   'OPEN_DECISIONS: STUDY_LABEL = "<FILL ME>"\n```\n', encoding="utf-8")
+_buf = io.StringIO()
+with contextlib.redirect_stdout(_buf):
+    _ph_red = HC._probe_manifest_placeholders()
+_ctl_ph.unlink()
+_named = "PHASE_CTL_PLACEHOLDER.md" in _buf.getvalue()
+bad.append(("unfilled operator placeholder BLOCKS",
+            _ph_red is False and _named,
+            f"red={_ph_red} fixture_named={_named} -- a model inventing an honesty label "
+            f"must not be able to start"))
 
 # (u) the round's own contract must survive the round. TASK.md is pre-dirty at every
 #     baseline -- the planner writes it moments before the snapshot -- so porcelain's set

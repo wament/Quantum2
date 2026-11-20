@@ -20,6 +20,10 @@ Exits 0 only when ALL of these hold, so it can guard a run:
   8. every harness module references only names it defines. `hetero_phase.py` shipped
      `os.environ[...]` with no `import os`; py_compile accepts it, the selftest imports the
      module without running that branch, and the driver died on the first execution.
+  9. no PHASE_*.md carries an unfilled operator placeholder (FILL ME / <TBD> / <TODO>).
+     Some decisions are the operator's words -- B2c's study label is an honesty label about
+     revealing the dealer's hole card -- and hetero_phase.py runs this check in EVERY item's
+     preflight, so an unfilled token blocks the launch instead of letting a model invent it.
 
 Run hetero_setup.py first if the role configs are not yet populated.
 """
@@ -28,6 +32,7 @@ from __future__ import annotations
 import ast
 import builtins
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -341,6 +346,43 @@ def _undefined_attr_roots(files: list[Path]) -> list[str]:
     return sorted(set(out))
 
 
+PLACEHOLDER_RE = re.compile(r"FILL ME|<TBD>|<TODO>|<<>")
+
+
+def _probe_manifest_placeholders() -> bool:
+    """A manifest carrying an unfilled OPERATOR placeholder must not launch.
+
+    Some decisions are the operator's alone. B2c's study label is an HONESTY label -- a fork
+    reveals the dealer's hole card -- and the card-drift caveat decides what the app tells a
+    player about fate: `say so, or players read the second line as fate`. If the token ships
+    unfilled, the planner invents the wording, the coder renders it verbatim, and the app
+    says out loud what the operator never wrote.
+
+    The token is grepped HERE because hetero_phase.py runs the healthcheck in EVERY item's
+    preflight (`a round cannot start broken`), so this is a per-item gate AND a launch gate
+    at once -- not a postcheck that fires an hour after the coder already invented it.
+    """
+    root = HERE / H.handoff_dir()
+    hits: list[str] = []
+    for mf in sorted(root.glob("PHASE_*.md")):
+        try:
+            text = mf.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        for n, line in enumerate(text.splitlines(), 1):
+            if PLACEHOLDER_RE.search(line):
+                hits.append(f"{mf.name}:{n}: {line.strip()[:78]}")
+    if hits:
+        print(f"[ !! ] manifests       {len(hits)} unfilled operator placeholder(s) -- "
+              f"these are the operator's words, not the model's:")
+        for h in hits:
+            print(f"       {h}")
+        print("       fill them in, or delete the token -- no round starts against one")
+        return False
+    print("[ OK ] manifests       no unfilled operator placeholder in any PHASE_*.md")
+    return True
+
+
 def _probe_lint() -> bool:
     """Every hetero_*.py must reference only names it defines."""
     files = sorted(Path(__file__).resolve().parent.glob("hetero_*.py"))
@@ -389,10 +431,13 @@ def main() -> int:
     h_ok = _probe_handoff()
 
     print()
+    ph_ok = _probe_manifest_placeholders()
+
+    print()
     lint_ok = _probe_lint()
 
     print()
-    if all([cli_ok, p_ok, c_ok, r_ok, cr_ok, pc_ok, cc_ok, ig_ok, m_ok, h_ok, lint_ok]):
+    if all([cli_ok, p_ok, c_ok, r_ok, cr_ok, pc_ok, cc_ok, ig_ok, m_ok, h_ok, ph_ok, lint_ok]):
         print("[healthcheck] ALL GREEN — safe to launch the orchestrator.")
         return 0
     print("[healthcheck] BLOCKED — fix the items above before running hetero_orch.py.")

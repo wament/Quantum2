@@ -43,6 +43,39 @@ which is the standard that matters.
 
 ## 2. The six decisions that need YOU
 
+**STATUS 2026-11-20: five are ANSWERED and wired into the manifests.** The operator accepted
+the recommendations, each answer is now written into its item's `OPEN_DECISIONS` line as
+`ANSWERED by the operator (2026-11-20)`, and each has a **new POSTCHECK that goes red if the
+round does not honour it**:
+
+| # | Answer | Wired into | The postcheck that enforces it |
+|---|---|---|---|
+| **#5** | **mode**, appended to `AppMode` | `PHASE_B4.md` B4c | `grep -q "Simulation" include/Game.hpp` — the Lab is a mode, not a panel |
+| **#10** | **state** inside the tool | `PHASE_B5.md` B5a | `AppMode` enumerator count **must stay 15** (measured at `be6c369`) — B5 adds no enumerator |
+| **#7** | **no payout**, cosmetic-only | `PHASE_B6.md` B6a | `test -f` the challenge module, **then** `! grep -qiE "payout\|reward\|currency\|coins"` — the `test -f` comes first so a missing file cannot pass by grep-error inversion |
+| **#8** | **yes, tagged** | `PHASE_B6.md` B6a | recorded; enforced by B6a's existing tagged-record milestones |
+| **#9** | **one active**, no picker | `PHASE_B6.md` B6a + B6b | `! grep -rniE "ChallengePicker\|chooseChallenge\|selectChallenge" src include` |
+
+**One is still yours: B2c's wording.** `PHASE_B2.md:172` carries two tokens:
+
+```
+STUDY_LABEL = "<FILL ME>"; DRIFT_CAVEAT = "<FILL ME>"
+```
+
+`hetero_healthcheck.py` now scans every `PHASE_*.md` for `FILL ME` / `<TBD>` / `<TODO>`, and
+`hetero_phase.py` runs the healthcheck in **every item's preflight** — so **the launch is
+currently BLOCKED** and names the line:
+
+```
+[ !! ] manifests       1 unfilled operator placeholder(s) -- these are the operator's words, not the model's:
+       PHASE_B2.md:172: OPEN_DECISIONS: Record in RESULT.md: the strip's layout in world units (never
+[healthcheck] BLOCKED — fix the items above before running hetero_orch.py.
+```
+
+That is deliberate and it fails **closed**: an unfilled honesty label blocks the whole slate
+rather than letting a model write the sentence that tells a player the fork revealed the
+dealer's hole card. Fill the two tokens and the gate opens.
+
 Each is a fork in the design. `NEXT_STEPS.md` §A9 is explicit: *"each one is a fork in the design,
 and answering it mid-commit is how a feature lands half-built. Answer in the round's opening
 report, not during it."* A headless coder asked mid-code picks **option 1 by default** — that is
@@ -136,4 +169,67 @@ challenge-picker screen appears in `--print-layout`.
 **If you answer nothing,** the queue still runs: the planner answers all of §2 and §3 in each
 round's opening report. The risk is not that a decision goes unmade — it is that a load-bearing
 one gets made by a model that defaults to option 1, which is the documented B2b failure.
+
+## 7. Ready to run — the one edit left
+
+**Fill the two tokens in `PHASE_B2.md:172`.** They become C++ string literals rendered by
+`sf::Text`, so **ASCII only** — no em-dash, no curly quote, no typographic arrow. A multi-byte
+literal is decoded as ANSI and renders as tofu (U13), and B2c's render test asserts
+`isSfmlSafeAscii` on every new string. Keep them short: they are drawn on the strip.
+
+```bash
+cd ~/Documents/Quantum2
+python3 - <<'PY'
+import pathlib
+p = pathlib.Path(".summaries/0.5/PHASE_B2.md")
+s = p.read_text(encoding="utf-8")
+s = s.replace('STUDY_LABEL = "<FILL ME>"',
+              'STUDY_LABEL = "<YOUR WORDS, ASCII ONLY>"')
+s = s.replace('DRIFT_CAVEAT = "<FILL ME>"',
+              'DRIFT_CAVEAT = "<YOUR WORDS, ASCII ONLY>"')
+p.write_text(s, encoding="utf-8")
+PY
+```
+
+Then the gate, and the launch:
+
+```bash
+./hetero_healthcheck.py        # must print ALL GREEN -- the placeholder probe is the gate
+./hetero_selftest.py           # ALL CONTROLS PASS
+git status --porcelain         # EMPTY; the queue's preflight demands a clean tree
+
+systemd-inhibit --what=idle:sleep --who=hetero-overnight --why="Part B full slate" \
+  python3 hetero_overnight.py \
+    --manifest .summaries/0.5/PHASE_B1.md --manifest .summaries/0.5/PHASE_B2.md \
+    --manifest .summaries/0.5/PHASE_B3.md --manifest .summaries/0.5/PHASE_B4.md \
+    --manifest .summaries/0.5/PHASE_B5.md --manifest .summaries/0.5/PHASE_B6.md \
+    --cascade --retry-passes 1 --xvfb \
+    --item-timeout 12600 --total-budget 43200 --yes \
+    > /tmp/overnight.out 2>&1 &
+```
+
+**What the queue will do, in order:** measure B1a/B1b/B2a/B2b in seconds (`DRIVER: verify`),
+then run B2c → B3 → B4a → B4b → B4c → B5a → B5b → B6a → B6b. Expected ≈ 36,300 s; budget
+43,200 s leaves ~1.7 halts of headroom. `--total-budget` is a **dispatch gate, not a clock** —
+it never interrupts a running item, so the night can overrun by up to one `--item-timeout`.
+
+**If you would rather not fill the wording yet:** the placeholder blocks *every* item, by
+design. To run the unblocked prefix now, delete the two tokens (which hands the wording to the
+planner — not recommended for an honesty label), or launch only the manifests with no token:
+
+```bash
+# B3, B4a, B4b carry no operator token and no open product decision.
+# No --from: B4a is B4's FIRST item, and --from/--only name an ITEM, which is
+# ambiguous across several manifests -- the queue rejects that combination.
+systemd-inhibit --what=idle:sleep --who=hetero-overnight --why="Part B prefix" \
+  python3 hetero_overnight.py \
+    --manifest .summaries/0.5/PHASE_B3.md \
+    --manifest .summaries/0.5/PHASE_B4.md \
+    --cascade --retry-passes 1 --xvfb \
+    --item-timeout 12600 --total-budget 21600 --yes > /tmp/overnight.out 2>&1 &
+```
+
+Verified: that exact pair dry-runs clean. Adding `--from B4a` to it exits 1 with
+*"--only/--from name an ITEM, which is ambiguous across several manifests. Pass one manifest
+with them, or several manifests without."* Use `--from` only with a **single** manifest.
 

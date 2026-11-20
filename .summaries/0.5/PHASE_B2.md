@@ -169,7 +169,7 @@ MILESTONES:
   - 5. The on-screen check resolves rows BY NAME from --print-layout=1600x900 (11 rows today) and runs on :97.
   - 6. Verify at a size OTHER than 1600x900 -- A3 landed, so 1600x900-only verification is verifying nothing.
   - 7. Mark IDEAS.md #1 Built in place with the three-part note.
-OPEN_DECISIONS: Record in RESULT.md: the strip's layout in world units (never window pixels -- the coordinate-basis rule A3 enforced), and the exact wording of the study label.
+OPEN_DECISIONS: Record in RESULT.md: the strip's layout in world units (never window pixels -- the coordinate-basis rule A3 enforced). THE STUDY LABEL AND THE DRIFT CAVEAT ARE THE OPERATOR'S WORDS, NOT THE MODEL'S: a fork reveals the dealer's hole card, and drift on long forks is realistic not broken, so the app must say what the operator wrote. Fill BOTH tokens in before this item can start -- hetero_healthcheck.py scans every PHASE_*.md for the token and hetero_phase.py runs the healthcheck in EVERY item's preflight, so an unfilled token BLOCKS the launch rather than letting a model invent an honesty label. STUDY_LABEL = "<FILL ME>"; DRIFT_CAVEAT = "<FILL ME>". Copy both into TASK.md VERBATIM; the coder renders them verbatim.
 POSTCHECK:
   - bash -c 'test -f tools/visual_check/check_fork.py && echo "the on-screen check ships with the feature"'
   - bash -c 'n=$(grep -cP "\"[^\"]*[^\x00-\x7F][^\"]*\"" src/GameRenderer.cpp); echo "non-ASCII inside STRING LITERALS in GameRenderer.cpp: $n (comments may hold em-dashes; a literal reaching sf::Text renders as tofu, U13)"; test "$n" -eq 0'
