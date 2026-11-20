@@ -415,3 +415,5 @@ Passing the role root to `--config` loads zero providers and you get
 | `hetero_README.md` | this file |
 | `hetero_EXAMPLES.md` | worked command examples, grounded in this repo |
 | `hetero_quickstartprompt.md` | the copy-paste layer: scripts, the six work modes, **every flag on every tool** and what it bites, the manifest key language, the gate table |
+| `hetero_launch.sh` | the gated launcher: runs healthcheck + `hetero_replay` both directions + the dry-run plan, refuses on a red gate, then launches under `systemd-inhibit`. No `--go` = rehearsal only |
+| `hetero_stop.sh` | the safe early stop: TERMs the queue's **process group**, filters out `--status`/`--dry-run`/shell matches, reports survivors, shows the tree and the `halted/` copies, prints the resume recipe |

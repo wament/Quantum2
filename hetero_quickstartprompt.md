@@ -47,12 +47,30 @@ setsid nohup ./hetero_selftest.py > /tmp/selftest.txt 2>&1 < /dev/null & disown 
 ### 1b. Launch the whole slate, unattended
 
 ```bash
-systemd-inhibit --what=idle:sleep --who=hetero-overnight --why="Part B full slate" \
+./hetero_launch.sh 10          # REHEARSE: runs every gate, prints the command, launches nothing
+./hetero_launch.sh 10 --go     # LAUNCH a ~10 h dispatch window
+```
+
+The script runs the gates **in front of** the launch and refuses on a red one: healthcheck,
+`hetero_replay --expect landed`, the rule-0 control, the dry-run plan (it fails if any item prints
+`WILL NOT RUN`), and "is a queue already running". It backgrounds under `systemd-inhibit` so it
+survives the terminal closing, and prints the log path, the watch commands, and the stop command.
+
+What it runs, if you want to run it by hand:
+
+```bash
+systemd-inhibit --what=idle:sleep --who=hetero-overnight --why="Part B slate" \
   python3 hetero_overnight.py --part-b \
     --cascade --retry-passes 1 --xvfb \
-    --item-timeout 12600 --total-budget 43200 --yes \
+    --item-timeout 12600 --total-budget 36000 --yes \
     > /tmp/overnight.out 2>&1 &
 ```
+
+**`--item-timeout 12600` is the floor, not a preference:** B4b's `TIMEOUT: 5400` needs
+`2×5400 + 900 gate reserve + 900 kill margin = 12600`. Lower it and B4b prints `WILL NOT RUN`.
+**`--total-budget` is a dispatch gate, not a clock** — checked before each dispatch, never
+interrupting one — so a 10 h window can run up to 3.5 h past the 10th hour. Use `43200` (12 h) to
+clear the whole slate in one night.
 
 `--part-b` is shorthand for the six `PHASE_B{1..6}.md` manifests in slate order. Passing all six
 together is safe **only** because the landed items carry `DRIVER: verify` (seconds each) — without
@@ -69,6 +87,25 @@ python3 hetero_overnight.py --manifest .summaries/0.5/PHASE_B3.md \
 # resume from an item: --from takes ONE manifest, not several (several + --from exits 1)
 python3 hetero_phase.py --manifest .summaries/0.5/PHASE_B4.md --from B4b --dry-run
 ```
+
+### 1c-bis. Resume after a partial night — do this BEFORE relaunching
+
+**The driver has no "skip items already DONE" mechanism.** Selection is `--from` / `--only` /
+`--max-items` plus the manifest's own `DRIVER` key. So relaunching the same slate **re-dispatches
+tonight's finished items as full planner+coder rounds (~1 h each)** — that is exactly how four
+landed items once cost ~4.4 h of redone work.
+
+```bash
+# 1. prove each item that completed, by replaying ITS OWN postchecks
+python3 hetero_replay.py --part-b --item <ID> --expect landed        # exit 0 = landed
+# 2. for each green one, add to its ```step0 block:   DRIVER: verify
+#    and make sure it does NOT carry `STATUS: landed` (STATUS is tested BEFORE DRIVER)
+# 3. commit the manifest change, then
+./hetero_launch.sh 10 --go
+```
+
+Green under its own postchecks **+ a FAIL score = the checker was wrong, not the work.** Do not
+"fix" working code to satisfy a broken check.
 
 ### 1d. Watch it live
 
@@ -88,13 +125,30 @@ watch -n 60 'ctest --test-dir build -N | tail -1; git --no-pager log --oneline -
 `--status` is the one to script; it prints the last items with their scores, the coder's tool
 call count, the newest ledger line, and the report path.
 
-### 1e. Stop it cleanly
+### 1e. Stop it cleanly — end the run early
 
 ```bash
-ps -eo pid,pgid,cmd | grep -E 'hetero_overnight\.py|hetero_phase\.py' | grep -v grep
-kill -TERM -<PGID>          # the MINUS sign: signal the whole group, not just the parent
+./hetero_stop.sh
+```
+
+It TERMs the queue's **process group** (never the parent alone — the driver's `clite` legs are
+children, and a leg killed mid-write leaves the tree dirty, which self-cancels every item behind
+it), waits, lists survivors, shows the tree, lists what `--cascade` preserved under
+`~/.cache/hetero_phase/halted/`, and **prints the resume recipe**.
+
+**Why a script and not `pkill`:** `pkill -f 'python3 hetero_overnight.py'` matches its **own**
+command line, and a `--status` / `--dry-run` invocation matches the pattern with the operator's
+**interactive shell** as its process group. Both have happened on this box: a hand-written
+`pkill --status` killed the shell that ran it. `hetero_stop.sh` filters those out and refuses to
+signal its own group or any group led by a shell.
+
+Manual fallback, if the script is unavailable:
+
+```bash
+ps -eo pid,pgid,cmd | awk '/hetero_overnight\.py/ && !/awk/'   # find it, note the PGID
+kill -TERM -<PGID>                                             # the MINUS: the whole group
 sleep 8; ps -eo pid,pgid,etime,pcpu,cmd | grep -Ei 'hetero|clite' | grep -v grep
-git status --porcelain      # then clean the tree by hand; a dirty tree self-cancels later items
+git status --porcelain                                         # clean it; a dirty tree halts later items
 ```
 
 The queue lock is `fcntl.flock` — a leftover `/tmp/hetero_overnight.lock` is **harmless**, the
