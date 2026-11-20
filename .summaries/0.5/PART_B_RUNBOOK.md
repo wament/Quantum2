@@ -12,6 +12,21 @@ preserved to `.summaries/0.5/halted/<item>-<ts>/` (tree cleaned), and with `--ca
 queue continues to the next item. A red postcheck is the one signal that says "a human must
 look at this" — read it in the morning, do not trust the score blindly.
 
+## Known: B1a is a coder dead-end (observed 2026-11-20)
+
+B1a (the exhaustive blackjack-EV table) makes the coder **derive the EV table in
+`/tmp/ev/*.py` scratch scripts**, exhaust its 131k context, and **abort** with no source
+written (a NO-OP round: touches only `RESULT.md`, tests 508→508). The harness scores it
+FAIL correctly. With the cascade fix (commit `432c714`), a no-op is now **preserved and
+retried once**, then the queue **routes around** it: B1a → retry → preserved, B1b → fails
+(it needs the missing `ActionEV`) → preserved, then B2a/B2b/B2c, B3, B4a/B4b/B4c,
+B5a/B5b, B6a/B6b run. So expect the morning master report to show **B1a and B1b
+PRESERVED** and the rest progressing — that is the cascade working, not a regression.
+
+To actually land B1, the EV reference table must be **supplied as data** (planner fills
+the published table; the coder writes the pricing functions + the exhaustive test against
+it), not derived. That is a planner-guided session, not an unattended round.
+
 ## Night 1 — launch
 
 ```bash
