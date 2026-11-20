@@ -900,7 +900,7 @@ def main() -> int:
         if args.dry_run:
             for i in picked:
                 it = next(x for x in items if x["ITEM"] == i)
-                print(f"  {i}: {it.get('DRIVER') or 'round'} :: {it.get('TITLE', '')[:60]}")
+                print(f"  {i}: {P.driver_of(it) or 'round'} :: {it.get('TITLE', '')[:60]}")
             continue
         left = args.total_budget - (time.time() - t0)
         if left <= 0:

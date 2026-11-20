@@ -217,10 +217,10 @@ def trim_log(text: str, budget: int = LOG_CHAR_BUDGET) -> str:
 
 PLANNER_RULES = (
     "You are the PLANNER: the reasoning + vision model. The CODER is a separate, text-only "
-    "model with a 65,536-token window that will read exactly ONE file first, {task_rel}. "
-    "It has ~60.7k usable tokens: enough to read the source files it is pointed at, NOT enough "
-    "to absorb the project ledger. Your job is SELECTION: decide what matters, put that in "
-    "TASK.md, and let the coder read the code itself.\n\n"
+    "model with a {coder_window}-token window that will read exactly ONE file first, "
+    "{task_rel}. It has ~{coder_room} usable tokens: enough to read the source files it is "
+    "pointed at, NOT enough to absorb the project ledger. Your job is SELECTION: decide what "
+    "matters, put that in TASK.md, and let the coder read the code itself.\n\n"
     "You are in a read-only role: do NOT create, edit, delete or move any file, and do not run "
     "any build. Emit your answer as your final message text only.\n\n"
     "Your final message's FIRST character must be '#'. Its first line is exactly "
@@ -238,8 +238,10 @@ PLANNER_RULES = (
     "## Read first\n- <path> lines <a-b> -- <why, one clause>\n"
     "- <the COMPLETE reading list for the coder, with line ranges. The coder reads NOTHING "
     "outside this list, so it must cover every file the work needs, and nothing it does not. "
-    "Budget it under 12,000 tokens (~48k chars) of ranged reading: the coder has ~60.7k and "
-    "re-sends every byte on every iteration. For feature work cite ONE file under "
+    "Budget it under {read_budget_tokens} tokens (~{read_budget_chars} chars) of ranged "
+    "reading: the coder has ~{coder_room} usable and re-sends every byte on every iteration. "
+    "That cap is a project rule, not a fraction of the window -- a bigger window does not fix "
+    "a reading round, it enlarges it (PHASE_A.md rule 1). For feature work cite ONE file under "
     ".summaries/0.5/ideas/ plus _rules.md, never .summaries/0.4/IDEAS.md.>\n"
     "## Do exactly\n1. Write the failing test FIRST and confirm it is red (name the test id).\n"
     "2. <the minimal change>\n3. <re-run the full suite>\n"
@@ -339,7 +341,24 @@ def planner(role_config: str, task: str, provider: str, model: str, cwd: str,
                     + "Record what they show in your answer under ## Evidence, one line per "
                       "screenshot, so the coder inherits the finding as text (it cannot see images).\n")
 
-    prompt = (PLANNER_RULES.format(task_rel=task_rel, brief_rel=brief_rel) + ev_block
+    # The LIVE window, not a constant -- the same fix already applied to CODER_RULES at :395.
+    # PLANNER_RULES hard-coded "65,536-token window / ~60.7k usable", so the planner was told
+    # the coder has HALF the room it has (the server serves 131,072 / 126,241) and sized its
+    # `## Read first` list against a window this box stopped running weeks ago. The planner's
+    # entire job is SELECTION: a planner lied to about the coder's fuel under-buys the read,
+    # and `read_budget` only scores the overspend AFTER the round has spent it.
+    room = int(os.environ.get("HETERO_CODER_ROOM") or H.CODER_HEADROOM)
+    n_ctx = int(os.environ.get("HETERO_CODER_N_CTX") or (room + H.CLINE_BASELINE_TOKENS))
+    # The reading cap is the project's own (PHASE_B.md rule 1: "<= 25k tokens at any window
+    # size"), DERIVED from the live room so it cannot go stale the way the constant did:
+    # room//5 reproduces the historical 12,000-token figure at the old 60.7k window and
+    # lands on the 25,000 cap at the live one.
+    read_tokens = min(25_000, room // 5)
+    prompt = (PLANNER_RULES.format(task_rel=task_rel, brief_rel=brief_rel,
+                                   coder_window=f"{n_ctx:,}", coder_room=f"{room:,}",
+                                   read_budget_tokens=f"{read_tokens:,}",
+                                   read_budget_chars=f"{read_tokens * 4 // 1000}k")
+              + ev_block
               + f"\n\nOPERATOR TASK: {task}\n")
     t_leg = time.time()
     out = _run(role_config, model, provider, prompt, cwd, plan=False,

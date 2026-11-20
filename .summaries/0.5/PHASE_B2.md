@@ -41,6 +41,7 @@ failure mode.
 ORDER: 1
 ITEM: B2a
 TITLE: DecisionFork -- the pure module, exact reconstruction, byte-identical profile
+DRIVER: verify  # landed 2026-11-20 (ae176b0), postchecks replayed green 6/6 that day. The driver RUNS the POSTCHECK block below and scores the result; no planner leg, no coder leg, no commit. Do NOT add STATUS: -- STATUS is tested FIRST and scores DONE without measuring.
 GOAL: Add include/DecisionFork.hpp and src/DecisionFork.cpp: owns a headless Game, a restored Deck and the resulting RoundRecord; plus deckStateAtDeal(shoe, cardsDealtSoFar), which reconstructs from the seed and drops the first n dealt cards FROM THE BACK (the back is right because Deck::draw() pops cards.back()). No SFML beyond types. Register the files and the test in CMakeLists.txt.
 SCOPE:
   - include/DecisionFork.hpp
@@ -87,6 +88,7 @@ COMMIT: feat(B2a): DecisionFork pure module -- exact seed reconstruction, back-d
 ORDER: 2
 ITEM: B2b
 TITLE: AppMode::ReplayFork -- the mode and its state machine
+DRIVER: verify  # landed 2026-11-20 (6283bd9, by operator triage), postchecks replayed green 4/4 that day. The driver RUNS the POSTCHECK block below and scores the result; no planner leg, no coder leg, no commit. Do NOT add STATUS: -- STATUS is tested FIRST and scores DONE without measuring.
 GOAL: Append AppMode::ReplayFork with its own tick/draw/input path, per the rule that a mode owns its state machine. Forks are keyed in memory by (shoeIndex, roundIndex, handIndex), capped at 8 stored concurrent forks per shoe, and the mode runs on a throwaway headless Game with setPersistsProgress(false).
 SCOPE:
   - include/Game.hpp

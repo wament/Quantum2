@@ -135,6 +135,18 @@ def _clean(value: str) -> str:
     return value.strip().strip("`").strip()
 
 
+def driver_of(item: dict) -> str:
+    """The item's DRIVER key, normalized: lower-cased, with the manifest's trailing
+    `# comment` removed the way `item_timeout` strips TIMEOUT's.
+
+    Every consumer MUST go through this. A bare `== "verify"` reads the comment as part of
+    the value, and the item silently runs as a full planner+coder round -- which for a
+    landed Part B item means paying ~4,000 s to redo committed work, the exact thing
+    DRIVER: verify exists to prevent. Proven by a control in hetero_selftest.py.
+    """
+    return (item.get("DRIVER") or "").strip().lower().split("#")[0].strip()
+
+
 def parse_manifest(path: Path) -> list[dict]:
     """Every ```step0 block in the manifest, as a dict (list keys -> list of strings).
 
@@ -438,20 +450,8 @@ def build_cmd(item: dict, args, repo: str, handoff_dir: str, goal: str,
     return cmd
 
 
-def coder_transcript_mtime() -> tuple[float, str]:
-    """The newest coder session transcript's mtime, and its path.
-
-    This is the round's LIVENESS signal, and it is NOT the server's /health endpoint: the
-    B2b coder livelocked client-side for 73 minutes with `clite` at 57% CPU while the
-    coder server sat idle and answered /health perfectly. A real iteration moves the
-    transcript file; a livelock does not. Returns (-1, "") when nothing is readable.
-
-    `HETERO_CODER_SESSIONS` repoints the scan at a fixture dir, so the watchdog has a
-    control in hetero_selftest.py. The first version of the watchdog had no such control,
-    shipped a false positive, and killed B2c's leg at 745s on the first live run.
-    """
-    base = Path(os.environ.get("HETERO_CODER_SESSIONS")
-                or (Path(H.CODER_DIR) / "state" / "sessions"))
+def _newest_transcript(base: Path) -> tuple[float, str]:
+    """The newest session transcript under `base`, and its path. (-1, "") when unreadable."""
     best, newest = 0.0, ""
     try:
         for d in base.iterdir():
@@ -468,6 +468,35 @@ def coder_transcript_mtime() -> tuple[float, str]:
     except OSError:
         return -1.0, ""
     return (best, newest) if best else (-1.0, "")
+
+
+def coder_transcript_mtime() -> tuple[float, str]:
+    """The newest coder session transcript's mtime, and its path.
+
+    This is the round's LIVENESS signal, and it is NOT the server's /health endpoint: the
+    B2b coder livelocked client-side for 73 minutes with `clite` at 57% CPU while the
+    coder server sat idle and answered /health perfectly. A real iteration moves the
+    transcript file; a livelock does not. Returns (-1, "") when nothing is readable.
+
+    `HETERO_CODER_SESSIONS` repoints the scan at a fixture dir, so the watchdog has a
+    control in hetero_selftest.py. The first version of the watchdog had no such control,
+    shipped a false positive, and killed B2c's leg at 745s on the first live run.
+    """
+    return _newest_transcript(Path(os.environ.get("HETERO_CODER_SESSIONS")
+                                   or (Path(H.CODER_DIR) / "state" / "sessions")))
+
+
+def planner_transcript_mtime() -> tuple[float, str]:
+    """The planner leg's liveness signal -- the same signal, on the other model.
+
+    Added 2026-11-20 after the B2c round died with its PLANNER hung: clite (pid 562331) sat
+    62 minutes at 0% CPU in poll_schedule_timeout, the planner server idle, and the round
+    wrote nothing. `run_stream` wraps the WHOLE round (planner leg THEN coder leg), so a
+    watchdog that reads only the coder transcript is blind for the first 10-15 minutes of
+    every item, and a hung planner leg was visible to nothing but `--timeout`.
+    """
+    return _newest_transcript(Path(os.environ.get("HETERO_PLANNER_SESSIONS")
+                                   or (Path(H.PLANNER_DIR) / "state" / "sessions")))
 
 
 def run_stream(cmd: list[str], cwd: str, log_path: Path,
@@ -516,7 +545,7 @@ def run_stream(cmd: list[str], cwd: str, log_path: Path,
         def _watch() -> None:
             leg_start = time.time()
             base_mtime, last_move = 0.0, leg_start
-            seen = ""
+            seen, seen_role, armed = "", "", False
             while proc.poll() is None:
                 now = time.time()
                 if deadline and now > deadline:
@@ -524,18 +553,25 @@ def run_stream(cmd: list[str], cwd: str, log_path: Path,
                                      f"wall-clock deadline by {now - deadline:.0f}s")
                     break
                 if stall_seconds > 0:
-                    m, path = coder_transcript_mtime()
-                    if m >= leg_start:
-                        # A transcript that moved after the leg began belongs to THIS leg.
-                        if m > base_mtime:
-                            base_mtime, last_move, seen = m, now, path
-                        elif now - last_move > stall_seconds:
-                            killed["why"] = (
-                                f"{label.upper()}-STALL: the coder transcript "
-                                f"({Path(seen).name}) has not advanced in "
-                                f"{int(now - last_move)}s -- clite is livelocked, the "
-                                f"coder server is idle")
-                            break
+                    # A round is live when EITHER model's transcript moves. run_stream wraps
+                    # the whole round, so the planner leg runs FIRST and the coder transcript
+                    # on disk is the PREVIOUS round's for the first 10-15 minutes: watching
+                    # only the coder is blind to a hung planner (2026-11-20, 62 min at 0% CPU),
+                    # and watching only the newest mtime overall is how the false positive died.
+                    for role, src in (("planner", planner_transcript_mtime),
+                                      ("coder", coder_transcript_mtime)):
+                        m, path = src()
+                        if m >= leg_start and m > base_mtime:
+                            # A transcript that moved AFTER the leg began belongs to THIS leg.
+                            base_mtime, last_move, seen, seen_role = m, now, path, role
+                            armed = True
+                    if armed and now - last_move > stall_seconds:
+                        killed["why"] = (
+                            f"{label.upper()}-STALL: the {seen_role} transcript "
+                            f"({Path(seen).name}) has not advanced in "
+                            f"{int(now - last_move)}s -- clite is livelocked, the "
+                            f"{seen_role} server is idle")
+                        break
                 time.sleep(15)
             if killed.get("why"):
                 print(f"[phase] {killed['why']} -- killing the leg's process group")
@@ -881,9 +917,17 @@ def main() -> int:
                 print(f"\n--- {item['ITEM']} {item['TITLE']} -- STATUS: "
                       f"{item['STATUS'].strip()}, no round dispatched (verify, do not redo) ---")
                 continue
-            if (item.get("DRIVER") or "").strip().lower() in ("manual", "none", "cline"):
+            drv = driver_of(item)
+            if drv == "verify":
+                print(f"\n--- {item['ITEM']} {item['TITLE']} -- DRIVER: verify -- MEASURED, "
+                      f"no round dispatched ({len(item['postchecks'])} postchecks, "
+                      f"0 agent legs) ---")
+                for p in item["postchecks"]:
+                    print(f"    $ {p}")
+                continue
+            if drv in ("manual", "none", "cline"):
                 print(f"\n--- {item['ITEM']} {item['TITLE']} -- DRIVER: "
-                      f"{item['DRIVER'].strip()}, no round dispatched ---")
+                      f"{drv}, no round dispatched ---")
                 print(f"  read plan: {item['READ_BUDGET'] or 'NOT STATED in the manifest'}")
                 print(f"  postchecks ({len(item['postchecks'])}):")
                 for p in item["postchecks"]:
@@ -963,7 +1007,52 @@ def main() -> int:
         # coder round that reads 34k tokens of IDEAS.md is the A1 failure mode. So the audit
         # is driven by hand, and only the patch application is a round. Skipped loudly, never
         # silently: an item that quietly disappears is how a phase reports five and ships four.
-        driver = (item.get("DRIVER") or "").strip().lower()
+        # `.split("#")[0]` so a manifest may annotate the key the way it annotates TIMEOUT
+        # ("4200  # per-agent leg"); a bare `== "verify"` would read the comment as the value.
+        driver = driver_of(item)
+        # DRIVER: verify -- the item shipped before this run, and its POSTCHECK blocks are the
+        # proof. `STATUS: landed` PRINTS those checks and scores DONE without running one of
+        # them (its own reason string says "which the driver did not run"), which is a manifest
+        # that lies about its rounds -- the exact class fixed at 1298c88 and the reason a full
+        # Part B run from B1 could report four landed items it had never measured. This RUNS
+        # them and scores the result. Zero agent legs: no planner, no coder, no gate, no
+        # commit -- the work is in history, and re-running the round is what burns 88 minutes
+        # to redo it. A RED check means the landed item has REGRESSED: score FAIL, name it.
+        if driver == "verify":
+            print(f"\n=== {item['ITEM']} -- {item['TITLE']} ===")
+            print(f"[phase] DRIVER: verify -- measuring, not dispatching: "
+                  f"{len(item['postchecks'])} postchecks, no agent legs.")
+            t_verify = time.time()
+            posts = run_postchecks(item, repo)
+            v_secs = round(time.time() - t_verify, 1)
+            red = [p for p in posts if not p["ok"]]
+            green = len(posts) - len(red)
+            verdict = "DONE" if not red and posts else "FAIL"
+            if not posts:
+                reasons = ["DRIVER: verify -- the item declares NO postchecks, so there is "
+                          "nothing to measure; a verify item with no checks verifies nothing"]
+            elif red:
+                reasons = [f"DRIVER: verify -- {len(red)}/{len(posts)} postchecks RED: "
+                           + " | ".join(p["cmd"][:70] for p in red)]
+            else:
+                reasons = [f"DRIVER: verify -- {green}/{len(posts)} postchecks green "
+                           f"in {v_secs}s; the shipped work still holds"]
+            row = {"item": item["ITEM"], "title": item["TITLE"], "verdict": verdict,
+                   "tests": "-", "gate": not red, "commit": None,
+                   "reasons": reasons, "secs": v_secs, "handoff": item["HANDOFF_DIR"],
+                   "log": None, "orchestrator_exit": None, "record_seen": False,
+                   "coder_input": None, "coder_output": None, "coder_finish": [],
+                   "touched": [], "postchecks": posts}
+            results.append(row)
+            line = (f"{item['ITEM']} VERIFY: {green}/{len(posts)} postchecks green in "
+                    f"{v_secs}s -- "
+                    + ("the shipped work holds, no round dispatched"
+                       if verdict == "DONE"
+                       else "REGRESSION in work already committed; a human must look"))
+            ledger_append(repo, line)
+            metrics_append(repo, {**row, "ts": now()})
+            print(f"[phase] {line}")
+            continue
         if driver in ("manual", "none", "cline"):
             print(f"\n=== {item['ITEM']} -- {item['TITLE']} ===")
             print(f"[phase] SKIPPED: DRIVER: {(item.get('DRIVER') or '').strip()} -- not a coder "

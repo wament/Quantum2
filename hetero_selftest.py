@@ -1005,6 +1005,25 @@ bad.append(("hetero_lib CODER_N_CTX is not 65536", H.CODER_N_CTX != 65536,
 bad.append(("CODER_RULES bans ask_question", "NEVER call ask_question" in _rules,
            "rule 10 is gone -- a headless coder that asks gets option 1 auto-answered"))
 
+# (mm) THE PLANNER'S COPY OF THE CODER'S FUEL GAUGE. CODER_RULES was fixed to the live
+#     window at :395, but PLANNER_RULES kept hard-coding "65,536-token window / ~60.7k
+#     usable". The planner's entire job is SELECTION -- it sizes the coder's `## Read first`
+#     list -- so it was budgeting against HALF the room (the server serves 131,072 /
+#     126,241), and `read_budget` only scores the overspend after the round has spent it.
+#     The existing control above scans CODER_RULES only; it stayed green through the whole
+#     defect, which is the lesson: a control over one prompt is a control over one prompt.
+_pr = O.PLANNER_RULES
+_stale_p = "65,536" in _pr or "60.7k" in _pr
+bad.append(("PLANNER_RULES carries no stale window", not _stale_p,
+            "the literal 65,536 / 60.7k wording is back in the PLANNER's prompt"))
+_pf = _pr.format(task_rel='T.md', brief_rel='B.md', coder_window='131,072',
+                 coder_room='126,241', read_budget_tokens='25,000', read_budget_chars='100k')
+bad.append(("PLANNER_RULES quotes the live window",
+            "131,072-token window" in _pf and "126,241" in _pf, _pf[:70]))
+bad.append(("PLANNER read cap is derived, not a constant",
+            "12,000 tokens" not in _pr and "{read_budget_tokens}" in _pr,
+            "the read cap is a hard-coded literal again -- it must come from the live room"))
+
 # (kk) decide_action must cite the CAUSE. rescue_rule's "no postchecks ran -- nothing
 #     measures this item's own goal" is true of PREFLIGHT / DEADLINE / TIMEOUT and explains
 #     none of them; it is what made 10 never-started items read as 10 dispatched failures.
@@ -1032,7 +1051,13 @@ _ctl_live = _ctl / 'ctl_live'
 _ctl_live.mkdir(parents=True, exist_ok=True)
 _ctl_tx = _ctl_live / 'ctl_live.messages.json'
 _ctl_tx.write_text('[]', encoding='utf-8')
+# The PLANNER fixture mirrors it: base dir, one session subdir, one transcript inside it.
+_ctl_pl = _ctl / 'ctl_planner'
+_ctl_pl_tx = _ctl_pl / 'pl1' / 'ctl_pl.messages.json'
+_ctl_pl_tx.parent.mkdir(parents=True, exist_ok=True)
+_ctl_pl_tx.write_text('[]', encoding='utf-8')
 os.environ['HETERO_CODER_SESSIONS'] = str(_ctl)          # the watchdog reads this in-process
+os.environ['HETERO_PLANNER_SESSIONS'] = str(_ctl_pl)
 try:
     # (ll-1) a transcript that belongs to this leg and then stops moving -> STALL kill.
     #        The LEG creates the transcript itself, so its mtime is AFTER leg_start; a
@@ -1080,9 +1105,90 @@ try:
                 _rc4 == 128 + 9 and 'DEADLINE' in (_why4 or ''),
                 f"rc={_rc4} why={(_why4 or 'None')[:60]}"))
     _dl.unlink(missing_ok=True)
+
+    # (ll-5) A HUNG PLANNER LEG. run_stream wraps the WHOLE round, planner leg first, so a
+    #        watchdog that reads only the coder transcript is blind for the first 10-15 min
+    #        of every item. Measured 2026-11-20: clite sat 62 min at 0% CPU in
+    #        poll_schedule_timeout with the planner server idle and the round wrote nothing.
+    _pl = Path('/tmp/hetero_selftest_planner.log')
+    _rc5, _why5 = P.run_stream(
+        [sys.executable, '-c',
+         f'import pathlib, time; pathlib.Path({str(_ctl_pl_tx)!r}).touch(); time.sleep(120)'],
+        '/tmp', _pl, stall_seconds=1, label='ctl')
+    bad.append(("watchdog kills a stalled PLANNER leg",
+                _rc5 == 128 + 9 and 'STALL' in (_why5 or '') and 'planner' in (_why5 or ''),
+                f"rc={_rc5} why={(_why5 or 'None')[:60]} -- the 62-min B2c hang is back"))
+    _pl.unlink(missing_ok=True)
+
+    # (ll-6) THE FALSE-POSITIVE NET, BOTH ROLES: neither transcript belongs to this leg, so
+    #        the clock must not arm and a 20s leg finishes green.
+    _e1 = _ctl / 'empty_c'; _e1.mkdir(parents=True, exist_ok=True)
+    _e2 = _ctl / 'empty_p'; _e2.mkdir(parents=True, exist_ok=True)
+    os.environ['HETERO_CODER_SESSIONS'] = str(_e1)
+    os.environ['HETERO_PLANNER_SESSIONS'] = str(_e2)
+    _fp2 = Path('/tmp/hetero_selftest_bothidle.log')
+    _rc6, _why6 = P.run_stream([sys.executable, '-c', 'import time; time.sleep(20)'],
+                               '/tmp', _fp2, stall_seconds=1, label='ctl')
+    bad.append(("watchdog does NOT fire when neither role has started",
+                _rc6 == 0 and _why6 is None,
+                f"rc={_rc6} why={(_why6 or 'None')[:60]} -- every item in the queue would "
+                f"become a guaranteed FAIL"))
+    _fp2.unlink(missing_ok=True)
+
+    # (ll-7) a PLANNER transcript from a PREVIOUS round (mtime before leg start) must not
+    #        arm the clock. This is the exact trap that killed B2c at 745s: the newest
+    #        transcript on disk was the last round's, frozen for hours.
+    os.environ['HETERO_PLANNER_SESSIONS'] = str(_ctl_pl)
+    _old = time.time() - 3600
+    os.utime(_ctl_pl_tx, (_old, _old))
+    _st = Path('/tmp/hetero_selftest_staleplanner.log')
+    _rc7, _why7 = P.run_stream([sys.executable, '-c', 'import time; time.sleep(20)'],
+                               '/tmp', _st, stall_seconds=1, label='ctl')
+    bad.append(("watchdog ignores a STALE planner transcript",
+                _rc7 == 0 and _why7 is None, f"rc={_rc7} why={(_why7 or 'None')[:60]}"))
+    _st.unlink(missing_ok=True)
 finally:
     os.environ.pop('HETERO_CODER_SESSIONS', None)
+    os.environ.pop('HETERO_PLANNER_SESSIONS', None)
     shutil.rmtree(_ctl, ignore_errors=True)
+
+# (nn) DRIVER: verify -- a queue item that MEASURES an already-landed item at zero agent cost.
+#     `STATUS: landed` scores DONE while PRINTING the postchecks it never runs (its own reason
+#     string says "which the driver did not run"), so a full Part B run from B1 reports four
+#     landed items it has never measured -- the "manifest that cannot lie about its rounds"
+#     class, fixed for a round at 1298c88 and never closed for a landed item.
+_ctl_mf = Path('/tmp/hetero_ctl_verify.md')
+_ctl_mf.write_text(
+    "```step0\nORDER: 1\nITEM: CTLV-OK\nTITLE: verify green\nDRIVER: verify\n"
+    "POSTCHECK:\n  - bash -c 'true'\n  - bash -c 'echo hi'\n```\n\n"
+    "```step0\nORDER: 2\nITEM: CTLV-RED\nTITLE: verify red\nDRIVER: verify\n"
+    "POSTCHECK:\n  - bash -c 'test -f /definitely/not/a/file'\n```\n", encoding='utf-8')
+_vi = P.parse_manifest(_ctl_mf)
+bad.append(("DRIVER: verify parses as a driver",
+            [i.get("DRIVER") for i in _vi] == ["verify", "verify"],
+            f"{[i.get('DRIVER') for i in _vi]}"))
+# The trap that was ACTUALLY hit while writing this: a manifest annotates DRIVER the way it
+# annotates TIMEOUT ("verify  # landed ..."), and a bare `== "verify"` reads the comment as
+# the value -- the dry-run then printed a full planner+coder command for a landed item.
+bad.append(("DRIVER: verify survives a manifest comment",
+            P.driver_of({"DRIVER": "verify  # landed 2026-11-20 (8763a33)"}) == "verify"
+            and P.driver_of({"DRIVER": "verify"}) == "verify"
+            and P.driver_of({}) == "",
+            "the comment is read as the value, so a landed item runs as a full round"))
+_okp = P.run_postchecks(_vi[0], '/tmp')
+_redp = P.run_postchecks(_vi[1], '/tmp')
+bad.append(("verify tells green from red",
+            all(p["ok"] for p in _okp) and all(not p["ok"] for p in _redp),
+            f"{sum(p['ok'] for p in _okp)} green / {sum(not p['ok'] for p in _redp)} red"))
+_vsrc = Path(REPO, 'hetero_phase.py').read_text(encoding='utf-8')
+bad.append(("DRIVER: verify RUNS the postchecks, not just prints them",
+            'driver == "verify"' in _vsrc and 'posts = run_postchecks(item, repo)' in _vsrc,
+            "the verify branch is gone, so a landed item scores DONE unmeasured"))
+# The precedence trap: STATUS is tested BEFORE DRIVER, so a verify row must NOT carry STATUS.
+bad.append(("STATUS: landed is tested before DRIVER: verify",
+            _vsrc.index('status.startswith') < _vsrc.index('driver == "verify"'),
+            "the precedence flipped, so STATUS rows swallow the DRIVER: verify rows"))
+_ctl_mf.unlink(missing_ok=True)
 
 for name, detected, detail in bad:
     print(f"  {'DETECTED' if detected else 'MISSED  '} {name:<24} {detail}")

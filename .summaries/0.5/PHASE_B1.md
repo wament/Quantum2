@@ -23,6 +23,7 @@ group by hand before summing. Doubling changes the stake: price total wagered.
 ORDER: 1
 ITEM: B1a
 TITLE: ActionEV — the pure pricing module, table tested exhaustively
+DRIVER: verify  # landed 2026-11-20 (8763a33), postchecks replayed green 4/4 that day. The driver RUNS the POSTCHECK block below and scores the result; no planner leg, no coder leg, no commit. Do NOT add STATUS: -- STATUS is tested FIRST and scores DONE without measuring.
 GOAL: Add include/ActionEV.hpp and src/ActionEV.cpp: a constexpr per-action EV table indexed like the existing strategy tables, actionEV(const HandSituation&, char action, const GameRules&), leakDollars(const DeviationRecord&, const GameRules&) and leakReportFor(deviations, rules) returning a ranked std::vector<Leak> sorted by dollars with a stable tie-break. No SFML, no Game&. Register both files and the new test in CMakeLists.txt.
 SCOPE:
   - include/ActionEV.hpp
@@ -65,6 +66,7 @@ COMMIT: feat(B1a): ActionEV pure module -- exhaustive EV table, leakDollars, ran
 ORDER: 2
 ITEM: B1b
 TITLE: The Leak Report surface -- ranked list, honesty label, docs
+DRIVER: verify  # landed 2026-11-20 (c0c57cd), postchecks replayed green 5/5 that day. The driver RUNS the POSTCHECK block below and scores the result; no planner leg, no coder leg, no commit. Do NOT add STATUS: -- STATUS is tested FIRST and scores DONE without measuring.
 GOAL: Render B1a's ranked list on screen from the module's own data (one source of truth for draw and test), append the new tab/row WITHOUT renumbering anything, print the honesty label and the mode being priced, ship the on-screen check, and mark IDEAS.md #3 Built in place.
 SCOPE:
   - include/StatsDashboard.hpp
