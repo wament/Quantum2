@@ -40,3 +40,4 @@
 - 2026-11-20 18:58Z B2c FAIL: tests 533->539, gate True, commit -, 4118.6s -- orchestrator exit 1; acceptance FAIL: scope_complete,read_budget,coder_finished_clean; postcheck failed: bash -c 'grep -n "Built" .summaries/0.4/IDEAS.md | grep -qi "fork" && echo 
 - 2026-11-20 19:51Z B3 FAIL: tests 533->536, gate True, commit -, 3170.8s -- orchestrator exit 1; acceptance FAIL: scope_respected,scope_complete,do_not_touch_clean,read_budget,coder_finished_clean
 - 2026-11-20 20:49Z B4a DONE: tests 536->546, gate True, commit b524124, 3461.7s
+- 2026-11-20 21:11Z B4c FAIL: tests 546->546, gate True, commit -, 1352.5s -- orchestrator exit 1; acceptance FAIL: scope_complete; postcheck failed: bash -c 'test -f tools/visual_check/check_simulation_lab.py && echo "the on-screen check ships with the feat
