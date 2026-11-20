@@ -29,6 +29,7 @@
 #include "Player.hpp"
 #include "PlayerProfile.hpp"
 #include "test_support.hpp"
+#include "test_support/DeterministicShoe.hpp"
 
 #include <vector>
 
@@ -260,7 +261,9 @@ void drive_rounds(Game& game, int rounds)
 
 void seat_persisting_human(Game& game)
 {
-    test_support::seed_deck(game, neutral_shoe());
+    // B3: the fixture pins through the harness (a CONTROLLED deck — the alternating 10/7 shoe
+    // is an exact card order, and the write counts below are exact).
+    test_support::determinism::PinnedShoe watch(game, neutral_shoe());
     game.startTestRound();
     game.testPlayer(0).setPersistable(true);
 }
@@ -305,12 +308,15 @@ TEST_CASE("The wiring: a whole imported run leaves the saved profile byte-identi
     const int guestWritesAtStart = game.testPlayer(0).saveWriteCount;
 
     drive_rounds(game, 12);
-    // A DETERMINISTIC boundary (B18/B20: no OS RNG). `startNewShoe()` shuffles from std::random_device,
-    // and a shoe whose order is random is a shoe whose round count is random -- an Ace up card parks a
-    // round in OfferInsurance, where H/S are ignored, and the driven rounds stop settling. That is how
-    // this test flaked 2 runs in 12 before this line existed.
-    game.startNewShoeWithSeedForTest(0xC0FFEEULL);
-    test_support::seed_deck(game, neutral_shoe());
+    // A DETERMINISTIC boundary (B18/B20: no OS RNG). `startNewShoe()` shuffles with the unseeded
+    // OS shuffle, and a shoe whose order is random is a shoe whose round count is random -- an
+    // Ace up card parks a round in OfferInsurance, where H/S are ignored, and the driven rounds
+    // stop settling. That is how this test flaked 2 runs in 12 before this line existed.
+    // B3: the boundary and the re-pin both go through the harness. The harness's pin IS
+    // Game::startNewShoeWithSeedForTest(kShoeSeed) -- the same named seed the suite pins --
+    // and the re-pin is the controlled neutral shoe, which is what keeps the round count exact.
+    test_support::determinism::PinnedShoe watch(game, test_support::determinism::kShoeSeed);
+    watch.pinControlled(neutral_shoe());
     drive_rounds(game, 6);
     game.persistOnExit();
 
@@ -326,7 +332,8 @@ TEST_CASE("The wiring: a whole imported run leaves the saved profile byte-identi
     CHECK_FALSE(game.importedActive());
     CHECK(game.importedCode().empty());
     game.testPlayer(0).setPersistable(true); // startNewGame builds fresh seats
-    test_support::seed_deck(game, neutral_shoe());  // deterministic hands (B18): no OS RNG
+    // B3: the re-pin after this boundary goes through the harness too.
+    watch.pinControlled(neutral_shoe());  // deterministic hands (B18): no OS RNG
     drive_rounds(game, static_cast<int>(Constants::AUTO_SAVE_EVERY_HANDS) + 1);
     CHECK(game.testPlayer(0).saveWriteCount >= 1); // the ordinary seat writes again
     CHECK(read_whole_file(profilePath) != before);
@@ -357,8 +364,10 @@ TEST_CASE("The wiring: an imported shoe is never bookable as a Daily attempt", "
     // import -- an imported shoe cannot be an attempt at anything.
     game.startImportedShoe(guest_setup());
     drive_rounds(game, 10);
-    game.startNewShoeWithSeedForTest(0xC0FFEEULL); // deterministic boundary (B18): no OS RNG
-    test_support::seed_deck(game, neutral_shoe());
+    // B3: the boundary and the re-pin go through the harness — the same named seed (kShoeSeed
+    // IS 0xC0FFEE), and the controlled neutral shoe keeps the driven round count exact.
+    test_support::determinism::PinnedShoe watch(game, test_support::determinism::kShoeSeed);
+    watch.pinControlled(neutral_shoe()); // deterministic boundary (B18): no OS RNG
     drive_rounds(game, 4);
     game.persistOnExit();
 

@@ -2,6 +2,7 @@
 
 #include <catch2/catch_all.hpp>
 #include "test_support.hpp"
+#include "test_support/DeterministicShoe.hpp"
 #include "Card.hpp"
 #include "Constants.hpp"
 #include "Hand.hpp"
@@ -148,7 +149,9 @@ TEST_CASE("confirmBet records the wager into the session bet-distribution histog
 TEST_CASE("Every stat box except Bankroll restarts at the shoe boundary", "[Feature3][Analytics][Shoe]")
 {
     Game game(true);
-    test_support::seed_deck(game,humanLosesShoe());
+    // B3: the shoe is PINNED through the harness — a CONTROLLED deck (an exact card order),
+    // which is what a test that asserts exact per-shoe analytics needs (the B20 lesson).
+    test_support::determinism::PinnedShoe watch(game, humanLosesShoe());
 
     game.startTestRound();
     game.confirmBet();
@@ -172,6 +175,9 @@ TEST_CASE("Every stat box except Bankroll restarts at the shoe boundary", "[Feat
     REQUIRE(bankrollBefore != GameConfig::STARTING_BANKROLL); // the round really settled
 
     game.startNewShoeForTest();
+    // B3: the crossing is FOLLOWED BY A RE-PIN through the harness. Without it the harness
+    // throws BoundaryViolation by name — the B18/B20 rule, enforced rather than assumed.
+    watch.pinControlled(humanLosesShoe());
     game.updateHUDStateForTest();
 
     // Per-shoe trackers: all the way back to zero.
@@ -212,7 +218,9 @@ TEST_CASE("Every stat box except Bankroll restarts at the shoe boundary", "[Feat
 TEST_CASE("Streaks and std dev do not leak from one shoe into the next", "[Feature3][Analytics][Shoe]")
 {
     Game game(true);
-    test_support::seed_deck(game,humanLosesShoe());
+    // B3: pinned through the harness (controlled deck — the assertions below are exact
+    // streak/round counts, so a seeded real shuffle would not pin them: the B20 lesson).
+    test_support::determinism::PinnedShoe watch(game, humanLosesShoe());
 
     game.startTestRound();
     game.confirmBet();
@@ -248,7 +256,8 @@ TEST_CASE("Streaks and std dev do not leak from one shoe into the next", "[Featu
 
     // Cross the boundary, then lose once more in the fresh shoe.
     game.startNewShoeForTest();
-    test_support::seed_deck(game,humanLosesShoe());
+    // B3: the re-pin now goes through the harness instead of the hand-rolled seed_deck call.
+    watch.pinControlled(humanLosesShoe());
     game.nextRoundForTest();
     game.confirmBet();
     game.stand();
@@ -277,7 +286,9 @@ TEST_CASE("Both counting systems restart at the shoe boundary", "[Counting][Shoe
         test_support::make_card(2, Suit::Spades), test_support::make_card(3, Suit::Clubs), test_support::make_card(4, Suit::Diamonds), test_support::make_card(5, Suit::Hearts),
     };
     padWithEights(shoe);
-    test_support::seed_deck(game,shoe);
+    // B3: pinned through the harness. A CONTROLLED deck: the assertions below are about the
+    // exact cards dealt (four low cards moving both count buffers off their seeds).
+    test_support::determinism::PinnedShoe watch(game, shoe);
 
     game.startTestRound();
     game.confirmBet();
@@ -288,7 +299,9 @@ TEST_CASE("Both counting systems restart at the shoe boundary", "[Counting][Shoe
     CHECK(game.backgroundCountForTest() != 0);
 
     game.startNewShoeForTest();
-
+    // B3: the crossing is followed by a re-pin through the harness, so the boundary's own
+    // assertions below run on a pinned shoe rather than on whatever the OS shuffle dealt.
+    watch.pinControlled(shoe);
     CHECK(game.runningCountForTest() == rekoSeed); // active system re-seeded
     CHECK(game.backgroundCountForTest() == 0);     // the other system too, not left at last shoe's total
 
@@ -797,15 +810,15 @@ TEST_CASE("Edge Over Time samples the current edge instead of adding it up each 
 // version did, no matter how many rounds the shoe gets through.
 TEST_CASE("A whole shoe of ordinary rounds keeps the edge inside the expected band", "[Feature3][Analytics][Edge]")
 {
-    // B18: this drove ONE shoe shuffled from std::random_device, so the ±5 band and the <5 span were sampled against a
-    // fresh random deal order on every run — an unlucky shoe breached them and the case flaked (it failed 1 run in 10
-    // under `ctest -j8`). Sweeping fixed seeds keeps the original intent (a REAL shuffled shoe, not an injected card
-    // list) while making the sweep reproducible.
-    const unsigned long long seeds[] = {1ULL, 7ULL, 42ULL, 1234ULL, 99991ULL};
-    for (unsigned long long seed : seeds)
+    // B18: this drove ONE shoe shuffled by the unseeded OS shuffle, so the ±5 band and the <5 span were
+    // sampled against a fresh random deal order on every run — an unlucky shoe breached them and the case
+    // flaked (it failed 1 run in 10 under `ctest -j8`). Sweeping the harness's NAMED seeds keeps the
+    // original intent (a REAL shuffled shoe, not an injected card list) while making the sweep
+    // reproducible. The harness's pin() is Game::startNewShoeWithSeedForTest, i.e. Deck::shuffleWithSeed.
+    for (unsigned long long seed : test_support::determinism::kSweepSeeds)
     {
         Game game(true);
-        game.startNewShoeWithSeedForTest(seed);  // a real shuffled 6-deck shoe, not an injected one -- just reproducible
+        test_support::determinism::PinnedShoe watch(game, seed); // a real shuffled 6-deck shoe, not an injected one
         game.startTestRound();
 
         int rounds = 0;
@@ -955,7 +968,9 @@ TEST_CASE("U12: the session accumulator spans shoes while per-shoe analytics res
         c.suit = Suit::Clubs;
         deck.push_back(c);
     }
-    test_support::seed_deck(game, deck);
+    // B3: pinned through the harness as a CONTROLLED deck (the exact card order), because the
+    // assertions below are exact round counts.
+    test_support::determinism::PinnedShoe watch(game, deck);
     game.startTestRound();
     for (int round = 0; round < 3; ++round)
     {
@@ -975,15 +990,17 @@ TEST_CASE("U12: the session accumulator spans shoes while per-shoe analytics res
     CHECK(firstShoeWagers == 3);
 
     // A shoe boundary resets the per-shoe series but leaves the session untouched -- this is what makes it a session.
-    // B20: startNewShoeForTest() shuffles the new shoe from std::random_device, so shoe 2's deal order differed per
-    // process and the rounds driven below (hence the asserted series lengths) varied -- this case failed 12 runs in 120
-    // in isolation. Re-seed the same neutral all-8 deck for shoe 2. NOTE: the B18 remedy of a SEEDED REAL shuffle
-    // (startNewShoeWithSeedForTest) is NOT enough here -- it makes the deal order reproducible, and this case then fails
-    // DETERMINISTICALLY (seed 42 produces a natural that changes the settled-round count). The assertions are exact round
-    // counts, so shoe 2 needs a CONTROLLED deck, not merely a repeatable one: all-8s means no naturals, so no insurance
-    // prompt and no auto-settle can change how many rounds settle.
+    // B20: startNewShoeForTest() shuffles the new shoe with the unseeded OS shuffle, so shoe 2's deal order differed
+    // per process and the rounds driven below (hence the asserted series lengths) varied -- this case failed 12 runs
+    // in 120 in isolation. Re-pin the same neutral all-8 deck for shoe 2. NOTE: the B18 remedy of a SEEDED REAL
+    // shuffle (the harness's pin(), i.e. startNewShoeWithSeedForTest) is NOT enough here -- it makes the deal order
+    // reproducible, and this case then fails DETERMINISTICALLY (seed 42 produces a natural that changes the
+    // settled-round count). The assertions are exact round counts, so shoe 2 needs a CONTROLLED deck, not merely
+    // a repeatable one: all-8s means no naturals, so no insurance prompt and no auto-settle can change how many
+    // rounds settle.
     game.startNewShoeForTest();
-    test_support::seed_deck(game, deck);
+    // B3: the re-pin goes through the harness — pinControlled, the B20 remedy, not pin().
+    watch.pinControlled(deck);
     CHECK(game.shoeAnalyticsForTest().bankrollSeries.empty());   // per-shoe reset
     REQUIRE(game.sessionBankrollSeriesForTest().size() == 3u);   // session carried across the boundary
 

@@ -2,6 +2,12 @@
 #include <BasicStrategy.hpp>
 #include <Game.hpp>
 #include <GameRules.hpp>
+#include "test_support.hpp"
+#include "test_support/DeterministicShoe.hpp"
+
+// B3: this file crosses a shoe boundary inside a loop over every shoe size, so it carries a
+// PinnedShoe — an unreseeded crossing then fails loudly by name (BoundaryViolation) instead
+// of leaving the next iteration to inherit a shoe whose order is random.
 
 // ---------------------------------------------------------------------------
 // Feature 5 (Reko counting): the per-deck starting-offset table from the roadmap
@@ -71,12 +77,16 @@ TEST_CASE("Reko seed follows the live deck-count rule for every shoe size", "[Re
     Game game(true); // countingStyle defaults to REKO, so runningCount tracks the per-deck seed
 
     const std::vector<std::pair<int,int>> roadmap = {{1,-1},{2,-5},{4,-12},{6,-20},{8,-27}};
+    // B3: the boundary below is followed by a re-pin through the harness, so every shoe size
+    // in this loop stands on a pinned shoe and an unreseeded crossing would fail by name.
+    test_support::determinism::PinnedShoe watch(game);
     for (const auto& entry : roadmap)
     {
         GameRules rules;
         rules.numDecks = entry.first;
         game.setGameRulesForTest(rules);
         game.startNewShoeForTest();
+        watch.pin(test_support::determinism::kShoeSeed); // re-pin through the harness inside the loop
         CHECK(game.runningCountForTest() == entry.second);
     }
 }

@@ -1,5 +1,6 @@
 #include <catch2/catch_all.hpp>
 #include "test_support.hpp"
+#include "test_support/DeterministicShoe.hpp"
 #include <Constants.hpp>
 #include <Card.hpp>
 #include <Game.hpp>
@@ -209,8 +210,13 @@ TEST_CASE("A configurable deck count rebuilds the shoe with that many decks", "[
     rules.numDecks = 2;
     game.setGameRulesForTest(rules);
 
-    // startNewShoe() calls Deck::create(numDecks) then shuffle(), and shuffle() inserts one cut card.
+    // B3: this case asserts only a card count, so it needs the PIN, not a controlled deck.
+    // The harness pins through Game::startNewShoeWithSeedForTest — the same create(numDecks)
+    // + shuffleWithSeed body the unseeded boundary takes — so the count asserted below is the
+    // count of a shoe whose order is known, and the crossing is followed by a re-pin.
+    test_support::determinism::PinnedShoe watch(game, test_support::determinism::kShoeSeed);
     game.startNewShoeForTest();
+    watch.pin(test_support::determinism::kShoeSeed);
     CHECK(game.deckSizeForTest() == rules.numDecks * 52 + 1);
 }
 

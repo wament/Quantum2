@@ -1,5 +1,6 @@
 #include <catch2/catch_all.hpp>
 #include "test_support.hpp"
+#include "test_support/DeterministicShoe.hpp"
 
 #include "Constants.hpp"
 #include "Card.hpp"
@@ -62,7 +63,11 @@ TEST_CASE("StrategyTrainer: submitAction grades correct and incorrect answers", 
 {
     StrategyTrainer trainer;
     auto& t = trainer;
-    t.startSession(6, 0); // graded session so submitAction tallies
+    // B3: the shoe is PINNED through the harness, not left to the unseeded OS shuffle.
+    // Nothing here reads the deal order (every question is injected by loadQuestion), but a
+    // session whose shoe is random is a session whose behaviour a future change could not
+    // reproduce, so it pins kShoeSeed.
+    test_support::determinism::pinTrainer(t, 6, 0, test_support::determinism::kShoeSeed);
     t.loadQuestion(makeHand({10, 6}), test_support::make_card(2, Suit::Hearts)); // book says Stand
 
     CHECK(t.submitAction('S') == true);
@@ -79,7 +84,9 @@ TEST_CASE("StrategyTrainer: accuracy and streaks track a known answer sequence",
     StrategyTrainer trainer;
     auto& t = trainer;
     const Hand q = makeHand({10, 6}); // book always says Stand here
-    t.startSession(6, 0); // graded session; stats start at zero
+    // B3: pinned through the harness (see the note at the first case — the questions here are
+    // injected, so the order is not read, but the shoe is named).
+    test_support::determinism::pinTrainer(t, 6, 0, test_support::determinism::kShoeSeed);
 
     t.loadQuestion(q, test_support::make_card(2, Suit::Hearts)); CHECK(t.submitAction('S')); // T streak 1
     t.loadQuestion(q, test_support::make_card(2, Suit::Hearts)); CHECK(t.submitAction('S')); // T streak 2
@@ -99,7 +106,8 @@ TEST_CASE("StrategyTrainer: all-correct session is perfect with best streak equa
     StrategyTrainer trainer;
     auto& t = trainer;
     const Hand q = makeHand({10, 6}); // book says Stand
-    t.startSession(6, 0); // graded session; stats start at zero
+    // B3: pinned through the harness.
+    test_support::determinism::pinTrainer(t, 6, 0, test_support::determinism::kShoeSeed);
 
     for (int i = 0; i < 3; ++i)
     {
@@ -120,7 +128,7 @@ TEST_CASE("StrategyTrainer: untimed session never reports time completion and do
 {
     StrategyTrainer trainer;
     auto& t = trainer;
-    t.startSession(6, 0); // untimed
+    test_support::determinism::pinTrainer(t, 6, 0, test_support::determinism::kShoeSeed); // untimed, pinned
 
     CHECK(t.sessionActiveForTest() == true);
     CHECK(t.timedSessionCompleteForTest() == false);
@@ -134,7 +142,7 @@ TEST_CASE("StrategyTrainer: timed session completes once its wall-clock budget e
 {
     StrategyTrainer trainer;
     auto& t = trainer;
-    t.startSession(6, 5); // 5-second budget
+    test_support::determinism::pinTrainer(t, 6, 5, test_support::determinism::kShoeSeed); // 5-second budget, pinned shoe
 
     CHECK(t.sessionActiveForTest() == true);
     CHECK(t.elapsedSecondsForTest() == Approx(0.0f));
@@ -156,7 +164,9 @@ TEST_CASE("StrategyTrainer: auto-dealt questions are graded by the same advisor"
 {
     StrategyTrainer trainer;
     auto& t = trainer;
-    t.startSession(6, 0);
+    // B3: this case DOES read the deal order, so the shoe is pinned through the harness —
+    // the sweep is now reproducible rather than a fresh random order per run.
+    test_support::determinism::pinTrainer(t, 6, 0, test_support::determinism::kShoeSeed);
 
     int guard = 0;
     while (t.sessionActiveForTest() && guard++ < 40)
@@ -173,7 +183,7 @@ TEST_CASE("StrategyTrainer: surrender keys 'Y' and 'R' both grade as surrender",
 {
     StrategyTrainer trainer;
     auto& t = trainer;
-    t.startSession(6, 0); // graded session so submitAction tallies
+    test_support::determinism::pinTrainer(t, 6, 0, test_support::determinism::kShoeSeed); // graded session so submitAction tallies
     const Hand q = makeHand({10, 5}); // book says Surrender against a ten
 
     t.loadQuestion(q, test_support::make_card(10, Suit::Hearts));
@@ -187,7 +197,7 @@ TEST_CASE("StrategyTrainer: untimed session ends when the shoe runs out", "[Stra
 {
     StrategyTrainer trainer;
     auto& t = trainer;
-    t.startSession(1, 0); // single deck -> a bounded number of questions
+    test_support::determinism::pinTrainer(t, 1, 0, test_support::determinism::kShoeSeed); // single deck -> a bounded number of questions
     CHECK(t.deckCountForTest() == 1);
 
     int guard = 0;
@@ -206,13 +216,13 @@ TEST_CASE("StrategyTrainer: no grading before a session; stats reset each new se
     t.loadQuestion(q, test_support::make_card(2, Suit::Hearts)); // load only sets the question; nothing is graded yet
     CHECK(t.submitAction('S') == false);          // no active session => grading is a no-op
 
-    t.startSession(6, 0);
+    test_support::determinism::pinTrainer(t, 6, 0, test_support::determinism::kShoeSeed);
     CHECK(t.sessionActiveForTest());
     const auto before = t.statsForTest().totalQuestions;
     t.submitAction('S');                          // grades whatever the shoe dealt (data-dependent result)
     CHECK(t.statsForTest().totalQuestions == before + 1); // but it always tallies exactly one question
 
-    t.startSession(6, 0);                         // a new session wipes the previous tallies
+    test_support::determinism::pinTrainer(t, 6, 0, test_support::determinism::kShoeSeed); // a new session wipes the previous tallies
     const auto fresh = t.statsForTest();
     CHECK(fresh.totalQuestions == 0);
     CHECK(fresh.correctAnswers == 0);
@@ -221,14 +231,15 @@ TEST_CASE("StrategyTrainer: no grading before a session; stats reset each new se
 
 TEST_CASE("StrategyTrainer: auto-dealt questions never include a natural blackjack", "[StrategyTrainer][Generation]")
 {
-    // B18: this used to sweep ONE shoe shuffled from std::random_device, so it sampled a fresh random order every run
-    // and could only ever flake, never pin. Sweeping a fixed seed list makes the identical sweep reproducible, and
-    // running it to shoe exhaustion (not to an arbitrary 100-question cap) is what reaches the B19 path at all.
-    const unsigned long long seeds[] = {1ULL, 7ULL, 42ULL, 1234ULL, 99991ULL};
-    for (unsigned long long seed : seeds)
+    // B18: this used to sweep ONE shoe shuffled by the unseeded OS shuffle, so it sampled a fresh random order
+    // every run and could only ever flake, never pin. Sweeping the harness's NAMED seed list makes the
+    // identical sweep reproducible, and running it to shoe exhaustion (not to an arbitrary 100-question cap)
+    // is what reaches the B19 path at all. The intent is unchanged: a REAL shuffled shoe, not an injected
+    // card list — pinTrainer() reaches StrategyTrainer::startSessionWithSeedForTest, i.e. Deck::shuffleWithSeed.
+    for (unsigned long long seed : test_support::determinism::kSweepSeeds)
     {
         StrategyTrainer trainer;
-        trainer.startSessionWithSeedForTest(6, 0, seed);   // 6 decks, untimed: the session runs until the shoe is spent
+        test_support::determinism::pinTrainer(trainer, 6, 0, seed); // 6 decks, untimed: the session runs until the shoe is spent
 
         int guard = 0;
         int questions = 0;
@@ -261,7 +272,10 @@ TEST_CASE("StrategyTrainer: auto-dealt questions never include a natural blackja
 TEST_CASE("StrategyTrainer: a blackjack at shoe exhaustion is never presented", "[StrategyTrainer][Generation]")
 {
     StrategyTrainer trainer;
-    trainer.startSession(6, 0);
+    // B3: the session's shoe is pinned through the harness, then the case injects its exact
+    // three-card shoe — the injected deck is the point of this case (the exhaustion path is
+    // only reachable on demand), so it stays a controlled deck, not a seeded real shuffle.
+    test_support::determinism::pinTrainer(trainer, 6, 0, test_support::determinism::kShoeSeed);
     // Deck::draw() pops from the back: ace, then ten -> a natural blackjack, and the shoe is empty afterwards.
     trainer.setDeckForTest({test_support::make_card(7, Suit::Clubs),
                             test_support::make_card(10, Suit::Hearts),
