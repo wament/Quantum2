@@ -1,0 +1,115 @@
+# Part B — multi-night operator runbook
+
+**Decided posture:** full slate, multi-night. Launch all of `B1→B6` (13 sub-rounds) with
+`--cascade --retry-passes 1`, a `--total-budget` of ~10 h per night, and resume nightly
+until the slate is done. The queue commits a round whose postchecks are green and stops
+dispatching new items once the budget is spent, so a night that runs out of budget leaves
+a clean tree and a report, and the next night picks up where it stopped.
+
+The queue's rule (from `hetero_overnight.py`): **postchecks green + gate green + tests not
+lower → commit as NEEDS-REVIEW and continue.** A red postcheck → the round's work is
+preserved to `.summaries/0.5/halted/<item>-<ts>/` (tree cleaned), and with `--cascade` the
+queue continues to the next item. A red postcheck is the one signal that says "a human must
+look at this" — read it in the morning, do not trust the score blindly.
+
+## Night 1 — launch
+
+```bash
+cd ~/Documents/Quantum2
+export PATH="$HOME/.local/bin:$PATH"          # clite lives here; not on a non-login PATH
+set -a; source .hetero.env; set +a
+
+# preflight: must print ALL GREEN, and the tree must be clean (empty porcelain)
+./hetero_healthcheck.py && git status --porcelain
+
+# launch under a sleep inhibitor — the queue REFUSES to start without one
+# (this box suspends on lid/inactive, which kills a round mid-generation)
+systemd-inhibit --what=idle:sleep --who=hetero-overnight --why="Part B rounds" \
+  python3 hetero_overnight.py --part-b --cascade --retry-passes 1 --xvfb \
+  --total-budget 36000 --yes > /tmp/overnight.out 2>&1 &
+
+tail -f /tmp/overnight.out
+```
+
+`--part-b` expands to `PHASE_B1..B6.md` in slate order. `--xvfb` starts `:97` for the
+on-screen checks (B1b, B2c, B4c, B5b, B6b). `--total-budget 36000` = 10 h; the budget stops
+*dispatching new items*, and a round already in flight is given `--wait-for-current`
+(default 4 h) to finish, so a night can run a little past 10 h to land the in-flight round.
+
+## Watch it (from any terminal, while it runs)
+
+```bash
+python3 hetero_overnight.py --status          # queue alive? current round? coder writes? last items
+tail -f /tmp/overnight.out
+python3 hetero_trace.py coder --tools         # is the coder WRITING (apply_patch) or only reading?
+```
+
+A round that reads for 20 iterations and makes 0 writes is drifting — that is the progress
+signal (`PHASE_B.md` rule 2).
+
+## Morning — read the reports
+
+- `.summaries/0.5/NIGHT_MASTER_REPORT.md` — the whole queue across all six manifests:
+  per-item verdict, postchecks `n/m`, tests delta, gate, commit sha. **Read this first.**
+- `.summaries/0.5/NIGHT_REPORT_B1.md` … `_B6.md` — per-manifest detail: acceptance reasons,
+  every postcheck line (ok/RED), touched files, full log path.
+- Before resuming anything, read the item's `POSTCHECK` lines in the log. All green means
+  the work landed.
+
+Then verify the tree:
+
+```bash
+git status --porcelain                 # cascade leaves it clean; non-empty = a round left it dirty
+git log --oneline -12                  # the NEEDS-REVIEW commits that landed
+ctest --test-dir build -N | tail -1    # suite count; floor is 508
+```
+
+## Night 2+ — resume (the rule that bites)
+
+`--from`/`--only` name an ITEM, which is **ambiguous across several manifests**, so the
+queue **rejects them when more than one manifest is passed**. And the queue **re-dispatches
+every item in a manifest it is given** — it does not skip items already committed. So:
+
+- A manifest **fully done** (all its items committed) → **do NOT re-pass it** (it would
+  re-run them).
+- A manifest **mid-way** (some items committed) → pass it **alone** with `--from <first
+  unfinished item>`.
+- Manifests **not started** → pass them together, with **no** `--from`.
+
+Example — B1, B2, B3 committed; B4a committed, B4b/B4c + B5 + B6 to go:
+
+```bash
+# night 2: finish B4 (single manifest + --from to skip the committed B4a)
+systemd-inhibit --what=idle:sleep --who=hetero-overnight --why="Part B rounds" \
+  python3 hetero_overnight.py --manifest .summaries/0.5/PHASE_B4.md --from B4b \
+  --cascade --retry-passes 1 --xvfb --total-budget 36000 --yes > /tmp/overnight.out 2>&1 &
+
+# night 3: the untouched tail (two manifests, no --from)
+systemd-inhibit --what=idle:sleep --who=hetero-overnight --why="Part B rounds" \
+  python3 hetero_overnight.py \
+    --manifest .summaries/0.5/PHASE_B5.md --manifest .summaries/0.5/PHASE_B6.md \
+    --cascade --retry-passes 1 --xvfb --total-budget 36000 --yes > /tmp/overnight.out 2>&1 &
+```
+
+## When B is done
+
+All 13 items committed (or rescued). The proof is the git log, the suite count (≥ 508, and
+never lower than the round before it), and `.summaries/0.4/IDEAS.md` marking #1, #2, #3,
+#7, #8 **Built** with the three-part note. `python3 hetero_overnight.py --part-b --dry-run`
+still lists all 13 — it is a plan printer, not a completion check.
+
+## Known-good facts (measured this session, 2026-11-19)
+
+- `hetero_healthcheck.py` → **ALL GREEN**. Servers live: planner `swift-1.5-iq3_s` @
+  `:8080` (262k ctx, vision), coder `qwen3.8-flash-next-coder-iq1_m` @ `:8989` (131k ctx,
+  text-only). `clite 0.0.13`.
+- Tree clean at **508/508**; Phase A closed (A1, A8, A3, A5).
+- **B1a's postcheck defect is FIXED** at commit `1298c88` ("a manifest that cannot lie about
+  its rounds"). The old `ctest -N | grep -q test_action_ev` could never match — ctest names
+  are descriptive sentences, not file names — so B1a scored FAIL on a manifest bug last
+  night (suite went 508→522, work was good). The postcheck is now
+  `grep -q tests/test_action_ev CMakeLists.txt`. B1a re-runs clean.
+- 13 sub-rounds; per-leg timeouts 40–90 min; real rounds measured 48–92 min wall →
+  **~15–16 h for one clean pass → ~2 nights at a 10 h budget** (more with cascade retries).
+- `Xvfb`/`xvfb-run` and `systemd-inhibit` are installed; the box suspends on lid/inactive,
+  so **always** launch under `systemd-inhibit`.
