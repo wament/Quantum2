@@ -1,0 +1,139 @@
+# PART B — status and the decision register (2026-11-20)
+
+**What this file is.** Two things the operator needs before launching: **§1 the measured status**
+of every Part B item, and **§2 the decisions that are genuinely open**, each with the exact place
+to read the evidence. It is the companion to `PART_B_PLAN.md` (the queue and the arithmetic);
+nothing here restates the item bodies — the ```` ```step0 ```` blocks in `PHASE_B1..B6.md` are
+still the scope.
+
+**How to use §2.** Six decisions need a human. Five are technical and the planner can answer them.
+Three are closed and must not be re-opened. Each row names the file and the line range, so you can
+read the evidence in one command (§5).
+
+---
+
+## 1. Status of the Part B slate — measured today, not inherited
+
+Suite **533/533** (floor 508). Branch `3.1`. Tree clean. Healthcheck ALL GREEN, selftest ALL
+CONTROLS PASS (104 controls).
+
+| Item | Feature | Status | Evidence |
+|---|---|---|---|
+| **B1a** | ActionEV pure pricing module | **LANDED** | `8763a33` (NEEDS-REVIEW rescue); postchecks replayed **4/4 green** today |
+| **B1b** | Leak Report surface | **LANDED** | `c0c57cd` (NEEDS-REVIEW rescue); replayed **5/5 green** |
+| **B2a** | DecisionFork pure module | **LANDED** | `ae176b0`; replayed **6/6 green** |
+| **B2b** | `AppMode::ReplayFork` | **LANDED** | `6283bd9`, by **operator triage** — the coder's work was complete, 3 small build defects fixed by hand; replayed **4/4 green** |
+| **B2c** | Two-line strip, markers, study label | **NOT BUILT** | control replay **3/6**: the 3 feature-asserting checks are RED |
+| **B3** | Determinism harness | **NOT BUILT** | — |
+| **B4a** | `BetPolicy` extraction | **NOT BUILT** | — |
+| **B4b** | `Simulator` module | **NOT BUILT** | — |
+| **B4c** | Simulation Lab surface | **NOT BUILT** | gated by decision **#5** |
+| **B5a** | Rename to Practice Tool + chooser | **NOT BUILT** | gated by decision **#10** |
+| **B5b** | `HUDState` mask + `DrillScorer` | **NOT BUILT** | gated by decision **#10** |
+| **B6a** | `Challenge` + manager | **NOT BUILT** | gated by **#7 #8 #9** |
+| **B6b** | Challenge screen, feeder, toast | **NOT BUILT** | gated by **#9** |
+
+**4 of 13 landed, 9 to go.** The 4 landed items are now `DRIVER: verify` rows, so a full run from
+B1 measures them in seconds instead of re-dispatching them.
+
+**Two things to know about the landed four.** B1a and B1b are **NEEDS-REVIEW rescues** — the round
+scored FAIL while every postcheck was green (the checker, not the work; see `PHASE_LEDGER.md`
+A1a/A1b). B2b landed **by hand**, not by a round. All four are green under their own postchecks,
+which is the standard that matters.
+
+## 2. The six decisions that need YOU
+
+Each is a fork in the design. `NEXT_STEPS.md` §A9 is explicit: *"each one is a fork in the design,
+and answering it mid-commit is how a feature lands half-built. Answer in the round's opening
+report, not during it."* A headless coder asked mid-code picks **option 1 by default** — that is
+how B2b's cap got coin-flipped (`CODER_RULES` rule 10).
+
+| # | The question | Gates | The options | My read |
+|---|---|---|---|---|
+| **#5** | Is the Simulation Lab a **mode** or a **dashboard panel**? | **B4c** | mode / panel | **Mode.** The project's rule is that a thing with its own state machine owns a mode. A panel is cheaper. |
+| **#10** | Is the Practice Tool's counting branch a **state inside the tool** or a **new `AppMode`**? | **B5a, B5b** | state / new mode | **State** — it keeps the menu row's identity stable and the branch shares the tool's machine. This one cuts against the mode rule; it is the closest call on the list. |
+| **#7** | Do challenges **pay out**? | **B6a** | cosmetic-only / economy | **Cosmetic-only for v1.** Paying out drags an economy into scope. |
+| **#8** | Do constraint shoes **feed the career aggregates and the Progress tab**? | **B6a** | yes, tagged / no | **Yes, tagged.** Hiding them makes career history silently incomplete; the tag keeps the charts honest. The alternative needs a filter on every chart. |
+| **#9** | **How many challenges are active at once, and where is one chosen?** | **B6a** decides → **B6b** places | one (a rule) / choose-of-three (a screen) | **One.** A choice of three is a whole extra screen inside a medium round. |
+| **B2c** | The **exact wording** of the study label and the card-drift caveat, on screen | **B2c** | your words | **Yours.** Product voice, and an honesty label: a fork reveals the dealer's hole card, and drift on long forks is realistic — *"say so, or players read the second line as fate."* |
+
+## 3. The five the planner can answer — technical, not product
+
+These are recorded in the round's `RESULT.md` opening report, before code. They are not value
+judgements; they are measurements and naming. Leave them alone and the planner answers them,
+which is fine. **Two are worth pre-seeding** because they set numbers that end up on screen.
+
+| Item | What it must record | Where | Pre-seed? |
+|---|---|---|---|
+| **B3** | what the harness does when a test crosses a shoe boundary and does not re-seed | `PHASE_B3.md:54` | **already answered** in the manifest: *"fail loudly, by name — a silent re-seed hides the defect this round exists to retire"* |
+| **B4a** | the policy identity list; the **exact clamp order** (min, max, bankroll) | `PHASE_B4.md:60` | **yes** — *"the order changes the answer at the boundaries"*, so this sets the numbers the Lab prints |
+| **B4b** | the convergence band and the seed that pins it; the progress-poll chunk size; the real-time estimate's hands/hour assumptions | `PHASE_B4.md:104` | **yes** — the band and the seed are what make the convergence plot reproducible |
+| **B5b** | the return value for an undefined correlation; the mask's group names | `PHASE_B5.md:102` | no |
+| **B2c** | the strip's layout in **world units**, never window pixels (A3's coordinate-basis rule) | `PHASE_B2.md:172` | no — the rule is already binding and the render test enforces it |
+
+## 4. Closed — do not re-open these
+
+| # | Status | Where |
+|---|---|---|
+| **#11** chart click | **MOOT, not answered** — shelved with #6. Keep the *finding*: a top-chart point is a recorded `ShoeRecord`, a bottom-chart point is a round **in play**. Any future chart with a click starts there. | `_open-decisions.md:56-65` |
+| **#12** six tutorial hands or twelve | **DEFERRED** with the postponed #10. Three manifests say *"Do NOT answer #12."* | `_open-decisions.md:66-67` |
+| **#6** is a ghost a race or a study | **SUPERSEDED** by #4. The live ghost was rejected outright. | `_open-decisions.md:42-46` |
+| **#1 #2 #3 #4 #13** | **ANSWERED** — slate order, shoe codes leave by copy-paste, the code format, the Daily comparison as two replays, and the friend's line as the `ShoeRecord` on the clipboard. | `_open-decisions.md:14-39, 68-104` |
+| **#4b / A7** the Progress tab | **Settled.** The tab stays exactly as it is; **shelving is not licence to delete shipped UI.** | `NEXT_STEPS.md` §A7 |
+
+## 5. How to read the evidence — one command each
+
+`IDEAS.md` is **33.7k tokens whole and must never be opened whole** (`PHASE_B.md`'s file table).
+Every range below is a safe read.
+
+```bash
+cd ~/Documents/Quantum2
+
+# ---- #5  Simulation Lab: mode vs panel  -> gates B4c ----
+sed -n '40,41p'    .summaries/0.5/ideas/_open-decisions.md
+sed -n '227,323p'  .summaries/0.4/IDEAS.md          # idea #2, the Lab's own entry
+sed -n '116,165p'  .summaries/0.5/PHASE_B4.md       # B4c's step0 block
+
+# ---- #10  Practice Tool: state vs new AppMode  -> gates B5a/B5b ----
+sed -n '53,55p'    .summaries/0.5/ideas/_open-decisions.md
+sed -n '1125,1274p' .summaries/0.4/IDEAS.md         # idea #8
+sed -n '21,64p'    .summaries/0.5/PHASE_B5.md       # B5a's block
+sed -n '67,111p'   .summaries/0.5/PHASE_B5.md       # B5b's block
+
+# ---- #7 #8 #9  Challenges  -> gates B6a/B6b ----
+sed -n '47,52p'    .summaries/0.5/ideas/_open-decisions.md
+sed -n '935,1124p' .summaries/0.4/IDEAS.md          # idea #7
+sed -n '34,83p'    .summaries/0.5/PHASE_B6.md       # B6a's block
+sed -n '86,141p'   .summaries/0.5/PHASE_B6.md       # B6b's block
+
+# ---- B2c  the study-label wording (product voice + honesty label) ----
+sed -n '553,562p'  .summaries/0.5/NEXT_STEPS.md     # "Label it study (rule 8)"
+sed -n '134,180p'  .summaries/0.5/PHASE_B2.md       # B2c's block
+
+# ---- the rule that decides mode-vs-panel ----
+sed -n '9,60p'     .summaries/0.5/ideas/_rules.md   # the rules start at line 9
+sed -n '556,562p'  .summaries/0.5/NEXT_STEPS.md     # "a mode owns its state machine"
+
+# ---- the technical ones in §3 ----
+sed -n '21,63p'    .summaries/0.5/PHASE_B3.md
+sed -n '25,68p'    .summaries/0.5/PHASE_B4.md       # B4a
+sed -n '71,113p'   .summaries/0.5/PHASE_B4.md       # B4b
+```
+
+## 6. What I do with your answers
+
+For each decision you answer, I write it into that item's `OPEN_DECISIONS` line as
+**`ANSWERED by the operator (2026-11-20): <the answer and the reason>`**, so:
+
+1. the planner records it in `RESULT.md` **before** code, per §A9;
+2. the coder cannot coin-flip it (`CODER_RULES` rule 10);
+3. the next fresh context window inherits the decision instead of re-litigating it.
+
+Where the decision is observable, I add a `POSTCHECK` that fails if the answer is not honoured —
+e.g. #7 cosmetic-only ⇒ no economy field reaches `Serialization.hpp`; #9 one-active ⇒ no
+challenge-picker screen appears in `--print-layout`.
+
+**If you answer nothing,** the queue still runs: the planner answers all of §2 and §3 in each
+round's opening report. The risk is not that a decision goes unmade — it is that a load-bearing
+one gets made by a model that defaults to option 1, which is the documented B2b failure.
+
