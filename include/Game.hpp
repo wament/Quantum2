@@ -4,6 +4,7 @@
 #include <vector>
 #include <memory>
 #include <optional>
+#include <cstddef> // std::size_t on the ReplayFork store's accessors (B2b)
 
 enum class AppMode
 {
@@ -26,7 +27,11 @@ enum class AppMode
     DailySummary,
     // The list of past Daily runs: each row plays that day as practice, and its Replay button opens the
     // recorded shoe in the replay.
-    DailyHistory
+    DailyHistory,
+    // B2b: the Decision Fork study lens (IDEAS.md #1). A fork is a cheating lens -- it reveals the
+    // dealer's hole card -- so it is labelled study and never reachable inside a Daily (rule 8).
+    // Appended, never inserted: numeric order drives the mode dispatch and the renderer's label table.
+    ReplayFork
 };
 enum class MenuOption
 {
@@ -61,6 +66,7 @@ enum class PauseOption
 #include "SideBet.hpp"
 #include "Player.hpp"
 #include "GameRecord.hpp"
+#include "DecisionFork.hpp" // the fork module this mode hosts (B2a); pure logic, no window type
 #include "ShoeImport.hpp" // shoeimport::Setup in startImportedShoe(); pure, no window
 #include "DailyHistoryRows.hpp" // the past-dailies row model (see dailyHistoryRows())
 #include "HUD.hpp"
@@ -230,6 +236,40 @@ class Game
     // and assert the Escape -> main-menu path switched modes (see InputHandler::returnToMainMenu) without an event loop.
     AppMode getAppModeForTest() const { return appMode; }
     void setAppModeForTest(AppMode mode) { appMode = mode; }
+
+    // ---- B2b: the Decision Fork study lens (AppMode::ReplayFork) ------------------
+    // A fork is a study lens, never authoritative: it touches no PlayerStats, no longHistory,
+    // no achievements, no bankroll, and the gate is the shared persistsProgress() predicate
+    // (the fork's own Game is built with setPersistsProgress(false) by DecisionFork, B2a).
+    // The store lives on Game as plain members -- NOT behind `replay`, which is null under
+    // Game(true) -- so headless tests reach it exactly like betting_ does.
+    static constexpr std::size_t kMaxForksPerShoe = 8;
+    // The cap refusal is MODE-level: fork::Refusal is frozen in DecisionFork.hpp and has no
+    // cap enumerator, so the cap name lives beside the store. ASCII, it reaches sf::Text (U13).
+    static constexpr const char* kForkCapRefusal = "fork-cap-reached";
+
+    // Enter the mode at one decision point of one recorded shoe. Refuses FIRST (Daily ->
+    // continuation -> not-a-decision-point -> cap) and returns WITHOUT touching appMode;
+    // only a fork that resolves changes the mode. Mirrors openDailyHistory()'s entry shape.
+    void enterReplayFork(int shoeIndex, int roundIndex, int handIndex, char action);
+    // Leave the mode: back to ReplayPlaying, clearing the active fork. It writes nothing.
+    void exitReplayFork();
+
+    // Headless seam: the recorded-shoe list the fork store indexes. In the app this is the
+    // profile's recorded history; a headless test injects its fixture shoes here, exactly as
+    // the other *ForTest() seams let tests drive state the app reads off a profile.
+    void setRecordedShoesForTest(const std::vector<ShoeRecord>& shoes);
+
+    // The mode's own readouts (the *ForTest() convention): the last refusal name ("" when the
+    // last enter succeeded), whether a fork is live, how many are stored for one shoe, and
+    // the mode's own tick counter -- the counter is what makes the routing test non-vacuous.
+    const char* replayForkRefusalForTest() const;
+    bool replayForkActiveForTest() const;
+    std::size_t replayForkCountForTest(int shoeIndex) const;
+    std::size_t replayForkTicksForTest() const;
+    // The strip's study label (rule 8: a fork reveals the hole card, so it says STUDY). B2c
+    // draws it; this round only exposes the data.
+    const std::string& replayForkStudyLabelForTest() const;
 
     // B6 headless seam for the rules-panel keyboard edit edge detection: inject held-key state so update() can be driven with a
     // key logically down (held for N frames) without real SFML hardware keys. When override is off (default) update() reads
@@ -459,6 +499,36 @@ class Game
 
   private:
     AppMode appMode = AppMode::MainMenu;
+    // ---- B2b: the ReplayFork store (see the public contract above) ------------------
+    // Plain members, NOT a unique_ptr behind `replay`: Game(true) builds no replay, and the
+    // headless tests that drive this mode must reach the store. Same shape as betting_ --
+    // built in BOTH ctors, no SFML dependency. In memory only: no schema change, no
+    // ShoeRecord field, no JSON reader/writer.
+    //
+    // Keyed (shoeIndex, roundIndex, handIndex): fork::ForkMarker carries only (roundIndex,
+    // handIndex), so the shoeIndex half of the triple is supplied by THIS store.
+    struct ReplayForkEntry
+    {
+        int shoeIndex = -1;
+        int roundIndex = -1;
+        int handIndex = -1;
+        char action = '\0';
+        // Named `decision`, not `fork`: `fork` is the module's NAMESPACE (DecisionFork.hpp),
+        // and a member spelled fork would shadow it in this very declaration's scope.
+        std::unique_ptr<fork::DecisionFork> decision;
+    };
+    std::vector<ReplayForkEntry> replayForks_;
+    std::size_t replayForkTicks_ = 0;
+    std::string replayForkRefusal_;
+    std::string replayForkStudyLabel_;
+    // Resolve the branch the player chose for the ONE fork on screen. Private: InputHandler
+    // is a friend of Game and is the only caller (the mode's own input path). It replaces
+    // the stored fork with the one that answers the chosen action, so exactly one entry
+    // changes per choosing event -- never a second fork, never the live round.
+    void selectReplayForkBranch(char action);
+    // The fixture/recorded-shoe list the store indexes. In the app this is filled from the
+    // seat's recorded history; setRecordedShoesForTest() is the headless seam.
+    std::vector<ShoeRecord> recordedShoesForForks_;
     // Text currently being typed on the NameEntry screen (U7). Appended/backspaced by InputHandler via nameEntryAppendChar/
     // nameEntryBackspace and read by GameRenderer via nameEntryText(); clamped to Constants::MAX_PLAYER_NAME_LENGTH.
     std::string m_nameBuffer_;

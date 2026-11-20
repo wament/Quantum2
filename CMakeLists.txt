@@ -233,7 +233,7 @@ add_executable(Blackjack2Tests
     tests/test_action_ev.cpp
     tests/test_leak_report.cpp
     tests/test_decision_fork.cpp
-
+    tests/test_replay_fork_mode.cpp
 )
 
 target_include_directories(Blackjack2Tests PRIVATE include)

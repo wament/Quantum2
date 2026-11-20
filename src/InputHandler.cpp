@@ -342,6 +342,13 @@ void InputHandler::processEvents()
         case AppMode::DailyHistory:
             processDailyHistoryEvents(event.value());
             break;
+        // B2b: a SEPARATE case -- the Replay pair above forwards every event into
+        // replay->processEvents(), which is the double-fire defect (the click that
+        // chooses a branch would also act inside the branch). This mode's handler
+        // consumes the choosing event and returns.
+        case AppMode::ReplayFork:
+            processReplayForkEvents(event.value());
+            break;
         case AppMode::ReplayHistory:
         case AppMode::ReplayPlaying:
         {
@@ -403,6 +410,46 @@ void InputHandler::processTrainerEvents(const sf::Event& event)
 }
 
 // keyboard drives the tournament. Enter/Space steps to the next round immediately (the mode
+// B2b — the Decision Fork study mode. Its OWN handler, reached from its OWN case above:
+// the Replay pair forwards every event into replay->processEvents(), so routing this mode
+// through that case would let the click that chooses a branch also act INSIDE the branch
+// (the double-fire defect). Consume-and-return, exactly like processTrainerEvents: one
+// choosing event resolves exactly one branch and nothing else runs. Escape leaves through
+// the mode's own exit path -- ReplayPlaying, never the main menu, and never
+// returnToMainMenu (that path persists).
+void InputHandler::processReplayForkEvents(const sf::Event& event)
+{
+    if (auto pressed = event.getIf<sf::Event::KeyPressed>())
+    {
+        if (pressed->code == sf::Keyboard::Key::Escape)
+        {
+            game.exitReplayFork();
+            return;
+        }
+        // One case per key, each naming its action char -- the shape processTrainerEvents
+        // uses (src/InputHandler.cpp:396-401). sf::Keyboard::Key is an enum and does NOT
+        // convert to the `char action` parameter; collapsing the cases and forwarding
+        // pressed->code is the defect that broke the build.
+        switch (pressed->code)
+        {
+        case sf::Keyboard::Key::H: game.selectReplayForkBranch('H'); break;
+        case sf::Keyboard::Key::S: game.selectReplayForkBranch('S'); break;
+        case sf::Keyboard::Key::D: game.selectReplayForkBranch('D'); break;
+        case sf::Keyboard::Key::P: game.selectReplayForkBranch('P'); break;
+        case sf::Keyboard::Key::R: game.selectReplayForkBranch('R'); break;
+        }
+        return; // a key is handled here; nothing falls through to the live round
+    }
+
+    if (event.getIf<sf::Event::MouseButtonPressed>())
+    {
+        // The strip's branch buttons: the click resolves the ONE fork on screen. No
+        // window geometry is needed here -- the mode has exactly one active fork, and
+        // the renderer (B2c) draws the buttons over it.
+        game.selectReplayForkBranch('S');
+        return;
+    }
+}
 // also auto-advances hands via Game::update); Escape returns to the main menu. Guards the shared tournament
 // games - which never build it - can't crash when input is processed.
 // Drives tournament play through the SAME input path as an ordinary game (betting arrows + H/S/D/P/Y/side-bets), so a tournament

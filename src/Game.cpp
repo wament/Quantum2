@@ -147,6 +147,12 @@ Game::Game()
     // All three recorded histories, not just career: Daily and tournament shoes live in their own
     // vectors, so a browser that reads longHistory alone can never show them.
     replay->loadHistory(profile.getLongHistory(), profile.getDailyShoes(), profile.getTournamentShoes());
+    // B2b: the ReplayFork store's shoe list is the SAME recorded history the Replay browses --
+    // one read per entry, not one per frame (the B28 reasoning). The store itself is plain
+    // members built in BOTH ctors (see the headless ctor below), because Game(true) builds no
+    // replay and the headless tests must still reach the fork state.
+    recordedShoesForForks_ = profile.getLongHistory();
+    replayForkStudyLabel_ = "STUDY - reveals the dealer's hole card";
     replay->setStartingBankroll(players[0].getBankroll());
     // restore previously-unlocked achievements from the profile (additive: empty for new/legacy profiles).
     achievementManager_.loadUnlockedFrom(profile.unlockedAchievementIds);
@@ -397,6 +403,162 @@ void Game::openDailyHistory()
     appMode = AppMode::DailyHistory;
 }
 
+// ---------------------------------------------------------------------------
+// B2b — AppMode::ReplayFork: the Decision Fork study lens (IDEAS.md #1).
+//
+// The mode owns its state machine, its tick path and its input path; it owns NO persistence
+// logic. The gate is the shared persistsProgress() predicate, and the fork's own Game is
+// built with setPersistsProgress(false) by DecisionFork (B2a) -- so the byte-identical test
+// (tests/test_replay_fork_mode.cpp) is the proof, not an `if` here.
+//
+// The store is plain members on Game, NOT a member behind `replay`: Game(true) builds no
+// replay, and the headless tests that drive this mode must reach the fork state.
+// ---------------------------------------------------------------------------
+
+// The headless seam: the shoe list the store indexes. In the app this is the seat's recorded
+// history (read once in the full ctor, exactly like Replay's loadHistory); a test injects its
+// fixture shoes here so the fork's (shoeIndex, roundIndex, handIndex) key is fully specified.
+void Game::setRecordedShoesForTest(const std::vector<ShoeRecord>& shoes)
+{
+    recordedShoesForForks_ = shoes;
+}
+
+// Enter the mode at one decision point. Refuse FIRST and return WITHOUT touching appMode --
+// a refused fork must not half-enter (the cap test asserts the mode is unchanged). The order
+// is the order the rules are stated: rule 8 (the Daily is a solved puzzle to anyone who knows
+// the seed), rule 2 (a seed describes a FRESH shoe only), then the decision-point check, then
+// the cap. The cap REFUSES rather than evicts: eviction would silently delete a fork the
+// player is staring at, and a store that drops entries makes the cap unprovable.
+void Game::enterReplayFork(int shoeIndex, int roundIndex, int handIndex, char action)
+{
+    replayForkRefusal_.clear();
+
+    if (shoeIndex < 0 || static_cast<std::size_t>(shoeIndex) >= recordedShoesForForks_.size())
+    {
+        replayForkRefusal_ = "no-such-shoe";
+        return;
+    }
+    const ShoeRecord& shoe = recordedShoesForForks_[static_cast<std::size_t>(shoeIndex)];
+
+    if (shoe.mode == ShoeMode::DailyChallenge)
+    {
+        replayForkRefusal_ = fork::refusalName(fork::Refusal::DailyMode);
+        return;
+    }
+    if (shoe.isContinuation)
+    {
+        replayForkRefusal_ = fork::refusalName(fork::Refusal::ContinuationShoe);
+        return;
+    }
+
+    // A fork point is a decision the HUMAN actually faced. forkMarkers() is the module's own
+    // list, so the mode and the module cannot disagree about what a decision point is.
+    const std::vector<fork::ForkMarker> markers = fork::forkMarkers(shoe);
+    const bool isMarker =
+        std::any_of(markers.begin(), markers.end(), [&](const fork::ForkMarker& m) {
+            return m.roundIndex == roundIndex && m.handIndex == handIndex &&
+                   (m.insurance ? action == '\0' : m.action == action);
+        });
+    if (!isMarker)
+    {
+        replayForkRefusal_ = fork::refusalName(fork::Refusal::NotADecisionPoint);
+        return;
+    }
+
+    // The cap is per shoe and named: the 9th concurrent fork on one shoe is refused, never
+    // evicted, and the mode is left exactly as it was.
+    if (replayForkCountForTest(shoeIndex) >= kMaxForksPerShoe)
+    {
+        replayForkRefusal_ = kForkCapRefusal;
+        return;
+    }
+
+    // Only now build the fork. If the module still refuses (a cut card crossed), record that
+    // name and do not enter the mode -- the refusal is the answer, and no entry is stored.
+    auto decision = std::make_unique<fork::DecisionFork>(
+        fork::DecisionFork(shoe, roundIndex, handIndex, action, gameRules_));
+    if (!decision->ok())
+    {
+        replayForkRefusal_ = fork::refusalName(decision->refusal());
+        return;
+    }
+
+    replayForks_.push_back(ReplayForkEntry{shoeIndex, roundIndex, handIndex, action, std::move(decision)});
+    replayForkTicks_ = 0;
+    appMode = AppMode::ReplayFork;
+}
+
+// Leave the mode. Back to ReplayPlaying -- never the main menu, and never returnToMainMenu
+// (that path persists). exitReplayFork() writes nothing.
+void Game::exitReplayFork()
+{
+    replayForks_.clear();
+    replayForkTicks_ = 0;
+    replayForkRefusal_.clear();
+    appMode = AppMode::ReplayPlaying;
+}
+
+// Resolve the branch the player chose for the ONE fork on screen. Called only from the
+// mode's own input path (InputHandler is a friend of Game), so one choosing event
+// resolves exactly one branch: the entry is replaced, never added to, and the live
+// round is never touched. A choice that the module refuses leaves the stored fork
+// unchanged and records the refusal name -- the strip still shows a real comparison.
+void Game::selectReplayForkBranch(char action)
+{
+    if (appMode != AppMode::ReplayFork || replayForks_.empty())
+        return;
+
+    ReplayForkEntry& entry = replayForks_.back();
+    if (entry.action == action)
+        return; // the branch already chosen: one event, one resolution, no second fork
+
+    const ShoeRecord& shoe = recordedShoesForForks_[static_cast<std::size_t>(entry.shoeIndex)];
+    auto decision = std::make_unique<fork::DecisionFork>(
+        fork::DecisionFork(shoe, entry.roundIndex, entry.handIndex, action, gameRules_));
+    if (!decision->ok())
+    {
+        replayForkRefusal_ = fork::refusalName(decision->refusal());
+        return;
+    }
+
+    entry.action = action;
+    entry.decision = std::move(decision);
+    replayForkRefusal_.clear();
+}
+
+// The mode's own readouts. replayForkTicksForTest() is what makes the routing test
+// non-vacuous: an empty case body leaves it at zero.
+const char* Game::replayForkRefusalForTest() const
+{
+    return replayForkRefusal_.c_str();
+}
+
+bool Game::replayForkActiveForTest() const
+{
+    return appMode == AppMode::ReplayFork && !replayForks_.empty();
+}
+
+std::size_t Game::replayForkCountForTest(int shoeIndex) const
+{
+    if (shoeIndex < 0)
+        return 0;
+    std::size_t count = 0;
+    for (const ReplayForkEntry& entry : replayForks_)
+        if (entry.shoeIndex == shoeIndex)
+            ++count;
+    return count;
+}
+
+std::size_t Game::replayForkTicksForTest() const
+{
+    return replayForkTicks_;
+}
+
+const std::string& Game::replayForkStudyLabelForTest() const
+{
+    return replayForkStudyLabel_;
+}
+
 // B28: the profile read happens HERE, once per entry, not once per frame. The seat's profile is a
 // by-value copy of a structure that carries up to Constants::Daily::MAX_HISTORY_SHOES shoes with their
 // full round records -- measured at 4.0 ms per copy on a full Daily history (the hidden [.bench] test
@@ -470,6 +632,11 @@ const std::vector<dailyhistory::Row>& Game::dailyHistoryRows()
 void Game::startNewGame()
 {
     sessionLifecycle_.startNewGame();
+    // B25's shape: a flag set on entry must be cleared by every other entry. A new game
+    // must not leave a fork pointing at a shoe that no longer exists.
+    replayForks_.clear();
+    replayForkTicks_ = 0;
+    replayForkRefusal_.clear();
 }
 
 void Game::startImportedShoe(const shoeimport::Setup& setup)
@@ -751,6 +918,14 @@ void Game::update(float deltaTime)
     case AppMode::ReplayHistory:
         replay->update(deltaTime);
         return;
+    // B2b: the fork study mode advances ONLY its own state and returns -- it must never
+    // dereference `replay` (null under Game(true)) and must never reach RoundEngine, so
+    // the live round cannot tick while a fork is on screen. The tick counter is the
+    // mode's own clock; tests/test_replay_fork_mode.cpp reads it to prove the case body
+    // is not empty.
+    case AppMode::ReplayFork:
+        ++replayForkTicks_;
+        return;
     // / 9 / 4 advance their own state machine, then hand off to rendering (GameRenderer.draw).
     case AppMode::StrategyTrainer:
         trainer->update(deltaTime);
@@ -994,6 +1169,12 @@ Game::Game(bool headless)
     // Betting core (Feature): pure-logic money-in math, built in both ctors like AchievementManager (no SFML dependency)
     // so headless tests can drive betting decisions through Game's delegators.
     betting_ = std::make_unique<BettingHandler>();
+    // B2b: the ReplayFork store is plain members (see include/Game.hpp), so nothing is built here
+    // except the study label -- the label is pure text with no SFML dependency, and a headless
+    // test asserts isSfmlSafeAscii on it, so it must be set in BOTH ctors, not only the full one.
+    // The store's shoe list stays empty here: headless construction has no seat profile to read,
+    // and setRecordedShoesForTest() is the seam that injects the shoes a test forks.
+    replayForkStudyLabel_ = "STUDY - reveals the dealer's hole card";
 }
 
 // Replace the shoe with an exact card order

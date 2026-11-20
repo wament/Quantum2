@@ -29,6 +29,10 @@ public:
     // (play as practice / replay the recorded shoe).
     void processDailySummaryEvents(const sf::Event& event);
     void processDailyHistoryEvents(const sf::Event& event);
+    // B2b: the Decision Fork study mode. Its own handler -- NOT the Replay pair's, which
+    // forwards every event into replay->processEvents() and would double-fire the branch
+    // choice. Public so a headless test can deliver one synthetic event to it.
+    void processReplayForkEvents(const sf::Event& event);
     // The summary screen's rows and the past-runs list's actions, shared by keyboard and click so both
     // agree, exactly like activateMainMenuOption() does for the main menu.
     void activateDailySummaryOption(int index);
