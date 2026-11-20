@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -957,6 +958,89 @@ except SystemExit as exc:
 corrupt.unlink()
 bad.append(("parser refuses a fence-broken manifest",
             'MANIFEST DEFECT' in refused, refused[:80]))
+
+# (hh) LEG FUNDING. The 2026-11-20 night lost B2b to 1 planner + 3 coder legs at
+#     `TIMEOUT: 5400` (6 h of authorized legs) inside `--item-timeout 10800` (3 h). The
+#     queue SIGKILLed the driver mid-write, the tree stayed dirty, and the 10 items behind
+#     it died in the clean-tree preflight in 9 seconds while the report said "PRESERVED"
+#     for trees it never touched. The driver must REFUSE that item, not start it.
+_f_fatal = H.rounds_fundable(10800 - Q.QUEUE_KILL_MARGIN, 5400)   # the case that killed B2b
+_f_fixed = H.rounds_fundable(12600 - Q.QUEUE_KILL_MARGIN, 5400)   # the new default
+bad.append(("funding refuses the B2b wall clock", _f_fatal < 1,
+            f"10800s - {Q.QUEUE_KILL_MARGIN}s margin, leg 5400s -> {_f_fatal} rounds (must be 0)"))
+bad.append(("funding accepts the new default", _f_fixed >= 1,
+            f"12600s -> {_f_fixed} rounds (must be >=1)"))
+bad.append(("funding of no time is no rounds", H.rounds_fundable(0, 5400) == 0,
+            H.rounds_fundable(0, 5400)))
+bad.append(("legs_for_item counts planner+coder", H.legs_for_item(3) == 4,
+            f"3 verify rounds -> {H.legs_for_item(3)} legs (1 planner + 3 coder)"))
+# ...and the queue must say so AT LAUNCH, not in a 04:00 morning report.
+_dr = subprocess.run([sys.executable, "hetero_overnight.py", "--manifest",
+                      ".summaries/0.5/PHASE_B2.md", "--item-timeout", "10800", "--dry-run"],
+                     cwd=REPO, text=True, capture_output=True)
+bad.append(("queue blocks an unfundable launch at launch",
+            "WILL NOT RUN" in _dr.stdout and "B2b" in _dr.stdout,
+            _dr.stdout.strip().splitlines()[0][:78] if _dr.stdout.strip() else "no output"))
+
+# (ii) THE CODER'S FUEL GAUGE. CODER_RULES hard-coded "65,536-token window, ~60.7k usable"
+#     while :8989 served 131,072. The B2b coder ran a 106,332-token prompt against
+#     instructions describing a 60,705-token budget, and hetero_lib.CODER_HEADROOM said the
+#     same. A model cannot budget a window it is lied to about.
+_rules = O.CODER_RULES
+_stale = ("65,536-token window" in _rules) or ("60.7k" in _rules)
+_fmt = _rules.format(task_rel='T.md', result_rel='R.md',
+                     coder_window='131,072', coder_room='126,241')
+bad.append(("CODER_RULES carries no stale window", not _stale,
+            "the literal 65,536 / 60.7k wording is back in the coder's own prompt"))
+bad.append(("CODER_RULES quotes the live window",
+            "131,072 token window" in _fmt and "126,241" in _fmt, _fmt[:70]))
+bad.append(("hetero_lib CODER_N_CTX is not 65536", H.CODER_N_CTX != 65536,
+            f"{H.CODER_N_CTX} (headroom {H.CODER_HEADROOM:,})"))
+
+# (jj) ask_question IN A HEADLESS RUN. The B2b coder called ask_question 3 times; Cline
+#     auto-answered with the FIRST option verbatim each time, including a self-contradictory
+#     option it had written itself, so a load-bearing design decision got made by coin flip
+#     mid-code. CODER_RULES rule 10 bans it.
+bad.append(("CODER_RULES bans ask_question", "NEVER call ask_question" in _rules,
+           "rule 10 is gone -- a headless coder that asks gets option 1 auto-answered"))
+
+# (kk) decide_action must cite the CAUSE. rescue_rule's "no postchecks ran -- nothing
+#     measures this item's own goal" is true of PREFLIGHT / DEADLINE / TIMEOUT and explains
+#     none of them; it is what made 10 never-started items read as 10 dispatched failures.
+for _v in ("PREFLIGHT", "DEADLINE", "TIMEOUT"):
+    _rec = {"verdict": _v, "reasons": [f"{_v}: the actual cause"], "postchecks": [],
+            "gate": None, "tests": "-", "touched": []}
+    _act, _why = Q.decide_action(_rec, True)
+    bad.append((f"decide_action {_v} cites the cause",
+                _act == "preserve" and _v in _why and "no postchecks ran" not in _why,
+                f"{_act}: {_why[:66]}"))
+
+# (ll) THE LIVENESS WATCHDOG. The B2b coder livelocked client-side for 73 minutes: clite at
+#     57% CPU, the coder server idle, the transcript frozen at 05:14:57. Nothing noticed,
+#     because hetero_orch._run passes NO timeout to subprocess.run and run_stream called
+#     proc.wait() with none. A leg whose coder transcript never advances must be killed.
+_sl = Path('/tmp/hetero_selftest_stall.log')
+_rc, _why = P.run_stream([sys.executable, '-c', 'import time; time.sleep(60)'],
+                         '/tmp', _sl, stall_seconds=1, label='ctl')
+bad.append(("run_stream kills a stalled leg",
+            _rc == 128 + 9 and bool(_why) and 'STALL' in (_why or ''),
+            f"rc={_rc} why={(_why or 'None')[:64]}"))
+_sl.unlink(missing_ok=True)
+# ...and a leg that finishes is NOT killed: the watchdog must not eat healthy rounds.
+_ok = Path('/tmp/hetero_selftest_ok.log')
+_rc2, _why2 = P.run_stream([sys.executable, '-c', 'print("healthy")'], '/tmp', _ok,
+                           stall_seconds=600, label='ctl')
+bad.append(("run_stream leaves a healthy leg alone", _rc2 == 0 and _why2 is None,
+            f"rc={_rc2} why={_why2}"))
+_ok.unlink(missing_ok=True)
+# ...and a leg past its own deadline dies, so a leg can never outlive the driver's budget.
+_dl = Path('/tmp/hetero_selftest_deadline.log')
+_rc3, _why3 = P.run_stream([sys.executable, '-c', 'import time; time.sleep(60)'],
+                           '/tmp', _dl, deadline=time.time() - 1, label='ctl')
+bad.append(("run_stream kills a leg past its deadline",
+            _rc3 == 128 + 9 and 'DEADLINE' in (_why3 or ''),
+            f"rc={_rc3} why={(_why3 or 'None')[:64]}"))
+_dl.unlink(missing_ok=True)
 
 for name, detected, detail in bad:
     print(f"  {'DETECTED' if detected else 'MISSED  '} {name:<24} {detail}")

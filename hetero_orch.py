@@ -28,8 +28,9 @@ The communication medium is MARKDOWN, in the HANDOFF DIR -- hetero_lib.handoff_d
   LEDGER.md   append-only round log
 
 Why file-based and not model-to-model: the handoff stays inspectable, resumable, and auditable.
-Context is no longer the binding constraint (the coder has ~60.7k usable tokens), so the
-planner's job is now SELECTION rather than pure compression: TASK.md carries the decision, the
+Context is no longer the binding constraint (the coder's window is read LIVE off the server --
+it has moved 8192 -> 32768 -> 65536 -> 131072, and CODER_RULES quotes the live number now), so
+the planner's job is SELECTION rather than pure compression: TASK.md carries the decision, the
 constraints and the acceptance test, and leaves the coder room to read the source itself.
 
 Usage
@@ -249,9 +250,10 @@ PLANNER_RULES = (
 )
 
 CODER_RULES = (
-    "You are the CODER: a text-only model with a 65,536-token window, ~60.7k usable after "
-    "Cline's own 4,831-token prompt. That window is re-sent on EVERY iteration, so a file you "
-    "read once costs you again on every later step. Read {task_rel} and do exactly that chunk.\n\n"
+    "You are the CODER: a text-only model with a {coder_window} token window, ~{coder_room} "
+    "usable after Cline's own 4,831-token prompt. That window is re-sent on EVERY iteration, "
+    "so a file you read once costs you again on every later step. Read {task_rel} and do "
+    "exactly that chunk.\n\n"
     "YOUR READING IS THE BUDGET, NOT THE TASK. The first A1 round opened 28 files, read "
     "863,170 tokens, wrote 5,784, and changed ZERO files in 24 minutes. Reading is not "
     "progress; a file on disk is. Rules:\n"
@@ -294,7 +296,16 @@ CODER_RULES = (
     "construction, so that nested round could NEVER pass), and burned 77k characters "
     "reading harness Python to debug an inevitable failure. If a DONE_WHEN asks you to "
     "prove something by running the harness, RUN NOTHING: record the proof in RESULT.md "
-    "and name the command the operator should run.\n\n"
+    "and name the command the operator should run.\n"
+    "  10. NEVER call ask_question. NOBODY IS READING. This run is headless, and Cline "
+    "auto-answers with the FIRST option, verbatim, every time. The B2b coder asked three "
+    "questions and took three first options; one of them was a self-contradictory option it "
+    "had written itself (\"Give enterReplayFork a defaulted ... parameter... no: instead add "
+    "a public setRecordedShoesForTest() seam\"), and a load-bearing architectural decision -- "
+    "how the mode obtains a ShoeRecord -- was made by a coin flip, mid-code, silently. "
+    "Decide, write the decision and its reason into RESULT.md, and keep moving: the standing "
+    "brief already requires open decisions to be answered in the opening report BEFORE the "
+    "code, and a question you cannot ask is a decision you must record, not skip.\n\n"
     "When done, write {result_rel} containing: what you changed (file:line), the test count "
     "before and after, the exact command you ran and its exit code, and anything still red. "
     "If you could not finish, say so plainly in RESULT.md rather than stopping silently -- a "
@@ -376,7 +387,15 @@ def coder(role_config: str, provider: str, model: str, cwd: str, extra: str = ""
     """
     task_rel = H.handoff_path(TASK_FILE)
     result_rel = H.handoff_path(RESULT_FILE)
-    prompt = CODER_RULES.format(task_rel=task_rel, result_rel=result_rel)
+    # The LIVE window, not a constant. hetero_phase exports HETERO_CODER_ROOM from the
+    # server before it launches this process. CODER_RULES used to hard-code "65,536 /
+    # ~60.7k usable", and the B2b coder ran a 106,332-token prompt while its own
+    # instructions described a window 45k tokens smaller -- a model cannot budget a window
+    # it is lied to about, and `read_budget` only scores the overspend after the round.
+    room = int(os.environ.get("HETERO_CODER_ROOM") or H.CODER_HEADROOM)
+    n_ctx = int(os.environ.get("HETERO_CODER_N_CTX") or (room + H.CLINE_BASELINE_TOKENS))
+    prompt = CODER_RULES.format(task_rel=task_rel, result_rel=result_rel,
+                                coder_window=f"{n_ctx:,}", coder_room=f"{room:,}")
     if extra:
         prompt += "\n\n" + extra
     t_leg = time.time()
@@ -453,12 +472,18 @@ def vision_capture(script: str, cwd: str, timeout: int = 600) -> list[str]:
 
 
 def verify_loop(role_config: str, check_cmd: str, provider: str, model: str, cwd: str,
-                max_rounds: int, timeout: int, thinking: str | None = "low") -> tuple[bool, str, int, float]:
+                max_rounds: int, timeout: int, thinking: str | None = "low",
+                deadline: float | None = None) -> tuple[bool, str, int, float]:
     """Run the gate; on failure hand the coder a TRIMMED log and let it fix, bounded.
 
     The previous version pasted `proc.stdout + proc.stderr` into the prompt. A 452-test ctest
     run is tens of thousands of characters -- far past the coder's ceiling at the time -- so
     every verify round died with HTTP 400 and the loop reported a meaningless FAILED.
+
+    `deadline` is the driver's own wall clock, handed down. The loop refuses to START a coder
+    leg it cannot pay for: a leg cut off mid-write leaves the tree dirty, and that is exactly
+    how the 2026-11-20 night ended -- 1 planner + 3 coder legs authorized (6 h) inside a 3 h
+    kill, so the last leg was always going to be beheaded in the middle of a patch.
     """
     ok, last, rnd, t_leg = False, "", 0, time.time()
     for rnd in range(1, max_rounds + 1):
@@ -466,6 +491,13 @@ def verify_loop(role_config: str, check_cmd: str, provider: str, model: str, cwd
         print(f"[verify] round {rnd}: exit={proc.returncode}")
         if proc.returncode == 0:
             ok = True
+            break
+        if deadline and time.time() + timeout + H.GATE_RESERVE_SECONDS > deadline:
+            left = deadline - time.time()
+            print(f"[verify] round {rnd}: NOT STARTED -- {left:,.0f}s to the deadline cannot "
+                  f"fund a coder leg at {timeout:,}s + {H.GATE_RESERVE_SECONDS}s gate. "
+                  f"Stopping the loop with the gate RED: the work that landed is preserved "
+                  f"for inspection, and no leg is started that would be killed mid-write.")
             break
         trimmed = trim_log(proc.stdout + "\n" + proc.stderr)
         print(f"[verify] round {rnd}: handing {len(trimmed)} chars of failure log to the coder")
@@ -537,6 +569,13 @@ def main() -> int:
                     help="command whose exit code gates the round")
     ap.add_argument("--max-rounds", type=int, default=3, help="max verify/fix rounds")
     ap.add_argument("--timeout", type=int, default=1800, help="per-agent timeout in seconds")
+    ap.add_argument("--deadline-epoch", type=int, default=0,
+                    help="epoch seconds this round must be finished inside -- the DRIVER's "
+                         "own wall clock, handed down. The verify loop refuses to start a "
+                         "coder leg it cannot pay for, so a leg is never cut off mid-write "
+                         "and left dirty. NOTE: clite's own --timeout bounds a REQUEST, not "
+                         "the run: the 2026-11-20 coder leg was handed --timeout 5400 and "
+                         "ran 2h15m.")
     ap.add_argument("--build-dir", default=None,
                     help="where to count tests; default: parsed out of --check-cmd, so the "
                          "count is measured in the tree the gate actually gates on")
@@ -669,7 +708,8 @@ def main() -> int:
     if args.verify:
         ok, _last, rounds, gate_secs = verify_loop(
             args.coder_config, args.check_cmd, args.provider_coder, args.model_coder,
-            str(repo), args.max_rounds, args.timeout, args.thinking_coder)
+            str(repo), args.max_rounds, args.timeout, args.thinking_coder,
+            deadline=(float(args.deadline_epoch) if args.deadline_epoch else None))
         gate.update({"passed": ok, "rounds": rounds, "secs": gate_secs})
         print(f"[orchestrator] verification {'PASSED' if ok else 'FAILED'} "
               f"after <= {args.max_rounds} round(s)")

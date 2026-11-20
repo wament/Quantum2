@@ -57,7 +57,15 @@ LOCK = Path("/tmp/hetero_overnight.lock")
 LOGDIR = Path.home() / ".cache" / "hetero_overnight"
 
 sys.path.insert(0, str(REPO))
+import hetero_lib as H  # noqa: E402  (the shared leg-funding arithmetic)
 import hetero_phase as P  # noqa: E402  (the driver owns manifest parsing; do not fork it)
+
+# The queue's kill is a BACKSTOP, not the policy. The driver is handed a wall clock this
+# much shorter than the queue's --item-timeout, so it reaches its own deadline, preserves
+# what landed, and reports -- before subprocess.run SIGKILLs it. A SIGKILLed driver leaves
+# the tree exactly as the coder left it, and that single dirty tree then self-cancels every
+# item behind it in the clean-tree preflight (10 items in 9 seconds, 2026-11-20).
+QUEUE_KILL_MARGIN = int(os.environ.get("HETERO_QUEUE_KILL_MARGIN", "900"))
 
 
 def now() -> str:
@@ -149,13 +157,21 @@ def commit_rescue(item: str, rec: dict) -> str | None:
     return sha
 
 
-def run_item(item: str, xvfb: bool, timeout: int) -> dict:
+def run_item(item: str, xvfb: bool, timeout: int, max_rounds: int = 3,
+             stall_minutes: int = 12) -> dict:
     """One item through the driver. The driver commits a round it scores green."""
     cmd = [sys.executable, "hetero_phase.py", "--manifest", str(MANIFEST), "--only", item]
     if xvfb:
         cmd.append("--xvfb")
+    cmd += ["--max-rounds", str(max_rounds), "--stall-minutes", str(stall_minutes)]
+    # The driver gets its OWN deadline, a margin shorter than the queue's kill, so it stops
+    # itself and reports. `subprocess.run(timeout=...)` below is the backstop, not the
+    # policy: it SIGKILLs, and a SIGKILLed driver leaves the tree exactly as the coder left
+    # it -- which is how the 2026-11-20 night ended and how the cascade of dirty files began.
+    cmd += ["--wall-seconds", str(max(0, timeout - QUEUE_KILL_MARGIN))]
     before = count_records()
-    log(f"{item}: dispatching (timeout {timeout}s)")
+    log(f"{item}: dispatching (timeout {timeout}s, driver wall clock "
+        f"{max(0, timeout - QUEUE_KILL_MARGIN)}s)")
     t0 = time.time()
     try:
         proc = subprocess.run(cmd, cwd=str(REPO), text=True, capture_output=True,
@@ -163,13 +179,32 @@ def run_item(item: str, xvfb: bool, timeout: int) -> dict:
         rc, out = proc.returncode, proc.stdout
     except subprocess.TimeoutExpired as exc:
         rc, out = 124, (exc.stdout or "") if isinstance(exc.stdout, str) else ""
-        log(f"{item}: TIMED OUT after {timeout}s")
+        log(f"{item}: TIMED OUT after {timeout}s -- the driver did not stop itself in time. "
+            f"The SIGKILL left the tree as the round left it; resolving the dirt now.")
     dur = round(time.time() - t0, 1)
     rec = newest_record(before) or {}
     rec.setdefault("item", item)
     rec["queue_exit"] = rc
     rec["queue_secs"] = dur
     rec["queue_stdout_tail"] = [l for l in out.splitlines() if l.startswith("[postcheck]")][:12]
+    if rc == 124:
+        # A killed round appends NOTHING to METRICS.jsonl (the driver appends only after a
+        # round completes), so `newest_record` returns {} and the queue used to report the
+        # vacuous "no postchecks ran -- nothing measures this item's own goal" for a round
+        # that never ran at all, and then PRESERVED a tree it never touched. Name the
+        # verdict, and clean the dirt the kill left behind so the NEXT item can start:
+        # a dirty tree makes every later item die in the clean-tree preflight in 0.5s.
+        rec["verdict"] = "TIMEOUT"
+        rec["reasons"] = [f"queue wall clock {timeout}s exhausted; the driver was killed "
+                          f"before it could report, so the round produced no measurement"]
+        rec["postchecks"] = rec.get("postchecks") or []
+        rec["tests"] = rec.get("tests") or "-"
+        rec["gate"] = rec.get("gate")
+        rec["commit"] = None
+        rec["record_seen"] = bool(newest_record(before))
+        rec["touched"] = rec.get("touched") or []
+        dest = preserve_and_clean(item, rec)
+        rec["preserved"] = str(dest) if dest else None
     return rec
 
 def inhibited() -> bool:
@@ -276,6 +311,16 @@ def decide_action(rec: dict, cascade: bool) -> tuple[str, str]:
     verdict = rec.get("verdict")
     if verdict in ("DONE", "MANUAL"):
         return "ship", ""
+    # The driver named the cause itself: PREFLIGHT (a dirty tree at the item's start),
+    # DEADLINE (the wall clock cannot fund a leg), TIMEOUT (the queue's kill fired).
+    # rescue_rule's "no postchecks ran -- nothing measures this item's own goal" is TRUE of
+    # all three and explains NONE of them; it is what made the 2026-11-20 report read as
+    # though 10 items had been dispatched and failed, when in fact 10 items were never
+    # started. The driver's own reason wins.
+    own = [r for r in (rec.get("reasons") or []) if r]
+    if verdict in ("PREFLIGHT", "DEADLINE", "TIMEOUT") and own:
+        reason = "; ".join(own)
+        return ("preserve", reason) if cascade else ("stop", reason)
     ok, why = rescue_rule(rec)
     if ok:
         return "commit", ""
@@ -594,7 +639,8 @@ def run_passes(args, picked, t0, started):
                              "tests": "-", "gate": None, "commit_sha": None,
                              "secs": None, "queue_exit": None, "queue_secs": None})
                 break
-            rec = run_item(item, args.xvfb, args.item_timeout)
+            rec = run_item(item, args.xvfb, args.item_timeout,
+                           max_rounds=args.max_rounds, stall_minutes=args.stall_minutes)
             rec["pass"] = p
             rows.append(rec)
             action, reason = decide_action(rec, args.cascade)
@@ -631,6 +677,49 @@ def run_passes(args, picked, t0, started):
         pending = retryable
 
     return rows, stopped
+
+
+def funding_warnings(manifests: list[Path], args) -> list[str]:
+    """Refuse to launch a queue whose wall clock cannot fund the legs its manifests ask for.
+
+    The 2026-11-20 night ran B2b for 2 h 15 m and lost the whole round to a SIGKILL,
+    because the manifest authorized 1 planner + 3 coder legs at `TIMEOUT: 5400` (6 h)
+    inside `--item-timeout 10800` (3 h). The driver now refuses to start a leg it cannot
+    pay for -- so that exact launch would now dispatch NOTHING and the night would be
+    silently empty. Catch it HERE, at launch, where the operator can change a number,
+    rather than at 04:00 where the only witness is a morning report.
+    """
+    out: list[str] = []
+    for m in manifests:
+        try:
+            items = P.parse_manifest(m)
+        except SystemExit as exc:
+            out.append(f"{m.name}: manifest will not parse: {exc}")
+            continue
+        for it in items:
+            st = (it.get("STATUS") or "").strip().lower()
+            if st.startswith(("done", "shipped", "landed")):
+                continue
+            if (it.get("DRIVER") or "").strip().lower() in ("manual", "none", "cline"):
+                continue
+            raw = (it.get("TIMEOUT") or "").strip().split()
+            leg = int(raw[0].replace(",", "")) if raw else 1800   # the driver's default
+            need = H.legs_for_item(1) * leg + H.GATE_RESERVE_SECONDS
+            wall = args.item_timeout - QUEUE_KILL_MARGIN
+            rounds = min(args.max_rounds, H.rounds_fundable(wall, leg))
+            if rounds < 1:
+                out.append(
+                    f"{m.name} {it['ITEM']}: WILL NOT RUN -- TIMEOUT {leg:,}s needs "
+                    f"{need:,}s (1 planner leg + 1 coder leg + {H.GATE_RESERVE_SECONDS}s "
+                    f"gate reserve) but --item-timeout {args.item_timeout:,}s leaves "
+                    f"{wall:,}s, which funds 0 rounds. Raise --item-timeout to at least "
+                    f"{need + QUEUE_KILL_MARGIN:,}s, or lower TIMEOUT in the manifest.")
+            elif rounds < args.max_rounds:
+                out.append(
+                    f"{m.name} {it['ITEM']}: self-limits to {rounds} verify round(s) of the "
+                    f"{args.max_rounds} ceiling (TIMEOUT {leg:,}s in a {wall:,}s wall clock). "
+                    f"The driver stops itself; the queue never has to kill it.")
+    return out
 
 
 def pick(manifest, args):
@@ -696,8 +785,21 @@ def main() -> int:
     ap.add_argument("--only", dest="only", action="append",
                     help="run exactly this item (repeatable)")
     ap.add_argument("--xvfb", action="store_true", help="pass --xvfb to the driver")
-    ap.add_argument("--item-timeout", type=int, default=10800,
-                    help="wall clock per item (default 10800s = 3h)")
+    ap.add_argument("--item-timeout", type=int, default=12600,
+                    help="wall clock per item (default 12600s = 3.5h). It MUST fund at least "
+                         "1 planner leg + 1 coder leg + a gate reserve out of the manifest's "
+                         "TIMEOUT, or the driver refuses the item. 12600 funds a TIMEOUT 5400 "
+                         "item (5400+5400+900 = 11700) with 900s of kill margin. The old "
+                         "default 10800 could not fund a 5400s item at all -- that is the "
+                         "arithmetic that killed B2b on 2026-11-20. funding_warnings checks "
+                         "every item at launch and prints the number to raise it to.")
+    ap.add_argument("--max-rounds", type=int, default=3,
+                    help="verify/fix round CEILING passed to the driver (default 3). The "
+                         "driver self-limits below it when the wall clock cannot pay.")
+    ap.add_argument("--stall-minutes", type=int, default=12,
+                    help="the driver kills a leg whose coder transcript stops advancing for "
+                         "this long (0 disables). 2026-11-20: clite livelocked 73 min at "
+                         "57%% CPU with the coder server idle, and nothing noticed.")
     ap.add_argument("--total-budget", type=int, default=25200,
                     help="stop dispatching past this many seconds (default 7h)")
     ap.add_argument("--wait-for-current", type=int, default=14400,
@@ -731,6 +833,21 @@ def main() -> int:
 
     if args.status:
         return status()
+
+    # Launch-time leg funding. The 2026-11-20 night lost B2b to exactly this: the manifest
+    # asked for 6 h of agent legs and the wall clock gave 3 h. The driver now refuses a leg
+    # it cannot pay for, so an under-funded launch dispatches NOTHING -- say so HERE, where
+    # the operator can change a number, not in a 04:00 morning report nobody reads live.
+    warns = funding_warnings(manifests, args)
+    fatal = [w for w in warns if "WILL NOT RUN" in w]
+    for w in warns:
+        print(f"[queue] {'BLOCKED' if 'WILL NOT RUN' in w else 'note  '} {w}")
+    if fatal and not args.dry_run:
+        print(f"[queue] BLOCKED: {len(fatal)} item(s) cannot be funded by --item-timeout "
+              f"{args.item_timeout:,}s, so nothing would be dispatched. Raise "
+              f"--item-timeout (and --total-budget to match), or lower TIMEOUT in the "
+              f"manifest. Re-run with --dry-run to see the whole plan.")
+        return 1
 
     if not args.yes and not args.dry_run:
         print("[queue] refusing to run unattended without --yes: this queue commits rounds "

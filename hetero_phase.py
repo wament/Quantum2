@@ -41,8 +41,10 @@ import argparse
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -406,14 +408,21 @@ def item_timeout(item: dict, args) -> int:
 
 
 def build_cmd(item: dict, args, repo: str, handoff_dir: str, goal: str,
-              cache: dict, vision_ok: bool) -> list[str]:
+              cache: dict, vision_ok: bool, deadline: float | None = None,
+              max_rounds: int | None = None) -> list[str]:
     cmd = [sys.executable, "hetero_orch.py", goal,
            "--repo", repo,
            "--brief", item["BRIEF"] or "handoff_prompt.md",
            "--check-cmd", item["CHECK_CMD"] or args.check_cmd,
-           "--max-rounds", str(args.max_rounds),
+           "--max-rounds", str(args.max_rounds if max_rounds is None else max_rounds),
            "--timeout", str(item_timeout(item, args)),
            "--thinking", args.thinking]
+    if deadline:
+        # The driver's own deadline, handed down so the orchestrator can refuse to start a
+        # verify round it cannot pay for. Without it the orchestrator happily authorizes
+        # 1 planner + 3 coder legs (6 h) inside whatever wall clock the queue imposed --
+        # which is the arithmetic that killed B2b.
+        cmd += ["--deadline-epoch", str(int(deadline))]
     if args.verify:
         cmd.append("--verify")
     if args.strict:
@@ -429,28 +438,107 @@ def build_cmd(item: dict, args, repo: str, handoff_dir: str, goal: str,
     return cmd
 
 
-def run_stream(cmd: list[str], cwd: str, log_path: Path) -> int:
+def coder_transcript_mtime(now: float | None = None) -> tuple[float, str]:
+    """The newest coder session transcript's mtime, and its path.
+
+    This is the round's LIVENESS signal, and it is NOT the server's /health endpoint: the
+    B2b coder livelocked client-side for 73 minutes with `clite` at 57% CPU while the
+    coder server sat idle and answered /health perfectly. A real iteration moves the
+    transcript file; a livelock does not. Returns (-1, "") when nothing is readable.
+    """
+    t = now if now is not None else time.time()
+    base = Path(H.CODER_DIR) / "state" / "sessions"
+    best, newest = 0.0, ""
+    try:
+        for d in base.iterdir():
+            try:
+                for f in d.glob("*.messages.json"):
+                    try:
+                        m = f.stat().st_mtime
+                    except OSError:
+                        continue
+                    if m > best:
+                        best, newest = m, str(f)
+            except OSError:
+                continue
+    except OSError:
+        return -1.0, ""
+    return (best, newest) if best else (-1.0, "")
+
+
+def run_stream(cmd: list[str], cwd: str, log_path: Path,
+               deadline: float | None = None, stall_seconds: int = 0,
+               label: str = "leg") -> tuple[int, str | None]:
     """Run a leg, streaming live AND teeing to a log OUTSIDE the repo.
 
     The log location is not cosmetic: a file written inside the tree during a round enters
     after.porcelain, enters the round's `touched` set, and fails scope_respected. The driver
     would break the gate it is driving.
+
+    TWO WALL CLOCKS, because clite's own `--timeout` is not one. The B2b leg was handed
+    `--timeout 5400` and ran 2 h 15 m: that flag bounds a single request, not the run, and
+    `subprocess.run` in hetero_orch.py passes no timeout at all. So the harness bounds the
+    PROCESS here.
+      deadline       epoch seconds; the leg is killed once it passes, so a leg can never
+                     outlive the driver's own budget and be SIGKILLed mid-write.
+      stall_seconds  kill the leg once the coder transcript has stopped advancing for this
+                     long -- the livelock signature (clite burning CPU, server idle).
+    A killed leg returns (128+signal, reason); the caller preserves the tree, it does not
+    discard it.
     """
     log_path.parent.mkdir(parents=True, exist_ok=True)
     printable = " ".join(repr(c) if re.search(r"[\s|;&]", c) else c for c in cmd)
+    killed: dict = {}
+
     with log_path.open("w", encoding="utf-8") as fh:
         fh.write(f"$ {printable}\n")
         fh.flush()
-        print(f"[phase] running ({len(cmd)} args) -- full command in {log_path}")
+        print(f"[phase] running ({len(cmd)} args) -- full command in {log_path}"
+              + (f"; deadline in {max(0, deadline - time.time()):,.0f}s" if deadline else "")
+              + (f"; stall limit {stall_seconds}s" if stall_seconds else ""))
         proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, text=True)
+                                stderr=subprocess.STDOUT, text=True,
+                                start_new_session=True)
+
+        def _watch() -> None:
+            _m, transcript = coder_transcript_mtime()
+            base_mtime, last_move = _m, time.time()
+            while proc.poll() is None:
+                now = time.time()
+                if deadline and now > deadline:
+                    killed["why"] = (f"{label.upper()}-DEADLINE: the leg ran past its "
+                                     f"wall-clock deadline by {now - deadline:.0f}s")
+                    break
+                if stall_seconds > 0:
+                    m, _p = coder_transcript_mtime()
+                    if m > base_mtime:
+                        base_mtime, last_move = m, now
+                    elif m > 0 and now - last_move > stall_seconds:
+                        killed["why"] = (f"{label.upper()}-STALL: the coder transcript "
+                                         f"({Path(transcript).name}) has not advanced in "
+                                         f"{int(now - last_move)}s -- clite is livelocked, "
+                                         f"the server is idle")
+                        break
+                time.sleep(15)
+            if killed.get("why"):
+                print(f"[phase] {killed['why']} -- killing the leg's process group")
+                try:
+                    os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+                except (OSError, ProcessLookupError):
+                    pass
+
+        watcher = threading.Thread(target=_watch, daemon=True)
+        watcher.start()
         for line in (proc.stdout or []):
             sys.stdout.write(line)
             sys.stdout.flush()
             fh.write(line)
             fh.flush()
         proc.wait()
-    return proc.returncode
+
+    if killed.get("why"):
+        return 128 + 9, killed["why"]
+    return proc.returncode, None
 
 
 def run_postchecks(item: dict, repo: str) -> list[dict]:
@@ -715,6 +803,17 @@ def main() -> int:
                     help="the gate, used by any item with no CHECK_CMD of its own")
     ap.add_argument("--max-rounds", type=int, default=3, help="max verify/fix rounds per item")
     ap.add_argument("--timeout", type=int, default=1800, help="per-agent timeout in seconds")
+    ap.add_argument("--wall-seconds", type=int, default=0,
+                    help="this driver's OWN wall-clock budget, in seconds (0 = unbounded). "
+                         "The queue passes --item-timeout minus a reserve. The driver sizes "
+                         "--max-rounds to the agent legs it can actually pay for and refuses "
+                         "to START an item it cannot fund, so a leg is never SIGKILLed "
+                         "mid-write and left dirty. 3 rounds x (planner+coder) x TIMEOUT is "
+                         "6h of authorized legs; a 3h wall clock kills that arithmetic.")
+    ap.add_argument("--stall-minutes", type=int, default=12,
+                    help="kill a leg whose coder transcript has not advanced for this many "
+                         "minutes (0 disables). The livelock signature measured 2026-11-20: "
+                         "clite at 57%% CPU for 73 minutes with the coder server idle.")
     ap.add_argument("--thinking", default="high",
                     choices=["none", "low", "medium", "high", "xhigh"],
                     help="planner reasoning effort")
@@ -725,6 +824,14 @@ def main() -> int:
     args = ap.parse_args()
 
     repo = str(Path(args.repo).resolve())
+    # The driver's OWN deadline. `--wall-seconds` is the queue's --item-timeout minus a
+    # reserve, so the driver stops itself BEFORE the queue's SIGKILL lands. A leg killed
+    # mid-write leaves the tree dirty, and a dirty tree self-cancels every item behind it
+    # in the clean-tree preflight: the 2026-11-20 night lost 10 items in 9 seconds that way.
+    run_deadline = (time.time() + args.wall_seconds) if args.wall_seconds > 0 else None
+    if run_deadline:
+        print(f"[phase] wall clock {args.wall_seconds:,}s -- the driver sizes --max-rounds "
+              f"to the legs it can fund and stops itself before the queue's kill")
     manifest = Path(args.manifest)
     if not manifest.is_absolute():
         manifest = Path(repo) / manifest
@@ -766,10 +873,24 @@ def main() -> int:
                     print(f"    $ {p}")
                 continue
             handoff = resolve_handoff_dir(item, repo, cache)
+            # The dry-run must print the plan that will ACTUALLY run, so it applies the same
+            # funding arithmetic the live loop uses. Printing `--max-rounds 3` for an item
+            # whose wall clock funds 1 round advertises legs that will never be started.
+            _to_d = item_timeout(item, args)
+            _fr_d = (args.max_rounds if not run_deadline
+                     else H.rounds_fundable(args.wall_seconds, _to_d))
+            _rd = max(0, min(args.max_rounds, _fr_d))
             cmd = build_cmd(item, args, repo, handoff,
                             goal_text(item, str(args.manifest)), cache,
-                            vision_available(item, repo))
+                            vision_available(item, repo),
+                            deadline=run_deadline, max_rounds=_rd)
             print(f"\n--- {item['ITEM']} {item['TITLE']} (handoff -> {handoff}) ---")
+            if run_deadline:
+                print(f"  funding: {_rd} verify round(s) of the {args.max_rounds} ceiling "
+                      f"({H.legs_for_item(_rd)} agent legs at {_to_d:,}s + "
+                      f"{H.GATE_RESERVE_SECONDS}s gate) in a {args.wall_seconds:,}s wall clock"
+                      + ("  ** REFUSED: cannot fund 1 planner + 1 coder leg **" if _rd < 1
+                         else ""))
             sb = scope_bytes(item, repo)
             print(f"  scope upper bound: {sb:,} chars (~{sb/4/1000:.1f}k tokens; the coder's "
                   f"usable window is ~{usable/1000:.1f}k)"
@@ -849,9 +970,23 @@ def main() -> int:
             continue
         print(f"\n=== {item['ITEM']} -- {item['TITLE']} ===")
         _to = item_timeout(item, args)
+        # How many verify rounds can this item actually PAY FOR out of the driver's own
+        # wall clock? 1 planner leg + R coder legs + a gate reserve must fit. This is the
+        # fix for the arithmetic that killed B2b: the manifest authorized 1 planner + 3
+        # coder legs (6 h) and the queue gave the item 3 h, so the round was always going
+        # to be SIGKILLed mid-write.
+        _remaining = (run_deadline - time.time()) if run_deadline else float("inf")
+        _fund = (args.max_rounds if not run_deadline
+                 else H.rounds_fundable(_remaining, _to))
+        _rounds = max(0, min(args.max_rounds, _fund))
         print(f"[phase] per-agent leg timeout: {_to:,}s "
               f"({'the manifest TIMEOUT' if item['TIMEOUT'] else 'default --timeout'}); "
               f"a leg killed mid-round scores no_run_result and its work is discarded")
+        if run_deadline:
+            print(f"[phase] wall clock left {_remaining:,.0f}s -> funding "
+                  f"{H.legs_for_item(_rounds)} agent legs ({_rounds} verify round(s) of a "
+                  f"{args.max_rounds}-round ceiling); the driver stops itself, the queue "
+                  f"never has to kill it")
         sb = scope_bytes(item, repo)
         _n_ctx, usable = coder_window()
         # Hand the LIVE window to the metrics layer. `read_budget`'s hard line is a fraction
@@ -879,16 +1014,35 @@ def main() -> int:
             results.append({"item": item["ITEM"], "verdict": "PREFLIGHT", "tests": "-",
                             "gate": None, "commit": None, "reasons": [stale], "secs": 0.0})
             break
+        if _rounds < 1:
+            # The item cannot pay for a planner leg plus one coder leg. Starting it anyway
+            # is what poisons the whole queue: the leg gets killed mid-write, the tree is
+            # left dirty, and every item behind it dies in the clean-tree preflight.
+            why = (f"wall clock left {_remaining:,.0f}s cannot fund 1 planner leg + 1 coder "
+                   f"leg at {_to:,}s each (+{H.GATE_RESERVE_SECONDS}s gate reserve) -- "
+                   f"refusing to start a leg that would be killed mid-write")
+            print(f"[phase] DEADLINE before {item['ITEM']}: {why}")
+            results.append({"item": item["ITEM"], "verdict": "DEADLINE", "tests": "-",
+                            "gate": None, "commit": None, "reasons": [why], "secs": 0.0})
+            break
         t_before = test_count(repo, bd)
         cmd = build_cmd(item, args, repo, handoff,
                         goal_text(item, str(args.manifest)), cache,
-                        vision_available(item, repo))
+                        vision_available(item, repo),
+                        deadline=run_deadline, max_rounds=_rounds)
         log_path = log_root / f"{item['ITEM']}.log"
         t0 = time.time()
-        rc = run_stream(cmd, repo, log_path)
+        rc, kill_why = run_stream(cmd, repo, log_path,
+                                  deadline=run_deadline,
+                                  stall_seconds=args.stall_minutes * 60,
+                                  label=item["ITEM"])
         rec = read_new_record(mpath, before)
         posts = run_postchecks(item, repo)
         reasons = verdict_of(rc, rec, posts, mpath)
+        if kill_why:
+            # Name the kill. "orchestrator exit 137" alone reads like a crash; the whole
+            # point is that the harness chose to stop the leg and knows why.
+            reasons.insert(0, kill_why)
         committed = None
         if not reasons and args.commit:
             committed = commit_item(item, repo)

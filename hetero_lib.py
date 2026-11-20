@@ -62,9 +62,48 @@ CODER_DIR = os.path.expanduser("~/.cline-worker")
 # fail -- llama.cpp/strata answers HTTP 400 and never truncates.
 CLINE_BASELINE_TOKENS = 4831
 
-# The coder's ceiling as configured now, and the task budget derived from it.
-CODER_N_CTX = 65536
-CODER_HEADROOM = CODER_N_CTX - CLINE_BASELINE_TOKENS   # 60,705 tokens
+# The coder's ceiling. This is a FALLBACK, not the truth: the live value is read off the
+# server by hetero_phase.coder_window() and handed to the metrics layer as HETERO_CODER_ROOM.
+# It sat at 65,536 / 60,705 long after this box moved to 131,072, and CODER_RULES quoted
+# that stale number to the coder on every round: the B2b coder ran a 106,332-token prompt
+# while its own instructions told it the window was 60.7k. A constant that describes a
+# window the machine no longer runs is a fuel gauge that lies, so HETERO_CODER_N_CTX
+# overrides it and the default now matches what :8989 actually serves.
+CODER_N_CTX = int(os.environ.get("HETERO_CODER_N_CTX", "131072"))
+CODER_HEADROOM = CODER_N_CTX - CLINE_BASELINE_TOKENS   # 126,241 tokens at 131,072
+
+
+# --------------------------------------------------------------- leg funding (shared)
+# The arithmetic that killed the 2026-11-20 Part B night. An item was authorized
+#   1 planner leg + 3 coder legs  at `TIMEOUT: 5400`  =  21,600s = 6h
+# inside a
+#   --item-timeout 10800  =  3h  wall-clock SIGKILL.
+# The queue SIGKILLed hetero_phase.py mid-write, the tree stayed dirty, and every item
+# behind it died in the clean-tree preflight in 0.5s each. The fix is that the DRIVER
+# knows its own deadline: it sizes --max-rounds to the legs it can actually pay for and
+# refuses to start an item it cannot fund. All three layers use these numbers.
+GATE_RESERVE_SECONDS = int(os.environ.get("HETERO_GATE_RESERVE", "900"))
+
+
+def legs_for_item(max_rounds: int) -> int:
+    """Agent legs one item issues: 1 planner leg to author TASK.md, then 1 coder leg per
+    verify round (hetero_orch.verify_loop runs the gate, then hands the coder a leg, up to
+    --max-rounds times)."""
+    return 1 + max_rounds
+
+
+def rounds_fundable(remaining: float, leg_timeout: int,
+                    gate_reserve: int = GATE_RESERVE_SECONDS) -> int:
+    """The largest --max-rounds whose legs fit inside `remaining` seconds.
+
+    0 means not even a planner leg plus one coder leg fits, so the item MUST NOT start:
+    a leg killed mid-write leaves the tree dirty, and a dirty tree self-cancels every
+    item behind it.
+    """
+    if remaining <= 0 or leg_timeout <= 0:
+        return 0
+    return int((remaining - gate_reserve - leg_timeout) // leg_timeout)
+
 
 
 

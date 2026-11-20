@@ -47,6 +47,34 @@ Useful flags:
 | `--check-cmd '...'` | the gate; default builds + `ctest` |
 | `--thinking high` | planner reasoning effort (`none…xhigh`) |
 | `--handoff-dir DIR` | repoint the handoff medium to a repo-relative dir; default is `hetero_lib.handoff_dir()` (`.summaries/0.5`), overridable by `HETERO_HANDOFF_DIR`; resolved once in `main()` before the first baseline |
+| `--wall-seconds N` | **the driver's own deadline.** The queue passes `--item-timeout − 900`. The driver sizes `--max-rounds` to the agent legs it can pay for and refuses to START an item it cannot fund (verdict `DEADLINE`), so a leg is never SIGKILLed mid-write and left dirty. An item needs `2 × TIMEOUT + 900 s`. |
+| `--stall-minutes N` | **the liveness watchdog** (default 12, 0 disables). Kills a leg whose coder transcript stops advancing — the livelock signature: `clite` at 57 % CPU for 73 min with the coder server idle. |
+| `--deadline-epoch E` | the driver's deadline, handed to the orchestrator; `verify_loop` refuses to start a coder leg it cannot fund |
+| `--item-timeout N` | *(queue)* wall clock per item, default **12,600 s**. Must fund `2 × TIMEOUT + 900 s` or `funding_warnings` **blocks the launch** and prints the number to raise it to |
+| `--max-rounds` / `--stall-minutes` | *(queue)* passed through to the driver |
+
+## The coder's contract, and why it is that shape
+
+`CODER_RULES` (`hetero_orch.py`) is 10 numbered rules, each one paid for in a dead round.
+Three are load-bearing for unattended runs and easy to regress:
+
+- **Rule 8 — never mutate git.** `touched` is computed from `git status`, so a coder that
+  commits its own work erases it from the list the scope checks read. Leave the tree dirty;
+  a dirty tree is the evidence, and the driver commits a round it has measured.
+- **Rule 9 — never write `TASK.md`, never run the harness.** `task_md_intact` is HARD.
+- **Rule 10 — never call `ask_question`.** Nobody is reading. Cline auto-answers with the
+  **first option verbatim**; the B2b coder asked 3 questions, took 3 first options (one a
+  self-contradictory option it had written itself), and an architectural decision got made
+  by coin flip mid-code. A question you cannot ask is a decision to record in `RESULT.md`.
+
+**The liveness watchdog** (`hetero_phase.run_stream`): the leg runs in its own process
+group under a monitor thread that watches the newest coder session transcript's mtime.
+That file, not `/health`, is the progress signal — on 2026-11-20 the coder livelocked
+client-side for 73 minutes with `clite` at 57 % CPU while the server sat idle and answered
+`/health` perfectly. `hetero_orch._run` passes **no** timeout to `subprocess.run`, and
+clite's own `--timeout` bounds a *request*, not a run (the leg ran 2 h 15 m on
+`--timeout 5400`), so the harness bounds the process itself: `--stall-minutes` for a
+livelock, `--wall-seconds` for the budget.
 
 ## The handoff medium (`.summaries/0.5/`)
 

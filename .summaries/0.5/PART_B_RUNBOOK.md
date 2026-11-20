@@ -12,6 +12,28 @@ preserved to `.summaries/0.5/halted/<item>-<ts>/` (tree cleaned), and with `--ca
 queue continues to the next item. A red postcheck is the one signal that says "a human must
 look at this" — read it in the morning, do not trust the score blindly.
 
+## What the harness now enforces (added 2026-11-20, after the B2b post-mortem)
+
+Six defects killed every Part B night up to and including 2026-11-20. Each is now a
+mechanism, and each has a `hetero_selftest.py` control.
+
+| # | Defect, measured | The mechanism that replaces it |
+|---|---|---|
+| 1 | **6 h of authorized legs inside a 3 h kill.** `--max-rounds 3` × (planner+coder) × `TIMEOUT: 5400` = 21,600 s, against `--item-timeout 10800`. Every large round was mathematically doomed. | The driver is handed `--wall-seconds` and **sizes `--max-rounds` to the legs it can pay for**; it refuses to START an item it cannot fund (verdict `DEADLINE`). `--item-timeout` default is now **12,600 s**, and `funding_warnings` **blocks the launch** with the number to raise it to. |
+| 2 | **The timeout kill left the tree dirty.** `run_item` caught `TimeoutExpired`, logged it, and returned; `preserve_and_clean` never ran, because a killed round appends nothing to `METRICS.jsonl`. | The `rc == 124` path now sets verdict `TIMEOUT`, names the cause, and **calls `preserve_and_clean`**, so the next item's clean-tree preflight can pass. |
+| 3 | **One dirty tree self-cancelled the whole queue.** `preflight` demands a clean tree, `break`s at 0.5 s, the queue sees 0 postchecks, reports `PRESERVED` for a tree it never touched, and advances into the same wall. 10 items died in 9 seconds. | `decide_action` cites the **driver's own reason** for `PREFLIGHT` / `DEADLINE` / `TIMEOUT` instead of the vacuous *"no postchecks ran"*, and the timeout path cleans the dirt, so the cascade cannot self-cancel. |
+| 4 | **No liveness watchdog.** `hetero_orch._run` passes **no** timeout to `subprocess.run`; `run_stream` called `proc.wait()` with none. clite's own `--timeout 5400` bounds a *request*, not a run — the leg ran **2 h 15 m**. The coder livelocked client-side for **73 min** at 57 % CPU with the server idle, and nothing noticed. | `run_stream` runs the leg in its own process group with a **watchdog thread**: it kills the leg on `--stall-minutes` (default 12) when the coder transcript stops advancing, and on the driver's `deadline`. Returns `137` + a named reason. |
+| 5 | **The coder's fuel gauge was 2× stale.** `CODER_RULES` said *"65,536-token window, ~60.7k usable"* while `:8989` served **131,072**. The B2b coder ran a **106,332-token** prompt against instructions describing 60,705. | `CODER_RULES` takes `{coder_window}` / `{coder_room}` from the live `HETERO_CODER_ROOM`; `hetero_lib.CODER_N_CTX` defaults to 131,072 and is env-overridable; `.hetero.env`'s header is corrected. |
+| 6 | **`ask_question` in a headless run.** The coder called it 3×; Cline auto-answered the **first option verbatim** each time — one of them a self-contradictory option it had written itself — so a load-bearing design decision got made by coin flip mid-code. | **CODER_RULES rule 10** bans it and tells the coder to record the decision in `RESULT.md` instead. |
+
+Controls: `hetero_selftest.py` (hh) funding, (ii) fuel gauge, (jj) ask_question,
+(kk) decide_action cites the cause, (ll) the watchdog kills a stalled leg / a leg past its
+deadline / leaves a healthy leg alone. Run `./hetero_selftest.py` after touching the harness.
+
+**The wall-clock number to use.** An item needs `2 × TIMEOUT + 900 s` (1 planner leg + 1
+coder leg + gate reserve). `TIMEOUT: 5400` → **11,700 s**, so `--item-timeout 12600`.
+`TIMEOUT: 4200` → 9,300 s. The queue prints this per item at launch — read it, don't guess.
+
 ## Known: B1a is a coder dead-end (observed 2026-11-20)
 
 B1a (the exhaustive blackjack-EV table) makes the coder **derive the EV table in
@@ -36,6 +58,11 @@ set -a; source .hetero.env; set +a
 
 # preflight: must print ALL GREEN, and the tree must be clean (empty porcelain)
 ./hetero_healthcheck.py && git status --porcelain
+
+# funding readout: prints, per item, the verify rounds its wall clock can pay for -- and
+# BLOCKS the launch naming the --item-timeout to raise if an item cannot fund
+# 1 planner leg + 1 coder leg + 900s gate reserve. Read this before launching.
+python3 hetero_overnight.py --part-b --dry-run | grep '^\[queue\]'
 
 # launch under a sleep inhibitor — the queue REFUSES to start without one
 # (this box suspends on lid/inactive, which kills a round mid-generation)
@@ -113,17 +140,21 @@ never lower than the round before it), and `.summaries/0.4/IDEAS.md` marking #1,
 #7, #8 **Built** with the three-part note. `python3 hetero_overnight.py --part-b --dry-run`
 still lists all 13 — it is a plan printer, not a completion check.
 
-## Known-good facts (measured this session, 2026-11-19)
+## Known-good facts (measured 2026-11-20, after the B2b triage and the harness pass)
 
 - `hetero_healthcheck.py` → **ALL GREEN**. Servers live: planner `swift-1.5-iq3_s` @
-  `:8080` (262k ctx, vision), coder `qwen3.8-flash-next-coder-iq1_m` @ `:8989` (131k ctx,
-  text-only). `clite 0.0.13`.
-- Tree clean at **508/508**; Phase A closed (A1, A8, A3, A5).
-- **B1a's postcheck defect is FIXED** at commit `1298c88` ("a manifest that cannot lie about
-  its rounds"). The old `ctest -N | grep -q test_action_ev` could never match — ctest names
-  are descriptive sentences, not file names — so B1a scored FAIL on a manifest bug last
-  night (suite went 508→522, work was good). The postcheck is now
-  `grep -q tests/test_action_ev CMakeLists.txt`. B1a re-runs clean.
+  `:8080` (262,144 ctx, vision), coder `qwen3.8-flash-next-coder-iq1_m` @ `:8989`
+  (**131,072** ctx, text-only, **126,241** usable). `clite 0.0.13`.
+- `hetero_selftest.py` → **ALL CONTROLS PASS** (28 pre-existing + 14 new: (hh)–(ll)).
+- Tree clean at **533/533** (floor 508). Phase A closed (A1, A8, A3, A5). Part B landed:
+  **B1a, B1b, B2a, B2b** — 4 of 13. Remaining: **B2c, B3, B4a, B4b, B4c, B5a, B5b, B6a, B6b**.
+- **B2b landed by hand, not by a round** (commit `6283bd9`): the coder's work was complete
+  and green; three small defects in its last-edited region blocked the build, and the round
+  was killed by the funding arithmetic above, not by the model. Full post-mortem in
+  `.summaries/0.5/RESULT.md` and `PHASE_LEDGER.md`.
+- **B1a's postcheck defect is FIXED** at commit `1298c88` (a manifest that cannot lie about
+  its rounds); B1a's *coder* dead-end (deriving the EV table in `/tmp` scratch scripts) is
+  the open one — see above.
 - 13 sub-rounds; per-leg timeouts 40–90 min; real rounds measured 48–92 min wall →
   **~15–16 h for one clean pass → ~2 nights at a 10 h budget** (more with cascade retries).
 - `Xvfb`/`xvfb-run` and `systemd-inhibit` are installed; the box suspends on lid/inactive,
