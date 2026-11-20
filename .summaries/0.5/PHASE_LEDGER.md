@@ -12,3 +12,4 @@
 - 2026-11-18 18:01Z A3 DONE: tests 462->462, gate True, commit dbdaf85, 2886.4s
 - 2026-11-18 19:17Z A5 FAIL: tests 462->508, gate True, commit -, 4561.9s -- orchestrator exit 1; acceptance FAIL: scope_respected,read_budget
 - 2026-11-19 15:57Z B1a FAIL: tests 508->522, gate True, commit -, 4033.5s -- orchestrator exit 1; acceptance FAIL: coder_finished_clean; postcheck failed: bash -c 'ctest --test-dir build -N | grep -q test_action_ev && echo "the new test is registered with c
+- 2026-11-20 04:09Z B1a FAIL: tests 508->515, gate True, commit -, 3576.0s -- orchestrator exit 1; acceptance FAIL: scope_respected
