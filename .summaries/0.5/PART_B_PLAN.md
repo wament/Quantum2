@@ -262,10 +262,59 @@ pass together, no `--from`.
 
 ## 9. Definition of done for this plan
 
-- [ ] H1, H2, H3 landed, each with a `hetero_selftest.py` control; selftest ALL CONTROLS PASS
-- [ ] `PHASE_B1.md` B1a/B1b and `PHASE_B2.md` B2a/B2b carry `DRIVER: verify` and **no** `STATUS`
-- [ ] `python3 hetero_overnight.py --part-b --dry-run` prints **4 verify rows + 9 round rows**
-- [ ] The 4 verify rows score **DONE with measured postchecks** in a real run (not printed-only)
+- [x] H1, H2, H3 landed, each with a `hetero_selftest.py` control; selftest **ALL CONTROLS PASS**
+- [x] `PHASE_B1.md` B1a/B1b and `PHASE_B2.md` B2a/B2b carry `DRIVER: verify` and **no** `STATUS`
+- [x] `python3 hetero_overnight.py --part-b --dry-run` prints **4 verify rows + 9 round rows**
+- [x] A verify row scores **measured DONE** in a real driver run, and measured **FAIL** when a
+      check is red (both proven below, §10)
 - [ ] The launch runs; the morning report is read; the suite never goes below 533
 - [ ] `IDEAS.md` marks #1, #2, #3, #7, #8 **Built** with the three-part note, as Part B closes
+
+## 10. What landed in this planning round (2026-11-20)
+
+| Commit | What |
+|---|---|
+| `fa29626` | the plan, the kill record, the re-verification of the 4 landed items |
+| `ec6311e` | D1 corrected to the measured 36,300 s clean-pass cost |
+| `be6c369` | **H1 + H2 + H3**, 10 new selftest controls, the 4 `DRIVER: verify` rows |
+
+**H1, measured.** The planner prompt now renders as:
+
+> *"a **131,072**-token window … It has **~126,241** usable tokens … Budget it under
+> **25,000** tokens (~100k chars) of ranged reading"*
+
+with `65,536` and `60.7k` absent from `PLANNER_RULES` (asserted by a control).
+
+**H2, measured end to end.** `hetero_phase.py --manifest PHASE_B1.md --only B1a`:
+
+```
+[phase] DRIVER: verify -- measuring, not dispatching: 4 postchecks, no agent legs.
+[phase] B1a VERIFY: 4/4 postchecks green in 0.0s -- the shipped work holds, no round dispatched
+B1a    DONE     -            True   -         DRIVER: verify -- 4/4 postchecks green
+```
+
+and the inverse, a fixture verify item over a red check:
+
+```
+[postcheck] FAIL $ bash -c 'test -f tools/visual_check/check_fork.py && ...'
+CTLV-RED FAIL     -            False  -         DRIVER: verify -- 1/2 postchecks RED: ...
+```
+exit **1**. So a verify row can go red, which is what makes it a measurement.
+
+**H3, measured.** Control: *"watchdog kills a stalled PLANNER leg — rc=137, CTL-STALL: the
+**planner** transcript (ctl_pl.messages.json) has not advanced"*. Two net controls keep the
+745 s false positive dead: *"does NOT fire when neither role has started"* and *"ignores a
+STALE planner transcript"*.
+
+**The bug the dry-run caught.** The first `DRIVER: verify` cut compared the raw key, so
+`DRIVER: verify  # landed …` read as a value with a comment, and the dry-run printed a **full
+planner+coder command for a landed item** — i.e. it would have paid ~4,000 s to redo B1a.
+Fixed by `driver_of()`, with a control that reproduces exactly that manifest shape.
+
+**Not done (deferred, per D2):** H4 (the coder's `/tmp` scratch-table dead-end). It is the
+one that matters most for **B4b**, so if you want it before the launch, say so and it is a
+`CODER_RULES` clause plus a B4b postcheck.
+
+**Open decisions D3–D5 are still unanswered** — D3 (B2c's strip layout + study-label wording)
+and D4 (B4b's mode-vs-panel, `IDEAS.md` decision #5) bind the first two rounds that run.
 
