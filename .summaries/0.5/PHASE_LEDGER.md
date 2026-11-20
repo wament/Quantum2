@@ -37,3 +37,4 @@
 - 2026-11-20 17:00Z B2a VERIFY: 6/6 postchecks green in 0.1s -- the shipped work holds, no round dispatched
 - 2026-11-20 17:00Z B2b VERIFY: 4/4 postchecks green in 0.0s -- the shipped work holds, no round dispatched
 - 2026-11-20 17:49Z B2c FAIL: tests 533->538, gate True, commit -, 2955.9s -- orchestrator exit 1; acceptance FAIL: scope_respected,read_budget; postcheck failed: bash -c 'grep -n "Built" .summaries/0.4/IDEAS.md | grep -qi "fork" && echo "IDEAS.md marks #1 B
+- 2026-11-20 18:58Z B2c FAIL: tests 533->539, gate True, commit -, 4118.6s -- orchestrator exit 1; acceptance FAIL: scope_complete,read_budget,coder_finished_clean; postcheck failed: bash -c 'grep -n "Built" .summaries/0.4/IDEAS.md | grep -qi "fork" && echo 

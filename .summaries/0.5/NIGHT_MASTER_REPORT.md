@@ -6,6 +6,10 @@ Started 2026-11-20T17:00:07Z   manifests: PHASE_B1.md, PHASE_B2.md, PHASE_B3.md,
 |---|---|---|---|---|---|---|---|
 | 0 | B1a | DONE | 4/4 | - | True | None | 0.1 |
 | 0 | B1b | DONE | 5/5 | - | True | None | 0.1 |
+| 0 | B2a | DONE | 6/6 | - | True | None | 0.1 |
+| 0 | B2b | DONE | 4/4 | - | True | None | 0.0 |
+| 0 | B2c | FAIL | 5/6 | 533->538 | True | None | 2955.9 |
+| 1 | B2c | FAIL | 5/6 | 533->539 | True | None | 4118.6 |
 
 - `PHASE_B1.md` -> `.summaries/0.5/NIGHT_REPORT_B1.md`
 - `PHASE_B2.md` -> `.summaries/0.5/NIGHT_REPORT_B2.md`
@@ -14,7 +18,13 @@ Started 2026-11-20T17:00:07Z   manifests: PHASE_B1.md, PHASE_B2.md, PHASE_B3.md,
 - `PHASE_B5.md` -> `.summaries/0.5/NIGHT_REPORT_B5.md`
 - `PHASE_B6.md` -> `.summaries/0.5/NIGHT_REPORT_B6.md`
 
-## QUEUE FINISHED
+## NOT FINISHED
 
-Every queued item reached DONE or was rescued and committed.
-Verify: `./hetero_selftest.py && ./hetero_healthcheck.py`
+**2 of 6 rows are neither DONE nor committed.**
+
+| item | pass | verdict | commit | why |
+|---|---|---|---|---|
+| B2c | 0 | FAIL | PRESERVED | postcheck RED: bash -c 'grep -n "Built" .summaries/0.4/IDEAS.md | grep -qi "fork" &&  |
+| B2c | 1 | FAIL | PRESERVED | postcheck RED: bash -c 'grep -n "Built" .summaries/0.4/IDEAS.md | grep -qi "fork" &&  |
+
+Resume: `python3 hetero_overnight.py --manifest <the manifests that did not finish> --cascade --retry-passes 1 --yes`
