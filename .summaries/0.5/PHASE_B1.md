@@ -52,7 +52,7 @@ MILESTONES:
 OPEN_DECISIONS: Answer in RESULT.md before coding: (a) the career ledger is derived from recorded shoes at read time, NOT from recentDeviations (which is capped at 10 and cleared at the boundary) -- state it and cite the two sites; (b) the suppression epsilon and why that value; (c) the exact EV reference set used, by name and edition, so a future round can re-derive it.
 POSTCHECK:
   - bash -c 'test -f include/ActionEV.hpp && test -f src/ActionEV.cpp && grep -q ActionEV CMakeLists.txt && grep -q test_action_ev CMakeLists.txt && echo "module and test registered"'
-  - bash -c 'ctest --test-dir build -N | grep -q test_action_ev && echo "the new test is registered with ctest"'
+  - bash -c 'grep -q tests/test_action_ev CMakeLists.txt && echo "the new test is registered in CMakeLists.txt"'
   - bash -c '! grep -rn "SFML\|Game&" include/ActionEV.hpp src/ActionEV.cpp && echo "the module is pure: no SFML, no Game&"'
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 508 at df2959d)"; test "$n" -ge 508'
 DONE_WHEN: The table test went red first and is green; every cell is covered exhaustively; the four named cases (exact price, lucky-deviation negative EV, surrender-off no delta, equivalent-actions suppressed) are green by name; the split-hand grouping and the stable tie-break are asserted; the suite is at or above 508 and green; the module includes no SFML and takes no Game&. Record the proof in RESULT.md -- run no harness command.

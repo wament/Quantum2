@@ -758,6 +758,53 @@ bad.append(("--dry-run is pure (no commit, no tree change)",
             f"exit={dr.returncode} head {head0[:7]}->{head1[:7]} "
             f"porcelain_same={por0 == por1} rounds_planned={planned} (want 13)"))
 
+# (dd) the report's verdict rule. The B1a night is the fixture: B1a FAILed and was
+#     PRESERVED, B1b and both retries never ran (0.4-0.6s each), `stopped` was None -- and
+#     the old rule printed "QUEUE FINISHED -- every queued item reached DONE or was
+#     rescued and committed". A morning report that says all-done when nothing shipped is
+#     the worst failure this system can have, because it is the one that is believed.
+b1a_night = [
+    {"item": "B1a", "pass": 0, "verdict": "FAIL", "preserved": True,
+     "halt_reason": "acceptance FAIL: scope_respected"},
+    {"item": "B1b", "pass": 0, "verdict": "SKIPPED", "reasons": "prior item halted"},
+]
+tail_b1a = "\n".join(Q._verdict_tail(b1a_night, None, "resume-cmd"))
+bad.append(("night with nothing shipped says NOT FINISHED",
+            "NOT FINISHED" in tail_b1a and "QUEUE FINISHED" not in tail_b1a
+            and "B1a" in tail_b1a,
+            (tail_b1a.splitlines()[0] if tail_b1a else "empty")[:70]))
+# ...and the INVERSE: a genuinely finished night must still say FINISHED, so the rule is
+#    not a tautology that cries NOT FINISHED at everything. B1b here is the A5 shape --
+#    FAILed by acceptance, rescued and committed by the operator.
+good_night = [
+    {"item": "B1a", "pass": 0, "verdict": "DONE", "commit_sha": "deadbeef"},
+    {"item": "B1b", "pass": 0, "verdict": "FAIL", "commit_sha": "cafe1234"},
+]
+tail_good = "\n".join(Q._verdict_tail(good_night, None, "resume-cmd"))
+bad.append(("finished night says QUEUE FINISHED",
+            "QUEUE FINISHED" in tail_good and "NOT FINISHED" not in tail_good,
+            (tail_good.splitlines()[0] if tail_good else "empty")[:70]))
+# ...and a stopped night names STOPPED plus the resume command, in both reports.
+tail_stop = "\n".join(Q._verdict_tail(b1a_night, "HALT after B1a",
+                                      "python3 hetero_overnight.py --part-b"))
+bad.append(("stopped night says STOPPED + resume",
+            "STOPPED" in tail_stop and "hetero_overnight.py --part-b" in tail_stop,
+            (tail_stop.splitlines()[0] if tail_stop else "empty")[:70]))
+# (ee) the preserve dir must live OUTSIDE the tree. In-tree it is untracked dirt that
+#     fails the NEXT item's clean-tree preflight (one preserve poisoned every later dispatch
+#     in the B1a night: B1b and both retries ran in 0.4-0.6s each) and gets swept into the
+#     following preserve, nesting the tree inside itself -- the archive reached
+#     halted/B1b/untracked/.summaries/0.5/halted/B1a/untracked/src/ActionEV.cpp, and
+#     b21757c committed 348K of it.
+pd = Path(Q.PRESERVE_DIR).resolve()
+repo_path = Path(REPO).resolve()          # REPO is a str; `str in Path.parents` is vacuous
+bad.append(("preserve dir is outside the repo",
+            repo_path not in pd.parents,
+            f"{pd}"))
+bad.append(("preserve dir is not the old in-tree path",
+            not str(pd).endswith(".summaries/0.5/halted"),
+            f"{pd}"))
+
 for name, detected, detail in bad:
     print(f"  {'DETECTED' if detected else 'MISSED  '} {name:<24} {detail}")
 # Every fixture path must be gone: the selftest measures the checker, it must not leave

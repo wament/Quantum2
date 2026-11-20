@@ -75,7 +75,7 @@ POSTCHECK:
   - bash -c 'git diff --quiet -- include/Achievement.hpp src/Achievement.cpp tests/test_achievements.cpp && echo "the achievement definitions, ids, feed and locking test are byte-identical: they cannot regress"'
   - bash -c 'ctest --test-dir build -R "AchievementManager defines all 12" > /tmp/b6a_ach.log 2>&1; n=$(grep -c "100% tests passed" /tmp/b6a_ach.log); echo "the 12-achievement lock test is untouched and green: $n"; test "$n" -eq 1'
   - bash -c 'git diff --quiet -- include/GameRules.hpp && echo "GameRules was NOT widened (rule 2: the constraint is a value)"'
-  - bash -c 'ctest --test-dir build -N | grep -q test_challenge_streak && echo "the streak test is registered"'
+  - bash -c 'grep -q tests/test_challenge_streak CMakeLists.txt && echo "the streak test is registered"'
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 508 at df2959d)"; test "$n" -ge 508'
 DONE_WHEN: The four named cases went red first and are green; the twelve achievement definitions, ids, feed and persistence are byte-identical and the achievement tests are green untouched; GameRules is not widened; the streak break lives in exactly one place; a continuation shoe does not move a streak; evaluation is at booking time; the record tag is additive and old profiles load; the un-completable pair is rejected at construction; the suite is green at or above 508. Record the proof in RESULT.md -- run no harness command.
 COMMIT: feat(B6a): Challenge + ChallengeManager beside AchievementManager -- constraint as a GameRules value, streak at booking time, tagged shoe record
@@ -130,7 +130,7 @@ OPEN_DECISIONS: A9 #9 (how many active at once, where one is chosen) is decided 
 POSTCHECK:
   - bash -c 'n=$(grep -cE "^ +(FirstDeal|Natural21|SplitSuccess|CountersEdge|BigBet|KellyMaster|ComebackKing|PerfectShoe|SplitMaster|BlackJackStreak|TextbookPlayer|DeviationFree) *=" include/Achievement.hpp); echo "Achievement::Id entries: $n (must stay 12)"; test "$n" -eq 12'
   - bash -c 'git diff --quiet -- include/Achievement.hpp include/Challenge.hpp src/Challenge.cpp && echo "the achievement definitions and the challenge module are byte-identical"'
-  - bash -c 'ctest --test-dir build -N | grep -q test_toast_queue && echo "the toast-queue test is registered"'
+  - bash -c 'grep -q tests/test_toast_queue CMakeLists.txt && echo "the toast-queue test is registered"'
   - bash -c 'grep -q "Challenges never run inside the Daily" src/GameRenderer.cpp && echo "the UI states that a challenge never runs inside the Daily (exact phrase, authored by milestone 5 -- a bare grep for daily+challenge matches today by coincidence)"'
   - bash -c 'test -f tools/visual_check/check_challenges.py && echo "the on-screen check ships with the feature"'
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 508 at df2959d)"; test "$n" -ge 508'

@@ -19,3 +19,11 @@ Thumbs.db
 # personal local files 
 .diary/
 __pycache__/
+
+# A halted round's preserved work. It lives in ~/.cache/hetero_phase/halted, NOT in the
+# tree: an archive inside the tree is untracked dirt that (1) fails the NEXT item's
+# clean-tree preflight, poisoning every later dispatch in a cascade night, and (2) gets
+# swept into the following preserve, nesting the tree inside itself. The guard is here so
+# a stale path can never be committed again -- b21757c committed 348K of it once.
+.summaries/0.5/halted/
+.summaries/0.5/recovered/

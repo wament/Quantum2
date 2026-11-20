@@ -60,7 +60,7 @@ MILESTONES:
 OPEN_DECISIONS: A9 answers, recorded in RESULT.md before coding: fork depth (one decision, or a walk) and the cut-card question. v1 is this-round-only per the settled constraints -- record the answer, do not re-open the scope.
 POSTCHECK:
   - bash -c 'test -f include/DecisionFork.hpp && test -f src/DecisionFork.cpp && grep -q DecisionFork CMakeLists.txt && grep -q test_decision_fork CMakeLists.txt && echo "module and test registered"'
-  - bash -c 'ctest --test-dir build -N | grep -q test_decision_fork && echo "the fork test is registered with ctest"'
+  - bash -c 'grep -q tests/test_decision_fork CMakeLists.txt && echo "the fork test is registered in CMakeLists.txt"'
   - bash -c '! grep -rn "SFML" include/DecisionFork.hpp && echo "the module is pure: no SFML in the header"'
   - bash -c '! grep -rn "reshuffleWithRemainingWithSeed" src include && echo "no speculative reshuffle-with-seed was written (the source forbids it)"'
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 508 at df2959d)"; test "$n" -ge 508'
@@ -105,7 +105,7 @@ MILESTONES:
   - 7. The Daily is unreachable from this mode (rule 8: out of the Daily, out of any race).
 OPEN_DECISIONS: Record in RESULT.md: the exact refusal behaviour at the cap (refuse the new fork, or evict the oldest -- pick one and name it).
 POSTCHECK:
-  - bash -c 'ctest --test-dir build -N | grep -q test_replay_fork_mode && echo "the mode test is registered"'
+  - bash -c 'grep -q tests/test_replay_fork_mode CMakeLists.txt && echo "the mode test is registered"'
   - bash -c 'grep -q "ReplayFork" include/Game.hpp && echo "the mode is appended to AppMode"'
   - bash -c '! grep -rn "forks" include/Serialization.hpp && echo "no forks array reached the schema (forks are in memory only)"'
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 508 at df2959d)"; test "$n" -ge 508'

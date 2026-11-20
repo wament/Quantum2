@@ -482,7 +482,7 @@ def preflight(repo: str) -> str | None:
     return None
 
 
-def open_phase_commit(repo: str) -> None:
+def open_phase_commit(repo: str, manifest: str = "") -> None:
     """Commit the phase's own files so round 1 starts from a clean tree."""
     own = [p for p in porcelain(repo) if _is_phase_own(p) or _is_harness(p)]
     if not own:
@@ -491,8 +491,13 @@ def open_phase_commit(repo: str) -> None:
     # Add ONLY the phase's own paths: `git add -A` here would sweep in any unrelated dirt the
     # tree arrived with, and the phase would silently commit work it did not do.
     _git(repo, "add", "--", *own)
+    # Derived, not hardcoded. The message used to read "open the Part A phase -- PHASE_A.md"
+    # unconditionally, so a Part B run committed its report under a Part A label -- which is
+    # what a6806df and 7928e27 both are: two Part A messages on a Part B night.
+    stem = Path(manifest).stem.replace("PHASE_", "") if manifest else "unnamed"
+    name = Path(manifest).name if manifest else "<no --manifest>"
     c = _git(repo, "commit", "-m",
-             "chore(0.5 A): open the Part A phase -- PHASE_A.md and hetero_phase.py")
+             f"chore(0.5): open the {stem} phase -- {name} and harness files")
     if c.returncode != 0:
         print("[phase] WARNING: opening commit failed: "
               + (c.stdout + c.stderr).strip()[:200])
@@ -723,7 +728,7 @@ def main() -> int:
     if args.xvfb:
         ensure_xvfb(args.xvfb)
     if args.commit:
-        open_phase_commit(repo)
+        open_phase_commit(repo, str(manifest))
 
     cache = {}
     log_root = (Path("~/.cache/hetero_phase").expanduser()

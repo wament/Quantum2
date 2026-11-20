@@ -59,7 +59,7 @@ MILESTONES:
 OPEN_DECISIONS: Record in RESULT.md: the policy identity list (so #5 and #9 can extend it without inventing names) and the exact clamp order (min, max, bankroll) -- the order changes the answer at the boundaries.
 POSTCHECK:
   - bash -c 'test -f include/BetPolicy.hpp && test -f src/BetPolicy.cpp && grep -q BetPolicy CMakeLists.txt && grep -q test_bet_policy CMakeLists.txt && echo "policy module and test registered"'
-  - bash -c 'ctest --test-dir build -N | grep -q test_bet_policy && echo "the policy test is registered with ctest"'
+  - bash -c 'grep -q tests/test_bet_policy CMakeLists.txt && echo "the policy test is registered in CMakeLists.txt"'
   - bash -c '! test -f include/Simulator.hpp && ! test -f src/Simulator.cpp && echo "no simulation code in the extraction commit (the source demands this)"'
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 508 at df2959d)"; test "$n" -ge 508'
 DONE_WHEN: The test went red first and is green; all four policies price exactly; the three boundary rules are asserted; strategy policy is a separate axis; the old call sites route through the seam with no duplicated logic left; the extraction reproduces the pre-extraction numbers; NO simulation code exists in the commit; the suite is green at or above 508. Record the proof in RESULT.md -- run no harness command.
@@ -102,7 +102,7 @@ MILESTONES:
 OPEN_DECISIONS: Record in RESULT.md: the stated convergence band and the seed that pins it; the chunk size for progress polling; the real-time estimate's assumptions (hands per hour).
 POSTCHECK:
   - bash -c 'test -f include/Simulator.hpp && test -f src/Simulator.cpp && grep -q Simulator CMakeLists.txt && grep -q test_simulator CMakeLists.txt && echo "module and test registered"'
-  - bash -c 'ctest --test-dir build -N | grep -q test_simulator && echo "the sim test is registered with ctest"'
+  - bash -c 'grep -q tests/test_simulator CMakeLists.txt && echo "the sim test is registered in CMakeLists.txt"'
   - bash -c '! grep -rn "SFML" include/Simulator.hpp && echo "no SFML types in the header"'
   - bash -c '! grep -rn "std::mt19937|std::random_device|std::shuffle" src/Simulator.cpp && echo "no second RNG engine: every shuffle goes through the app seam"'
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 508 at df2959d)"; test "$n" -ge 508'

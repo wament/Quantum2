@@ -148,3 +148,85 @@ clean fresh-dir configure + build exits 0.
 * The command the operator should run to reproduce the two seams:
   `cmake --build build -j8 && ctest --test-dir build -R 'Layout overlap|State field reset' --output-on-failure`
   (5 + 41 cases, all green).
+
+---
+
+# B1a fix round (gate repair) — 2026-11-19
+
+The gate `cmake --build build -j8 && ctest --test-dir build -j8 --output-on-failure` came back
+521/522 with exactly one red: `Test #519: leakReportFor ranks by dollars descending with a
+stable tie-break`, failing at `tests/test_action_ev.cpp:277`.
+
+## What changed
+
+* `tests/test_action_ev.cpp:273` (the fixture line, at 272 before the edit) — one fixture line plus
+  its comment. The middle record of the
+  tie-break case was `makeRecord(16, 7, 'S', 100)`, which is the *same shape* as the two $50
+  neighbours and leaks only 0.060596/unit, so it summed to $6.06 and sorted second. TASK.md case
+  9 asks for a middle record that prices to $21.8264 at a $100 stake, i.e. 0.218264/unit.
+  Replaced with `makeRecord(15, 5, 'H', 100)`.
+* No other file was touched. `include/ActionEV.hpp`, `src/ActionEV.cpp` and `CMakeLists.txt` were
+  already correct and registered — the module, the pricing and the ranking code all passed; only
+  the fixture disagreed with the published reference set.
+
+## Why 15 v 5 'H' and not the 15 v 4 'S' TASK.md names
+
+TASK.md writes the middle record as "15 v 4 `'S'` bet 100 -> 21.8264". That figure is right, the
+shape is not: at hard 15 v 4 stand is -0.211063, which **is** the best play there (hit -0.395599,
+double -0.791198), so taking stand leaks nothing. The published delta of 0.218264/unit at hard 15
+is stand -0.167193 vs hit -0.385457, and that pair of cells is the **dealer 5** column, not the 4.
+So the fixture is 15 v 5, taken `'H'`: best - taken = -0.167193 - (-0.385457) = 0.218264/unit x
+$100 = $21.8264. The first two records
+(16 v 7 'S' at $50 -> 3.0298 each) are unchanged, so the case still asserts what it was written
+to assert: descending dollars `[21.8264, 3.0298, 3.0298]` with `firstIndex` `[1, 0, 2]`, i.e. the
+two equal-dollar rows keep input order under `std::stable_sort`.
+
+## Test count before and after
+
+* Before: 522 tests, 1 failed (521 passed).
+* After: **522 tests, 0 failed**. Count unchanged — this round edited a fixture, it added no TEST_CASE.
+
+## Exact command and exit code
+
+```
+cmake --build build -j8 > /tmp/b.log 2>&1; ctest --test-dir build -j8 --output-on-failure > /tmp/t.log 2>&1
+```
+
+`BUILD_EXIT=0`, `CTEST_EXIT=0`, verdict line `100% tests passed, 0 tests failed out of 522`.
+Nothing is still red.
+
+## Post-round checks
+
+* `grep -c ActionEV CMakeLists.txt` -> 2 (both source lists).
+* `ctest --test-dir build -N | grep -c 'Test *#'` -> 522, >= the 508 floor.
+* `grep -rn 'SFML\|Game&' include/ActionEV.hpp src/ActionEV.cpp` -> no matches (exit 1).
+* `ctest --test-dir build -N | grep -q test_action_ev` -> **fails, and always will**: this project
+  registers each Catch2 TEST_CASE under its *case name*, not its file name, so no test file name
+  appears in `ctest -N` for any test (the same grep misses `test_chart_primitives` too). The
+  equivalent proof is `ctest --test-dir build -N | grep -c 'ActionEV:\|leakDollars\|leakReportFor\|...'`
+  -> **17**, the 17 ActionEV cases this module owns, all listed and all green.
+* `git status --porcelain` left dirty on purpose: `M tests/test_action_ev.cpp` plus the untracked
+  module files. Nothing was committed; the driver commits the measured round.
+
+## Carried over from the earlier B1a round (still owed to B1b)
+
+* (a) The career ledger must be rebuilt from recorded shoes at read time: `Game::logStrategyDeviation`
+  erases the front of `recentDeviations` (a last-ten display list) and `HandEvaluator::evaluateHands`
+  clears it at every shoe boundary, while `DeviationRecord` is not serialized at all — only
+  `winsAfterDeviation` is. B1b rebuilds the records from `ShoeRecord` rounds (`RoundRecord` ->
+  `HandOutcome::actions`, `wager`, `won`, `surrendered`).
+* (b) `ActionEV::EPS = 0.005f` per unit staked: $0.05 at `Constants::MINIMUM_BET = 10`, above the
+  largest genuinely equivalent published pair (hard 12 v 4, delta 0.002474) and below the smallest
+  teachable leak (hard 12 v 2, delta 0.039394). Doc correction: `IDEAS.md` #3's "soft 18 vs 2 is
+  EV-equivalent" is false in this set — stand 0.121742 vs hit 0.062905, delta 0.058838/unit.
+* (c) Reference set: Michael Shackleford, *Expected Returns in Infinite-Deck Blackjack* (Wizard of
+  Odds Appendix 1), last updated Aug 03 2026; S17, infinite deck, DAS, resplit to three hands except
+  aces, one card to split aces; house edge -0.511734%.
+* The grouping key `(dealerUpValue, isPair, pairValue, bet)` over consecutive runs merges two adjacent
+  hands of the same shape and stake into one row; when B1b builds records from shoes it can supply a
+  real hand id and the API should take it.
+* `leakDollars` ignores `rec.won` by design; `rec.bet` is the pre-action stake and the published
+  DOUBLE cells already carry the doubled stake — do not add a second x2.
+* The H17 shift is a level (-0.00191), not a delta: it moves every EV and cancels out of every leak.
+* Command the operator should run to reproduce this fix:
+  `ctest --test-dir build -r 'leakReportFor ranks by dollars' --output-on-failure`

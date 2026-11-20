@@ -66,7 +66,7 @@ remember is a claim; a threshold you ran is a measurement.
 
 | Threshold | Measured value | Where it came from |
 |---|---|---|
-| suite count floor | **508** | `ctest --test-dir build -N` at `df2959d` |
+| suite count floor | **508** (floor), **522** at `7928e27` | `ctest --test-dir build -N` — floor measured at `df2959d`, current count measured at `7928e27` after B1a's recovered work |
 | `Achievement::Id` count | **12**, `FirstDeal` … `DeviationFree` | `include/Achievement.hpp` |
 | menu rows | **11**, tab-separated: `main<TAB>5<TAB>StrategyTrainer<TAB>420.00` | `./build/Blackjack2 --print-layout=1600x900` — **tabs, not spaces, and no `y=` prefix** |
 | ctest test names | descriptive **sentences**, not file names — e.g. `AchievementManager defines all 12 achievements, none unlocked initially` | `ctest --test-dir build -N` — `ctest -R test_achievements` matches **nothing** |

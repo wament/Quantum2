@@ -53,7 +53,7 @@ MILESTONES:
 OPEN_DECISIONS: Record in RESULT.md: what the harness does when a test crosses a boundary and does not re-seed (fail loudly, by name -- a silent re-seed hides the defect this round exists to retire).
 POSTCHECK:
   - bash -c 'n=$(grep -rln "random_device" tests/*.cpp | wc -l); echo "test files still using random_device: $n (was 3: test_strategy_trainer, test_analytics, test_shoe_import)"; test "$n" -le 0'
-  - bash -c 'ctest --test-dir build -N | grep -q test_determinism_harness && echo "the harness test is registered"'
+  - bash -c 'grep -q tests/test_determinism_harness CMakeLists.txt && echo "the harness test is registered"'
   - bash -c '! grep -rn "setenv(\"HOME\"\|setenv(.HOME." tests/*.cpp && echo "NO per-test HOME guard was added -- isolation is process-scope (test_support::IsolatedHome), a per-test guard is a defect"'
   - bash -c 'test -f tests/test_process_isolation.cpp && echo "the process-scope isolation lock is still present"'
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 508 at df2959d)"; test "$n" -ge 508'

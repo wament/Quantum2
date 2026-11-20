@@ -99,7 +99,7 @@ MILESTONES:
   - 8. The byte-identical-profile test is green for BOTH branches (rule 5, the one non-negotiable).
 OPEN_DECISIONS: Record in RESULT.md: the return value for undefined correlation, and the group names of the mask (so a later round can extend it without inventing fields).
 POSTCHECK:
-  - bash -c 'ctest --test-dir build -N | grep -q test_drill_scorer && ctest --test-dir build -N | grep -q test_practice_drill && echo "both new tests registered"'
+  - bash -c 'grep -q tests/test_drill_scorer CMakeLists.txt && grep -q tests/test_practice_drill CMakeLists.txt && echo "both new tests registered"'
   - bash -c 'grep -qE "visibleFields|FieldGroup" include/HUDState.hpp && echo "the mask exists as a bitmask over HUDState"'
   - bash -c 'grep -rn "practice" tests/test_practice_drill.cpp | grep -qi "byte-identical\|byte_identical\|identical" && echo "the byte-identical profile test names practice"'
   - bash -c '! grep -rn "Drill these" src include tools && echo "the Drill-these seam is still unbuilt (it needs B1 to have shipped)"'

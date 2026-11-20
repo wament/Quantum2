@@ -180,6 +180,39 @@ def inhibited() -> bool:
     return "hetero-overnight" in lst or "Part A rounds" in lst
 
 
+def unresolved_rows(rows: list[dict]) -> list[dict]:
+    """Rows that are neither DONE nor committed. One rule, shared by both reports.
+
+    The B1a night proved the old rule was a lie: B1a FAILed and was PRESERVED, B1b and both
+    retries never ran (0.4-0.6s each), `stopped` was None, and the report printed
+    "QUEUE FINISHED -- every queued item reached DONE or was rescued and committed".
+    A morning report that says all-done when nothing shipped is the worst failure this
+    system can have, because it is the one that is believed.
+    """
+    return [r for r in rows
+            if not (r.get("verdict") == "DONE" or r.get("commit_sha"))]
+
+
+def _verdict_tail(rows: list[dict], stopped: str | None, resume: str) -> list[str]:
+    unresolved = unresolved_rows(rows)
+    if stopped:
+        return ["## STOPPED", "", f"**{stopped}**", "",
+                "The tree is left exactly as the round left it. Nothing was reverted.",
+                f"Decide, then resume: `{resume}`"]
+    if unresolved:
+        return ["## NOT FINISHED", "",
+                f"**{len(unresolved)} of {len(rows)} rows are neither DONE nor committed.**",
+                "",
+                "| item | pass | verdict | commit | why |", "|---|---|---|---|---|"] + [
+                    f"| {r.get('item')} | {r.get('pass', 0)} | {r.get('verdict')} "
+                    f"| {r.get('commit_sha') or ('PRESERVED' if r.get('preserved') else '-')} "
+                    f"| {str(r.get('halt_reason') or r.get('reasons') or '')[:110]} |"
+                    for r in unresolved] + ["", f"Resume: `{resume}`"]
+    return ["## QUEUE FINISHED", "",
+            "Every queued item reached DONE or was rescued and committed.",
+            "Verify: `./hetero_selftest.py && ./hetero_healthcheck.py`"]
+
+
 def write_report(rows: list[dict], stopped: str | None, started: str) -> None:
     lines = [
         "# Overnight queue report",
@@ -223,14 +256,8 @@ def write_report(rows: list[dict], stopped: str | None, started: str) -> None:
         if r.get("log"):
             lines.append(f"- full log: `{r['log']}`")
         lines.append("")
-    if stopped:
-        lines += ["## STOPPED", "", f"**{stopped}**", "",
-                  "The tree is left exactly as the round left it. Nothing was reverted.",
-                  "Decide, then resume: `python3 hetero_phase.py --from <item> --xvfb`"]
-    else:
-        lines += ["## QUEUE FINISHED", "",
-                  "Every queued item reached DONE or was rescued and committed.",
-                  "Verify: `./hetero_selftest.py && ./hetero_healthcheck.py`"]
+    lines += _verdict_tail(rows, stopped,
+                           "python3 hetero_phase.py --from <item> --xvfb")
     REPORT.write_text("\n".join(lines) + "\n", encoding="utf-8")
     log(f"report written: {REPORT}")
 
@@ -396,7 +423,14 @@ def harness_paths(porcelain_lines: list[str]) -> list[str]:
     return out
 
 
-PRESERVE_DIR = REPO / ".summaries" / "0.5" / "halted"
+# OUTSIDE the repo, deliberately. It used to be .summaries/0.5/halted/, inside the tree,
+# and that broke cascade twice over: (1) the archive is untracked, so the NEXT item's
+# clean-tree preflight saw dirt and halted in 0.4s -- one preserve poisoned every later
+# dispatch in the night; (2) each preserve swept the PREVIOUS archive out as "untracked
+# work", nesting 20 path components deep (halted/B1b/untracked/.summaries/0.5/halted/B1a/
+# untracked/.../src/ActionEV.cpp). A preserve dir inside the tree being preserved is a
+# recursion by construction.
+PRESERVE_DIR = Path.home() / ".cache" / "hetero_phase" / "halted"
 
 
 def _strip(line: str) -> str:
@@ -616,14 +650,10 @@ def write_master(rows, stopped, started, manifests):
         stem = m.stem.replace("PHASE_", "")
         rep = "NIGHT_REPORT.md" if stem == "A" else f"NIGHT_REPORT_{stem}.md"
         lines.append(f"- `{m.name}` -> `.summaries/0.5/{rep}`")
-    if stopped:
-        lines += ["", "## STOPPED", "", str(stopped), "",
-                  "Resume with the manifests that did not finish.",
-                  "Check: `python3 hetero_overnight.py --status`"]
-    else:
-        lines += ["", "## QUEUE FINISHED", "",
-                  "Every queued item reached DONE or was rescued and committed.",
-                  "Verify: `./hetero_selftest.py && ./hetero_healthcheck.py`"]
+    lines += [""] + _verdict_tail(
+        rows, stopped,
+        "python3 hetero_overnight.py --manifest <the manifests that did not finish> "
+        "--cascade --retry-passes 1 --yes")
     master.write_text("\n".join(lines) + "\n", encoding="utf-8")
     log(f"master report written: {master}")
 
