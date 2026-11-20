@@ -11,6 +11,7 @@ until the controls were written.
 """
 import ast
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -716,6 +717,54 @@ bad.append(("cascade keeps the report", ".summaries/0.5/NIGHT_REPORT.md" in _kee
 bad.append(("cascade does NOT protect round work",
             "src/Replay.cpp" not in _keep and "tools/visual_check/check_replay_sizes.py" not in _keep,
             _keep))
+
+# (cc) the two overnight bugs that killed the first Part B night (2026-11-20):
+#     (1) write_master called started.isoformat() on a STRING -- main() sets
+#     `started = now()`, and now() returns an ISO-Z string -- so the queue crashed after
+#     the first item and wrote NO master report; (2) preserve_and_clean returned None when
+#     a halted round's dirt was ALL keep-listed bookkeeping (a NO-OP round that touched
+#     only RESULT.md), which run_passes read as a fatal "cascade could not
+#     preserve-and-clean" STOP -- poisoning the whole night on a no-op. Both must be green.
+_started_str = Q.now()                       # the exact string main() hands to write_master
+_wm_master = Path(REPO) / ".summaries" / "0.5" / "NIGHT_MASTER_REPORT.md"
+_wm_master.unlink(missing_ok=True)
+try:
+    Q.write_master([{"item": "X", "pass": 0, "verdict": "FAIL", "postchecks": [],
+                     "tests": "508->508", "gate": True, "commit_sha": None, "secs": 1}],
+                   None, _started_str, [Path(REPO) / ".summaries" / "0.5" / "PHASE_B1.md"])
+    _wm_ok, _wm_detail = _wm_master.exists(), "master report written from a string 'started'"
+except Exception as exc:
+    _wm_ok, _wm_detail = False, repr(exc)
+bad.append(("write_master survives a string started", _wm_ok, _wm_detail))
+_wm_master.unlink(missing_ok=True)
+
+# preserve_and_clean, porcelain injected so the control cannot mutate the live tree: a
+# bookkeeping-only dirt set (a NO-OP round) must return a Path (continue + retry), NOT
+# None (fatal STOP), and its record must say NO SOURCE WORK. Real source work must take
+# the preserve branch (a Path) WITHOUT that marker.
+_book = [" M .summaries/0.5/RESULT.md", " M .summaries/0.5/TASK.md",
+         " M .summaries/0.5/LEDGER.md", " M .summaries/0.5/METRICS.jsonl",
+         " M .summaries/0.5/EVIDENCE.md"]
+_noop = Q.preserve_and_clean("SELFTEST_NOOP",
+                             {"verdict": "FAIL", "reasons": ["NO-OP: 0 source files"],
+                              "postchecks": [], "gate": True, "tests": "508->508"},
+                             porcelain_lines=_book)
+_noop_txt = (_noop / "MANIFEST.txt").read_text(encoding="utf-8") if isinstance(_noop, Path) else ""
+bad.append(("preserve_and_clean continues on a no-op (Path, not None)",
+            isinstance(_noop, Path), f"got {type(_noop).__name__}"))
+bad.append(("no-op preserve records NO SOURCE WORK", "NO SOURCE WORK" in _noop_txt, _noop_txt[:60]))
+if isinstance(_noop, Path):
+    shutil.rmtree(_noop, ignore_errors=True)
+_work = [" M .summaries/0.5/RESULT.md", "?? src/ActionEV.cpp"]
+_wd = Q.preserve_and_clean("SELFTEST_WORK",
+                           {"verdict": "FAIL", "reasons": [], "postchecks": [],
+                            "gate": True, "tests": "508->508"},
+                           porcelain_lines=_work)
+_work_txt = (_wd / "MANIFEST.txt").read_text(encoding="utf-8") if isinstance(_wd, Path) else ""
+bad.append(("real work is preserved, not the no-op branch",
+            isinstance(_wd, Path) and "NO SOURCE WORK" not in _work_txt, _work_txt[:60]))
+if isinstance(_wd, Path):
+    shutil.rmtree(_wd, ignore_errors=True)
 
 # (bb) the Part B manifest plumbing. Two silent-failure classes in one control:
 #     _is_phase_own is a PATTERN, and a pattern that is too broad makes the driver tolerate

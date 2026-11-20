@@ -447,7 +447,8 @@ def _keep_paths(porcelain_lines: list[str]) -> set[str]:
     return {_strip(l) for l in porcelain_lines if _strip(l) in keep}
 
 
-def preserve_and_clean(item: str, rec: dict) -> Path | None:
+def preserve_and_clean(item: str, rec: dict,
+                       porcelain_lines: list[str] | None = None) -> Path | None:
     """Cascade: park a halted round's work on disk, verify it is restorable, clean the tree.
 
     The driver's clean-tree preflight makes "continue to the next item" impossible while the
@@ -459,13 +460,37 @@ def preserve_and_clean(item: str, rec: dict) -> Path | None:
     # -uall: plain --porcelain COLLAPSES an untracked directory to one line (`?? .summaries/`),
     # and a keep-filter over collapsed paths cannot protect a file inside one -- cascade would
     # delete a new directory that holds TASK.md. Every file must be named.
-    porcelain = subprocess.run(["git", "-C", str(REPO), "status", "--porcelain", "-uall"],
-                               text=True, capture_output=True).stdout.splitlines()
+    porcelain = (porcelain_lines if porcelain_lines is not None
+                 else subprocess.run(["git", "-C", str(REPO), "status", "--porcelain", "-uall"],
+                                     text=True, capture_output=True).stdout.splitlines())
     keep = _keep_paths(porcelain)
     tracked = [p for l in porcelain if l[:2] != "??" and (p := _strip(l)) not in keep]
     untracked = [p for l in porcelain if l[:2] == "??" and (p := _strip(l)) not in keep]
     if not tracked and not untracked:
-        return None
+        # Nothing real to preserve: the round's dirt is all harness/handoff bookkeeping
+        # (TASK.md, RESULT.md, LEDGER.md, METRICS.jsonl, the phase's own files), which the
+        # next item's clean-tree preflight tolerates -- it is ignorable. A NO-OP round (the
+        # coder touched only RESULT.md and wrote no source) must NOT poison the cascade.
+        # Returning None here made run_passes read "nothing to preserve" as a fatal
+        # "cascade could not preserve-and-clean" STOP, which is exactly backwards: it
+        # stopped the first Part B night (2026-11-20) on a no-op B1a. Record the empty
+        # preserve and return it, so the item is retried with fresh context and the
+        # remaining items run.
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+        dest = PRESERVE_DIR / f"{item}-{stamp}"
+        (dest / "untracked").mkdir(parents=True, exist_ok=True)
+        (dest / "MANIFEST.txt").write_text(
+            f"item: {item}\nverdict: {rec.get('verdict')}\n"
+            f"acceptance reasons: {'; '.join(rec.get('reasons') or [])}\n"
+            f"postchecks: {[(str(p.get('ok')), p.get('cmd', '')[:60]) for p in rec.get('postchecks') or []]}\n"
+            f"gate: {rec.get('gate')}  tests: {rec.get('tests')}  secs: {rec.get('secs')}\n"
+            f"log: {rec.get('log')}\npreserved: {stamp}\n\n"
+            f"NO SOURCE WORK: the round touched only harness/handoff bookkeeping "
+            f"(no src/, tests/, docs). Nothing to restore. The tree is clean of real "
+            f"work; the item is re-dispatched with fresh context.\n", encoding="utf-8")
+        log(f"{item}: no source work to preserve (touched only bookkeeping) -- "
+            f"tree is clean of real work, queue continues")
+        return dest
 
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     dest = PRESERVE_DIR / f"{item}-{stamp}"
@@ -631,7 +656,7 @@ def write_master(rows, stopped, started, manifests):
     how far the WHOLE queue got. Written after every manifest, so it is live."""
     master = REPO / ".summaries" / "0.5" / "NIGHT_MASTER_REPORT.md"
     lines = ["# Overnight queue -- all manifests", "",
-             f"Started {started.isoformat()}Z   manifests: "
+             f"Started {started}   manifests: "
              + ", ".join(m.name for m in manifests), ""]
     by = {}
     for r in rows:
