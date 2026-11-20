@@ -529,13 +529,13 @@ TEST_CASE("StatsDashboard: JSON and CSV export stay populated for any history", 
     CHECK(csv.find("10") != std::string::npos);
 }
 
-TEST_CASE("StatsDashboard: tab cycling wraps Overview->Hands->Profits->Progress->Overview",
+TEST_CASE("StatsDashboard: tab cycling wraps Overview->Hands->Profits->Progress->Leaks->Overview",
           "[Feature4][Tab]")
 {
-    // Updated when the Progress tab was added: the cycle is four tabs, so the backward wrap from
-    // Overview lands on Progress, not Profits. The test's contract is "cycling wraps in both
-    // directions and visits every tab", and Progress is APPENDED to the enum, so the existing three
-    // tabs keep their indices -- only the wrap endpoint moves.
+    // Updated when the Leaks tab was appended: the cycle is five tabs, so the backward wrap from
+    // Overview lands on Leaks, not Progress. The test's contract is unchanged -- "cycling wraps in
+    // both directions and visits every tab" -- and appending means the existing four tabs keep their
+    // indices; only the wrap endpoint and the full-cycle list move.
     StatsDashboard dash;
     CHECK(dash.currentTabForTest() == StatsDashboard::Tab::Overview);
 
@@ -544,14 +544,15 @@ TEST_CASE("StatsDashboard: tab cycling wraps Overview->Hands->Profits->Progress-
     dash.prevTabForTest();   // Hands -> Overview
     CHECK(dash.currentTabForTest() == StatsDashboard::Tab::Overview);
 
-    dash.prevTabForTest();   // wrap backward: Overview -> Progress
-    CHECK(dash.currentTabForTest() == StatsDashboard::Tab::Progress);
-    dash.nextTabForTest();   // forward wrap: Progress -> Overview
+    dash.prevTabForTest();   // wrap backward: Overview -> Leaks
+    CHECK(dash.currentTabForTest() == StatsDashboard::Tab::Leaks);
+    dash.nextTabForTest();   // forward wrap: Leaks -> Overview
     CHECK(dash.currentTabForTest() == StatsDashboard::Tab::Overview);
 
-    // A full forward cycle visits all four and returns to the start.
+    // A full forward cycle visits all five and returns to the start.
     const StatsDashboard::Tab expected[] = {StatsDashboard::Tab::Hands, StatsDashboard::Tab::Profits,
-                                            StatsDashboard::Tab::Progress, StatsDashboard::Tab::Overview};
+                                            StatsDashboard::Tab::Progress, StatsDashboard::Tab::Leaks,
+                                            StatsDashboard::Tab::Overview};
     for (const StatsDashboard::Tab tab : expected)
     {
         dash.nextTabForTest();

@@ -408,6 +408,49 @@ live ghost beside the felt is dead, 2026-11-13: divergence puts the two lines in
 available, leaks can be priced exactly rather than from a table — run both lines 10,000 times and report the
 measured difference.
 
+**Built — milestone B1b, the leak panel (2026-11-19).** The ranked list is now in front of the player, and the
+panel's rows are the module's data, not a second copy of the maths.
+
+* **What shipped**: `Tab::Leaks` **appended** to `StatsDashboard::Tab` (a fifth tab inside the existing Statistics
+  screen, reached from the main menu's `Statistics` row and cycled by Left/Right — no new `AppMode`, no new
+  `MenuOption`, no new key binding), `StatsDashboard::setLeakData()` / `setLeakShoes()` / `leakRows()` /
+  `formatLeakRows()` / `leakTotal()` / `leakHonestyLabel()` / `leakModeLabel()` / `drawLeaksTab()`, and the
+  pure from-shoes reader `statsdashboard::leakDeviationsFromShoes()` in `src/StatsDashboard.cpp`, fed once at
+  entry from `SessionLifecycle::startStatsSession()`. `tests/test_leak_report.cpp` (**#516–#521**, 6 cases) went
+  **red first** — the compiler named the missing members (`'leakRowsForTest' is not a member of 'StatsDashboard'`,
+  `'Leaks' is not a member of 'StatsDashboard::Tab'`) — and is green; the suite moved 515 → **521**.
+* **One source of truth, asserted as bytes**: `leakRows()` is `formatLeakRows()` over
+  `ActionEV::leakReportFor()`, and `drawLeaksTab()` draws exactly what `leakRows()` returns — no second sort,
+  no second dollar figure, no re-derived total. The test asserts the panel's rows are **byte-identical** to the
+  module's ranked list mapped through that same function, and that the headline total equals the sum of the rows.
+* **The honesty label is in the panel's own data**, drawn as a row: `leakHonestyLabel()` carries the exact
+  literal `approximate, count ignored` — the table is infinite-deck S17-with-DAS while the app defaults to H17
+  and 6 decks, so every figure is an approximation and the approximation says so. `leakModeLabel()` names the
+  mode it prices (**career = Regular shoes only**, rule 4), and every new string passes
+  `PresentationLayout::isSfmlSafeAscii` (U13).
+* **The ledger is derived from recorded shoes, not from `recentDeviations`** — that list is capped at ten
+  (`src/Game.cpp:1351-1353`) and cleared at the shoe boundary (`src/HandEvaluator.cpp:194`), and `DeviationRecord`
+  is not serialized (`src/PlayerProfile.cpp:206`), so either would price the last ten decisions of the last shoe
+  and call that a career. The reader walks `ShoeRecord.rounds → playerHands`, rebuilds each situation with `Hand`
+  (the object the game scored, not a re-implementation), takes the last recorded action, and asks
+  `BasicStrategy::getRecommendedAction(rules, …)` — the advisor's own call, so the panel and the advisor cannot
+  name two different correct plays. It **skips** any shoe whose `mode != Regular` and any `isContinuation` shoe
+  (rule 2: a continuation's cards span a reshuffle no seed describes). Nothing new is persisted; `DeviationRecord`
+  stays exactly 9 fields.
+* **Deliberately NOT built here**: the **Drill these** button — the seam that feeds #8's Practice Tool, which is
+  B5, later in the slate (the string is absent from `src`/`include`/`tools`, and the postcheck asserts it); the
+  **shoe-end summary screen** (the idea's "Leaks section on the summary") — this round's surface is the dashboard
+  tab, not the summary; and the **continuation-shoe reconstruction** (`reshuffleWithRemainingWithSeed`) —
+  continuation shoes are refused, not reconstructed.
+* **A correction the tests earned**: the idea doc's "soft 18 vs 2" example is **not** an EV-equivalent pair — it
+  prices to 0.058837 per unit ($0.59 at the $10 minimum, a real leak). The genuine near-zero pair is **16 vs 10,
+  stand vs hit: 0.000604/unit ($0.006 at the minimum)**. The panel never repeats the doc's example, and the
+  suppression floor `kLeakEpsilonDollars = 0.01f` is what keeps the doc's "suppress near-zero" intent honest.
+* **What this made cheap next**: B2 (#1 Decision Fork) can price a *branch* with the same `actionEV()` call this
+  feature made a *deviation* cost — the table, the per-unit-to-dollar scaling and the "say which mode" label are
+  already in place, so a fork's "here is what you gave up" line is a formatting task, not a new model. The
+  from-shoes reader is the same walk #1's fork and #9's ghost need.
+
 ---
 
 ## 4. Shoe Codes + Daily Challenge

@@ -193,6 +193,17 @@ void SessionLifecycle::startStatsSession()
     progress.shoeBankroll.assign(game.shoe_.bankrollSeries.begin(), game.shoe_.bankrollSeries.end());
     progress.sessionBankroll.assign(game.session_.bankrollSeries.begin(), game.session_.bankrollSeries.end());
     game.statsDashboard->setProgressData(progress);
+
+    // The Leaks tab's data. Read ONCE at entry, never per frame: Player::getProfile() returns by
+    // value, so a per-frame consumer would copy the whole history every frame.
+    //
+    // The career ledger is REBUILT from the recorded shoes rather than read off the profile:
+    // DeviationRecord is not serialized (src/PlayerProfile.cpp:206 keeps the strategy-deviation
+    // trackers on the in-memory profile), and PlayerStats::recentDeviations is capped at ten
+    // (src/Game.cpp:1351-1353) and cleared at the shoe boundary (src/HandEvaluator.cpp:194) --
+    // either would price the last ten decisions of the last shoe and call that a career. The reader
+    // skips non-Regular shoes and continuation shoes, and the panel says so on screen (rule 4).
+    game.statsDashboard->setLeakShoes(longHistory, game.getGameRulesForTest());
 }
 
 // begin/restart a whole session. Delegates verbatim: fresh seats + shuffled shoe, per-shoe readouts reset to zero (the

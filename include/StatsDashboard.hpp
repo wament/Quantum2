@@ -13,6 +13,24 @@
 // and the tests. Inventing a second enum is how two surfaces start meaning different things.
 #include "HistoryBrowser.hpp"
 
+// The Leaks tab prices the app's own deviation records against an action-EV table. Pure logic
+// (no SFML anywhere in ActionEV.hpp), so the panel's rows are reachable headlessly -- which is the
+// point: drawLeaksTab() and the tests must read the SAME list, not two copies of the maths.
+#include "ActionEV.hpp"
+
+// The Leaks tab's data source. DeviationRecord is NOT serialized (src/PlayerProfile.cpp:206 keeps the
+// strategy-deviation trackers on the in-memory profile) and PlayerStats::recentDeviations is capped at
+// ten (src/Game.cpp:1351-1353) and cleared at the shoe boundary (src/HandEvaluator.cpp:194), so a
+// career ledger cannot be read off either: it is REBUILT at read time from the recorded shoes. This
+// reader is the pure, window-free walk that does it -- no Game&, so a test TU can drive it directly.
+// It skips any shoe whose mode is not Regular (rule 4: the career ledger covers Regular play only)
+// and any continuation shoe, whose recorded cards are not a fresh shoe's order (rule 2).
+namespace statsdashboard
+{
+    std::vector<DeviationRecord> leakDeviationsFromShoes(const std::vector<ShoeRecord>& shoes,
+                                                         const GameRules& rules);
+}
+
 // GameRecord.hpp is pure logic (no SFML anywhere)
 // runs over the Graphics-only test binary, exactly like Tournament / StrategyTrainer. The dashboard reads existing career
 // stats (PlayerStats) + round history (RoundRecord) and derives analytics; presentation lives in draw() only (no game
@@ -20,17 +38,25 @@
 class StatsDashboard
 {
   public:
-    // The four views of the dashboard. Overview = career totals, Hands = per-round result log,
-    // Profits = charts, Progress = the bankroll progression charts.
-    // Progress is APPENDED, not inserted: Tab's numeric order drives advanceTab()'s cycle and the
-    // renderer's label table, so inserting mid-list would silently renumber the existing tabs (the same
-    // rule mainMenuItems() follows for MenuOption).
+    // The five views of the dashboard. Overview = career totals, Hands = per-round result log,
+    // Profits = charts, Progress = the bankroll progression charts, Leaks = the ranked leak report.
+    // Leaks is APPENDED after Progress, never inserted: Tab's numeric order drives advanceTab()'s
+    // cycle and the renderer's label table, so inserting mid-list would silently renumber the
+    // existing tabs (the same rule mainMenuItems() follows for MenuOption). Every range bound in
+    // the .cpp names the LAST value (Tab::Leaks), so the bar and the cycle re-derive at once.
+    //
+    // This is StatsDashboard::Tab -- the dashboard's own tab enum, cycled by Left/Right in
+    // InputHandler::processStatsDashboardEvents. It is NOT the history-browser source switch
+    // (that is enum class Source in HistoryBrowser.hpp, cycled by the Tab key in Replay.cpp and
+    // reused by the Progress tab as progressSource_); the Leaks tab reads the career ledger, not a
+    // source, so it does not touch that axis.
     enum class Tab
     {
         Overview,
         Hands,
         Profits,
-        Progress
+        Progress,
+        Leaks
     };
 
     // The Progress tab's data. Two SEPARATE axes, kept in separate fields on purpose -- see the
@@ -120,6 +146,36 @@ class StatsDashboard
     // Which sources currently have shoes in them, indexed by historybrowser::Source.
     historybrowser::Populated progressPopulated() const;
 
+    // ---- Leaks tab -------------------------------------------------------
+    // The panel's data. One source of truth: the rows are ActionEV::leakReportFor()'s output
+    // formatted by formatLeakRows(), and drawLeaksTab() draws exactly what leakRows() returns --
+    // no second sort, no second dollar figure, no re-derived total.
+    //
+    // Fed two ways, both at ENTRY (never per frame): setLeakData takes the deviation records
+    // directly (the headless path a test drives), setLeakShoes takes the recorded shoes and runs
+    // the from-shoes reader, because DeviationRecord is not serialized and PlayerStats::recentDeviations
+    // is capped at ten and cleared at the shoe boundary -- a career ledger built from it would price
+    // the last ten decisions of the last shoe.
+    void setLeakData(const std::vector<DeviationRecord>& deviations, const GameRules& rules);
+    void setLeakShoes(const std::vector<ShoeRecord>& shoes, const GameRules& rules);
+
+    // The rows the panel draws, biggest leak first. Calls ActionEV::leakReportFor() and formats
+    // its Leak structs: the situation (16 vs 10), the action taken, the correct action, the dollars
+    // at the stake actually wagered, and the play count for split hands.
+    std::vector<std::string> leakRows() const;
+
+    // The row builder, exposed so a test can assert the panel's rows are byte-identical to the
+    // module's output mapped through THIS function -- the same call drawLeaksTab() walks.
+    static std::vector<std::string> formatLeakRows(const std::vector<ActionEV::Leak>& leaks);
+
+    // The headline number: the sum of the ranked rows, not a second pass over the deviations.
+    double leakTotal() const;
+
+    // The honesty label, carried in the panel's own data and drawn as a row -- not a tooltip
+    // nobody reads. These are infinite-deck EVs; the app plays H17 with 6 decks.
+    std::string leakHonestyLabel() const;
+    // Rule 4: a career number that covers Regular play only has to say so.
+    std::string leakModeLabel() const;
 
     // Exporters (nlohmann/json is header-only and has no SFML dependency
     // toJson mirrors the codebase's Serialization.hpp approach (vendored nlohmann), toCsv is a flat analytics dump.
@@ -156,8 +212,20 @@ class StatsDashboard
     std::vector<double> progressCareerSeriesForTest() const { return progressCareerSeries(); }
     std::vector<double> progressLiveSeriesForTest() const { return progressLiveSeries(); }
 
+    // Leaks-tab accessors (same *ForTest() convention): the test drives the panel's data, never a
+    // window, and asserts it against ActionEV::leakReportFor() directly.
+    std::vector<std::string> leakRowsForTest() const { return leakRows(); }
+    double leakTotalForTest() const { return leakTotal(); }
+    std::string leakHonestyLabelForTest() const { return leakHonestyLabel(); }
+    std::string leakModeLabelForTest() const { return leakModeLabel(); }
+
     // --- Presentation (graphics-only, no game-state mutation) ---
     void draw(sf::RenderWindow& window) const;
+
+    // The Leaks tab: draws ONLY what leakRows() returns, plus the honesty label and the mode
+    // line. Split out of draw() so the tab's layout is one function a screenshot check can
+    // reason about.
+    void drawLeaksTab(sf::RenderWindow& window) const;
 
   private:
     Tab tab_ = Tab::Overview;
@@ -167,6 +235,11 @@ class StatsDashboard
     ProgressData progress_;
     historybrowser::Source progressSource_ = historybrowser::Source::Career;
     bool progressSession_ = false;
+
+    // The Leaks tab's data, stored by value: the fed vectors are locals at the entry point, and
+    // a reference into Player::getProfile() (which returns by value) would dangle on arrival.
+    std::vector<DeviationRecord> leakDeviations_;
+    GameRules leakRules_{};
 
     void advanceTab(bool forward);
 

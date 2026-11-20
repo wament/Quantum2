@@ -229,6 +229,7 @@ add_executable(Blackjack2Tests
     tests/test_shoe_share.cpp
     tests/test_hetero_smoke.cpp
     tests/test_action_ev.cpp
+    tests/test_leak_report.cpp
 
 )
 

@@ -65,12 +65,17 @@ TEST_CASE("Progress is a fourth tab and the existing tab order is unchanged", "[
     dash.nextTabForTest();
     CHECK(dash.currentTabForTest() == StatsDashboard::Tab::Progress);
 
-    // Cycling wraps back to Overview, so the new tab did not break the cycle.
+    // Updated when the Leaks tab was appended: the cycle is five tabs, so the forward wrap from
+    // Progress lands on Leaks and the backward wrap from Overview lands on Leaks, not Progress.
+    // The contract is unchanged -- cycling wraps in both directions and visits every tab -- and
+    // Progress keeps its index 3, which the checks above already prove.
+    dash.nextTabForTest();
+    CHECK(dash.currentTabForTest() == StatsDashboard::Tab::Leaks);
     dash.nextTabForTest();
     CHECK(dash.currentTabForTest() == StatsDashboard::Tab::Overview);
 
     dash.prevTabForTest();
-    CHECK(dash.currentTabForTest() == StatsDashboard::Tab::Progress);
+    CHECK(dash.currentTabForTest() == StatsDashboard::Tab::Leaks);
 }
 
 TEST_CASE("the source axis opens on the first NON-EMPTY recorded history", "[ProgressTab]")

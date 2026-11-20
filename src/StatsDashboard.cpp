@@ -6,10 +6,12 @@
 #include <cstdlib>
 #include <array>
 #include <functional>
+#include <iomanip>
 
 #include "Hand.hpp"
 #include "GameRecord.hpp"   // computeCareerStats: single record-derived source of truth for dashboard career totals
 #include "ChartPrimitives.hpp"   // the Progress tab's geometry: pure, window-free, headless-testable
+#include "BasicStrategy.hpp"   // the Leaks tab's reader: the advisor's own recommendation, so the panel and the advisor cannot name two different correct plays
 #include "FontManager.hpp"
 
 using json = nlohmann::json;
@@ -260,6 +262,207 @@ const char* StatsDashboard::progressSourceLabel() const
     return historybrowser::label(progressSource_);
 }
 
+// ---------------------------------------------------------------------------
+// The Leaks tab's data source (pure, window-free).
+//
+// Why the ledger is REBUILT from recorded shoes rather than read off the profile: DeviationRecord is
+// not serialized (src/PlayerProfile.cpp:206 keeps the strategy-deviation trackers on the in-memory
+// profile only), and PlayerStats::recentDeviations is capped at ten (src/Game.cpp:1351-1353) and
+// cleared at the shoe boundary (src/HandEvaluator.cpp:194). A career number built from either would
+// price the last ten decisions of the last shoe and call that a career. The record is the source of
+// truth, so the ledger is derived at read time from it.
+//
+// Two exclusions, both structural rather than cosmetic:
+//   * mode != Regular -- rule 4. The career history is Regular-only; Daily and tournament shoes live
+//     in their own capped vectors and must not be silently folded into a career number.
+//   * isContinuation -- rule 2. A continuation shoe's cards span a reshuffle, so its recorded hands
+//     belong to a shoe that no seed describes. Refusing it is necessity, not tidiness.
+//
+// The situation is rebuilt with Hand (the same object the game scored) rather than re-implementing
+// card-value logic, and the correct action comes from BasicStrategy's rules-aware overload -- the
+// advisor's own call -- so the panel and the advisor can never name two different correct plays.
+namespace statsdashboard
+{
+std::vector<DeviationRecord> leakDeviationsFromShoes(const std::vector<ShoeRecord>& shoes,
+                                                     const GameRules& rules)
+{
+    std::vector<DeviationRecord> deviations;
+
+    for (const auto& shoe : shoes)
+    {
+        if (shoe.mode != ShoeMode::Regular)
+            continue;
+        if (shoe.isContinuation)
+            continue;
+
+        for (const auto& round : shoe.rounds)
+        {
+            if (round.dealerCards.empty())
+                continue;
+            const Card upCard = round.dealerCards[0];
+            const int dealerUp = upCard.isAce() ? 11 : upCard.getBlackjackValue();
+            if (dealerUp < 2)
+                continue;
+
+            for (const auto& outcome : round.playerHands)
+            {
+                // The seat the profile owns; NPCs are not the player's mistakes.
+                if (outcome.playerIndex != 0)
+                    continue;
+                if (outcome.actions.empty() || outcome.cards.size() < 2)
+                    continue;
+                // Insurance and side bets are priced by their own rule-dependent EVs, not by the
+                // main-action table (the idea's "only price decisions you could actually make").
+                if (outcome.insuranceTaken || outcome.surrendered)
+                    continue;
+
+                const Hand hand = handFromCards(outcome.cards);
+                const int value = hand.getValue();
+                if (value < 4)
+                    continue;
+
+                const bool soft = hand.isSoft();
+                bool isPair = false;
+                int pairValue = 0;
+                if (hand.size() == 2)
+                {
+                    const Card a = hand.getCard(0);
+                    const Card b = hand.getCard(1);
+                    const int av = a.isAce() ? 11 : a.getBlackjackValue();
+                    const int bv = b.isAce() ? 11 : b.getBlackjackValue();
+                    if (av == bv)
+                    {
+                        isPair = true;
+                        pairValue = av;
+                    }
+                }
+
+                const char correct = BasicStrategy::getRecommendedAction(rules, value, dealerUp, soft,
+                                                                        isPair, pairValue);
+                // The recorded action is the LAST one the hand took: that is the decision the
+                // deviation was flagged at.
+                const char taken = outcome.actions.back()[0];
+                if (taken == '\0' || correct == '\0' || taken == correct)
+                    continue;
+
+                DeviationRecord rec;
+                rec.playerValue = value;
+                rec.dealerUpValue = dealerUp;
+                rec.wasSoft = soft;
+                rec.wasPair = isPair;
+                rec.pairValue = pairValue;
+                rec.actionTaken = taken;
+                rec.correctAction = correct;
+                rec.bet = outcome.wager;
+                rec.won = outcome.won;
+                deviations.push_back(rec);
+            }
+        }
+    }
+
+    return deviations;
+}
+} // namespace statsdashboard
+
+void StatsDashboard::setLeakData(const std::vector<DeviationRecord>& deviations, const GameRules& rules)
+{
+    leakDeviations_ = deviations;
+    leakRules_ = rules;
+}
+
+void StatsDashboard::setLeakShoes(const std::vector<ShoeRecord>& shoes, const GameRules& rules)
+{
+    leakDeviations_ = statsdashboard::leakDeviationsFromShoes(shoes, rules);
+    leakRules_ = rules;
+}
+
+// The one row builder. drawLeaksTab() and the tests both go through here, so the bytes on screen
+// ARE the bytes the module's ranked list maps to -- a second formatter is how a screen starts
+// disagreeing with the number that priced the mistake.
+static void appendSituationLabel(std::ostringstream& os, const ActionEV::Leak& leak)
+{
+    if (leak.wasPair)
+        os << "pair " << leak.pairValue << "," << leak.pairValue;
+    else if (leak.wasSoft)
+        os << "soft " << leak.playerValue;
+    else
+        os << leak.playerValue;
+    os << " vs " << leak.dealerUpValue;
+}
+
+static const char* actionWord(char action)
+{
+    switch (action)
+    {
+    case 'H': return "hit";
+    case 'S': return "stood";
+    case 'D': return "doubled";
+    case 'P': return "split";
+    case 'R': return "surrendered";
+    default: return "played";
+    }
+}
+
+// Two decimals: the suppression floor is one cent, so anything that survives has cents to show.
+static std::string dollarsLabel(float dollars)
+{
+    std::ostringstream os;
+    os << "$" << std::fixed << std::setprecision(2) << dollars;
+    return os.str();
+}
+
+std::vector<std::string> StatsDashboard::formatLeakRows(const std::vector<ActionEV::Leak>& leaks)
+{
+    std::vector<std::string> rows;
+    rows.reserve(leaks.size());
+    for (const auto& leak : leaks)
+    {
+        std::ostringstream os;
+        appendSituationLabel(os, leak);
+        os << "   you " << actionWord(leak.actionTaken) << ", "
+           << actionWord(leak.correctAction) << " was right   "
+           << dollarsLabel(leak.dollars) << " at $ " << leak.stake;
+        // A split hand is several plays of one hand; the idea's grouping note says a leak that
+        // hides its play count reads as one mistake.
+        if (leak.plays > 1)
+            os << "   " << leak.plays << " plays";
+        rows.push_back(os.str());
+    }
+    return rows;
+}
+
+std::vector<std::string> StatsDashboard::leakRows() const
+{
+    // The module's ranked list, formatted by the panel's own builder. Nothing here sorts, groups or
+    // re-prices: leakReportFor() owns the ranking and the suppression floor.
+    return formatLeakRows(ActionEV::leakReportFor(leakDeviations_, leakRules_));
+}
+
+double StatsDashboard::leakTotal() const
+{
+    // The headline number is the sum of the ranked rows -- the same list leakRows() returns -- so
+    // the total and the rows can never disagree. Accumulated in double to match the test's sum.
+    const std::vector<ActionEV::Leak> ranked = ActionEV::leakReportFor(leakDeviations_, leakRules_);
+    double total = 0.0;
+    for (const auto& leak : ranked)
+        total += static_cast<double>(leak.dollars);
+    return total;
+}
+
+// The honesty label lives in the panel's own data and is drawn as a row. These are infinite-deck
+// EVs from the published table (S17 with DAS); the app defaults to H17 and 6 decks, so every figure
+// is an approximation, and the approximation is what the label says -- not a tooltip nobody reads.
+std::string StatsDashboard::leakHonestyLabel() const
+{
+    return "EVs are infinite-deck: approximate, count ignored";
+}
+
+// Rule 4: a career number that covers Regular play only has to say which mode it read.
+std::string StatsDashboard::leakModeLabel() const
+{
+    return "Career ledger: Regular shoes only (Daily and tournament shoes are not priced)";
+}
+
 void StatsDashboard::update(float deltaTime)
 {
     // Frame pacing for AppMode parity (mirrors Tournament / StrategyTrainer). Pure-logic tests never call this on the
@@ -269,7 +472,9 @@ void StatsDashboard::update(float deltaTime)
 
 void StatsDashboard::advanceTab(bool forward)
 {
-    const int count = static_cast<int>(Tab::Progress) + 1;   // Overview=0, Hands=1, Profits=2, Progress=3
+    // The range bound names the LAST enum value, so appending Leaks moves the cycle and nothing else:
+    // Overview=0, Hands=1, Profits=2, Progress=3, Leaks=4.
+    const int count = static_cast<int>(Tab::Leaks) + 1;
     int idx = (static_cast<int>(tab_) + (forward ? 1 : -1) + count) % count;
     tab_ = static_cast<Tab>(idx);
 }
@@ -292,11 +497,13 @@ void StatsDashboard::draw(sf::RenderWindow& window) const
     window.draw(centeredTitle(window, "STATISTICS DASHBOARD", 34u, h * 0.08f, sf::Color(255, 215, 0)));
 
     // Tab bar: equally-spaced labels with the active one highlighted (navigation lives in InputHandler).
-    // The width is DERIVED from the tab count, not a fixed fraction: adding the Progress tab to a
-    // hard-coded 0.28 * w spacing would push the fourth label off the right edge at every resolution
-    // (the U3 class of defect -- layout that only fits one size).
-    const int tabCount = static_cast<int>(Tab::Progress) + 1;
-    const char* tabLabels[static_cast<int>(Tab::Progress) + 1] = {"Overview", "Hands", "Profits", "Progress"};
+    // The width is DERIVED from the tab count, not a fixed fraction: adding a tab to a hard-coded
+    // spacing would push the last label off the right edge at every resolution (the U3 class of
+    // defect -- layout that only fits one size). Both bounds name the LAST enum value, so the bar
+    // reflows at every size and every existing index stays put.
+    const int tabCount = static_cast<int>(Tab::Leaks) + 1;
+    const char* tabLabels[static_cast<int>(Tab::Leaks) + 1] = {"Overview", "Hands", "Profits",
+                                                               "Progress", "Leaks"};
     const float tabTop = h * 0.16f;
     const float tabWidth = w / static_cast<float>(tabCount);
     for (int i = 0; i < tabCount; ++i)
@@ -447,6 +654,9 @@ void StatsDashboard::draw(sf::RenderWindow& window) const
     case StatsDashboard::Tab::Progress:
         drawProgressTab(window);
         break;
+    case StatsDashboard::Tab::Leaks:
+        drawLeaksTab(window);
+        break;
     }
 
     // The hint names every control the CURRENT tab responds to. The Progress tab has two extra keys,
@@ -588,3 +798,92 @@ void StatsDashboard::drawProgressTab(sf::RenderWindow& window) const
     }
 }
 
+
+// ---------------------------------------------------------------------------
+// The Leaks tab. The ranked list, the honesty label and the mode line.
+//
+// Nothing here computes a leak. The rows come from leakRows(), which is formatLeakRows() over
+// ActionEV::leakReportFor() -- the same call the headless tests assert -- so the screen and the
+// module cannot disagree about the ranking, the suppression floor or the dollar figure. A second
+// sort or a second dollar figure is exactly how a panel starts telling a different story than the
+// number that priced the mistake.
+//
+// World units throughout, every y a fraction of h: the same rule drawProgressTab() follows, and the
+// reason the rows still fit at 900x560. The row pitch is DERIVED from the row count, so a long
+// career cannot overflow the panel -- the list is capped to what fits.
+// ---------------------------------------------------------------------------
+void StatsDashboard::drawLeaksTab(sf::RenderWindow& window) const
+{
+    const sf::Vector2f world = worldDrawSize(window);
+    const float w = world.x;
+    const float h = world.y;
+    const float cx = w / 2.0f;
+
+    window.draw(centeredTitle(window, "LEAK REPORT", 30u, h * 0.10f, sf::Color(255, 150, 90)));
+
+    // The mode line and the honesty label are drawn as rows, not tooltips: a control that is not
+    // printed is a control that is never found, and "approximate" is the whole point of the number.
+    {
+        sf::Text mode(FontManager::get(), leakModeLabel(), 15);
+        mode.setFillColor(sf::Color(255, 215, 0));
+        mode.setPosition(sf::Vector2f(cx - w * 0.34f, h * 0.155f));
+        window.draw(mode);
+
+        sf::Text honest(FontManager::get(), leakHonestyLabel(), 15);
+        honest.setFillColor(sf::Color(170, 180, 190));
+        honest.setPosition(sf::Vector2f(cx - w * 0.34f, h * 0.185f));
+        window.draw(honest);
+    }
+
+    const std::vector<std::string> rows = leakRows();
+
+    // The headline total, summed from the same ranked list.
+    const double total = leakTotal();
+    {
+        std::string headline = "You donated ";
+        std::ostringstream os;
+        os << "$" << std::fixed << std::setprecision(2) << total;
+        headline += os.str();
+        sf::Text sumText(FontManager::get(), headline, 22);
+        sumText.setFillColor(sf::Color(255, 120, 120));
+        sumText.setPosition(sf::Vector2f(cx - w * 0.34f, h * 0.225f));
+        window.draw(sumText);
+    }
+
+    if (rows.empty())
+    {
+        // Mirrors drawProgressTab()'s "no data" line: an empty panel must say why it is empty.
+        sf::Text empty(FontManager::get(), "No leaks recorded yet.", 16);
+        empty.setFillColor(sf::Color(150, 160, 170));
+        empty.setPosition(sf::Vector2f(cx - w * 0.20f, h * 0.40f));
+        window.draw(empty);
+        return;
+    }
+
+    // The band the rows live in, and a pitch derived from the row count so the list fits at any
+    // size. The cap is a presentation limit, not a data limit: the ranking is already biggest-first,
+    // so the rows that are cut are the smallest leaks.
+    const float rowsTop = h * 0.27f;
+    const float rowsBottom = h * 0.88f;
+    const std::size_t fits = static_cast<std::size_t>(std::max(1.0f, (rowsBottom - rowsTop) / (h * 0.045f)));
+    const std::size_t shown = std::min(rows.size(), fits);
+    const float pitch = (rowsBottom - rowsTop) / static_cast<float>(std::max<std::size_t>(shown, 1));
+
+    for (std::size_t i = 0; i < shown; ++i)
+    {
+        sf::Text row(FontManager::get(), rows[i], 15);
+        row.setFillColor(i == 0 ? sf::Color(255, 120, 120) : sf::Color(220, 200, 190));
+        row.setPosition(sf::Vector2f(cx - w * 0.34f, rowsTop + pitch * static_cast<float>(i)));
+        window.draw(row);
+    }
+
+    if (rows.size() > shown)
+    {
+        sf::Text more(FontManager::get(),
+                      std::string("+ ") + std::to_string(rows.size() - shown) +
+                          " smaller leaks not shown", 13);
+        more.setFillColor(sf::Color(140, 150, 160));
+        more.setPosition(sf::Vector2f(cx - w * 0.34f, rowsBottom + 4.f));
+        window.draw(more);
+    }
+}

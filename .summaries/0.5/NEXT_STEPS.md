@@ -437,7 +437,37 @@ idea end to end before writing code; this section is the sequencing and the gate
 
 ---
 
-## B1 — `IDEAS.md` #3: Leak Report — pricing your mistakes in dollars (M) **← FIRST UP**
+## B1 — `IDEAS.md` #3: Leak Report — pricing your mistakes in dollars (M) — **DONE (B1b, 2026-11-19)**
+
+**What shipped.** `Tab::Leaks` **appended** to `StatsDashboard::Tab` (a fifth tab inside the existing
+Statistics screen, reached from the main menu's `Statistics` row and cycled by Left/Right — no new
+`AppMode`, no new `MenuOption`, no new key binding), plus `StatsDashboard::setLeakData()` /
+`setLeakShoes()` / `leakRows()` / `formatLeakRows()` / `leakTotal()` / `leakHonestyLabel()` /
+`leakModeLabel()` / `drawLeaksTab()` and the pure from-shoes reader
+`statsdashboard::leakDeviationsFromShoes()` in `src/StatsDashboard.cpp`, fed once at entry from
+`SessionLifecycle::startStatsSession()`. `tests/test_leak_report.cpp` (#516–#521, 6 cases) went **red
+first** — the compiler named the missing members — and is green; the suite moved 515 → **521**, clean
+at `-j4` and `-j8`. The A9 answer: this is `StatsDashboard::Tab`, the dashboard's own enum cycled by
+Left/Right in `InputHandler::processStatsDashboardEvents` — **not** `enum class Source` in
+`HistoryBrowser.hpp` (the Tab-key switch in `Replay.cpp`, reused by the Progress tab as `progressSource_`).
+
+**What was deliberately NOT built.** The **Drill these** button — the seam that feeds #8's Practice Tool,
+which is B5, later in the slate (the string is absent from `src`/`include`/`tools`, and the postcheck
+asserts it); the **shoe-end summary screen** (the idea's "Leaks section on the summary") — this round's
+surface is the dashboard tab; and the **continuation-shoe reconstruction** (`reshuffleWithRemainingWithSeed`)
+— continuation shoes are refused by the reader, not reconstructed. Nothing new is persisted; `DeviationRecord`
+stays exactly 9 fields.
+
+**What this makes cheap next.** B2 (#1 Decision Fork) prices a *branch* with the same `actionEV()` call this
+made a *deviation* cost — the table, the per-unit-to-dollar scaling and the "say which mode" label already
+exist, so a fork's "here is what you gave up" line is a formatting task, not a new model; the from-shoes
+walk is the same one #1's fork and #9's ghost need. Also corrected here: the idea doc's "soft 18 vs 2" is
+**not** EV-equivalent (0.058837/unit = $0.59 at the $10 minimum); the genuine near-zero pair is 16 vs 10,
+stand vs hit, 0.000604/unit.
+
+**The pitch.** The app already knows every place you deviated from basic strategy. It does not know what
+that *cost* you. Price each one against an action-EV table and hand back a ranked list: "you lost an
+expected **$12.40** this shoe, and **$8.10** of it was standing on 16 vs a 10."
 
 **The pitch.** The app already knows every place you deviated from basic strategy. It does not know what
 that *cost* you. Price each one against an action-EV table and hand back a ranked list: "you lost an
