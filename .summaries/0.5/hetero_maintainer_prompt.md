@@ -23,6 +23,9 @@
 >
 > **Fill Step 0 with ONE item.** A fresh window is the point — the files are the memory, which is
 > why they must be honest.
+>
+> **Keep `hetero_quickstartprompt.md` open while you type**: the copy-paste scripts, the six modes
+> side by side, every flag on every tool and what it bites, and the manifest key language.
 
 > **Copy-paste this whole file into a fresh context window.** It is the standing brief for the
 > **harness** role: maintaining `hetero_*.py`, operating the autonomous queue, triaging rounds,

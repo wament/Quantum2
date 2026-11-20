@@ -414,3 +414,4 @@ Passing the role root to `--config` loads zero providers and you get
 | `hetero_selftest.py` | proves `hetero_metrics` can go red — run it after editing the checker |
 | `hetero_README.md` | this file |
 | `hetero_EXAMPLES.md` | worked command examples, grounded in this repo |
+| `hetero_quickstartprompt.md` | the copy-paste layer: scripts, the six work modes, **every flag on every tool** and what it bites, the manifest key language, the gate table |

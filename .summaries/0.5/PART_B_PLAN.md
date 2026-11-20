@@ -218,7 +218,8 @@ probe reports **0 hits** and the healthcheck is **ALL GREEN (exit 0)**.
 It is the standing harness brief — role, doc map with sizes, the measure-first ritual (including
 `hetero_replay.py`, which proves a "landed" item by replaying its own postchecks), the triage
 procedure, the traps, and the gates. It is written to be reused without rewriting; only Step 0
-changes. `handoff_prompt.md` is the **game** brief for a feature round; do not mix them.
+changes. `handoff_prompt.md` is the **game** brief for a feature round; do not mix them. For the
+copy-paste launch scripts and the full flag reference, see **`hetero_quickstartprompt.md`**.
 
 Then the whole slate, in one launch, from B1:
 
