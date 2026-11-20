@@ -365,13 +365,23 @@ def _probe_manifest_placeholders() -> bool:
     root = HERE / H.handoff_dir()
     hits: list[str] = []
     for mf in sorted(root.glob("PHASE_*.md")):
+        # PHASE_LEDGER.md is append-only PROSE, not a manifest. Every time an operator fills a
+        # token, the ledger entry that records the fill QUOTES that token -- so scanning the
+        # ledger makes the gate block on the record of the fix. It bit exactly that way on
+        # 2026-11-20: an entry reading "0 FILL ME tokens left" re-blocked a launch that had just
+        # gone ALL GREEN. Ledger lines are skipped by name AND by the "- " entry prefix.
+        if mf.name == "PHASE_LEDGER.md":
+            continue
         try:
             text = mf.read_text(encoding="utf-8")
         except OSError:
             continue
         for n, line in enumerate(text.splitlines(), 1):
+            stripped = line.strip()
+            if stripped.startswith("- ") or stripped.startswith("# "):
+                continue  # ledger / changelog prose, not a manifest assignment
             if PLACEHOLDER_RE.search(line):
-                hits.append(f"{mf.name}:{n}: {line.strip()[:78]}")
+                hits.append(f"{mf.name}:{n}: {stripped[:78]}")
     if hits:
         print(f"[ !! ] manifests       {len(hits)} unfilled operator placeholder(s) -- "
               f"these are the operator's words, not the model's:")

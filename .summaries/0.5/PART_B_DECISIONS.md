@@ -81,11 +81,29 @@ Verified on the filled strings: label byte-matches the shipped literal, **both p
 em-dash / curly quote / typographic arrow (U13 — a multi-byte literal reaching `sf::Text` renders
 as tofu), and **0 `FILL ME` tokens remain** in any manifest.
 
-`hetero_healthcheck.py` scans every `PHASE_*.md` for `FILL ME` / `<TBD>` / `<TODO>`, and
-`hetero_phase.py` runs the healthcheck in **every item's preflight** — so an unfilled token is a
-launch gate AND a per-item gate at once. It fails **closed**: an unfilled honesty label blocks the
-whole slate rather than letting a model write the sentence that tells a player the fork revealed
-the dealer's hole card. **With the tokens filled, the gate is now ALL GREEN (exit 0).**
+`hetero_healthcheck.py` scans every manifest for the token, and `hetero_phase.py` runs the
+healthcheck in **every item's preflight** — so an unfilled token is a launch gate AND a per-item
+gate at once. It fails **closed**: an unfilled honesty label blocks the whole slate rather than
+letting a model write the sentence that tells a player the fork revealed the dealer's hole card.
+**With the tokens filled, the gate is ALL GREEN (exit 0).**
+
+Two false-gates surfaced while filling these, both fixed and controlled:
+
+**The gate blocked on the record of its own fix.** The probe globbed `PHASE_*.md`, which matches
+`PHASE_LEDGER.md` — append-only prose. The ledger entry recording the fill quoted the token, so
+the launch printed ALL GREEN, the entry was appended, and the next healthcheck printed BLOCKED
+naming `PHASE_LEDGER.md:25`. The probe now skips the ledger by name and skips `- ` / `# ` prose
+lines. Selftest control (v2) asserts **both** halves: a tree whose only token sits in a ledger
+entry is GREEN, and that same tree plus a manifest assignment is RED — because a filter that only
+ever relaxes is how this gate quietly stops existing.
+
+**B2c's drawing postcheck was case-sensitive.** `grep -q "study"` over `GameRenderer.cpp` /
+`ReplayView.cpp`, while the shipped label is **uppercase** `STUDY - reveals…` and the operator's
+caveat contains no "study" at all. B2c would have scored **FAIL on a feature that rendered the
+label correctly** — the B1a/B1b NEEDS-REVIEW mode, caught by reading the postcheck against the
+filled strings before launch. It is now `grep -qi`, and the manifest tells the coder to name the
+label in a lowercase comment at the draw site. Verified **not vacuous**: the grep exits **1 at
+baseline**, so it goes green only when B2c adds the label.
 
 Each is a fork in the design. `NEXT_STEPS.md` §A9 is explicit: *"each one is a fork in the design,
 and answering it mid-commit is how a feature lands half-built. Answer in the round's opening

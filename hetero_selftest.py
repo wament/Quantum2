@@ -552,6 +552,37 @@ bad.append(("unfilled operator placeholder BLOCKS",
             f"red={_ph_red} fixture_named={_named} -- a model inventing an honesty label "
             f"must not be able to start"))
 
+# (v2) THE RECORD OF A FIX MUST NOT RE-BLOCK THE LAUNCH IT RECORDS. The probe globs
+#     PHASE_*.md, and that glob matches PHASE_LEDGER.md -- append-only PROSE, not a manifest.
+#     Every ledger entry that records an operator filling a token QUOTES that token, so
+#     scanning the ledger gates on the record of the fix. It bit exactly that way on
+#     2026-11-20: a ledger entry reading "0 FILL ME tokens left" was written to record the
+#     fill, and re-blocked a launch that had printed ALL GREEN minutes earlier. Asserts GREEN
+#     when the only token in the tree sits in a ledger entry, and RED when the same token
+#     sits in a manifest assignment -- both halves, because a filter that only ever relaxes
+#     is how this gate would quietly stop existing.
+with tempfile.TemporaryDirectory() as _td_ph2:
+    _root_ph2 = Path(_td_ph2) / ".summaries" / "0.5"
+    _root_ph2.mkdir(parents=True)
+    (_root_ph2 / "PHASE_LEDGER.md").write_text(
+        '- 2026-11-20 06:00Z **B2c strings FILLED.** Verified **0 FILL ME tokens left** in '
+        'any manifest; the token that was filled read STUDY_LABEL = "<FILL ME>".\n',
+        encoding="utf-8")
+    _here_save = HC.HERE
+    HC.HERE = Path(_td_ph2)
+    try:
+        _led_green = HC._probe_manifest_placeholders()
+        (_root_ph2 / "PHASE_CTL_LEDGER.md").write_text(
+            '```step0\nITEM: CTL-LDG\nTITLE: ledger filter must not relax manifests\n'
+            'OPEN_DECISIONS: DRIFT_CAVEAT = "<FILL ME>"\n```\n', encoding="utf-8")
+        _led_red = HC._probe_manifest_placeholders()
+    finally:
+        HC.HERE = _here_save
+bad.append(("ledger prose quoting a token does NOT re-block",
+            _led_green is True and _led_red is False,
+            f"ledger_only_green={_led_green} manifest_still_red={_led_red} -- the record of a "
+            f"fill must not block the launch it records, and the manifest gate must stay shut"))
+
 # (u) the round's own contract must survive the round. TASK.md is pre-dirty at every
 #     baseline -- the planner writes it moments before the snapshot -- so porcelain's set
 #     difference is structurally blind to it being rewritten: it never enters `touched`.
