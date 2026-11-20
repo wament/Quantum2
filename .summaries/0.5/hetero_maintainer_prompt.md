@@ -1,5 +1,29 @@
 # HETERO MAINTAINER PROMPT — the harness, the queue, and their gates
 
+> ## Two ways to paste
+>
+> **(a) Full brief — ~4.5k tokens, the default.** Open this file in the editor, select all, copy,
+> paste into a fresh window. Fill **Step 0** first. This is the one to use for triage, harness
+> fixes, manifest surgery — anything where the traps are the point.
+>
+> **(b) Short pointer — ~120 tokens, the daily driver.** Paste this when the job is small and the
+> agent can go read the brief itself:
+>
+> ```
+> You are the HETERO HARNESS MAINTAINER for this repo (not the game coder).
+> Read .summaries/0.5/hetero_maintainer_prompt.md in full and follow it exactly:
+> Step 1 doc map, Step 2 MEASURE block (run it before touching anything), Step 3
+> report-and-wait, then Step 4 for my mode.
+> My Step 0 item, mode ____ : ____________________________________
+> Three laws: never trust a claim (replay the item's own POSTCHECKs with
+> hetero_replay.py); every fix ships a selftest control that goes red without it,
+> plus the opposite half; if the brief is wrong, fix the brief in the same commit.
+> Measure, report, and WAIT for my go-ahead.
+> ```
+>
+> **Fill Step 0 with ONE item.** A fresh window is the point — the files are the memory, which is
+> why they must be honest.
+
 > **Copy-paste this whole file into a fresh context window.** It is the standing brief for the
 > **harness** role: maintaining `hetero_*.py`, operating the autonomous queue, triaging rounds,
 > and fixing gates. It is written to be reused many times without rewriting. The only part that
