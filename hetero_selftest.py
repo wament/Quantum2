@@ -755,7 +755,7 @@ bad.append(("preserve_and_clean continues on a no-op (Path, not None)",
 bad.append(("no-op preserve records NO SOURCE WORK", "NO SOURCE WORK" in _noop_txt, _noop_txt[:60]))
 if isinstance(_noop, Path):
     shutil.rmtree(_noop, ignore_errors=True)
-_work = [" M .summaries/0.5/RESULT.md", "?? src/ActionEV.cpp"]
+_work = [" M .summaries/0.5/RESULT.md", "?? src/SELFTEST_untracked_fixture.cpp"]
 _wd = Q.preserve_and_clean("SELFTEST_WORK",
                            {"verdict": "FAIL", "reasons": [], "postchecks": [],
                             "gate": True, "tests": "508->508"},
