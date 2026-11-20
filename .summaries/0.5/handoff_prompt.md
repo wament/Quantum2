@@ -5,6 +5,12 @@ the orchestrator at it (`--brief handoff_prompt.md`) and the planner reads it as
 written to be used **many times over the life of the phase** — once per iteration, per feature, per
 context window — without being rewritten. The only part that changes between iterations is **Step 0**.
 
+> **This is the GAME brief** — it tells a planner/coder pair what to build. For work on the
+> **harness** (the `hetero_*.py` tools, the queue, the gates, triaging a round), paste
+> **`.summaries/0.5/hetero_maintainer_prompt.md`** instead: same discipline, same measure-before-
+> touching ritual, plus the traps and the gates. Do not mix them — a harness window that starts
+> editing C++ is a round with two suspects.
+
 **Phase 0.5 is the feature phase.** 0.4 (QA hardening) is closed: the B-series, the U-series and T1/T2/MS1
 are all Resolved with fix commit + named regression test, and the suite is **461/461**. 0.5 builds features,
 and carries the short list of things 0.4 left open.

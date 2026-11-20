@@ -582,6 +582,43 @@ bad.append(("ledger prose quoting a token does NOT re-block",
             _led_green is True and _led_red is False,
             f"ledger_only_green={_led_green} manifest_still_red={_led_red} -- the record of a "
             f"fill must not block the launch it records, and the manifest gate must stay shut"))
+# (w) hetero_replay.py -- the "replay the item's OWN postchecks" ritual -- must be able to fail.
+#     The ritual is the answer to "the ledger says it landed"; if the replay tool can certify an
+#     empty selection, an item with no checks, or an unbuilt item, then the ritual certifies
+#     claims again and the ledger is back in charge. Four directions, one fixture manifest:
+#     CTLA all-green, CTLG mixed, CTLZ zero checks.
+with tempfile.TemporaryDirectory() as _td_rp:
+    _mf_rp = Path(_td_rp) / "PHASE_CTL_REPLAY.md"
+    _mf_rp.write_text(
+        "```step0\nITEM: CTLA\nTITLE: all green\nPOSTCHECK:\n  - bash -c 'true'\n"
+        "  - bash -c 'true'\n```\n"
+        "```step0\nITEM: CTLG\nTITLE: mixed\nPOSTCHECK:\n  - bash -c 'true'\n"
+        "  - bash -c 'exit 1'\n```\n"
+        "```step0\nITEM: CTLZ\nTITLE: zero checks\n```\n", encoding="utf-8")
+    _rp = str(Path(REPO) / "hetero_replay.py")
+
+    def _rp_run(*extra: str) -> tuple[int, str]:
+        p = subprocess.run([sys.executable, _rp, "--manifest", str(_mf_rp), "--repo", _td_rp,
+                            *extra], text=True, capture_output=True, cwd=REPO)
+        return p.returncode, p.stdout + p.stderr
+
+    _rc_a_land, _ = _rp_run("--item", "CTLA", "--expect", "landed")
+    _rc_z_land, _ = _rp_run("--item", "CTLZ", "--expect", "landed")
+    _rc_a_unland, _ = _rp_run("--item", "CTLA", "--expect", "unlanded")
+    _rc_g_unland, _out_g = _rp_run("--item", "CTLG", "--expect", "unlanded")
+    _rc_none, _out_n = _rp_run("--item", "NOSUCH", "--expect", "landed")
+    _rc_report, _out_r = _rp_run("--item", "CTLG")
+bad.append(("hetero_replay certifies only what it measured",
+            _rc_a_land == 0 and _rc_z_land == 1 and _rc_a_unland == 1 and _rc_g_unland == 0
+            and _rc_none == 1 and _rc_report == 0
+            and "SUSPECT" in _out_g and "NO ITEMS SELECTED" in _out_n
+            and "certifies NOTHING" in _out_r,
+            f"land={_rc_a_land} zero_checks_land={_rc_z_land} green_as_unbuilt={_rc_a_unland} "
+            f"mixed_unbuilt={_rc_g_unland} empty_select={_rc_none} report_only={_rc_report} "
+            "-- the replay ritual must not certify an empty selection, a checkless item, "
+            "or an unbuilt item"))
+
+
 
 # (u) the round's own contract must survive the round. TASK.md is pre-dirty at every
 #     baseline -- the planner writes it moments before the snapshot -- so porcelain's set

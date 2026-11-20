@@ -214,6 +214,12 @@ git status --porcelain                      # EMPTY
 reword — B2b already ships it and `Game.cpp` is on B2c's `DO_NOT_TOUCH` list). The placeholder
 probe reports **0 hits** and the healthcheck is **ALL GREEN (exit 0)**.
 
+**Starting a fresh window on this work:** paste **`.summaries/0.5/hetero_maintainer_prompt.md`**.
+It is the standing harness brief — role, doc map with sizes, the measure-first ritual (including
+`hetero_replay.py`, which proves a "landed" item by replaying its own postchecks), the triage
+procedure, the traps, and the gates. It is written to be reused without rewriting; only Step 0
+changes. `handoff_prompt.md` is the **game** brief for a feature round; do not mix them.
+
 Then the whole slate, in one launch, from B1:
 
 ```bash

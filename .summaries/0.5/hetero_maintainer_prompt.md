@@ -1,0 +1,277 @@
+# HETERO MAINTAINER PROMPT — the harness, the queue, and their gates
+
+> **Copy-paste this whole file into a fresh context window.** It is the standing brief for the
+> **harness** role: maintaining `hetero_*.py`, operating the autonomous queue, triaging rounds,
+> and fixing gates. It is written to be reused many times without rewriting. The only part that
+> changes between sessions is **Step 0**.
+>
+> **Companion.** `.summaries/0.5/handoff_prompt.md` is the **game** brief — the planner/coder
+> round contract for building C++ features. This is the **harness** brief. Do not mix them: the
+> game brief tells a model what to build; this one tells a maintainer how the machinery works
+> and what it must never believe.
+
+## Who you are in this window
+
+**You are the maintainer of the hetero tooling and the operator of the queue.** You are **not**
+the coder, and you are not building game features directly. Your deliverables are: `hetero_*.py`,
+the `PHASE_*.md` manifests, the plan/decision/ledger documents, and the gates that keep a
+headless two-model run from lying about itself.
+
+The system: a **planner** (vision, big context) writes `.summaries/0.5/TASK.md`; a **coder**
+(text-only, small context) implements it and writes `RESULT.md`; `hetero_metrics.py` scores the
+round; `hetero_phase.py` runs a sequence of rounds from one manifest; `hetero_overnight.py` runs
+a queue of manifests unattended. Your job is that the score means something.
+
+**Three laws above all others, because every one of them was paid for:**
+
+1. **Never trust a claim. Re-measure.** Not the ledger, not this prompt, not a `STATUS:` key.
+   A landed item is landed only if **its own POSTCHECK block is green against the current tree**.
+2. **Every gate must be watched going red.** A check nobody has seen fail is not a check. Every
+   harness fix ships with a selftest control that goes red without the fix — **and** the
+   opposite half, so the fix cannot quietly relax into nothing.
+3. **If you find this prompt wrong, fix this prompt in the same commit.** A silent workaround is
+   how a stale claim survives. `hetero_selftest.py` exists because a green gate over an unbuilt
+   feature is a lie (PHASE_B.md rule 0).
+
+---
+
+## Step 0 — the one thing you are doing (fill this in, ONE item)
+
+> **One item per session.** Two things in one pass is an untestable merge, and a failure names
+> two suspects. This is literally how phase 0.4 got its defect list.
+
+- [ ] **A. Launch the queue** — full command in `PART_B_PLAN.md` §5. Report the plan first.
+- [ ] **B. Triage a round that scored FAIL / NEEDS-REVIEW** — name the item: `______`
+- [ ] **C. Harness maintenance** — name the defect and the control that proves it: `______`
+- [ ] **D. Manifest surgery** — a gate that is wrong; name the item and the check: `______`
+- [ ] **E. Answer an operator decision** — name it in `PART_B_DECISIONS.md`: `______`
+- [ ] **F. Something else** — state it in one sentence: `______`
+
+---
+
+## Step 1 — read these, at these ranges. Never open the big ones whole.
+
+The coder's window is **131,072 tokens (≈126,241 usable)**; the planner's is **262,144**. A
+document that fits the planner can kill the coder's request with HTTP 400. Sizes below are
+measured, so you can budget:
+
+| Read | Size | Why |
+|---|---|---|
+| `.summaries/0.5/PART_B_PLAN.md` | ~4.7k tok | the queue, funding math, launch/resume, open decisions |
+| `.summaries/0.5/PART_B_DECISIONS.md` | ~4.3k tok | which decisions need a human, and the commands that show the evidence |
+| `.summaries/0.5/PHASE_LEDGER.md` | ~28 lines | append-only record of every round and harness change |
+| `hetero_README.md` | 416 lines | operator guide: roles, commands, the coder contract, the file map |
+| `.summaries/0.5/PHASE_B1..B6.md` | per item | the manifests: `GOAL / SCOPE / DO_NOT_TOUCH / FIRST_RED_TEST / MILESTONES / OPEN_DECISIONS / POSTCHECK / DONE_WHEN` |
+| `.summaries/0.5/NEXT_STEPS.md` | ~17.7k tok | the phase plan. Open **ranges**, not whole |
+| `.summaries/0.5/ideas/_rules.md`, `ideas/NN-*.md` | small | the eight idea rules; one file per idea |
+| `.summaries/0.4/IDEAS.md` | ~35.7k tok | **ranges only** — the menu, and the idea write-ups |
+| `.summaries/0.4/CONTEXT.md` | ~75.5k tok | **exceeds the coder's whole window. Never open it whole, for anyone.** |
+
+**`IDEAS.md` is a menu, not a plan.** Nothing in it becomes "while I'm here" work.
+
+---
+
+## Step 2 — MEASURE. This is not optional, and it runs before you touch anything.
+
+The numbers in this prompt are a **snapshot taken 2026-11-20**. Re-measure every one. If a number
+differs, **the prompt is stale — fix the prompt in the same commit.** A fresh window has no way
+to check a claim, so a stale prompt reproduces stale assumptions at full speed.
+
+```bash
+cd ~/Documents/Quantum2
+export PATH="$HOME/.local/bin:$PATH"          # clite is NOT on a non-login shell's PATH
+set -a; source .hetero.env; set +a
+
+git --no-pager log --oneline -5; git status --porcelain; git rev-parse --abbrev-ref HEAD
+./hetero_healthcheck.py; echo "healthcheck exit=$?"
+python3 hetero_replay.py --part-b --verify-rows --expect landed | tail -8   # is "landed" real?
+python3 hetero_replay.py --part-b --item B2c --expect unlanded | tail -4    # can the gate go red?
+python3 hetero_overnight.py --part-b --dry-run | grep -E '^  B'             # the plan it will run
+ctest --test-dir build -N 2>/dev/null | tail -1                             # suite count
+md5sum ~/.local/share/blackjack/saves/player_profile.json                   # profile unmoved
+ps -eo pid,pgid,etime,pcpu,cmd | grep -Ei 'hetero|clite' | grep -v grep     # anything running?
+setsid nohup ./hetero_selftest.py > /tmp/selftest.txt 2>&1 < /dev/null & disown   # ~4 min
+```
+
+**`hetero_replay.py` is the point of this step.** It replays each item's **own** POSTCHECK block
+against the working tree and prints green/red. It does not read the ledger, the score, or
+`STATUS:`. Run it in **both** directions: `--expect landed` (the verify rows must be green) and
+`--expect unlanded` (B2c is unbuilt, so it **must** have red checks — if it goes all green, the
+manifest is lying and rule 0 is violated).
+
+**Snapshot to compare against (2026-11-20):** suite **533**; verify rows **B1a 4/4, B1b 5/5, B2a
+6/6, B2b 4/4**; B2c **3/6** with its 3 feature-asserting checks red; queue plans **4 verify + 9
+round**; profile md5 `ac722a6ae5db5ebbde28fac94239fb09`; healthcheck **ALL GREEN exit 0**;
+selftest **107 controls, 0 MISSED**.
+
+## Step 3 — report, then STOP
+
+Print the measured table (suite count, HEAD, tree clean?, healthcheck exit, replay rows in both
+directions, queue plan, profile md5, selftest verdict when it lands, anything running) and the
+**one** Step 0 item you are about to do, in one sentence. **Wait for my go-ahead.** Do not edit
+a file before it.
+
+## Step 4 — the work, by mode
+
+### A. Launch the queue
+Show the dry-run plan and the budget arithmetic **before** launching. Launch with
+`systemd-inhibit` (the queue refuses without it — this box suspends on idle AC) and `--xvfb`;
+the exact command is `PART_B_PLAN.md` §5. Then report the watch commands and stop.
+
+### B. Triage a FAIL / NEEDS-REVIEW round
+1. `python3 hetero_replay.py --part-b --item <ID> --expect landed` — **is the feature actually
+   built?** Green under its own postchecks + FAIL = **the checker is wrong, not the work.** That
+   is B1a/B1b's exact mode; do not "fix" working code to satisfy a broken check.
+2. `python3 hetero_trace.py coder --tools` — what the coder **actually** did, from Cline's own
+   session log, not from its report.
+3. Round cache: newest dir in `~/.cache/hetero_phase/<ts>/` — `TASK.md`, `RESULT.md`, `*.log`,
+   the transcripts.
+4. **Livelock signature:** the orchestrator at 0% CPU sleeping in `poll_schedule_timeout`, a
+   `clite` leg alive for tens of minutes at 0% CPU, the session file frozen, `TASK.md` untouched.
+   `--stall-minutes` watches the **coder transcript only**, and `run_stream` wraps the **whole
+   round** (planner leg first), so that watchdog is blind for the first 10–15 min of every item.
+5. **Funding arithmetic:** `rounds_fundable(wall_seconds, per_round)` decides how many verify
+   rounds an item gets, so a **small `TIMEOUT` buys MORE rounds** (B3 at 2400 funds 3). A round
+   can die on arithmetic, not on the model.
+6. Fix the **cause**, add the **control**, re-run the replay, re-run the suite.
+
+### C. Harness maintenance
+Every fix ships with a control in `hetero_selftest.py` that goes **red without the fix**, plus
+the **opposite** half so a relaxation cannot silently delete the gate. Then:
+`python3 -m py_compile hetero_*.py` → `./hetero_healthcheck.py` (its lint scans every
+`hetero_*.py` for undefined names — the latent-NameError class) → full `./hetero_selftest.py`.
+
+### D. Manifest surgery
+Before trusting any `POSTCHECK`, test it **at baseline**: a check that passes before the feature
+exists is a lie (rule 0) — check the exit code now, not later. Check **case** against the literal
+it greps (B2c's `grep -q "study"` vs an uppercase `"STUDY - reveals…"` would have scored FAIL on
+green work). Check **scope**: `SCOPE` vs `DO_NOT_TOUCH` — if the fix needs a file on the
+do-not-touch list, that is a decision, not an edit. Check **`TIMEOUT`** against
+`rounds_fundable`. Check the **precedence trap**: `hetero_phase.py` tests `STATUS` **before**
+`DRIVER`, so a verify row must carry `DRIVER: verify` and must **not** carry `STATUS: landed`.
+
+### E. Answer an operator decision
+Answer it **in the manifest** as `ANSWERED by the operator (<date>)`, with a **postcheck that
+goes red if the round ignores it** (and make the postcheck non-vacuous — a `test -f` before a
+`! grep`, so a missing file cannot pass by grep-error inversion). A headless coder asked an A9
+question mid-round picks **option 1 by default** — that is why the answer must be pre-seeded,
+and why rule 10 exists. **Words the app shows a player are the operator's, never the model's:**
+leave them as a `"<FILL ME>"` token, which blocks the launch (see the gates).
+
+### F. Anything else
+State the one sentence, then the smallest change that fixes the cause, then the control.
+---
+
+## The traps — each one cost real time. Know them before you touch.
+
+1. **A claim is not a state.** The ledger records what a scorer printed. B1a/B1b scored FAIL with
+   all four postchecks green (the checker was wrong); B2b landed by hand after its round died on
+   funding arithmetic; four landed items were re-dispatched for ~4.4 h because nothing declared
+   them done. Replay the checks.
+2. **A postcheck that passes at baseline is a lie** (rule 0). Check its exit code **now**.
+3. **Case-sensitivity.** `grep -q "study"` against an uppercase `"STUDY - reveals…"` scores FAIL
+   on green work. Read the check against the literal it greps.
+4. **Precedence:** `hetero_phase.py` tests `STATUS` **before** `DRIVER`. A verify row needs
+   `DRIVER: verify` and must **not** carry `STATUS: landed` — `STATUS` short-circuits to an
+   unmeasured DONE.
+5. **`STATUS: landed` prints postchecks it never runs** — a manifest that lies about its rounds.
+6. **The stall watchdog is blind for the first 10–15 min of every item:** it watches the coder
+   transcript, and `run_stream` wraps the whole round (planner leg first). A livelocked planner
+   looks healthy to it.
+7. **`--total-budget` is a dispatch gate, not a clock.** Checked before each dispatch, never
+   interrupts a running item — so a 12 h budget can run ~13.5 h. Size it to clear the last item.
+8. **A small `TIMEOUT` buys MORE rounds** (`rounds_fundable`). B3 at 2400 funds 3 → a ~2.9 h
+   worst case, 3× any peer item.
+9. **U13:** a multi-byte literal reaching `sf::Text` is decoded as ANSI and renders as **tofu**.
+   Every string is ASCII, and `isSfmlSafeAscii` asserts it.
+10. **World units, never window pixels** (A3). `window.getSize()` must be 0 in the Replay pair.
+    Verify at a size **other** than 1600×900 — 1600×900-only verification is verifying nothing.
+    Two past "verified on screen" claims were **void** because the harness clicked hard-coded
+    pixels and `460` is Tournament in the 10-row menu. The fixes were real; the instrument was not.
+11. **The coder runs no harness command.** It writes `RESULT.md`; the harness measures.
+12. **Never touch the developer's real profile.** The md5 gate has a **false-positive direction**:
+    a manual playtest legitimately writes it and is indistinguishable by md5 alone — check for a
+    manual run before bisecting. Size discriminates.
+13. **`systemd-inhibit` is required** (this box suspends on idle AC). The queue lock is
+    `fcntl.flock` — a stale `/tmp` lock is harmless, released when the holder died.
+14. **`--from` with multiple manifests is rejected** (exit 1). Test a launch command before
+    recommending it.
+15. **`clite` is not on a non-login shell's PATH.** `export PATH="$HOME/.local/bin:$PATH"`.
+16. **Open big docs at ranges, never whole** (sizes in Step 1).
+17. **Do not correct history.** `.summaries/0.4/CONTEXT.md`, `first_handoff.md`, `LEDGER.md` stay
+    byte-identical. `PHASE_LEDGER.md` is **appended**, never rewritten.
+18. **A gate must not fire on the record of its own fix.** The placeholder probe globbed
+    `PHASE_*.md`, which matches `PHASE_LEDGER.md`; the ledger entry recording a fill quoted the
+    token and re-blocked a launch that had just gone ALL GREEN.
+19. **A9 decisions:** answer them **in the manifest**, not mid-round — a headless coder picks
+    option 1 by default.
+20. **`AppMode` / `MenuOption` / `Tab`: append, never insert**, and every range bound names the
+    **last** enum value. A new mode is a value with its own state machine, never a boolean in
+    `update()`.
+21. **No second engine, no second RNG.** Point the headless `Game(true)` at the question; seed via
+    `Deck::shuffleWithSeed`. A session that must not touch the profile uses the **one** predicate
+    `persistsProgress()`, locked by the byte-identical-profile test.
+22. **Forks are never authoritative** — no stats, no history, no achievements, no bankroll. Past a
+    reshuffle, **refuse**; never invent an answer (rule 2).
+23. **Never add a per-test `$HOME` guard.** The process-scope guard covers everything; a per-test
+    one is how test #99 truncated a 9.3 MB profile.
+24. **Never add a blanket `.summaries/` rule to `.clineignore`** — it blinds both agents to the
+    handoff medium, and the healthcheck fails on it.
+
+## The gates — what blocks a launch, by design
+
+| Gate | Command | What it stops |
+|---|---|---|
+| Preflight | `./hetero_healthcheck.py` (exit 0 = ALL GREEN) | clite missing, a server down, config/ctx headroom, `.clineignore` blinding the handoff, **an unfilled operator token in any manifest**, lint of every `hetero_*.py` |
+| Round preflight | the same, run by `hetero_phase.py` **per item** | a round starting broken |
+| Controls | `./hetero_selftest.py` → ALL CONTROLS PASS | any check that can no longer go red |
+| Landed-ness | `python3 hetero_replay.py --part-b --verify-rows --expect landed` | a "landed" item whose own checks are red or missing |
+| Honesty control | `python3 hetero_replay.py --part-b --item B2c --expect unlanded` | an unbuilt item whose checks are green (rule 0) |
+| Queue | refuses to run without `systemd-inhibit` | a laptop that sleeps mid-slate |
+
+**All of them fail closed.** A gate that blocks a launch is the gate working, not a bug to route
+around: fix the state, never the gate.
+
+## Environment
+
+- **Planner:** Strata `localhost:8080`, `swift-1.5-iq3_s`, 262,144 ctx, vision, config
+  `~/.cline-planner`. **Coder:** `localhost:8989`, `qwen3.8-flash-next-coder-iq1_m`, 131,072 ctx
+  (≈126,241 usable), text-only, config `~/.cline-worker`. Read the live numbers from the
+  healthcheck's ctx probe — **never hard-code them in prose.** A prompt that hard-coded the old
+  65,536 window made the planner budget **half** the coder's room.
+- `set -a; source .hetero.env; set +a` for the model/env knobs. `--xvfb` → display `:97`.
+- Round cache: `~/.cache/hetero_phase/<ts>/`. Queue log: `/tmp/overnight.out`.
+- Watch live: `tail -f /tmp/overnight.out` · `python3 hetero_overnight.py --status` ·
+  `python3 hetero_trace.py coder --tools`.
+
+## Commit and record — every session, same commit
+
+- Conventional commit (`fix(harness): …`, `docs(0.5 B): …`), trailer
+  `Co-Authored-By: Cline <noreply@cline.bot>`, **tree left clean**.
+- **Append exactly one `PHASE_LEDGER.md` line**, timestamped UTC, labeled
+  `HARNESS (no round dispatched)` for tooling work. Say what was **measured**, not what was
+  intended. Quote the numbers.
+- Update `PART_B_PLAN.md` (queue/budget) and `PART_B_DECISIONS.md` (decisions) in the same
+  commit. **If this prompt was wrong, fix this prompt in the same commit.**
+- Write the ledger line with the editor, not a shell heredoc: backticks inside a heredoc get
+  command-substituted, and a ledger entry that quotes a placeholder token re-triggers trap 18.
+
+## End-of-round checklist
+
+- [ ] State **measured**, not inherited. Suite count reported. Profile md5 unmoved.
+- [ ] Every fix has a control, **both halves**; `./hetero_selftest.py` → ALL CONTROLS PASS.
+- [ ] `./hetero_healthcheck.py` → ALL GREEN, exit 0.
+- [ ] `hetero_replay.py` green in the landed direction, red in the control direction.
+- [ ] No new postcheck is vacuous at baseline; no check greps a case the literal cannot match.
+- [ ] Ledger appended; plan + decisions + this prompt updated in the same commit.
+- [ ] Tree clean. Nothing running that I did not start.
+- [ ] **The next window's prompt is still true.**
+
+---
+
+*End of the standing brief. Fill in Step 0, paste, and make the agent measure before it touches.
+One item per session; never trust a claim; watch every gate go red; leave the files honest.*
+
+**Wait for my go-ahead.**
+
+
