@@ -40,6 +40,7 @@ DO_NOT_TOUCH:
   - .summaries/0.4/IDEAS.md
   - .summaries/0.5/NEXT_STEPS.md
   - include/nlohmann/json.hpp
+TIMEOUT: 4200  # per-agent leg; medium round
 READ_BUDGET: include/BasicStrategy.hpp whole (2,682 chars — the table shape to copy). include/GameRecord.hpp by range: grep -n 'DeviationRecord' then +/-40 lines (the 9 fields are the input). include/GameRules.hpp whole (small). include/Constants.hpp by range only. CMakeLists.txt whole (8,986). NEVER open src/Game.cpp (19.9k), src/GameRenderer.cpp (21.2k), include/nlohmann/json.hpp (225k), IDEAS.md whole. Target: <=12k tokens read.
 FIRST_RED_TEST: tests/test_action_ev.cpp, red before any of the module exists. Every cell of the EV table against a published reference set, exhaustively (a data table: enumerate, do not sample). Then four named cases: a hand-built DeviationRecord prices to an exact dollar figure; a deviation where the player got LUCKY still shows a negative EV (pin it by name -- this is the case most likely to be 'fixed' wrongly later); surrenderType == Off produces no surrender delta; two EV-equivalent actions (soft 18 vs 2) produce NO leak entry.
 MILESTONES:
@@ -85,6 +86,7 @@ DO_NOT_TOUCH:
   - .summaries/0.4/CONTEXT.md
   - .summaries/0.4/first_handoff.md
   - .summaries/0.4/LEDGER.md
+TIMEOUT: 4200  # per-agent leg; medium round
 READ_BUDGET: include/StatsDashboard.hpp whole (small -- the Tab enum and the label table). src/StatsDashboard.cpp by range: grep -n 'worldDrawSize|Tab::|labelFor' then +/-40 lines around each (6.9k whole). tools/visual_check/harness.py by range (its layout() reader and the letterbox crop). tools/visual_check/README.md by range ONLY (4.9k). Strike NEXT_STEPS.md B1 by range 440-490. Mark IDEAS.md #3 by range: grep -n '^### 3' .summaries/0.4/IDEAS.md then +/-60 lines. NEVER open IDEAS.md whole (33.7k), NEXT_STEPS.md whole (16.5k), src/GameRenderer.cpp (21.2k), include/nlohmann/json.hpp. Target: <=15k tokens read.
 FIRST_RED_TEST: tests/test_leak_report.cpp, red first: the panel's row list is built by the SAME call the renderer uses, and the strings pass isSfmlSafeAscii. Assert the honesty label string is present in the panel's own data (not a tooltip), and that the mode being priced is named in the panel.
 MILESTONES:

@@ -9,6 +9,7 @@ exactly how the first version of this file was wrong, and how the checker's own
 re.escape(title) bug (spaces escaped into `\\ `, a regex that cannot match a space) hid
 until the controls were written.
 """
+import ast
 import re
 import subprocess
 import sys
@@ -804,6 +805,72 @@ bad.append(("preserve dir is outside the repo",
 bad.append(("preserve dir is not the old in-tree path",
             not str(pd).endswith(".summaries/0.5/halted"),
             f"{pd}"))
+
+# (ff) the stale-build-count class. Catch2 registers CTest tests at BUILD time, so a build
+#     dir's test count is a snapshot of the last build, not of the tree. B1a's round built
+#     14 tests, its work was preserved, and build/ kept reporting 522 while the tree had
+#     508 -- the next round's baseline would read 522, its gate would rebuild to 508, and
+#     the HARD `test_count_not_lower` check would fail a round that did nothing wrong.
+bogus = P.sync_build(REPO, "/tmp/hetero_bogus_build_dir")
+bad.append(("sync_build refuses an unbuildable dir",
+            isinstance(bogus, str) and "does not build" in bogus,
+            str(bogus)[:70]))
+ok_sync = P.sync_build(REPO, "build")
+cnt = P.test_count(REPO, "build")
+bad.append(("sync_build passes on the real build dir",
+            ok_sync is None and isinstance(cnt, int) and cnt > 0,
+            f"reason={ok_sync!r} count={cnt}"))
+# ...and the ORDER is the regression guard: the count must be read AFTER the sync. Move the
+#    read above the call and this control fires -- that is the whole defect.
+tree_ff = ast.parse(Path(REPO, "hetero_phase.py").read_text(encoding="utf-8"))
+sync_ln = read_ln = None
+for node in ast.walk(tree_ff):
+    if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "sync_build":
+        sync_ln = node.lineno
+    if isinstance(node, ast.Assign):
+        for t in node.targets:
+            if isinstance(t, ast.Name) and t.id == "t_before":
+                read_ln = node.lineno
+bad.append(("count is read after the build is synced",
+            sync_ln is not None and read_ln is not None and sync_ln < read_ln,
+            f"sync={sync_ln} read={read_ln}"))
+
+# (gg) manifest integrity. My own TIMEOUT-insertion script did `body.splitlines()` +
+#     `'\n'.join()`, which dropped each block's trailing newline, glued every closing ```
+#     fence onto the previous line, and made all six Part B manifests UNPARSEABLE -- 13 items
+#     became 0. Nothing noticed until the driver was asked to build a command. A manifest
+#     that advertises rounds it cannot parse is the same class as a report that says
+#     FINISHED on a night that dispatched nothing.
+FENCE = '`' * 3
+manifests = sorted(Path(REPO, '.summaries/0.5').glob('PHASE_*.md'))
+mismatch = []
+for mp in manifests:
+    dec = len([l for l in mp.read_text(encoding='utf-8').splitlines()
+               if l.startswith('ITEM:')])
+    got = len(P.parse_manifest(mp))
+    if dec and dec != got:
+        mismatch.append(f'{mp.name}: declares {dec}, parsed {got}')
+bad.append(("every manifest parses what it declares", not mismatch,
+            f"{len(manifests)} manifests; {mismatch}"))
+# ...and the guard is real: glue a closing fence onto the previous line and require the
+#    parser to refuse, not to quietly return the surviving subset.
+corrupt = Path('/tmp/hetero_selftest_corrupt.md')
+lines = Path(REPO, '.summaries/0.5/PHASE_B1.md').read_text(encoding='utf-8').splitlines(keepends=True)
+for n, l in enumerate(lines):
+    if l.strip() == FENCE:
+        lines[n - 1] = lines[n - 1].rstrip('\n') + l
+        lines[n] = ''
+        break
+corrupt.write_text(''.join(lines), encoding='utf-8')
+refused = None
+try:
+    partial = P.parse_manifest(corrupt)
+    refused = f'no guard: parsed {len(partial)} of 2'
+except SystemExit as exc:
+    refused = str(exc)
+corrupt.unlink()
+bad.append(("parser refuses a fence-broken manifest",
+            'MANIFEST DEFECT' in refused, refused[:80]))
 
 for name, detected, detail in bad:
     print(f"  {'DETECTED' if detected else 'MISSED  '} {name:<24} {detail}")

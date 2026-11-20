@@ -47,6 +47,7 @@ DO_NOT_TOUCH:
   - .summaries/0.4/CONTEXT.md
   - .summaries/0.4/first_handoff.md
   - .summaries/0.4/LEDGER.md
+TIMEOUT: 4200  # per-agent leg; medium round
 READ_BUDGET: include/Deck.hpp whole (3,449) and src/Deck.cpp whole (6,310) -- the reconstruction seam is the subject and the cut-card double-pop lives in Deck::draw(). include/GameRecord.hpp by range: grep -n 'ShoeRecord|RoundRecord|HandOutcome|isContinuation' then +/-40 lines. include/Game.hpp by range ONLY (12.4k): grep -n 'persistsProgress' then +/-20 lines. NEVER open src/Game.cpp (19.9k), src/GameRenderer.cpp (21.2k), include/nlohmann/json.hpp (225k), IDEAS.md whole. Target: <=15k tokens read.
 FIRST_RED_TEST: tests/test_decision_fork.cpp, red before the module exists, four named cases: (1) restore a recorded shoe to just before a known decision, apply each legal action, assert the resulting RoundRecord matches a hand-written expectation EXACTLY (the deck order is fixed, so outcomes are exact); (2) the fork-marker set for a recorded shoe equals EXACTLY the set of rounds where the human had a choice -- no more, no less; (3) a fork leaves the saved profile BYTE-IDENTICAL (the never-authoritative rule as a test); (4) the cut card: a reconstruction that replays one card per deal lands one card out and prints a confidently wrong verdict, so assert the double-pop is modelled -- name this case after the bug.
 MILESTONES:
@@ -93,6 +94,7 @@ DO_NOT_TOUCH:
   - .summaries/0.4/CONTEXT.md
   - .summaries/0.4/first_handoff.md
   - .summaries/0.4/LEDGER.md
+TIMEOUT: 5400  # per-agent leg; large round
 READ_BUDGET: include/Game.hpp by range ONLY (12.4k): grep -n 'enum class AppMode' then +/-30 lines (the enum is the append site), and grep -n 'persistsProgress' then +/-20. src/Game.cpp by range ONLY (19.9k): grep -n 'AppMode::' for the dispatch sites, +/-25 each. src/InputHandler.cpp by range ONLY (12.8k): grep -n 'AppMode::' then +/-25. NEVER open any of them whole, never open include/nlohmann/json.hpp (225k). Target: <=15k tokens read.
 FIRST_RED_TEST: tests/test_replay_fork_mode.cpp, red first: entering ReplayFork from a Replay decision point lands in the fork state; the mode owns its tick/draw/input path (no other mode's handler runs while it is up); the click that chooses a branch does not also act inside the branch; the fork cap is enforced (a 9th concurrent fork on one shoe is refused by name); and the profile is byte-identical after entering, forking and leaving.
 MILESTONES:
@@ -140,6 +142,7 @@ DO_NOT_TOUCH:
   - .summaries/0.4/CONTEXT.md
   - .summaries/0.4/first_handoff.md
   - .summaries/0.4/LEDGER.md
+TIMEOUT: 4200  # per-agent leg; medium round
 READ_BUDGET: src/GameRenderer.cpp by range ONLY (21.2k): grep -n 'ReplayFork|drawReplay|label' then +/-25 lines at each site. src/ReplayView.cpp by range (10.3k): grep -n 'drawTable|drawHistoryList' then +/-30. include/ReplayLayout.hpp whole (7,025) -- it is the world-units layer A3 shipped. tools/visual_check/harness.py by range. tools/visual_check/README.md by range ONLY (4.9k). Strike NEXT_STEPS.md B2 by range 492-553. Mark IDEAS.md #1 by range. NEVER open GameRenderer.cpp whole, IDEAS.md whole (33.7k), NEXT_STEPS.md whole (16.5k), include/nlohmann/json.hpp. Target: <=15k tokens read.
 FIRST_RED_TEST: tests/test_fork_render.cpp, red first: the strip's rows come from the fork module's data (one source of truth for draw and test); the fork marker is the ASCII literal ">>" and every new string passes isSfmlSafeAscii; the study label and the card-drift caveat are present in the drawn data, not in a tooltip.
 MILESTONES:

@@ -42,6 +42,7 @@ DO_NOT_TOUCH:
   - .summaries/0.4/CONTEXT.md
   - .summaries/0.4/first_handoff.md
   - .summaries/0.4/LEDGER.md
+TIMEOUT: 4200  # per-agent leg; medium round
 READ_BUDGET: src/GameRenderer.cpp by range ONLY (21.2k whole): grep -n 'Practice Basic Strategy' then +/-20 lines, and grep -n 'case MenuOption::' for the switch shape. include/StrategyTrainer.hpp whole (small). tools/visual_check/README.md by range ONLY (4.9k). Strike NEXT_STEPS.md B5 by range 641-699. Mark IDEAS.md #8 by range. NEVER open src/GameRenderer.cpp whole, src/Game.cpp (19.9k), include/nlohmann/json.hpp (225k), IDEAS.md whole. Target: <=10k tokens read.
 FIRST_RED_TEST: tests/test_practice_chooser.cpp, red first, as a state machine: it lands on the chooser; it advances to exactly ONE branch; it cannot be skipped; Escape returns to the menu; and NO shoe is dealt while the chooser is up.
 MILESTONES:
@@ -86,6 +87,7 @@ DO_NOT_TOUCH:
   - .summaries/0.4/CONTEXT.md
   - .summaries/0.4/first_handoff.md
   - .summaries/0.4/LEDGER.md
+TIMEOUT: 4200  # per-agent leg; medium round
 READ_BUDGET: include/HUDState.hpp whole (4,777 -- the fields are the subject: bankroll, currentBet, runningCount, trueCount, edgePercent, basicStrategyHint, cardsRemaining, countingStyleName). include/BasicStrategy.hpp whole (2,682). src/HUD.cpp by range ONLY (10.2k): grep -n each field name, +/-25 lines. src/Game.cpp by range ONLY (19.9k): grep -n 'bankroll\|startNewShoe' at the sites the drill touches. include/Game.hpp by range ONLY (12.4k). NEVER open them whole, never open include/nlohmann/json.hpp (225k). Target: <=15k tokens read.
 FIRST_RED_TEST: tests/test_drill_scorer.cpp and tests/test_practice_drill.cpp, red first: with a given mask, HUDState has exactly the expected fields populated and the rest at defaults; DrillScorer on a synthetic series returns hand-computed error and correlation INCLUDING the all-bets-identical case (correlation is undefined -- decide what you return and test it by name); and the byte-identical-profile test for BOTH branches.
 MILESTONES:

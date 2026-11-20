@@ -42,6 +42,7 @@ DO_NOT_TOUCH:
   - .summaries/0.4/CONTEXT.md
   - .summaries/0.4/first_handoff.md
   - .summaries/0.4/LEDGER.md
+TIMEOUT: 2400  # per-agent leg; small round
 READ_BUDGET: include/Deck.hpp whole (3,449) and src/Deck.cpp whole (6,310) -- the seam is the subject. The three test files whole (they are the work). include/Game.hpp by range ONLY: grep -n 'startNewShoeForTest' then +/-30 lines (12.4k whole). CMakeLists.txt whole (8,986). Strike NEXT_STEPS.md B3 by range 555-584. NEVER open src/Game.cpp (19.9k), src/GameRenderer.cpp (21.2k), include/nlohmann/json.hpp (225k), IDEAS.md whole. Target: <=15k tokens read.
 FIRST_RED_TEST: tests/test_determinism_harness.cpp, red first, three named cases: (1) a test using the harness produces the identical shoe across two runs; (2) the same test is identical under -j8; (3) a test that FORGETS to re-seed after crossing a shoe boundary is CAUGHT -- the harness detects the boundary crossing, it does not silently pass.
 MILESTONES:

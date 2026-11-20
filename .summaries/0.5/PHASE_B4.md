@@ -47,6 +47,7 @@ DO_NOT_TOUCH:
   - .summaries/0.4/CONTEXT.md
   - .summaries/0.4/first_handoff.md
   - .summaries/0.4/LEDGER.md
+TIMEOUT: 4200  # per-agent leg; medium round
 READ_BUDGET: include/BettingHandler.hpp whole (1,656) and src/BettingHandler.cpp whole (1,541) -- small, and they are the extraction source. include/BasicStrategy.hpp whole (2,682): calculateKellyBet :22, calculateRekoBet :39, estimateEdgePercent :53. src/BasicStrategy.cpp by range: grep -n 'calculateKellyBet|calculateRekoBet' then +/-30. include/Constants.hpp by range: grep -n 'MINIMUM_BET|MAXIMUM_BET' then +/-10. NEVER open src/Game.cpp (19.9k), src/GameRenderer.cpp (21.2k), include/nlohmann/json.hpp (225k), IDEAS.md whole. Target: <=10k tokens read.
 FIRST_RED_TEST: tests/test_bet_policy.cpp, red first: each policy returns a hand-computed bet for a hand-computed (trueCount, bankroll, min, max); the policy boundaries are asserted -- never below MINIMUM_BET, never above MAXIMUM_BET, never above bankroll; and the EXISTING behaviour is unchanged: the extracted policies reproduce what BettingHandler and BasicStrategy produced before the extraction, asserted against the same inputs (this is an extraction, so the numbers must not move).
 MILESTONES:
@@ -89,6 +90,7 @@ DO_NOT_TOUCH:
   - .summaries/0.4/CONTEXT.md
   - .summaries/0.4/first_handoff.md
   - .summaries/0.4/LEDGER.md
+TIMEOUT: 5400  # per-agent leg; large round
 READ_BUDGET: include/BetPolicy.hpp whole (the seam B4a shipped -- it is the input). include/Deck.hpp whole (3,449) and src/Deck.cpp whole (6,310) for the shuffleWithSeed seam and the empty-shoe guards. include/Game.hpp by range ONLY (12.4k): grep -n 'setPersistsProgress|startNewShoe|class Game' then +/-25. include/GameRecord.hpp by range for the aggregate fields. include/Constants.hpp by range: grep -n 'AUTO_SAVE_EVERY_HANDS|MINIMUM_BET|MAXIMUM_BET' then +/-10. NEVER open src/Game.cpp (19.9k), src/GameRenderer.cpp (21.2k), include/nlohmann/json.hpp (225k), IDEAS.md whole. Target: <=15k tokens read.
 FIRST_RED_TEST: tests/test_simulator.cpp, red first, four named cases: (1) a fixed seed reproduces a SimResult EXACTLY, bit for bit; (2) flat betting over a large run converges to the theoretical edge within a stated, generous band, with the seed FIXED so it is deterministic and not flaky; (3) ruin detection, stop conditions and the policy boundaries (never below MINIMUM_BET, never above MAXIMUM_BET, never above bankroll); (4) a simulated run leaves the saved profile BYTE-IDENTICAL.
 MILESTONES:
@@ -140,6 +142,7 @@ DO_NOT_TOUCH:
   - .summaries/0.4/CONTEXT.md
   - .summaries/0.4/first_handoff.md
   - .summaries/0.4/LEDGER.md
+TIMEOUT: 4200  # per-agent leg; medium round
 READ_BUDGET: include/ChartPrimitives.hpp whole (small -- frame, range, scaleY, polyline, drawdownBands, bucketExtremes; note runningPeaks does NOT exist, per the A8a audit). include/StatsDashboard.hpp whole (small). src/StatsDashboard.cpp by range (6.9k). src/GameRenderer.cpp by range ONLY (21.2k): grep -n 'Simulation|drawChart' then +/-25. include/Game.hpp by range ONLY (12.4k): grep -n 'enum class AppMode' then +/-30. Strike NEXT_STEPS.md B4 by range 584-640. Mark IDEAS.md #2 by range. NEVER open GameRenderer.cpp whole, IDEAS.md whole (33.7k), NEXT_STEPS.md whole (16.5k), include/nlohmann/json.hpp. Target: <=15k tokens read.
 FIRST_RED_TEST: tests/test_sim_lab_surface.cpp, red first: the results screen's rows come from SimResult's own data (one source of truth for draw and test); the seed is displayed with the result so a run can be re-run or argued about; the hands count and the real-time estimate are both displayed; every new string passes isSfmlSafeAscii.
 MILESTONES:

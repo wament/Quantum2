@@ -121,7 +121,7 @@ HANDOFF_ARTIFACTS = {f".summaries/0.5/{n}" for n in
 
 SCALAR_KEYS = ("ORDER", "ITEM", "TITLE", "HANDOFF_DIR", "BRIEF", "GOAL", "CHECK_CMD",
                "VISION", "COMMIT", "FIRST_RED_TEST", "OPEN_DECISIONS", "DONE_WHEN",
-               "READ_BUDGET", "DRIVER", "STATUS")
+               "READ_BUDGET", "DRIVER", "STATUS", "TIMEOUT")
 LIST_KEYS = ("SCOPE", "DO_NOT_TOUCH", "MILESTONES", "POSTCHECK")
 KEY_RE = re.compile(r"^([A-Z][A-Z_]*):\s*(.*)$")
 BULLET_RE = re.compile(r"^\s*[-*]\s+(.*)$")
@@ -141,8 +141,9 @@ def parse_manifest(path: Path) -> list[dict]:
     """
     if not path.exists():
         raise SystemExit(f"[phase] manifest not found: {path}")
+    text = path.read_text(encoding="utf-8")
     items: list[dict] = []
-    for block in BLOCK_RE.finditer(path.read_text(encoding="utf-8")):
+    for block in BLOCK_RE.finditer(text):
         item: dict = {k: "" for k in SCALAR_KEYS}
         item.update({k: [] for k in LIST_KEYS})
         open_list: str | None = None
@@ -177,6 +178,14 @@ def parse_manifest(path: Path) -> list[dict]:
         item["postchecks"] = item.pop("POSTCHECK")
         item["milestones"] = item.pop("MILESTONES")
         items.append(item)
+    declared = len(re.findall(r"^ITEM:", text, re.M))
+    if declared and declared != len(items):
+        raise SystemExit(
+            f"[phase] MANIFEST DEFECT: {path.name} declares {declared} ITEM: line(s) but "
+            f"{len(items)} step0 block(s) parsed. A block whose closing ``` fence is not "
+            f"alone on its line is invisible to BLOCK_RE, so its item vanishes -- the phase "
+            f"then runs fewer rounds than it advertises, which is how a queue reports a "
+            f"finished night that dispatched nothing. Check the fences.")
     items.sort(key=lambda i: i["order"])
     return items
 
@@ -213,6 +222,34 @@ def test_count(repo: str, build_dir: str) -> int | None:
                           text=True, capture_output=True)
     m = re.search(r"Total Tests:\s*(\d+)", proc.stdout)
     return int(m.group(1)) if m else None
+
+
+def sync_build(repo: str, build_dir: str) -> str | None:
+    """Make `build_dir` describe the CURRENT tree before any test count is read from it.
+
+    Catch2 registers CTest tests at BUILD time (`catch_discover_tests` runs the binary with
+    --list-test-names-only), so a build dir's test list is a snapshot of the LAST BUILD,
+    not of the tree. B1a's round built 14 new tests, its work was then PRESERVED, and
+    `build/` went on advertising 522 tests the tree no longer contains. The next round's
+    baseline reads 522, its gate rebuilds to 508, and `test_count_not_lower` -- a HARD
+    acceptance check -- fails a round that did nothing wrong. A baseline measured from a
+    stale build is not a baseline.
+
+    Incremental, so this is not extra work in the common case: the gate builds the same
+    directory moments later, and an up-to-date tree costs seconds.
+    """
+    before = test_count(repo, build_dir)
+    proc = subprocess.run(["cmake", "--build", build_dir, "-j8"], cwd=repo,
+                          text=True, capture_output=True)
+    if proc.returncode != 0:
+        tail = (proc.stdout + proc.stderr).strip().splitlines()[-3:]
+        return (f"{build_dir} does not build from the current tree -- refusing to "
+                f"baseline: " + " | ".join(t.strip()[:90] for t in tail))
+    after = test_count(repo, build_dir)
+    if before is not None and after is not None and before != after:
+        print(f"[phase] build dir re-synced to the tree: tests {before} -> {after} "
+              f"(that count was a snapshot of the last build, not of the tree)")
+    return None
 
 
 def profile_md5() -> str | None:
@@ -347,6 +384,27 @@ def vision_available(item: dict, repo: str) -> bool:
     return False
 
 
+def item_timeout(item: dict, args) -> int:
+    """The per-agent timeout for THIS item, in seconds.
+
+    The orchestrator's default is 1800s -- 30 minutes per agent leg. B1a's round ran 4,033s
+    and its coder leg was killed at the 30-minute mark: `coder_finished_clean FAIL: 1 leg(s):
+    no_run_result -- DIED mid-round`. The work was COMPLETE: 5/5 declared files delivered,
+    0 outside scope, 10/10 do-not-touch clean, gate green, 99 tool calls with 0 forbidden
+    reads. It was thrown away because a 67-minute round was handed a 30-minute leg, and the
+    archive that was supposed to protect it was empty. A round's budget has to come from the
+    round, so the manifest states it.
+    """
+    raw = (item.get("TIMEOUT") or "").strip()
+    if not raw:
+        return args.timeout
+    try:
+        return int(raw.split()[0].replace(",", ""))
+    except ValueError:
+        print(f"[phase] TIMEOUT {raw!r} is not an integer -- using --timeout {args.timeout}")
+        return args.timeout
+
+
 def build_cmd(item: dict, args, repo: str, handoff_dir: str, goal: str,
               cache: dict, vision_ok: bool) -> list[str]:
     cmd = [sys.executable, "hetero_orch.py", goal,
@@ -354,7 +412,7 @@ def build_cmd(item: dict, args, repo: str, handoff_dir: str, goal: str,
            "--brief", item["BRIEF"] or "handoff_prompt.md",
            "--check-cmd", item["CHECK_CMD"] or args.check_cmd,
            "--max-rounds", str(args.max_rounds),
-           "--timeout", str(args.timeout),
+           "--timeout", str(item_timeout(item, args)),
            "--thinking", args.thinking]
     if args.verify:
         cmd.append("--verify")
@@ -682,7 +740,8 @@ def main() -> int:
     root_bd = M.build_dir_from_cmd(args.check_cmd)
     branch = _git(repo, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
     print(f"[phase] repo={repo}\n[phase] branch={branch}  HEAD={head(repo)}  "
-          f"tests={test_count(repo, root_bd)}  profile_md5={str(profile_md5())[:12]}")
+          f"tests={test_count(repo, root_bd)} (as registered in {root_bd}; re-synced to "
+          f"the tree per item)  profile_md5={str(profile_md5())[:12]}")
     print(f"[phase] manifest={manifest}")
     print("[phase] items: " + " -> ".join(i["ITEM"] for i in items))
     print(f"[phase] gate={args.check_cmd}\n[phase] commit={'on' if args.commit else 'OFF'}  "
@@ -789,6 +848,10 @@ def main() -> int:
             print(f"[phase] {line}")
             continue
         print(f"\n=== {item['ITEM']} -- {item['TITLE']} ===")
+        _to = item_timeout(item, args)
+        print(f"[phase] per-agent leg timeout: {_to:,}s "
+              f"({'the manifest TIMEOUT' if item['TIMEOUT'] else 'default --timeout'}); "
+              f"a leg killed mid-round scores no_run_result and its work is discarded")
         sb = scope_bytes(item, repo)
         _n_ctx, usable = coder_window()
         # Hand the LIVE window to the metrics layer. `read_budget`'s hard line is a fraction
@@ -810,6 +873,12 @@ def main() -> int:
         mpath = metrics_path(repo, handoff)
         before = count_records(mpath)
         bd = M.build_dir_from_cmd(item["CHECK_CMD"] or args.check_cmd)
+        stale = sync_build(repo, bd)
+        if stale:
+            print(f"[phase] HALT before {item['ITEM']}: {stale}")
+            results.append({"item": item["ITEM"], "verdict": "PREFLIGHT", "tests": "-",
+                            "gate": None, "commit": None, "reasons": [stale], "secs": 0.0})
+            break
         t_before = test_count(repo, bd)
         cmd = build_cmd(item, args, repo, handoff,
                         goal_text(item, str(args.manifest)), cache,

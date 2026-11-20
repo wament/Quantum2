@@ -59,6 +59,7 @@ DO_NOT_TOUCH:
   - .summaries/0.4/CONTEXT.md
   - .summaries/0.4/first_handoff.md
   - .summaries/0.4/LEDGER.md
+TIMEOUT: 4200  # per-agent leg; medium round
 READ_BUDGET: include/Achievement.hpp by range ONLY and READ ONLY, to copy the evaluator shape: grep -n 'enum class Id' then +/-20, and grep -n 'AchievementManager|recordHand|onNewShoe|resetPerShoe' then +/-15 -- **AchievementManager lives INSIDE include/Achievement.hpp and src/Achievement.cpp; there are no separate manager files** (verified at df2959d, and the validator rejects a guard naming a file that does not exist). include/GameRecord.hpp by range: grep -n 'ModeStats|handsWonInShoe|ShoeRecord' then +/-40. include/Serialization.hpp by range: grep -n 'unlockedAchievementIds|jsonOrArray' then +/-25 (the schema pattern to follow). include/PlayerProfile.hpp by range: grep -n 'dailyStreak' then +/-20 (the working streak to model on). include/GameRules.hpp by range ONLY -- the fields a constraint may set; it is NOT edited. NEVER open src/Game.cpp (19.9k), include/nlohmann/json.hpp (225k), IDEAS.md whole. Target: <=15k tokens read.
 FIRST_RED_TEST: tests/test_challenge.cpp, red first, four named cases: (1) rulesForShoe(baseRules) returns a COPY with the constraint applied and the base rules unchanged; (2) onShoeBooked() returns MET / MISSED(byHowMuch) exactly, and a streak advances only on MET; (3) a continuation shoe (isContinuation) does NOT advance or break a streak; (4) an un-completable pair is REJECTED at construction -- a challenge requiring surrender is not selectable under a constraint that disables surrender.
 MILESTONES:
@@ -115,6 +116,7 @@ DO_NOT_TOUCH:
   - .summaries/0.4/CONTEXT.md
   - .summaries/0.4/first_handoff.md
   - .summaries/0.4/LEDGER.md
+TIMEOUT: 4200  # per-agent leg; medium round
 READ_BUDGET: include/AchievementFeeder.hpp whole if small, else by range: grep -n 'recordHand|onNewShoe|toast' then +/-20 (it already owns the game->manager seam AND the toast -- that is the wiring point). include/Achievement.hpp by range ONLY, READ ONLY: grep -n 'enum class Id' then +/-20. src/GameRenderer.cpp by range ONLY (21.2k): grep -n 'Achievement|toast|Toast' then +/-25. include/Game.hpp by range ONLY (12.4k): grep -n 'enum class AppMode' then +/-30. src/Game.cpp by range ONLY (19.9k): grep -n 'AchievementFeeder|onNewShoe' then +/-25. Strike NEXT_STEPS.md B6 by range 699-773. Mark IDEAS.md #7 by range. NEVER open GameRenderer.cpp/Game.cpp whole, IDEAS.md whole, NEXT_STEPS.md whole, include/nlohmann/json.hpp. Target: <=15k tokens read.
 FIRST_RED_TEST: tests/test_toast_queue.cpp and tests/test_challenge_screen.cpp, red first. The toast test must include the case the source calls NORMAL, not an edge case: an achievement and a challenge completing on the SAME hand yields two toasts, each with a real lifetime, in a defined order, and neither is lost. The screen test asserts: arming applies the constraint to the shoe, disarming does not, the Daily is not offered a challenge, and the streak readout comes from currentStreak/bestStreak (one source of truth).
 MILESTONES:
