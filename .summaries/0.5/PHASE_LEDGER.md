@@ -33,3 +33,4 @@
 
 
 - 2026-11-20 17:00Z B1a VERIFY: 4/4 postchecks green in 0.1s -- the shipped work holds, no round dispatched
+- 2026-11-20 17:00Z B1b VERIFY: 5/5 postchecks green in 0.1s -- the shipped work holds, no round dispatched
