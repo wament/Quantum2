@@ -15,3 +15,4 @@
 - 2026-11-20 04:09Z B1a FAIL: tests 508->515, gate True, commit -, 3576.0s -- orchestrator exit 1; acceptance FAIL: scope_respected
 - 2026-11-20 05:13Z B1b FAIL: tests 515->521, gate True, commit -, 3805.9s -- orchestrator exit 1; acceptance FAIL: scope_respected,read_budget
 - 2026-11-20 05:25Z B2b FAIL: tests 521->521, gate None, commit -, 713.8s -- orchestrator exit 1; no new record in /home/william-ament/Documents/Quantum2/.summaries/0.5/METRICS.jsonl -- this round produced no measurement; postcheck failed: bash -c 'grep -q 
+- 2026-11-20 09:55Z B2a FAIL: tests 521->527, gate True, commit -, 4346.0s -- orchestrator exit 1; acceptance FAIL: scope_respected

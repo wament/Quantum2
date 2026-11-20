@@ -1,156 +1,140 @@
-# RESULT: B1a — the pure `ActionEV` module (published infinite-deck EV table) + `leakDollars` + ranked `leakReportFor`
-
-## Answer first (written before the first `apply_patch`)
-
-(a) **The career ledger is derived from recorded shoes at read time, NOT from `recentDeviations`.** Two sites prove
-the tracker is not a career source: `src/Game.cpp:1351-1353` pushes a deviation and then keeps only the last ten
-(`if (stats.recentDeviations.size() > 10) stats.recentDeviations.erase(stats.recentDeviations.begin());`), and
-`src/HandEvaluator.cpp:194` (`dstats.recentDeviations.clear();`) wipes it at the shoe boundary and re-fills it from
-`handDeviations_`. Third fact, stated as required: **`DeviationRecord` is not serialized at all** —
-`src/PlayerProfile.cpp:206` records that the strategy-deviation trackers "stay exactly as they were on the in-memory
-profile", so nothing about a past deviation survives a save. A career number can therefore only be rebuilt from
-`PlayerProfile::getLongHistory()` -> `ShoeRecord::rounds` -> `RoundRecord::playerHands[]` ->
-`HandOutcome::actions` / `cards` / `wager`, re-advised through `BasicStrategy::getRecommendedAction`.
-**B1a does not build that reader** — `leakReportFor` takes a `const std::vector<DeviationRecord>&`; the from-shoes
-reader is B1b's.
-
-(b) **Suppression epsilon: `kLeakEpsilonDollars = 0.01f` (one cent), applied to `std::fabs(dollars)` of the
-hand-level leak.** Why that value: the table minimum is `Constants::MINIMUM_BET = 10`, and the published EVs resolve
-to 1e-6 per unit, so a one-cent floor at the minimum bet suppresses per-unit deltas below 0.001 — exactly the
-"the book is indifferent" cases — while the smallest real basic-strategy leak (hard 11 vs A, stand instead of double:
-0.776/unit) survives by 776x at $7.76.
-
-(c) **EV reference set, by name and edition:** *Expected Returns in Infinite-Deck Blackjack*, Wizard of Odds
-Appendix 1 (M. Shackleford), page `wizardofodds.com/games/blackjack/appendix/1/`, **last updated 2026-08-03**;
-conditions as printed: dealer stands on soft 17, infinite deck, double after split allowed, split up to three times
-except aces, one card to split aces, player EV -0.511734%. The numbers are transcribed in TASK.md and were copied,
-not derived. Row 21 of the hard grid is not published; it is derived as `HARD_HIT_EV[17] = -1.0f` (any card busts
-21) and `HARD_DOUBLE_EV[17] = -2.0f` (two units staked, lost), and that is said in the header comment.
-
-## Verdict: DONE — all six milestones landed, suite green at 515
-
-## Milestone 1 — the red, recorded before any module code existed
-
-`tests/test_action_ev.cpp` was written first and registered before `include/ActionEV.hpp` or
-`src/ActionEV.cpp` existed. Two reds were produced; the required one is the compiler naming the
-missing header.
-
-Command (the exact compiler invocation that isolates the missing header):
-
-```
-g++ -std=c++17 -fsyntax-only -I include -I tests \
-    -I build/_deps/catch2-src/src \
-    -I build/_deps/catch2-build/generated-includes tests/test_action_ev.cpp
-```
-
-Exit code 1, output verbatim:
-
-```
-tests/test_action_ev.cpp:21:10: fatal error: ActionEV.hpp: No such file or directory
-   21 | #include "ActionEV.hpp"
-      |          ^~~~~~~~~~~~~~
-compilation terminated.
-```
-
-The build-level red that the same registration also produced (`cmake --build build -j4`, exit 2):
-
-```
-CMake Error at CMakeLists.txt:80 (target_sources):
-  Cannot find source file:
-
-    src/ActionEV.cpp
-```
+# RESULT — B2a: the pure `DecisionFork` module
 
 ## What changed (file:line)
 
-| File | Lines | What |
-| --- | --- | --- |
-| `tests/test_action_ev.cpp` | 1-328 (new, 7 TEST_CASEs) | The seven named cases. Reference arrays for all 880 cells declared here independently of the module; the exhaustive case loops every cell of all seven module arrays (18x10x3 hard + 8x10x3 soft + 10x10 split = 880) against `Catch::Approx(ref).margin(1e-6f)`, and re-checks the module arrays themselves cell by cell, so the table and the routing are both locked. |
-| `include/ActionEV.hpp` | 1-218 (new) | `#pragma once`, includes only `GameRules.hpp`, `GameRecord.hpp`, `<vector>`, `<limits>`, `<cmath>`, `<string>`. `HandSituation`, `Leak`, `kLeakEpsilonDollars = 0.01f`, `kSurrenderEV = -0.5f`, the seven `inline constexpr` C++17 tables, and the three function declarations. Header comment names the source, edition, conditions, the transcription rule, the row-21 derivation, and that every figure is approximate for the app's own H17 6-deck table. |
-| `src/ActionEV.cpp` | 1-148 (new) | `actionEV`, `leakDollars`, `leakReportFor`. Indexing matches BasicStrategy: dealer column = `dealerUpValue - 2`, soft row = `playerValue - 13`, split row = `pairValue - 2` with aces at row 9; hard rows are `total - 4` over 4..21. |
-| `CMakeLists.txt` | 115 | `src/ActionEV.cpp` added to the app source list (`target_sources(Blackjack2 …)` at 80). |
-| `CMakeLists.txt` | 175 | `src/ActionEV.cpp` added to the test source list (`add_executable(Blackjack2Tests …)` at 139) — mirrors how `src/ChartPrimitives.cpp` appears in both. |
-| `CMakeLists.txt` | 231 | `tests/test_action_ev.cpp` added to the test-file list, after `tests/test_hetero_smoke.cpp`. |
+- `include/DecisionFork.hpp` (new, 132 lines) — the pure surface. `#pragma once`; includes only
+  `<vector> <cstddef> <string> <memory>` + `"Card.hpp" "Deck.hpp" "GameRecord.hpp" "GameRules.hpp"`.
+  `class Game;` is forward-declared at line 22 and NOT included — postcheck 4 greps the header for
+  `SFML` and `grep -n SFML include/DecisionFork.hpp` exits 1 (no hit). `~DecisionFork();` is
+  declared at line 106 and defined out-of-line in the .cpp (a defaulted header destructor needs
+  the complete type and would not compile). Public surface in `namespace fork`: `DeckState`,
+  `deckStateAtDeal(seed,decks,n)` + the shoe-taking overload, `cardsConsumedByAction`,
+  `ForkMarker`, `forkMarkers`, `Refusal` + `refusalName`, `DecisionFork` with `gameForTest()`.
+  - lines 28-31 / 129-133: the namespace is really `blackjack2 { fork { … } }` closed by
+    `using namespace blackjack2;`. A global `namespace fork` does not compile: `tests/test_support
+    .hpp:19` pulls `<unistd.h>`, which declares `__pid_t fork()`, and GCC rejects a namespace and
+    a function of the same name in one scope ("redeclared as different kind of entity"). Nesting
+    one level and re-exporting keeps every `fork::` spelling working, so the carry-over names B2b
+    consumes are unchanged.
+- `src/DecisionFork.cpp` (new, 309 lines) — line 26 `dealPointBefore` (the dealt set derived from
+  the record's own rounds, counted as DRAWS); lines 47-73 `dropFromBack` (the cut-card double-pop,
+  the same shape as `Deck::draw()` at src/Deck.cpp:165-185); line 75 the shoe overload; lines 83-98
+  the seed overload (`create` + `shuffleWithSeed`, replay `draw()` n times, `cardsRemoved =
+  before - deck.size()`, `cutCardConsumed = reachedCutCard()`); lines 104-127 `cardsConsumedByAction`;
+  lines 130-172 `forkMarkers` (human seat only, insurance from its own fields); lines 174-188
+  `refusalName`; line 233 the refusal-then-reconstruct path; line 247 the `setDeck` reversal.
+- `tests/test_decision_fork.cpp` (new, 458 lines) — the six named `[DecisionFork]` cases.
+- `CMakeLists.txt:117` — `src/DecisionFork.cpp` appended to `target_sources(Blackjack2 PRIVATE …)`
+  after `src/ActionEV.cpp`; `CMakeLists.txt:177` — the same in `add_executable(Blackjack2Tests …)`
+  (explicit source list, not a glob); `CMakeLists.txt:235` — `tests/test_decision_fork.cpp` after
+  `tests/test_leak_report.cpp`.
 
-## Test counts
+## Test count before / after
 
-- Before: **508** (the measured baseline at HEAD `ae176b0` quoted in TASK.md; the tree had no ActionEV test).
-- After: **515** — 508 + the 7 new ActionEV cases. `ctest --test-dir build -N | tail -1` prints `Total Tests: 515`.
-- ActionEV subset: `100% tests passed, 0 tests failed out of 7`.
+- Before this round: **521** (`ctest --test-dir build -N | tail -1` → `Total Tests: 521`, HEAD
+  `9ca45bd`).
+- After: **527** (`ctest --test-dir build -N | tail -1` → `Total Tests: 527`). The six new cases
+  are #522-#527.
+- The full gate: `cmake --build build -j8 && ctest --test-dir build -j8 --output-on-failure` →
+  `100% tests passed, 0 tests failed out of 527`. The `-j4` build is clean too.
+- The developer's real profile is unmoved across the suite:
+  `md5sum ~/.local/share/blackjack/saves/player_profile.json` =
+  `ac722a6ae5db5ebbde28fac94239fb09` before and after the suite.
 
-## Exact commands and exit codes
+## The A9 answers (recorded before any module code was written)
+
+- **(a) fork depth = ONE decision, not a walk.** A fork resolves the single chosen decision, that
+  hand, and the dealer, and produces exactly ONE `RoundRecord`. Rest-of-shoe is v2 and drifts — a
+  different action consumes a different number of cards, so from the next round on everyone gets
+  different cards. `DecisionFork` implements exactly this: one `startTestRound(1)`, one action call,
+  drive to settlement, read `currentRoundRecordForTest()`.
+- **(b) the cut-card question.** A fork point is a *player decision*, never a card index.
+  `deckStateAtDeal` counts **draws**, and models the double-pop: 288 draws remove **289** cards,
+  because `Deck::draw()` pops `cards.back()` and, when that card `isCutCard()`, pops a second and
+  returns that one (src/Deck.cpp:173-182). It reports `cutCardConsumed`, and a fork whose deal
+  point sits past a consumed cut card is **refused** — `Refusal::CutCardCrossed` — because the cut
+  card is consumed silently, so a fork at the cut is not a fork at a round.
+
+## The red, before any module code
+
+The required red is the compiler naming the missing header. Command run (needs no build window):
 
 ```
-cmake --build build -j4 > /tmp/b.log 2>&1; echo exit=$?                 exit=0
-ctest --test-dir build -R "ActionEV" --output-on-failure > /tmp/t.log 2>&1; echo exit=$?   exit=0   (7/7 passed)
-ctest --test-dir build -j4 --output-on-failure > /tmp/t.log 2>&1; echo exit=$?            exit=0   (100% tests passed, 0 tests failed out of 515)
-ctest --test-dir build -N | tail -1                                                  -> Total Tests: 515
-cmake -B /tmp/bj_clean_b1a -S . > /tmp/c.log 2>&1; echo exit=$?         exit=0   (Configuring done, Generating done)
-cmake --build /tmp/bj_clean_b1a -j4 > /tmp/c2.log 2>&1; echo exit=$?   exit=0   (0 occurrences of "error:"; reached [100%] Built target Blackjack2Tests, including tests/test_action_ev.cpp.o)
+g++ -std=c++17 -fsyntax-only -I include -I tests -I build/_deps/catch2-src/src -I build/_deps/catch2-build/generated-includes tests/test_decision_fork.cpp
 ```
 
-The clean configure + build is the one that proves the header compiles from scratch — an incremental
-build would have hidden a non-compiling header. It ran to completion in the background because the
-full clean build exceeds the shell command's 30s budget; `/tmp/c2.exit` records `build_exit=0`.
-
-## Acceptance greps
+Exact output (exit 1):
 
 ```
-grep -q ActionEV CMakeLists.txt              -> exit 0 (matches at 115, 175, 231)
-grep -q tests/test_action_ev CMakeLists.txt  -> exit 0
-grep -rn "SFML\|Game&" include/ActionEV.hpp src/ActionEV.cpp -> exit 1 (no match; the module is pure)
+tests/test_decision_fork.cpp:9:10: fatal error: DecisionFork.hpp: No such file or directory
+    9 | #include "DecisionFork.hpp"
+      |          ^~~~~~~~~~~~~~~~~~
+compilation terminated.
 ```
 
-## The four named cases, green by name
+## The fixture assertions, with the exact numbers
 
-1. `ActionEV: leakDollars prices a hand-built deviation to an exact dollar figure` — hard 11 vs A,
-   `wasSoft=false`, `bet=10`, taken `'S'`, correct `'D'`: `(0.109061 - (-0.666951)) * 10 = 7.76012`.
-2. `ActionEV: a deviation that won the hand still prices as a positive leak (lucky is not correct)` —
-   16 vs 10, taken `'S'`, correct `'R'`, `bet=10`, `won=true`: `(-0.5 - (-0.540430)) * 10 = 0.40430`,
-   asserted `> 0.0f`. `leakDollars` never reads `rec.won`.
-3. `ActionEV: surrender off produces no surrender delta` — `surrenderType = SurrenderType::None`:
-   `std::isnan(actionEV(...,'R',rules))`, `leakDollars == 0.0f`, `leakReportFor({rec},rules).empty()`.
-4. `ActionEV: near-zero deltas are suppressed under kLeakEpsilonDollars` — 16 vs 10, taken `'H'`,
-   correct `'S'`: `-0.000604/unit -> -0.00604`, no entry; same case asserts `kLeakEpsilonDollars == 0.01f`.
+All four are checked against `tests/fixtures/fork_shoe_seed42.txt` as SUPPLIED data — no card order
+is derived by running the game, and the fixture was not edited.
 
-## Grouping and ranking
+- `deckStateAtDeal(42ULL, 6, 288)`: `cardsRemoved == 289`, `remaining.size() == 24`, and the
+  24-card key equals the fixture's `remaining` block exactly, in order. Each of the 24 also equals
+  `shoe[i]` for `i` in 0..23 — the deepest cards, untouched.
+- The double-pop: `cardsRemoved == 289 != dealt (288)`, `cutCardConsumed == true`, the fixture's
+  288th drawn entry (`drawn[287]`) is `4,1` = shoe index 24, `shoe[25]` is `14,0`, and no drawn
+  line is a cut card. The shoe-taking overload applied to the fixture's 313-card `shoe` block
+  reproduces the same 24-card remainder and the same 289.
+- The card-count model: `'H'`=1, `'D'`=1, `'S'`=0, `'P'`=2, `'R'`=0, insurance (`'\0'`)=0; a
+  surrender fork's deck state is exactly one card shallower than a hit fork's at the same deal
+  point (`surrenderFork.remaining.size() == hitFork.remaining.size() + 1`,
+  `surrenderFork.cardsRemoved + 1 == hitFork.cardsRemoved`).
+- The marker set: 4 markers for the mixed shoe — `0:0:H`, `0:0:S`, `1:0:R`, `3:0:-:I` — asserted
+  by size AND membership; the human blackjack hand (no actions) and the NPC seat
+  (`playerIndex == 1`) contribute nothing.
 
-- `ActionEV: a split hand's several plays sum to one hand-level leak` — three consecutive
-  `wasPair=true, pairValue=8, dealerUpValue=10` records give **one** entry with `plays == 3` and
-  `dollars == -1.79232` (magnitude 1.79232, the figure TASK.md quotes). Note the sign: the published
-  per-unit delta for 8,8 vs 10 is `SPLIT_EV[6][8] = -0.480686` against `HARD_STAND_EV[12][8] = -0.540430`,
-  so `correct - taken = +0.059744` per unit and the sum is a **gain**, not a loss — splitting 8,8 is the
-  better play, so a hand that split it is priced negative. The test asserts both the signed value and
-  `std::fabs(dollars) == 1.79232` so the magnitude the task names is checked literally.
-- `ActionEV: leakReportFor ranks by dollars with a stable tie-break` — two records that price to the
-  identical `0.40430` plus one at `7.76012`; the big one comes first, and the equal pair keeps input
-  order. The marker is `pairValue` (0 then 7), a field the EV lookup ignores for `'S'`/`'R'`, so both
-  still cost exactly 0.40430 while the report can show which came first. Ranking is
-  `std::stable_sort` on `a.dollars > b.dollars` with no secondary key.
+## The refusal names
 
-## Still red
+`refusalName` returns stable ASCII literals: `ContinuationShoe` → `"continuation-shoe"` (the
+literal the acceptance layer asks for), `DailyMode` → `"daily-challenge"`,
+`CutCardCrossed` → `"cut-card-crossed"`, `NotADecisionPoint` → `"not-a-decision-point"`,
+`None` → `""`. A refused fork invents nothing: `result().playerHands` and `result().dealerCards`
+are empty and `verdict()` is empty. `PresentationLayout::isSfmlSafeAscii` is asserted on each
+name from the TEST TU, never from the module header.
 
-Nothing. The suite is 515/515 green at `-j4`, and the clean configure + build into `/tmp/bj_clean_b1a`
-exits 0.
+## The byte-identical result
 
-One intermediate full-suite run reported `73% tests passed, 138 tests failed out of 515`, every one of
-them `BAD_COMMAND` (ctest could not launch the process-isolation tests while a concurrent build was
-rewriting the test binary), not a code failure. Re-running the same command after the build finished
-gives `100% tests passed, 0 tests failed out of 515` with zero `BAD_COMMAND` lines, and the individual
-case (`ctest --test-dir build -R "Normal pair split gives each hand one card but stays actable"`) passes
-on its own. The final measured state is 515/515.
+Under `test_support::IsolatedHome("fork_bytes")`: phase 1 a persisting `Game(true)` plays
+`Constants::AUTO_SAVE_EVERY_HANDS + 1` rounds, so a real profile exists (`saveWriteCount >= 1`);
+phase 2 the fork — its own `Game(true)` with `setPersistsProgress(false)`, the shared predicate —
+runs, and the profile bytes and `saveWriteCount` are unchanged (the fork's own
+`testPlayer(0).saveWriteCount` is 0); phase 3 re-enables the gate and the next ordinary session
+writes again, so the byte-identical assertion is not satisfiable by a game that never writes.
 
-## Deliberately not done (B1b's, per the guardrails)
+## Commands run and exit codes
 
-No surface, no panel, no honesty label, no mode naming, no docs edits, no career-from-shoes reader,
-no Drill-these seam, no profile field, no schema change, no `DeviationRecord` change (still 9 fields).
-No harness command was run and `TASK.md` was not written. The tree is left dirty — `git status --short`
-shows `M CMakeLists.txt`, `?? include/ActionEV.hpp`, `?? src/ActionEV.cpp`, `?? tests/test_action_ev.cpp`
-as the round's evidence.
+- `g++ -std=c++17 -fsyntax-only -I include -I tests -I build/_deps/catch2-src/src -I build/_deps/catch2-build/generated-includes tests/test_decision_fork.cpp` → exit **1** (the red above).
+- `cmake --build build -j4` → exit **0** (`/tmp/b.log`).
+- `ctest --test-dir build -R "deckStateAtDeal|cutCardDoublePop|fork-marker|surrender and insurance|isContinuation|byte-identical" --output-on-failure` → exit **0**, `100% tests passed, 0 tests failed out of 527`.
+- `cmake --build build -j8` → exit **0**.
+- `ctest --test-dir build -j8 --output-on-failure` → exit **0**, `100% tests passed, 0 tests failed out of 527` (re-run four times; identical).
+- `ctest --test-dir build -N | tail -1` → `Total Tests: 527`, exit **0**.
+- `grep -rn reshuffleWithRemainingWithSeed src include` → no matches, exit **1** (as required).
+- `grep -n SFML include/DecisionFork.hpp` → no matches, exit **1** (as required).
 
-## Correction carried for B1b's docs pass
+## Still red / notes for the operator
 
-The idea doc's example is wrong: "soft 18 vs 2 is the classic EV-equivalent pair" is false in this
-reference set — soft 18 vs 2 is stand 0.121742 vs hit 0.062905 = 0.058837/unit = $0.59 at the table
-minimum, a real leak. The genuine near-zero pair is **16 vs 10, stand vs hit: 0.000604/unit = $0.006**,
-which is what the suppression case uses.
+- Nothing is red. The suite is green at 527, above the 508 floor.
+- One flake to be honest about: a single `-j8` ctest run during this round reported
+  `69% tests passed, 164 tests failed out of 527`, with every failure tagged `BAD_COMMAND` and
+  every one of them an existing test (Daily/layout/U12 cases), never a `[DecisionFork]` one.
+  `BAD_COMMAND` appears nowhere in this repo's sources, and the identical command re-run four times
+  in the same tree returned `100% tests passed, 0 tests failed out of 527` each time. That reads
+  as a harness/environment artifact under concurrency, not a regression from this round. The
+  command the operator should run to re-measure is
+  `ctest --test-dir build -j8 --output-on-failure`.
+- The fixture was NOT touched and looks consistent: `shoe_size 313` = 6·52 + 1 for the cut card,
+  the cut card at shoe index 25, 288 drawn, 24 remaining = shoe indices 0-23, and 288 + 1 = 289
+  removed. It matches what `create(6) + shuffleWithSeed(42)` produces through the real `draw()`.
+- Out of scope and untouched, as required: no `AppMode::ReplayFork` (B2b), no strip/markers/docs
+  (B2c), no mode/key/cap store, no schema change, no `Serialization.hpp` edit, no
+  `reshuffleWithRemainingWithSeed`.

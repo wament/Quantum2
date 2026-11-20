@@ -114,6 +114,7 @@ target_sources(Blackjack2 PRIVATE
     src/ShoeImport.cpp
     src/ActionEV.cpp
     src/ShoeShare.cpp
+    src/DecisionFork.cpp
 
 
 )
@@ -173,6 +174,7 @@ add_executable(Blackjack2Tests
     src/ShoeImport.cpp
     src/ShoeShare.cpp
     src/ActionEV.cpp
+    src/DecisionFork.cpp
 
 
     tests/test_card.cpp
@@ -230,6 +232,7 @@ add_executable(Blackjack2Tests
     tests/test_hetero_smoke.cpp
     tests/test_action_ev.cpp
     tests/test_leak_report.cpp
+    tests/test_decision_fork.cpp
 
 )
 
