@@ -25,6 +25,18 @@ keyed by `(shoeIndex, roundIndex, handIndex)`.
 `ShoeRecord::isContinuation` and **refuse to fork past a reshuffle** rather than inventing
 an answer. Postcheck 4 asserts the speculative function was not written.
 
+**The reconstruction inputs are SUPPLIED as data — match them, do not derive them.**
+`tests/fixtures/fork_shoe_seed42.txt` (committed by the planner from the real `Deck` code:
+`create(6) + shuffleWithSeed(42)`) is the exact reconstruction target — the full 313-card
+shoe order, the 288-`draw()` sequence, and the 24-card remaining state (shoe indices 0–23).
+The 288th drawn card is `4,1` (index 24), **not** `14,0` (the cut card at index 25):
+`Deck::draw()` pops the cut card, then pops the next card and returns *that*, so 288 draws
+remove 289 cards — the double-pop, pinned as data. The coder implements `deckStateAtDeal`
+to reproduce the fixture's `remaining` section. **Do not run the game to discover card
+orders.** The first Part B night (2026-11-20) died when a coder tried to *derive* an
+exhaustive table in `/tmp` scratch and exhausted its 131k window — do not re-run that
+failure mode.
+
 ```step0
 ORDER: 1
 ITEM: B2a
@@ -48,9 +60,10 @@ DO_NOT_TOUCH:
   - .summaries/0.4/first_handoff.md
   - .summaries/0.4/LEDGER.md
 TIMEOUT: 4200  # per-agent leg; medium round
-READ_BUDGET: include/Deck.hpp whole (3,449) and src/Deck.cpp whole (6,310) -- the reconstruction seam is the subject and the cut-card double-pop lives in Deck::draw(). include/GameRecord.hpp by range: grep -n 'ShoeRecord|RoundRecord|HandOutcome|isContinuation' then +/-40 lines. include/Game.hpp by range ONLY (12.4k): grep -n 'persistsProgress' then +/-20 lines. NEVER open src/Game.cpp (19.9k), src/GameRenderer.cpp (21.2k), include/nlohmann/json.hpp (225k), IDEAS.md whole. Target: <=15k tokens read.
-FIRST_RED_TEST: tests/test_decision_fork.cpp, red before the module exists, four named cases: (1) restore a recorded shoe to just before a known decision, apply each legal action, assert the resulting RoundRecord matches a hand-written expectation EXACTLY (the deck order is fixed, so outcomes are exact); (2) the fork-marker set for a recorded shoe equals EXACTLY the set of rounds where the human had a choice -- no more, no less; (3) a fork leaves the saved profile BYTE-IDENTICAL (the never-authoritative rule as a test); (4) the cut card: a reconstruction that replays one card per deal lands one card out and prints a confidently wrong verdict, so assert the double-pop is modelled -- name this case after the bug.
+READ_BUDGET: include/Deck.hpp whole (3,449) and src/Deck.cpp whole (6,310) -- the reconstruction seam is the subject and the cut-card double-pop lives in Deck::draw(). tests/fixtures/fork_shoe_seed42.txt whole (~3.2k chars, ~800 tokens) -- THE RECONSTRUCTION TARGET, supplied as data (seed 42, decks 6, the full shoe, the 288-draw sequence, the 24-card remaining state); the coder MATCHES it, never derives it. include/GameRecord.hpp by range: grep -n 'ShoeRecord|RoundRecord|HandOutcome|isContinuation' then +/-40 lines. include/Game.hpp by range ONLY (12.4k): grep -n 'persistsProgress' then +/-20 lines. NEVER open src/Game.cpp (19.9k), src/GameRenderer.cpp (21.2k), include/nlohmann/json.hpp (225k), IDEAS.md whole. Target: <=15k tokens read.
+FIRST_RED_TEST: tests/test_decision_fork.cpp, red before the module exists, four named cases, all asserted against the SUPPLIED fixture tests/fixtures/fork_shoe_seed42.txt (not a derived order): (1) deckStateAtDeal(seed=42, decks=6, dealt=288) reproduces the fixture's `remaining` section EXACTLY -- the 24 cards, shoe indices 0-23; (2) the fork-marker set for the fixture shoe equals EXACTLY the set of rounds where the human had a choice -- no more, no less; (3) a fork leaves the saved profile BYTE-IDENTICAL (the never-authoritative rule as a test); (4) the cut-card double-pop: the fixture's 288th drawn card is `4,1` (index 24), NOT `14,0` (the cut card at index 25) -- assert deckStateAtDeal models the double-pop (289 cards removed by 288 draws), name this case after the bug.
 MILESTONES:
+  - 0. Read tests/fixtures/fork_shoe_seed42.txt: the reconstruction target is GIVEN data (seed 42, decks 6, the full shoe, the 288-draw sequence, the 24-card remaining state). Do NOT run the game to discover card orders -- the first Part B night died deriving a table in /tmp scratch. Resolve the path the established way: fs::path(__FILE__).parent_path() / "fixtures" / "fork_shoe_seed42.txt" (the pattern in tests/test_profile_settings.cpp:161) -- the test binary runs from build/, so a bare repo-relative path will not resolve.
   - 1. The four cases are red and name the missing header.
   - 2. deckStateAtDeal drops dealt cards from the BACK and case 1 is exact.
   - 3. The cut-card double-pop is modelled explicitly and case 4 is green.
@@ -62,6 +75,7 @@ OPEN_DECISIONS: A9 answers, recorded in RESULT.md before coding: fork depth (one
 POSTCHECK:
   - bash -c 'test -f include/DecisionFork.hpp && test -f src/DecisionFork.cpp && grep -q DecisionFork CMakeLists.txt && grep -q test_decision_fork CMakeLists.txt && echo "module and test registered"'
   - bash -c 'grep -q tests/test_decision_fork CMakeLists.txt && echo "the fork test is registered in CMakeLists.txt"'
+  - bash -c 'test -f tests/fixtures/fork_shoe_seed42.txt && grep -q fork_shoe_seed42 tests/test_decision_fork.cpp && echo "the test reads the supplied fixture, not a derived order"'
   - bash -c '! grep -rn "SFML" include/DecisionFork.hpp && echo "the module is pure: no SFML in the header"'
   - bash -c '! grep -rn "reshuffleWithRemainingWithSeed" src include && echo "no speculative reshuffle-with-seed was written (the source forbids it)"'
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 508 at df2959d)"; test "$n" -ge 508'
