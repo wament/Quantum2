@@ -3,6 +3,7 @@
 #include <vector>
 #include "Deck.hpp"
 #include "BasicStrategy.hpp"
+#include "BetPolicy.hpp"
 
 // Betting core (Feature): pure-logic betting sizing + true-count derivation, with no SFML dependency. Game owns one as
 // a std::unique_ptr and delegates its public methods
@@ -24,4 +25,9 @@ class BettingHandler
     // uses the Kelly criterion. Mirrors Game::calculateOptimalBet, which it replaces.
     int calculateOptimalBet(float trueCount, float kellyFraction, int bankroll, int minBet, int maxBet,
                             BasicStrategy::CountingStyle style) const;
+
+    // The same sizing reached through the BetPolicy seam: the caller names the policy instead of the counting style, so
+    // a tool (the Simulation Lab, B4b) can price a bet with any policy -- Flat, Kelly(fraction), RekoRamp(unit),
+    // BasicStrategyNoCount -- without going through BasicStrategy's compatibility wrappers. Pure: no state, no RNG.
+    int calculateOptimalBet(float trueCount, const BetPolicy& policy, int bankroll, int minBet, int maxBet) const;
 };

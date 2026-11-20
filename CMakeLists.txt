@@ -83,6 +83,9 @@ target_sources(Blackjack2 PRIVATE
     src/Deck.cpp
     src/Game.cpp
     src/BettingHandler.cpp
+    # B4a: the BetPolicy seam (Flat / Kelly / RekoRamp / BasicStrategyNoCount + the separate StrategyPolicy axis).
+    # Pure module -- no SFML, no Game&, no RNG -- so it links into both targets unchanged.
+    src/BetPolicy.cpp
     src/BasicStrategy.cpp
     src/Graphics.cpp
     src/Hand.cpp
@@ -143,6 +146,7 @@ add_executable(Blackjack2Tests
     src/Deck.cpp
     src/Game.cpp
     src/BettingHandler.cpp
+    src/BetPolicy.cpp
     src/BasicStrategy.cpp
     src/Graphics.cpp
     src/Hand.cpp
@@ -237,6 +241,9 @@ add_executable(Blackjack2Tests
     # B3: the determinism harness's own TU. The suite is an EXPLICIT source list, not a glob —
     # an unregistered TU looks like coverage and is nothing.
     tests/test_determinism_harness.cpp
+    # B4a: the BetPolicy seam's own TU. The suite is an EXPLICIT source list, not a glob --
+    # an unregistered TU looks like coverage and is nothing.
+    tests/test_bet_policy.cpp
 )
 
 target_include_directories(Blackjack2Tests PRIVATE include)

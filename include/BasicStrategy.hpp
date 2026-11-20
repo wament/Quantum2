@@ -19,6 +19,11 @@ namespace BasicStrategy
     // overload above delegates here with default rules
     char getRecommendedAction(const GameRules& rules,int playerValue,int dealerUpValue,bool hasAce,bool isPair,int pairValue);
 
+    // The Kelly sizing. The logic now lives in the BetPolicy seam (BetPolicyId::Kelly, include/BetPolicy.hpp);
+    // this is the compatibility entry point the pre-extraction call sites keep calling, so the numbers are
+    // byte-identical to before the extraction. `kellyFraction` is the Kelly multiplier (0.0-1.0 = 0% to full Kelly);
+    // `bankroll` sizes the bet but never caps it -- this entry point clamps only to [minBet, maxBet], and the felt
+    // floor is escrowed by Game::confirmBet. Prefer BetPolicy directly for new code.
     int calculateKellyBet(float trueCount, float kellyFraction, int bankroll, int minBet, int maxBet);
 
     int calculateHiLoValue(const int bjValue);
@@ -34,8 +39,11 @@ namespace BasicStrategy
     // the nearest lower bracket (so 5 decks behaves like 4, 9+ decks stays capped at the 8-deck value).
     int rekoStartingOffset(int decks);
 
-    // Reko betting pattern: TC <= 0 -> 1 unit, 0 < TC < 2 -> 2 units, TC > 2 -> floor(1 + TC) units. Each unit is
+    // The Reko unit ramp: TC <= 0 -> 1 unit, 0 < TC < 2 -> 2 units, TC > 2 -> floor(1 + TC) units. Each unit is
     // `baseBet` (the table minimum), and the result is clamped to [minBet, maxBet].
+    // The logic now lives in the BetPolicy seam (BetPolicyId::RekoRamp, include/BetPolicy.hpp); this is the
+    // compatibility entry point the pre-extraction call sites keep calling, so the numbers are byte-identical to
+    // before the extraction. Prefer BetPolicy directly for new code.
     int calculateRekoBet(float trueCount, int baseBet, int minBet, int maxBet);
 
     // Generic per-card updater that dispatches on the active counting style.

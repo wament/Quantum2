@@ -1,4 +1,5 @@
 #include "BasicStrategy.hpp"
+#include "BetPolicy.hpp"
 #include "Constants.hpp"
 #include <algorithm>
 #include <cmath>
@@ -165,26 +166,20 @@ namespace BasicStrategy
 
     int calculateKellyBet(float trueCount, float kellyFraction, int bankroll, int minBet, int maxBet)
     {
-        if (trueCount < 2.0f)
-            return minBet;
-
-        // Player edge based on true count (Hi-Lo system)
-        // At TC=2, edge is about 0.45%, increasing by ~0.5% per TC point
-        float playerEdge = 0.005f * (trueCount - 1.0f) - 0.0005f;
-        if (playerEdge <= 0.0f)
-            return minBet;
-
-        // Kelly criterion for multi-outcome bets: f* = edge / variance
-        // For blackjack, variance per bet is approximately 1.3
-        float kellyFractionOptimal = playerEdge / Constants::BLACKJACK_VARIANCE;
-
-        // Apply user's Kelly multiplier (0.0 to 1.0 = 0% to full Kelly)
-        // Using less than full Kelly reduces volatility significantly
-        // while sacrificing relatively little growth (half Kelly = 75% of growth)
-        float rawBet = kellyFraction * kellyFractionOptimal * static_cast<float>(bankroll);
-        int wager = static_cast<int>(rawBet);
-
-        return std::max(minBet, std::min(maxBet, wager));
+        // B4a extraction: the Kelly sizing now lives in the BetPolicy seam (see include/BetPolicy.hpp). This wrapper is
+        // the compatibility entry point for the pre-extraction call sites (Player, ReplayView, RoundEngine, InputHandler,
+        // Game), which must keep seeing byte-identical numbers.
+        //
+        // DECISION (recorded, not asked): the bankroll is a FORMULA input here, so it is passed through unchanged --
+        // dropping it would make every Kelly bet the minimum and move test_game's scaling numbers. What the wrapper
+        // suppresses is the seam's THIRD clamp (cap to bankroll): pre-extraction this function clamped only to
+        // [minBet, maxBet], and the felt floor is escrowed by Game::confirmBet. So the wrapper prices the policy's
+        // unclamped wager with the real bankroll and clamps it with bankroll = -1, the seam's "no bankroll constraint"
+        // convention. Every pre-extraction number is therefore byte-identical. See BetPolicy's clamp order for the full
+        // contract.
+        const Kelly policy(kellyFraction);
+        const int unclamped = policy.rawBetFor(trueCount, bankroll, minBet);
+        return clampBet(unclamped, minBet, maxBet, -1);
     }
 
     int calculateHiLoValue(const int bjValue)
@@ -226,18 +221,13 @@ namespace BasicStrategy
 
     int calculateRekoBet(float trueCount, int baseBet, int minBet, int maxBet)
     {
-        // Reko betting pattern from the roadmap: TC <= 0 -> 1 unit, 0 < TC < 2 -> 2 units,
-        // TC > 2 -> floor(1 + TC) units. One unit is baseBet (the table minimum).
-        int units;
-        if (trueCount <= 0.f)
-            units = 1;
-        else if (trueCount < 2.f)
-            units = 2;
-        else
-            units = 1 + static_cast<int>(std::floor(trueCount));
-
-        int rawBet = units * baseBet;
-        return std::max(minBet, std::min(maxBet, rawBet));
+        // B4a extraction: the Reko ramp now lives in the BetPolicy seam (RekoRamp). This wrapper is the compatibility
+        // entry point for the pre-extraction call sites, which must keep seeing byte-identical numbers. baseBet becomes
+        // the policy's explicit spread unit; the clamp is priced with bankroll = -1 ("no bankroll constraint"), i.e.
+        // the pre-extraction pair [minBet, maxBet] only.
+        const RekoRamp policy(baseBet);
+        const int unclamped = policy.rawBetFor(trueCount, -1, minBet);
+        return clampBet(unclamped, minBet, maxBet, -1);
     }
 
     int updateCount(int currentCount, const int bjValue, CountingStyle style)
