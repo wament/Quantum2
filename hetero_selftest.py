@@ -766,6 +766,43 @@ bad.append(("real work is preserved, not the no-op branch",
 if isinstance(_wd, Path):
     shutil.rmtree(_wd, ignore_errors=True)
 
+# (dd) the three bugs that halted the 2026-11-20 Part B cascade after B1 committed:
+#   (1) preflight's dirty filter was `p not in _is_phase_own(p)` -- _is_phase_own returns a
+#       bool, so `p not in <bool>` raised TypeError the moment porcelain was non-empty,
+#       crashing hetero_phase and halting every round in ~1s. It must be `not _is_phase_own(p)`.
+#   (2) _is_phase_own's pattern matched NIGHT_REPORT_*.md but NOT NIGHT_MASTER_REPORT.md, so
+#       the master report (written once write_master stopped crashing) was treated as dirt.
+#   (3) file_hash opened a directory (tools/visual_check in a do-not-touch list) ->
+#       IsADirectoryError crashed baseline() and killed the round in ~1s.
+def _preflight_dirty(dirt):
+    return [p for p in dirt
+            if not P._is_phase_own(p) and not P._is_harness(p)
+            and p not in P.IGNORABLE_DIRT | P.HANDOFF_ARTIFACTS]
+_dirt = [".summaries/0.5/NIGHT_MASTER_REPORT.md", ".summaries/0.5/NIGHT_REPORT_B1.md",
+         ".summaries/0.5/PHASE_METRICS.jsonl", ".summaries/0.5/TASK.md",
+         ".summaries/0.5/RESULT.md", "src/Game.cpp"]
+try:
+    _pd = _preflight_dirty(_dirt)
+    _pf_ok = True
+except TypeError as exc:
+    _pd, _pf_ok = [], False
+bad.append(("preflight filter survives a dirty tree (no TypeError)", _pf_ok, str(_pd)))
+bad.append(("preflight tolerates master report + bookkeeping, flags real source",
+            _pd == ["src/Game.cpp"], _pd))
+bad.append(("_is_phase_own matches NIGHT_MASTER_REPORT.md",
+            P._is_phase_own(".summaries/0.5/NIGHT_MASTER_REPORT.md"), ""))
+bad.append(("_is_phase_own matches NIGHT_REPORT_B1.md",
+            P._is_phase_own(".summaries/0.5/NIGHT_REPORT_B1.md"), ""))
+bad.append(("_is_phase_own rejects RESULT.md / NEXT_STEPS.md",
+            not P._is_phase_own(".summaries/0.5/RESULT.md")
+            and not P._is_phase_own(".summaries/0.5/NEXT_STEPS.md"), ""))
+_fh = M.file_hash(str(Path(REPO) / "tools/visual_check"))
+bad.append(("file_hash returns DIR sentinel for a directory (no IsADirectoryError)",
+            _fh == "DIR", repr(_fh)))
+_cc = M.clean_check(REPO, ["tools/visual_check"], {"tools/visual_check": "DIR"})
+bad.append(("clean_check: a directory do-not-touch entry is clean when nothing under it moved",
+            bool(_cc) and _cc[0]["clean"] and _cc[0]["state"] == "clean", _cc))
+
 # (bb) the Part B manifest plumbing. Two silent-failure classes in one control:
 #     _is_phase_own is a PATTERN, and a pattern that is too broad makes the driver tolerate
 #     the coder's own artifacts (RESULT.md, NEXT_STEPS.md) and stop measuring them; and

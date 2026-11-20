@@ -224,10 +224,15 @@ def head_sha(repo: str) -> str | None:
 
 
 def file_hash(path: str) -> str | None:
-    """Content hash of one file, or None if it does not exist (a deleted file is a change)."""
+    """Content hash of one file, None if it does not exist (a deleted file is a change),
+    and a stable "DIR" sentinel for a directory. A do-not-touch/scope entry can name a
+    directory (e.g. tools/visual_check); opening it as a file is IsADirectoryError, which
+    crashed baseline() and killed the round in ~1s (the 2026-11-20 Part B night)."""
     p = Path(path)
     if not p.exists():
         return None
+    if p.is_dir():
+        return "DIR"
     h = hashlib.md5()
     with p.open("rb") as fh:
         for chunk in iter(lambda: fh.read(1 << 20), b""):
@@ -451,6 +456,11 @@ def clean_check(repo: str, paths: list[str], base_watch: dict | None = None) -> 
             now = file_hash(str(Path(repo) / p))
             if now is None and was in (None, "__no_baseline__") and not _observable(repo, p):
                 state = "unobservable"
+            elif now == "DIR" and was == "DIR":
+                # a directory do-not-touch entry (e.g. tools/visual_check): clean if nothing
+                # under it moved, changed if the round wrote a file inside it.
+                dirty = _git(repo, "status", "--porcelain", "-uall", "--", p).stdout.strip()
+                state = "changed" if dirty else "clean"
             elif was == "__no_baseline__":
                 tracked_clean = _git(repo, "diff", "--quiet", "--", p).returncode == 0
                 untracked = bool(_git(repo, "status", "--porcelain", "--", p).stdout.strip())

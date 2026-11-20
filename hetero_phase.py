@@ -86,7 +86,7 @@ def _is_phase_own(p: str) -> bool:
     fix is the pattern, not a longer list.
     """
     return p in PHASE_OWN or bool(re.fullmatch(
-        r"\.summaries/0\.5/(PHASE|NIGHT_REPORT)[A-Za-z0-9_]*\.(md|jsonl)", p))
+        r"\.summaries/0\.5/(PHASE|NIGHT_)[A-Za-z0-9_]*\.(md|jsonl)", p))
 
 # The harness's own modules. A3's round scored `scope_respected FAIL: 2 out of scope` and
 # named `hetero_overnight.py` and `hetero_selftest.py` -- files the operator edited DURING
@@ -531,7 +531,7 @@ def preflight(repo: str) -> str | None:
     if rc != 0:
         return f"hetero_healthcheck.py exited {rc} -- a round cannot start broken"
     dirty = [p for p in porcelain(repo)
-             if p not in _is_phase_own(p) and not _is_harness(p)
+             if not _is_phase_own(p) and not _is_harness(p)
              and p not in IGNORABLE_DIRT | HANDOFF_ARTIFACTS]
     if dirty:
         return ("tree is not clean at this item's start: " + ", ".join(dirty[:8])
