@@ -254,7 +254,7 @@ pass together, no `--from`.
 
 | # | Decision | My recommendation |
 |---|---|---|
-| **D1** | Budget: 12 h with retries, or strict 10 h with none? | **12 h / `--retry-passes 1`** (option A). 10 h has 540 s of margin, which one halt eats. |
+| **D1** | Budget: 12 h with retries, or strict 10 h? | **12 h / `--retry-passes 1`** (option A). One clean pass measures **36,300 s**, which is already past 36,000 s — a strict 10 h budget cannot finish the slate. |
 | **D2** | Land H1-H4 first, or launch on the harness as it stands? | **Land H1+H2+H3 first.** H3 is this morning's death; H2 is what makes "from B1" safe; H1 is a 2× reading handicap on every round. H4 can ride. |
 | **D3** | B2c's open decisions (strip layout in world units; the study label's exact wording) | Pre-answer in the manifest. The planner answering them mid-`TASK.md` is how B2b's cap got coin-flipped. |
 | **D4** | B4b's `IDEAS.md` decision **#5** — Lab as a mode, or a dashboard panel? | Pre-answer **mode** (the project's rule: a thing with its own machine owns a mode). Rule 10 exists because a headless coder answering an A9 question picks option 1 by default. |
