@@ -77,7 +77,7 @@ echo
 echo "Dispatch window: ${HOURS} h (${BUDGET} s). Worst-case tail: +12,600 s (3.5 h) for the last item."
 echo "Watch:  tail -f $LINKED_LOG"
 echo "        python3 hetero_overnight.py --status"
-echo "Stop:   ./hetero_stop.sh        # safe: TERM the group, then it prints the resume recipe"
+echo "Stop:   ./hetero_stop.sh        # walks the tree: the queue AND every clite leg's own session"
 
 if [ "$GO" != "--go" ]; then
   echo
@@ -95,4 +95,6 @@ echo "launched -> $LOG"
 python3 hetero_overnight.py --status 2>/dev/null | head -4 || true
 ps -eo pid,pgid,etime,pcpu,cmd | grep -E 'hetero_overnight\.py' | grep -v grep || true
 echo
-echo "Stop safely any time with: ./hetero_stop.sh"
+echo "Stop safely any time with: ./hetero_stop.sh   (--hard = KILL at once)"
+echo "  A leg is a session leader in its OWN group (hetero_phase.py:760), so killing the queue's"
+echo "  group alone leaves it generating tokens. The script walks the whole tree and checks the legs."

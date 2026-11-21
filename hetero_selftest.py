@@ -50,6 +50,24 @@ PERMANENT: list[tuple[str, str | None]] = []
 SYNTH = "synthetic selftest fixture -- not a real round's output\n"
 
 
+def _deleted_tracked() -> set[str]:
+    """Tracked paths currently deleted in the working tree."""
+    try:
+        out = subprocess.run(["git", "-C", REPO, "status", "--porcelain"],
+                             text=True, capture_output=True).stdout
+    except Exception:
+        return set()
+    return {l[3:].strip() for l in out.splitlines() if l[:2] == " D"}
+
+
+# The selftest must not leave a TRACKED file deleted. Control (cc) proved write_master creates
+# the night report by DELETING it -- and never put it back, so every run destroyed the real
+# report. Snapshotting at start turns that into a control failure instead of tree damage the
+# operator finds in git status: only deletions NOT already present at start count, so a
+# pre-existing deletion never fails the run spuriously.
+_START_DELETED = _deleted_tracked()
+
+
 def _fixture_touch(rel: str) -> str:
     """Create one fixture path so the control that names it is OBSERVABLE, not vacuous.
 
@@ -822,6 +840,11 @@ bad.append(("cascade does NOT protect round work",
 #     preserve-and-clean" STOP -- poisoning the whole night on a no-op. Both must be green.
 _started_str = Q.now()                       # the exact string main() hands to write_master
 _wm_master = Path(REPO) / ".summaries" / "0.5" / "NIGHT_MASTER_REPORT.md"
+# The control must DELETE the master report to prove write_master creates it -- so it must put
+# it back. The first version unlinked the tracked file and never restored it, so every selftest
+# run destroyed the real night report (found as ` D .summaries/0.5/NIGHT_MASTER_REPORT.md` in
+# the tree). A control that measures creation has to snapshot the prior bytes first.
+_wm_saved = _wm_master.read_text(encoding="utf-8") if _wm_master.exists() else None
 _wm_master.unlink(missing_ok=True)
 try:
     Q.write_master([{"item": "X", "pass": 0, "verdict": "FAIL", "postchecks": [],
@@ -831,7 +854,14 @@ try:
 except Exception as exc:
     _wm_ok, _wm_detail = False, repr(exc)
 bad.append(("write_master survives a string started", _wm_ok, _wm_detail))
-_wm_master.unlink(missing_ok=True)
+if _wm_saved is None:
+    _wm_master.unlink(missing_ok=True)
+else:
+    _wm_master.write_text(_wm_saved, encoding="utf-8")
+bad.append(("the write_master control leaves the real report where it found it",
+            _wm_master.exists() == (_wm_saved is not None),
+            "a control that creates a tracked file must restore the prior bytes -- the first "
+            "version deleted the night report on every selftest run"))
 
 # preserve_and_clean, porcelain injected so the control cannot mutate the live tree: a
 # bookkeeping-only dirt set (a NO-OP round) must return a Path (continue + retry), NOT
@@ -1406,7 +1436,88 @@ shutil.rmtree(_hb, ignore_errors=True)
 shutil.rmtree(_hr, ignore_errors=True)
 shutil.rmtree(_x, ignore_errors=True)
 
+# ---- control (y): hetero_stop.sh must kill the LEG, not just the parent ----
+# The 2026-11-21 report: "./hetero_stop.sh couldn't stop it. I had to force close the llm to
+# halt the inference." Two real defects, both reproduced here. (1) hetero_phase.py:758 spawns
+# every leg with start_new_session=True, so a leg is a SESSION LEADER in its own group and a
+# group signal aimed at the queue CANNOT reach it. (2) the script stored its group list in a
+# variable named GROUPS -- which is a BASH BUILT-IN (the user's group-id array) that silently
+# ignores assignment -- so it signalled group 1000 (a GID) and nothing else, while printing
+# "queue gone after 5s". The old script verified only the PARENT, which is how it reported a
+# clean halt with inference still burning GPU.
+_stop = Path(REPO) / "hetero_stop.sh"
+_ssrc = _stop.read_text(encoding="utf-8") if _stop.exists() else ""
+bad.append(("hetero_stop.sh exists and is executable",
+            _stop.exists() and os.access(_stop, os.X_OK),
+            "the operator's stop command is missing"))
+# Static controls for the two classes of bug: both are invisible to a dynamic test that does not
+# reproduce the topology, and both are the kind that survives review.
+bad.append(("hetero_stop.sh never ASSIGNS to a variable named GROUPS (bash built-in)",
+            not re.search(r"\bGROUPS=", _ssrc),
+            "GROUPS is bash's group-id array; assigning to it is silently ignored, so the stop "
+            "signals the operator's GID and no leg at all"))
+bad.append(("hetero_stop.sh walks the tree BEFORE signalling",
+            "ps -eo pid=,ppid=,pgid=" in _ssrc and "snapshot the descendant tree BEFORE" in _ssrc,
+            "after the queue dies the legs are reparented to init and the parent chain is gone"))
+bad.append(("hetero_stop.sh verifies the LEGS, not the parent",
+            "CHECK THE LEGS" in _ssrc and "bin/clite" in _ssrc,
+            "verifying only `pgrep python3 hetero_overnight.py` reports success while the leg runs on"))
+bad.append(("hetero_stop.sh leaves the GPU servers alone",
+            "serve/server" in _ssrc,
+            "killing the shared servers costs a restart and breaks the next launch"))
+
+_running = subprocess.run(["pgrep", "-f", r"python3 hetero_overnight[.]py"],
+                          text=True, capture_output=True).stdout.split()
+if _running:
+    print("  SKIP  control (y) dynamic: a real queue is running -- a stop test would kill it")
+else:
+    _y = Path(tempfile.mkdtemp(prefix="hetero_ctl_y_"))
+    (_y / "hetero_overnight.py").write_text(
+        "import subprocess, sys\n"
+        "subprocess.run([sys.executable, 'hetero_phase.py']).wait()\n", encoding="utf-8")
+    # start_new_session=True is the REAL topology (hetero_phase.py:758-760). A fixture that only
+    # CLAIMS it in a comment proves nothing: the first version of this fixture did exactly that,
+    # and the OLD script "passed" for the wrong reason.
+    (_y / "hetero_phase.py").write_text(
+        "import subprocess, sys\n"
+        "subprocess.run([sys.executable, 'hetero_orch.py'], start_new_session=True).wait()\n",
+        encoding="utf-8")
+    (_y / "hetero_orch.py").write_text(
+        "import time\nwhile True:\n    print('leg generating tokens', flush=True)\n    time.sleep(2)\n",
+        encoding="utf-8")
+    _yp = subprocess.Popen([sys.executable, "hetero_overnight.py"], cwd=str(_y),
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           start_new_session=True)
+    time.sleep(4)
+    _legs = subprocess.run(["pgrep", "-f", r"python3 hetero_orch[.]py"],
+                           text=True, capture_output=True).stdout.split()
+    _yout = subprocess.run(["bash", str(_stop)], text=True, capture_output=True,
+                           timeout=200).stdout
+    time.sleep(3)
+    _after = subprocess.run(["pgrep", "-f", r"python3 hetero_orch[.]py"],
+                            text=True, capture_output=True).stdout.split()
+    bad.append(("the fixture reproduced the split: the leg is its own session leader",
+                len(_legs) == 1 and _yp.pid > 0,
+                f"legs={_legs} -- a leg sharing the queue's group makes this control vacuous"))
+    bad.append(("hetero_stop.sh KILLS THE LEG (inference actually halts)", not _after,
+                f"leg {_after} survived -- the operator must kill the LLM by hand"))
+    bad.append(("hetero_stop.sh signals the leg's OWN group, not one group",
+                " 2 group(s)" in _yout and "FAILED" not in _yout,
+                f"groups signalled: {[l for l in _yout.splitlines() if 'group' in l][:3]}"))
+    bad.append(("hetero_stop.sh does not claim success from the parent's death alone",
+                "whole tree is gone" in _yout,
+                f"it said: {[l for l in _yout.splitlines() if 'gone' in l][:2]} -- the parent "
+                "dying is not the run stopping"))
+    for _p in _after:
+        subprocess.run(["kill", "-KILL", _p], stderr=subprocess.DEVNULL)
+    shutil.rmtree(_y, ignore_errors=True)
+
 _ctl_mf.unlink(missing_ok=True)
+
+_leaked = _deleted_tracked() - _START_DELETED
+bad.append(("the selftest leaves no tracked file deleted", not _leaked,
+            f"deleted by this run: {sorted(_leaked)} -- a control that creates a tracked file "
+            "must restore the prior bytes, or a test run destroys real work"))
 
 for name, detected, detail in bad:
     print(f"  {'DETECTED' if detected else 'MISSED  '} {name:<24} {detail}")

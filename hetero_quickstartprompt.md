@@ -162,22 +162,37 @@ call count, the newest ledger line, and the report path.
 ./hetero_stop.sh
 ```
 
-It TERMs the queue's **process group** (never the parent alone — the driver's `clite` legs are
-children, and a leg killed mid-write leaves the tree dirty, which self-cancels every item behind
-it), waits, lists survivors, shows the tree, lists what `--cascade` preserved under
-`~/.cache/hetero_phase/halted/`, and **prints the resume recipe**.
+It walks the queue's **whole descendant tree** and TERMs **every group in it**, then verifies the
+**legs** are gone, shows the tree, lists what `--cascade` preserved under
+`~/.cache/hetero_phase/halted/`, and **prints the resume recipe**. `./hetero_stop.sh --hard`
+skips straight to KILL.
+
+**Why the tree and not one group:** `hetero_phase.py:758` spawns every `clite` leg with
+`start_new_session=True`, so each leg is a **session leader in its own process group** — a group
+signal aimed at the queue **cannot reach it**. That split is deliberate (the driver's watchdog
+needs its own group to `os.killpg` the node subtree), but it means the queue's group is not the
+run. The snapshot must happen **before** signalling: once the queue dies the legs are reparented
+to init and the parent chain is gone, so they cannot be found afterwards. The first version of
+this script killed only the queue's group, printed *"queue gone after 5s"*, and left the leg
+generating tokens — the operator had to close the LLM by hand.
 
 **Why a script and not `pkill`:** `pkill -f 'python3 hetero_overnight.py'` matches its **own**
 command line, and a `--status` / `--dry-run` invocation matches the pattern with the operator's
 **interactive shell** as its process group. Both have happened on this box: a hand-written
-`pkill --status` killed the shell that ran it. `hetero_stop.sh` filters those out and refuses to
-signal its own group or any group led by a shell.
+`pkill --status` killed the shell that ran it, and a `pkill` placed in the **same command line as
+a heredoc that contains the plain pattern** killed the shell writing the heredoc.
+`hetero_stop.sh` filters those out and refuses to signal its own group or any group led by a shell.
+
+The GPU servers (`localhost:8080` / `:8989`) are **never** in the kill set: they are not
+descendants of the queue, they are shared, and `hetero_healthcheck.py` probes them. Killing the
+**client** stops the in-flight request; killing the server costs a restart and breaks the launch.
 
 Manual fallback, if the script is unavailable:
 
 ```bash
-ps -eo pid,pgid,cmd | awk '/hetero_overnight\.py/ && !/awk/'   # find it, note the PGID
-kill -TERM -<PGID>                                             # the MINUS: the whole group
+ps -eo pid,pgid,ppid,cmd | awk '/hetero_(overnight|phase|orch)\.py/ && !/awk/'  # ALL of them
+kill -TERM -<queue PGID>        # the MINUS: the whole group
+kill -TERM -<leg PGID>          # the leg is its OWN group -- this is the one that stops inference
 sleep 8; ps -eo pid,pgid,etime,pcpu,cmd | grep -Ei 'hetero|clite' | grep -v grep
 git status --porcelain                                         # clean it; a dirty tree halts later items
 ```
