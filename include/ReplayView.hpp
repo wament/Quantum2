@@ -28,6 +28,11 @@ public:
     void drawAnalysisOverlay(const ReplayInternals::ReplayState &state);
     void drawRoundSlider(const ReplayInternals::ReplayState &state);
     void drawStepSummary(const ReplayInternals::ReplayState &state);
+    // B2c (the Decision Fork strip): the four-line study readout -- the label, the drift
+    // caveat, the taken line and the what-if line -- drawn in ReplayLayout's strip band from
+    // the ForkStrip strings. Called from drawReplayView, after the slider so the markers and
+    // the strip are drawn from the same pass.
+    void drawForkStrip(const ReplayInternals::ReplayState &state);
 
 private:
     sf::RenderWindow &window;

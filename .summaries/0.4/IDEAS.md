@@ -43,7 +43,7 @@ functions. The expensive ones (2, 5) point the headless engine at a question, wh
 
 | # | Feature | Effort | 0.5 slate | New engine? | Depends on |
 |---|---|---|---|---|---|
-| 1 | Decision Fork — "what would have happened" | L | **approved · 4th** | No — reuses the headless engine | nothing hard; the reconstruction it needs exists and is tested |
+| 1 | Decision Fork — "what would have happened" | L | **Built — B2c (the strip + markers + study label) · 2026-11-21** | No — reuses the headless engine | nothing hard; the reconstruction it needs exists and is tested |
 | 2 | The Simulation Lab (Monte Carlo) | L | **approved · 6th** | Thin wrapper on `Game(true)` | extracting `BetPolicy` out of `BettingHandler` |
 | 3 | Leak Report — EV-priced mistakes | M | **approved · 3rd** | No — one EV table | nothing |
 | 4 | Shoe Codes + Daily Challenge | **S** remaining | **first up** | No — needs no new engine | nothing. **The Daily ships**; the code and comparison halves remain |
@@ -221,6 +221,25 @@ exist; a fork is the act of wiring them together.
 ### Where it grows
 Fork-on-bet (compare bet sizes on the same shoe) merges into #5. Fork-and-share — export a fork as a puzzle, "what's
 the right play here?" — merges into #4's code format and is a genuinely good social hook that needs no networking.
+
+**Built — B2c (2026-11-21).** The Decision Fork's presentation half is shipped: `include/ForkStrip.hpp` (the pure
+marker/label/row layer — `kForkMarker` is the ASCII literal `>>`, `STUDY_LABEL` is the byte-identical string B2b already
+ships at `src/Game.cpp:155`/`:1177`, `kDriftCaveat` is authored here and read by both draw sites), the `>>` round markers
+drawn from `fork::forkMarkers()` by delegation (never a second walk), the two-line strip — study label first at 20 pt
+`sf::Color(255,60,60)`, the card-drift caveat under it at 14 pt `sf::Color(200,200,210)`, then the taken line and the
+what-if line at 14 pt and cyan — in both `GameRenderer::forkStripRowsForTest()` and `ReplayView::drawForkStrip()`, and
+`ReplayLayout`'s world-unit strip band (`stripTop = worldH - 280`, pitch 24, `stripLeft = 60`, `stripRight = panelX - 20`),
+identical at 1600x900 / 1280x800 / 900x560. `tests/test_fork_render.cpp` went red first (`ForkStrip.hpp: No such file
+or directory`) and is green — six `[ForkRender]` cases, 553 → 559. `tools/visual_check/check_fork.py` proves F1-F7 on
+:97 at all three sizes and is non-vacuous (stubbed marker loop → F2 red at all three; stubbed `kDriftCaveat` → F3 red).
+
+**Deliberately not built:** rest-of-shoe forks (v2), pinning forks to the profile (that is the `forks` array on `ShoeRecord`
+under the schema policy — no schema change was made), betting what-ifs (postponed #5), `reshuffleWithRemainingWithSeed(played, seed)`
+(forks refuse continuation shoes by name), and the human-facing key binding into `AppMode::ReplayFork` (`src/InputHandler.cpp`
+was off-limits; the on-screen route is `main.cpp`'s `--fork-fixture` seam — named as the follow-up in NEXT_STEPS.md).
+
+**What this makes cheap:** A2/#4b reuses the divergence machinery (`ReplayForkEntry` + `fork::forkMarkers()`) and the strip
+band in `ReplayLayout::Geometry` — a second lens onto the same shoe is a new row set, not a new layout.
 
 ---
 

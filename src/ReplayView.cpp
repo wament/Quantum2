@@ -8,6 +8,7 @@
 #include "Constants.hpp"
 #include "BasicStrategy.hpp"
 #include "ReplayLayout.hpp"
+#include "ForkStrip.hpp" // B2c: the pure marker / two-line / label layer (rule 7)
 #include <sstream>
 #include <iomanip>
 #include <string>
@@ -185,6 +186,10 @@ void ReplayView::drawReplayView()
 
     // Step summary
     drawStepSummary(state);
+
+    // B2c: the Decision Fork strip -- the study label, the drift caveat, the taken line and
+    // the what-if line, in ReplayLayout's strip band above the step-summary line.
+    drawForkStrip(state);
 }
 
 void ReplayView::drawTable(const ReplayInternals::ReplayState &state)
@@ -515,6 +520,35 @@ void ReplayView::drawRoundSlider(const ReplayInternals::ReplayState &state)
         window.draw(marker);
     }
 
+    // B2c: the Decision Fork markers -- one ">>" centred ON the track band for every round
+    // where the HUMAN faced a decision. The step list is the single source of truth
+    // (Replay::buildSteps parses the ShoeRecord, and fork::forkMarkers reads the same record
+    // for the module), so the drawn markers and the module's marker set cannot drift apart --
+    // tests/test_fork_render.cpp asserts that equality by size AND membership.
+    //
+    // The marker is ASCII ">>" only (U13): a multi-byte literal reaching sf::Text is decoded
+    // as ANSI and renders as tofu. The colour is cyan (0,220,220) -- nothing else on these
+    // screens is cyan -- which is what makes check_fork.py's pixel count non-vacuous.
+    // The marker set is the MODULE's: fork::forkMarkers(replay.currentShoe) through the
+    // ReplayView friend of Replay (Replay.hpp:214). A second walk of the step list would be
+    // a second source of truth -- the drawn marker set and the module's set could then
+    // disagree, which is exactly what tests/test_fork_render.cpp asserts they cannot.
+    for (const fork::ForkMarker &marker : ForkStrip::stripMarkers(replay.currentShoe))
+    {
+        const int r = marker.roundIndex;
+        if (r < 0 || r >= state.totalRounds)
+            continue;
+
+        const float markerX = replay.sliderBounds.position.x +
+                              static_cast<float>(r) * markerSpacing;
+        sf::Text forkMark(font, ForkStrip::kForkMarker, 14);
+        forkMark.setFillColor(sf::Color(0, 220, 220));
+        const sf::FloatRect fb = forkMark.getLocalBounds();
+        forkMark.setOrigin({fb.size.x / 2.f, 0.f});
+        forkMark.setPosition({markerX, g.sliderTop + 2.f});
+        window.draw(forkMark);
+    }
+
     // Current position handle
     float frac = state.totalRounds > 1
                      ? static_cast<float>(state.roundIndex) / static_cast<float>(state.totalRounds - 1)
@@ -654,4 +688,69 @@ void ReplayView::drawStepSummary(const ReplayInternals::ReplayState &state)
     const ReplayLayout::Geometry g = ReplayLayout::geometryFor(worldDrawSize(window).x, worldDrawSize(window).y);
     summaryText.setPosition({60.f, g.summaryTop});
     window.draw(summaryText);
+}
+
+// B2c -- the Decision Fork strip: the four-line study readout in ReplayLayout's strip band.
+// Every string comes from ForkStrip (the pure layer), so the drawn bytes and the headless
+// assertion in tests/test_fork_render.cpp are the same bytes -- one source of truth.
+//
+// The band is world-unit geometry (stripTop = worldH - 280, pitch 24, x 60..panelX-20), so
+// the same four lines land at 620/644/668/692 at 1600x900, 1280x800 AND 900x560 -- never at
+// a window-pixel position (the A3 rule).
+void ReplayView::drawForkStrip(const ReplayInternals::ReplayState &state)
+{
+    const ReplayLayout::Geometry g = ReplayLayout::geometryFor(worldDrawSize(window).x, worldDrawSize(window).y);
+
+    // study label -- rule 8: this lens reveals the dealer's hole card, so it is a cheating
+    // lens and must say so, unmissably (20pt red, the FIRST line of the strip). The string
+    // is the shipped one (Game::replayForkStudyLabelForTest(), src/Game.cpp:155/:1177) pinned
+    // against ForkStrip::kStudyLabel by the test -- rendered, never reworded here.
+    sf::Text label(font, ForkStrip::kStudyLabel, 20);
+    label.setFillColor(sf::Color(255, 60, 60));
+    label.setPosition({g.stripLeft, g.labelTop});
+    window.draw(label);
+
+    // drift caveat -- rule 8's honesty half: a different action consumes a different number of
+    // cards, so from the next round on everyone gets different cards. That is realistic, not a
+    // bug, but it must be ON SCREEN or players read the second line as fate. A tooltip is not
+    // in scope and does not count.
+    sf::Text caveat(font, ForkStrip::kDriftCaveat, 14);
+    caveat.setFillColor(sf::Color(200, 200, 210));
+    caveat.setPosition({g.stripLeft, g.caveatTop});
+    window.draw(caveat);
+
+    // The two lines only make sense at a decision, so they are drawn from the step the
+    // timeline is parked on -- the same step drawStepSummary reads.
+    if (replay.steps.empty() || state.currentStepIndex < 0 ||
+        state.currentStepIndex >= static_cast<int>(replay.steps.size()))
+        return;
+
+    const ReplayInternals::ReplayStep &step = replay.steps[state.currentStepIndex];
+    const bool isDecision =
+        step.type == ReplayInternals::ReplayStep::Type::PlayerDecision ||
+        step.type == ReplayInternals::ReplayStep::Type::InsuranceDecision;
+    if (!isDecision)
+        return;
+
+    // Line 1: the action the player actually took, with the 1-based (round N, hand M).
+    const char taken = step.action.empty() ? '\0' : step.action[0];
+    sf::Text takenLine(font, ForkStrip::takenLine(step.roundIndex, step.handIndex, taken), 14);
+    takenLine.setFillColor(sf::Color(230, 230, 230));
+    takenLine.setPosition({g.stripLeft, g.stripTop + 2.f * g.stripLineH});
+    window.draw(takenLine);
+
+    // Line 2: the alternative. In this pane no fork has been resolved yet (the F seam that
+    // enters AppMode::ReplayFork is next round's), so the verdict is empty and ForkStrip's
+    // whatIfLine prints "(fork this decision to see it)" rather than inventing one -- rule 2:
+    // a refusal never invents a RoundRecord. The alternative shown is the book action when it
+    // differs from the action taken; when the player already played the book there is no
+    // different action to name, so the line is not drawn.
+    const char book = replay.getBasicStrategyAction(state);
+    if (book != taken && book != '\0')
+    {
+        sf::Text whatIf(font, ForkStrip::whatIfLine(book, std::string()), 14);
+        whatIf.setFillColor(sf::Color(0, 220, 220)); // the fork line's colour, matching the markers
+        whatIf.setPosition({g.stripLeft, g.stripTop + 3.f * g.stripLineH});
+        window.draw(whatIf);
+    }
 }

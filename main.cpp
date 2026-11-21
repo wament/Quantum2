@@ -2,6 +2,12 @@
 #include "LayoutDump.hpp"
 #include "ShoeImport.hpp" // --print-shoe-code: the same codec the app uses, no window, no profile
 
+// B2c: the Decision Fork study lens has no in-app entry binding yet -- the human-facing key
+// binding into AppMode::ReplayFork lives in src/InputHandler.cpp, which is off-limits this
+// round -- so the on-screen route the visual check takes is this seam: it seeds ONE recorded
+// shoe, enters the fork at one of its decisions, and lets game.run() draw the strip.
+#include "GameRecord.hpp" // ShoeRecord, the fixture the fork indexes
+
 #include <iostream>
 #include <optional>
 #include <string>
@@ -139,11 +145,65 @@ int main(int argc, char* argv[])
         break;
     }
 
+    // `--fork-fixture` -- open the Decision Fork study lens on a fixture shoe as soon as the
+    // window is up, so the on-screen check can measure the strip (the study label, the drift
+    // caveat, the two lines and the ">>" markers) at a real window size.
+    //
+    // The seam exists because nothing in the app enters the mode yet: the human-facing key
+    // binding into AppMode::ReplayFork belongs to src/InputHandler.cpp, which is off-limits
+    // this round, so this seam IS the on-screen route and the binding is the named follow-up.
+    // The fixture is one REGULAR, non-continuation shoe whose human hands carry real actions
+    // (forkMarkers() reads hand.actions with playerIndex == 0) -- a continuation shoe or a
+    // Daily would be refused by name (rule 2 / rule 8). It writes nothing: a fork is a study
+    // lens, never authoritative, so no PlayerStats, no longHistory, no bankroll, no profile.
+    bool forkFixture = false;
+    for (int i = 1; i < argc; ++i)
+    {
+        if (argv[i] == std::string{"--fork-fixture"})
+        {
+            forkFixture = true;
+            break;
+        }
+    }
+
     try
     {
         Game game;
         if (startupCode)
             game.queueStartupShoeCode(*startupCode);
+
+        if (forkFixture)
+        {
+            // The fixture shoe: regular, non-continuation, with the human's actions recorded
+            // (forkMarkers()/enterReplayFork read hand.actions at playerIndex == 0).
+            ShoeRecord shoe;
+            shoe.mode = ShoeMode::Regular;
+            shoe.isContinuation = false;
+            shoe.shuffleSeed = 0xBEEFULL;
+            shoe.shoeDecks = 6;
+            shoe.shoeCardCount = 6 * 52 + 1;
+            for (int r = 0; r < 4; ++r)
+            {
+                RoundRecord round;
+                round.dealerCards = {Card{10, Suit::Spades}, Card{7, Suit::Hearts}};
+                HandOutcome human;
+                human.cards = {Card{10, Suit::Clubs}, Card{7, Suit::Diamonds}};
+                human.actions = {"H", "S"};
+                human.playerIndex = 0;
+                human.wager = 10;
+                round.playerHands.push_back(human);
+                shoe.rounds.push_back(round);
+            }
+            // The headless seam the store indexes: in the app this is the seat's recorded
+            // history. Here it is the fixture, so the fork resolves without a profile write.
+            game.setRecordedShoesForTest({shoe});
+            game.enterReplayFork(0, 0, 0, 'S');
+            // A refusal is named, never invented (rule 2) -- and it is visible here, so the
+            // on-screen check's red is never a silent no-op.
+            const std::string why = game.replayForkRefusalForTest();
+            if (!why.empty())
+                std::cerr << "fork-fixture refused: " << why << '\n';
+        }
 
         game.run();
     }

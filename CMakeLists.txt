@@ -238,6 +238,9 @@ add_executable(Blackjack2Tests
     tests/test_leak_report.cpp
     tests/test_decision_fork.cpp
     tests/test_replay_fork_mode.cpp
+    # B2c: the Decision Fork strip's own TU (IDEAS.md #1: markers + two-line strip + study label).
+    # The suite is an EXPLICIT source list, not a glob -- an unregistered TU looks like coverage and is nothing.
+    tests/test_fork_render.cpp
     # B3: the determinism harness's own TU. The suite is an EXPLICIT source list, not a glob —
     # an unregistered TU looks like coverage and is nothing.
     tests/test_determinism_harness.cpp

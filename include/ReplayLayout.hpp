@@ -66,6 +66,23 @@ struct Geometry
     float summaryTop;             // step-summary line
     float scrollTrackH;           // history-list scroll track height
     int visibleRows;              // history rows visible below the header, in world units
+
+    // --- B2c: the Decision Fork strip band (world units, never window pixels) ----------
+    // The strip sits ABOVE the step-summary band so it cannot collide with any live control:
+    // at world 900 the four lines land at 620 / 644 / 668 / 692, text bottom ~708, clear of
+    // summaryTop 720, sliderTop 750 and controlsTop 840, and stripRight (panelX - 20 = 1300)
+    // stays left of the analysis panel's edge at 1320. Derived from the world rect only --
+    // the A3 rule; a band in window pixels fits exactly one window size.
+    float stripTop;               // top line of the strip band (worldH - 280)
+    float stripLeft;              // left edge of the strip band (shares the summary's x = 60)
+    float stripLineH;             // the strip's line pitch
+    float stripRight;             // right edge of the strip band (panelX - 20)
+    float stripH;                 // the strip band's own height (four rows)
+    // The label and the caveat are the strip's first two lines; carrying their y here rather
+    // than as `stripTop + k * stripLineH` at the two draw sites is what keeps the drawn band
+    // and tests/test_fork_render.cpp reading ONE table (the A3 coordinate-basis rule).
+    float labelTop;               // the study label's baseline row (== stripTop)
+    float caveatTop;              // the drift caveat's row, the line under the label
 };
 
 // The Replay geometry for a window of `winW`x`winH` pixels. The world is the view rect --
@@ -124,6 +141,25 @@ inline Geometry geometryFor(float winW, float winH)
 
     g.summaryTop = g.worldH - 180.f;
     g.scrollTrackH = g.worldH - kRowTopStart;
+
+    // --- B2c: the Decision Fork strip band, in world units (the A3 rule) -----------------
+    // The strip is the two-line "what would have happened" readout plus the study label and
+    // the drift caveat, drawn by ReplayView::drawForkStrip (the Replay PLAYING pane) and by
+    // GameRenderer::drawReplayFork (the AppMode::ReplayFork pane) from the SAME ForkStrip
+    // strings. The band deliberately sits ABOVE summaryTop so it cannot collide with any live
+    // control: at world 900 the four lines land at stripTop 620, +24 = 644, +48 = 668, +72 =
+    // 692, with a text bottom of ~708 -- clear of summaryTop 720, sliderTop 750 and controlsTop
+    // 840 -- and stripRight (panelX - 20 = 1300) stays left of the analysis panel at 1320.
+    // stripLeft shares the step-summary's x = 60 so the two readouts align.
+    g.stripTop = g.worldH - 280.f;
+    g.stripLeft = 60.f;
+    g.stripLineH = 24.f;
+    g.stripRight = g.panelX - 20.f;
+    // The band's own height and the two operator-string rows, carried here so the two draw
+    // sites and the test read ONE table rather than each recomputing stripTop + k * pitch.
+    g.stripH = 4.f * g.stripLineH; // four rows: label, caveat, taken line, what-if line
+    g.labelTop = g.stripTop;
+    g.caveatTop = g.stripTop + g.stripLineH;
 
     g.visibleRows = visibleHistoryRows(static_cast<int>(g.worldH));
     return g;

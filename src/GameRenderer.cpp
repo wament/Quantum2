@@ -12,6 +12,12 @@
 // it already fully-includes Replay/StrategyTrainer/Tournament above.
 #include "StatsDashboard.hpp"
 #include "FontManager.hpp"
+// B2c (the Decision Fork strip): the Replay screens' world-units geometry (the same
+// ReplayLayout the Replay pane draws into -- the A3 rule) and the pure marker/label layer
+// both draw sites read. Rule 7: the strings and the marker walk live in the pure layer so a
+// headless test reaches the drawn data without a window.
+#include "ReplayLayout.hpp"
+#include "ForkStrip.hpp"
 
 #include <algorithm>
 #include <functional>
@@ -119,6 +125,11 @@ const std::map<AppMode, ModeEntry>& GameRenderer::modeTable()
                                      { g.replay->draw(); }};
     table[AppMode::ReplayPlaying] = {std::nullopt, [=](Game& g)
                                      { g.replay->draw(); }};
+    // B2c: AppMode::ReplayFork had NO row here before this round, so the mode drew nothing at
+    // all -- the study lens was reachable only from tests. Same plain backdrop as the Replay
+    // pair (default clear + backgroundSprite felt): the fork is the Replay pane plus the strip.
+    table[AppMode::ReplayFork] = {std::nullopt, [=](Game& g)
+                                   { drawReplayFork(g); }};
 
     return table;
 }
@@ -1822,4 +1833,81 @@ void GameRenderer::drawPauseMenu(Game& game)
         codeHint.setPosition(sf::Vector2f(40.f, 70.f));
         game.window.draw(codeHint);
     }
+}
+
+// B2c -- the Decision Fork study lens (AppMode::ReplayFork). The mode had NO render path at
+// all before this round (modeTable() had no row), so the study lens was reachable only from
+// tests. This is the fork pane: the Replay pane it was paused in, plus the strip.
+//
+// Every string comes from ForkStrip -- the SAME pure layer ReplayView draws and
+// tests/test_fork_render.cpp asserts -- so the two panes and the test are one source of truth.
+// The band is ReplayLayout's world-unit geometry (stripTop = worldH - 280, pitch 24,
+// x 60..panelX-20), never a window pixel (the A3 rule).
+//
+// The row list the fork pane draws, exposed through the *ForTest() accessor so the draw and
+// the test read ONE list -- the strings, the order and the divergence key are shared, never
+// copied. Empty when no fork is live, so the caller never draws an invented strip.
+std::vector<std::string> GameRenderer::forkStripRowsForTest(Game& game) const
+{
+    if (game.replayForks_.empty())
+        return {};
+    const Game::ReplayForkEntry& entry = game.replayForks_.back();
+    const std::string verdict = entry.decision ? entry.decision->verdict() : std::string();
+    return ForkStrip::stripRows(game.replayForkStudyLabelForTest(), entry.roundIndex,
+                                entry.handIndex, entry.action, entry.action, verdict);
+}
+
+void GameRenderer::drawReplayFork(Game& game)
+{
+    // The frozen Replay pane the fork was paused in. `replay` is null under Game(true), so the
+    // headless path stops at the strip below.
+    if (game.replay)
+        game.replay->draw();
+
+    if (game.replayForks_.empty())
+        return;
+
+    // The renderer's single coordinate basis (worldSizeOf, never window.getSize()).
+    const sf::Vector2f world = worldSizeOf(game);
+    const ReplayLayout::Geometry g = ReplayLayout::geometryFor(world.x, world.y);
+
+    // The rows ARE the accessor's list -- the draw and the test call the same function, so
+    // there is no second copy of the strings, the order or the divergence key anywhere
+    // (line 1 = the played line, line 2 = the forked line, ">>" at the divergence).
+    const std::vector<std::string> rows = forkStripRowsForTest(game);
+    if (rows.size() < 4u)
+        return;
+
+    // study label -- rule 8: this lens reveals the dealer's hole card, so it is a cheating
+    // lens and must say so, unmissably (20pt red, the FIRST line of the strip). The string is
+    // rows[0], which Game's own accessor put there -- it is never restated or reworded here;
+    // the test pins ForkStrip::kStudyLabel against it byte-for-byte.
+    sf::Text label(FontManager::get(), rows[0], 20);
+    label.setFillColor(sf::Color(255, 60, 60));
+    label.setPosition({g.stripLeft, g.labelTop});
+    game.window.draw(label);
+
+    // drift caveat -- rule 8's honesty half: a different action consumes a different number of
+    // cards, so from the next round on everyone gets different cards. Realistic, not a bug,
+    // but it must be ON SCREEN or players read the second line as fate. A tooltip is not in
+    // scope and does not count.
+    sf::Text caveat(FontManager::get(), rows[1], 14);
+    caveat.setFillColor(sf::Color(200, 200, 210));
+    caveat.setPosition({g.stripLeft, g.caveatTop});
+    game.window.draw(caveat);
+
+    // Line 1 -- the played line, rows[2], whose divergence key is the fork's own
+    // (round, hand): the two lines split at exactly this decision.
+    sf::Text taken(FontManager::get(), rows[2], 14);
+    taken.setFillColor(sf::Color(230, 230, 230));
+    taken.setPosition({g.stripLeft, g.stripTop + 2.f * g.stripLineH});
+    game.window.draw(taken);
+
+    // Line 2 -- the forked line, rows[3], built from the module's verdict (DecisionFork::verdict
+    // returns the literal "fork", so the text is built from result() + the markers, never from
+    // prose). The ">>" opens it at the divergence point.
+    sf::Text whatIf(FontManager::get(), rows[3], 14);
+    whatIf.setFillColor(sf::Color(0, 220, 220)); // the fork line's colour, matching the ">>" markers
+    whatIf.setPosition({g.stripLeft, g.stripTop + 3.f * g.stripLineH});
+    game.window.draw(whatIf);
 }

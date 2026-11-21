@@ -1,144 +1,124 @@
-# TASK: B6a — `include/Challenge.hpp` + `ChallengeManager` beside `AchievementManager`: the constraint as a `GameRules` **value**, the streak settled at booking time, the constrained shoe tagged in its record — zero achievement code touched
+# TASK: B2c — draw the Decision Fork markers + two-line strip, render the study label and drift caveat, ship check_fork.py, mark IDEAS.md #1 Built
 
 ## Files in scope
-- include/Challenge.hpp
-- src/Challenge.cpp
-- include/ChallengeManager.hpp
-- src/ChallengeManager.cpp
-- include/PlayerProfile.hpp
-- include/GameRecord.hpp
-- include/Serialization.hpp
-- tests/test_challenge.cpp
-- tests/test_challenge_streak.cpp
-- CMakeLists.txt
-<!-- The block's nine files, all of which WILL be written, plus `include/PlayerProfile.hpp`, which the block omitted and the round discovers it must write: A9 #8's answer needs a place to persist `challengesMet` and the per-challenge current/best streak, and profile fields live in that header (mirroring `unlockedAchievementIds` / `dailyStreak`). `scope_complete` FAILS a declared literal file that is never changed, so nothing above is optional: Challenge.hpp/ChallengeManager.hpp/both .cpp = the module; PlayerProfile.hpp = the two new fields; GameRecord.hpp = the shoe tag; Serialization.hpp = the tag + the two fields; CMakeLists.txt = registering two .cpp files in two lists and two test TUs. Everything not listed is off-limits. -->
+- `include/ForkStrip.hpp` (NEW — the pure marker/label/row layer; planner-added to SCOPE)
+- `include/GameRenderer.hpp` (planner-added: the `drawReplayFork` + `forkStripRowsForTest` declarations)
+- `include/ReplayView.hpp` (planner-added: the `drawForkStrip` declaration)
+- `include/ReplayLayout.hpp`
+- `src/GameRenderer.cpp`
+- `src/ReplayView.cpp`
+- `main.cpp` (planner-added: the `--fork-fixture` on-screen seam — the key binding lives in `src/InputHandler.cpp`, which is off-limits)
+- `tests/test_fork_render.cpp`
+- `tools/visual_check/check_fork.py`
+- `tools/visual_check/README.md` (planner-added: the script must be listed in that README's table)
+- `CMakeLists.txt`
+- `.summaries/0.4/IDEAS.md`
+- `.summaries/0.5/NEXT_STEPS.md`
+- Everything else is off-limits. **Planner amendment to this item's manifest block:** SCOPE widened by the five planner-added files (each is written this round, so `scope_complete` is satisfied); `TIMEOUT: 4200 → 6000` (the prior leg burned 4,118 s of the 4,200 s cap and was cut off mid-suite); **no POSTCHECK and no DO_NOT_TOUCH entry removed, narrowed or weakened** — all six postchecks and all twelve DO_NOT_TOUCH entries are carried verbatim below.
 
 ## Read first
-- include/Achievement.hpp lines 1-137 — READ ONLY, never edited: the evaluator shape to mirror (the 12-value `Id` enum, `toInt`/`fromInt`, `struct HandEvent` — **the same feed the challenge predicate consumes**, `recordHand()`, `onNewShoe()`, `CareerProgress`/`ShoeProgress`/`resetPerShoe()`, `persistUnlockedTo`/`loadUnlockedFrom`)
-- src/Achievement.cpp lines 1-175 — READ ONLY: how the static table is built in the constructor, how `unlock()` appends to a return vector, how per-shoe resolve-then-reset is ordered at the boundary
-- include/GameRules.hpp lines 1-112 — READ ONLY, **never edited** (rule 2): the seven fields a constraint may set, `SurrenderType`, `surrenderEnabled()`, and the `Constants::` defaults each field mirrors
-- include/GameRecord.hpp lines 130-230 — `HandOutcome` / `RoundRecord` / `ShoeRecord` (the record the near-miss is computed from), `isContinuation`, `mode`, `dateKey` (the additive-field comment to copy), and where the new tag goes
-- include/GameRecord.hpp lines 254-320 — `ModeStats`, `handsWonInShoe()`, `RoundRecord::netProfit()` / `overallWin()`: the record-derived measures a predicate reads at booking time
-- include/Serialization.hpp lines 160-245 — `to_json`/`from_json(ShoeRecord&)`: the additive write + `j.value()` read pattern, and the B26/B24 rule that a guard must **replace** the throwing line, not follow it
-- include/Serialization.hpp lines 290-345 — `jsonOrString/Int/Bool/Array`: the helpers a new field's read uses
-- include/Serialization.hpp lines 344-395 — `to_json(PlayerProfile&)`: where `unlockedAchievementIds` is written (the pattern for `challengesMet` / `challengeProgress`)
-- include/PlayerProfile.hpp lines 40-115 — the public-field style to follow (`dailyStreak`, `dailyBest`, `unlockedAchievementIds`): where the two new challenge fields go
-- src/PlayerProfile.cpp lines 355-395 — `commitDailyResult()`'s streak body: the working streak (advance / restart / never-extend-on-rollback) to model a multi-shoe streak on. **Read only — this file is NOT edited**
-- include/DailyChallenge.hpp lines 90-115 — `dailyRules()`: the precedent that a seat plays a rule set that is not the career's, and that the Daily's set is fixed (rule 4)
-- tests/test_support.hpp lines 1-130 — `make_card`, `seed_deck`, `IsolatedHome`, `temp_path`: what a test TU may use
-- tests/test_shoe_mode.cpp lines 1-110 — `makeShoe(...)`: the fixture for building a `ShoeRecord` by hand, and the two contracts about who fills `rounds`
-- tests/test_shoe_mode.cpp lines 214-296 — the save/load round-trip and "a profile saved before per-mode history loads unchanged" cases: the exact shape of the schema tests to copy
-- tests/test_achievements.cpp lines 1-60 — the TU header/includes and the `AchievementManager defines all 12 achievements` lock test (it must stay green untouched)
-- tests/test_daily_challenge.cpp lines 130-180 — the streak test prose style: first / extend / lapse / rollback cases named in the title
-- tests/test_daily_challenge.cpp lines 265-291 — "A profile saved before the Daily existed loads unchanged": the old-profile test to copy
-- include/Constants.hpp lines 145-175 — the per-mode caps (30 / 20 / 20): why evaluation happens at booking, not by scanning later
-- include/Constants.hpp lines 205-242 — `NUM_DECKS`, `MAX_SPLIT_HANDS(_UNLIMITED)`, `DOUBLE_AFTER_SPLIT_ALLOWED`, `RESPLIT_*_ALLOWED`, `MINIMUM_BET`/`MAXIMUM_BET`, `MAX_LONG_HISTORY_SHOES`
-- include/Constants.hpp lines 320-335 — `STARTING_BANKROLL` (the base a net-based predicate measures from)
-- CMakeLists.txt lines 100-124 — the `Blackjack2` production list: append `src/Challenge.cpp` and `src/ChallengeManager.cpp` after `src/DecisionFork.cpp` (line 120)
-- CMakeLists.txt lines 144-186 — the `Blackjack2Tests` production list: append the same two .cpp files after `src/DecisionFork.cpp` (line 181)
-- CMakeLists.txt lines 240-253 — the test source list (explicit, **not a glob**): register `tests/test_challenge.cpp` and `tests/test_challenge_streak.cpp` after `tests/test_practice_chooser.cpp` (line 250)
-- .summaries/0.5/ideas/07-achievements-and-challenges.md lines 74-150 — the design detail + implementation sketch + headless test surface + gotchas for this module (the near-miss-from-the-record trap, the farmable streak, the continuation rule)
-- .summaries/0.5/ideas/_rules.md lines 1-81 — the eight rules every change inherits (rule 6 schema, rule 7 pure module, rule 8 cheating lens)
-- .summaries/0.5/NEXT_STEPS.md lines 744-818 — B6's architecture table, the eight hard rules in priority order, and done-when
-- .summaries/0.5/context_concise.md lines 196-265 — §5, the rules every change inherits, in the project's own words
-<!-- Budget: ~98k chars (~24.5k tokens) of ranged reading. NEVER open: include/nlohmann/json.hpp (919,975 chars), src/Game.cpp, src/GameRenderer.cpp, include/Game.hpp, .summaries/0.4/IDEAS.md whole, .summaries/0.5/NEXT_STEPS.md whole, .summaries/0.4/CONTEXT.md whole, .summaries/0.4/LEDGER.md, .summaries/0.5/LEDGER.md. -->
+Restore-first, read-second: the tree already contains a prior attempt and 3 of 6 gates are already green. Absolute paths.
+- `/home/william-ament/.cache/hetero_phase/halted/B2c-20261120-185824/untracked/tests/test_fork_render.cpp` lines 1-314 (whole) -- the FIRST_RED_TEST, already written; restore it, do not rewrite it
+- `/home/william-ament/.cache/hetero_phase/halted/B2c-20261120-185824/untracked/include/ForkStrip.hpp` lines 1-131 (whole) -- the pure layer that owns both operator strings verbatim; restore it as-is
+- `/home/william-ament/.cache/hetero_phase/halted/B2c-20261120-185824/untracked/tools/visual_check/check_fork.py` lines 1-320 (whole) -- the on-screen check: F1-F7, three window sizes, rows resolved BY NAME
+- `src/GameRenderer.cpp` lines 1-45 -- the include block and `worldSizeOf` (the renderer's only coordinate basis)
+- `src/GameRenderer.cpp` lines 110-155 -- `modeTable()`: `AppMode::ReplayFork` has NO row today, so the mode draws nothing
+- `src/GameRenderer.cpp` lines 1800-1825 -- the file's tail, the append site for `drawReplayFork`
+- `src/ReplayView.cpp` lines 1-40 -- includes and `worldDrawSize` (ReplayView's only coordinate basis)
+- `src/ReplayView.cpp` lines 153-200 -- `drawReplayView()`, where the strip call goes
+- `src/ReplayView.cpp` lines 479-560 -- `drawRoundSlider()`: the round-marker loop and `markerSpacing`, the marker insertion site
+- `src/ReplayView.cpp` lines 590-657 -- `drawStepSummary()`: the step-index guard pattern to copy, and the file's tail
+- `include/ReplayLayout.hpp` lines 1-132 (whole) -- the world-units layer A3 shipped; the strip band goes in `Geometry` + `geometryFor`
+- `include/GameRenderer.hpp` lines 100-180 -- `ModeEntry`, `modeEntryForTest()` (the test reads the mode table through it)
+- `include/ReplayView.hpp` lines 1-40 (whole) -- the private draw-method list
+- `include/Game.hpp` lines 236-275 -- the fork's public contract: `enterReplayFork`, `setRecordedShoesForTest`, `replayForkStudyLabelForTest`
+- `include/Game.hpp` lines 500-535 -- `ReplayForkEntry` (`shoeIndex/roundIndex/handIndex/action/decision`) and `replayForks_`; `GameRenderer` is a `friend` (line 491), which is how the strip reads the live store
+- `include/Replay.hpp` lines 22-56 -- `ReplayStep` (`Type::PlayerDecision`, `roundIndex`, `handIndex`, `action`)
+- `include/Replay.hpp` lines 205-305 -- `friend class ReplayView` (214), `getBasicStrategyAction` (238), `currentShoe`/`steps`/`sliderBounds` (283-300)
+- `include/DecisionFork.hpp` lines 30-125 -- `fork::ForkMarker`, `fork::forkMarkers`, `DecisionFork::verdict()`
+- `main.cpp` lines 1-15 and 120-162 -- the arg-scan pattern and the `Game game; game.run()` site for `--fork-fixture`
+- `CMakeLists.txt` lines 225-255 -- the explicit test source list; register after `tests/test_replay_fork_mode.cpp` (line 240)
+- `tests/test_support.hpp` lines 60-80 (`make_card`) and 145-175 (`IsolatedHome`)
+- `tests/test_replay_fork_mode.cpp` lines 100-140 -- the fixture-shoe shape and the label assertion at :129 that locks the shipped string
+- `tools/visual_check/harness.py` lines 100-185 -- `shot/layout/row_y/world_to_screen/win_size/resize/click`
+- `tools/visual_check/check_daily_summary.py` lines 115-215 -- `win_origin/launch/stop/geom/row_center`, the helpers `check_fork.py` imports as `D`
+- `tools/visual_check/README.md` lines 1-30 and 60-80 -- the run table, the one-at-a-time rule, the five traps
+- `.summaries/0.4/IDEAS.md` lines 133-145 (the #1 heading + Status line), 190-226 (test surface → gotchas → Where it grows → the `---` at 225, the insert site for the Built block), and line 46 (the index-table row for #1)
+- `.summaries/0.5/NEXT_STEPS.md` lines 522-535 and 575-584 -- the B2 section's head and tail (B3 starts at 585); strike B2c inside it
+- Target ≤ 25,000 tokens of ranged reading. NEVER open `src/GameRenderer.cpp` whole (87k chars), `.summaries/0.4/IDEAS.md` whole (147k), `.summaries/0.5/NEXT_STEPS.md` whole (72k), `.summaries/0.4/CONTEXT.md`, `include/nlohmann/json.hpp`, `src/Game.cpp`, `src/InputHandler.cpp`. Do not run the game to discover card orders.
 
 ## Do exactly
-0. **Opening report first, before any code** (in `RESULT.md`, and restate at the end): the measured baseline — `git rev-parse --short HEAD`, `ctest --test-dir build -N | tail -1` (measured **553** at `bd491e9`; the postcheck floor is **508**), the profile md5 before the suite — and the three A9 answers **as given, verbatim, not re-opened**:
-   - **#7** challenges do **NOT** pay out; cosmetic-only for v1, so **no economy enters scope and no reward field exists in the challenge module**.
-   - **#8** constraint shoes **DO** feed the career aggregates and the Progress tab, **TAGGED** — hiding them makes career history silently incomplete; the tag keeps the charts honest (the alternative needs a filter on every chart).
-   - **#9** exactly **ONE** challenge active at a time, so there is no choose-of-three screen.
-   State the pure module's shape and the red test, then code.
-1. **Write the failing tests FIRST and confirm they are red.** Create `tests/test_challenge.cpp` and `tests/test_challenge_streak.cpp` (empty module API named in the includes) and register both in `CMakeLists.txt` (lines 240-253 block). Build, and **confirm red** — the four named cases from the block, by these exact test-case names:
-   - `ChallengeManager: rulesForShoe returns a COPY with the constraint applied and the base rules unchanged` `[Challenge][Rules]` — in `tests/test_challenge.cpp`
-   - `ChallengeManager: onShoeBooked returns MET / MISSED(byHowMuch) exactly, and a streak advances only on MET` `[Challenge][Streak]` — in `tests/test_challenge.cpp`
-   - `ChallengeManager: an un-completable (constraint, predicate) pair is rejected at construction` `[Challenge][Validation]` — in `tests/test_challenge.cpp` (a def whose predicate needs surrender must not be selectable under a constraint with `surrenderType = None`)
-   - `Challenge streak: a continuation shoe advances nothing and breaks nothing` `[Challenge][Streak][Continuation]` — in `tests/test_challenge_streak.cpp`
-   Red reason: `include/Challenge.hpp` and `include/ChallengeManager.hpp` do not exist, so the TUs do not compile and `catch_discover_tests` registers nothing. **Record the red output (the compile failure naming the missing headers) in `RESULT.md` before writing the module.**
-2. **`include/Challenge.hpp` + `src/Challenge.cpp` — the pure module, no SFML, no `Game&`, no window type** (rule 7). Define:
-   - `enum class Kind { Difficult, Streak }` — every challenge names **which kind of hard it is**; a "do it 20 times" grind is an achievement in a costume and must not be added.
-   - `enum class Scope { OneShoe, StreakOfShoes }`.
-   - `struct Constraint { GameRules rules; std::uint32_t applies = 0; }` with one named bit per `GameRules` field (`kNumDecks`, `kDealerStandsOnSoft17`, `kDoublesAfterSplit`, `kResplitAces`, `kResplitTens`, `kSurrenderType`, `kMaxSplitHands`). **`GameRules` is NOT widened** — the constraint is a value plus a mask of which existing fields it overlays.
-   - `struct ChallengeDef { int id; const char* name; const char* description; Constraint constraint; Scope scope; int target; Kind kind; }` — **no reward/payout field** (A9 #7).
-   - `class Challenge` with the static table (a small set of genuinely hard ones — a handful, not a grind list), `static const std::vector<ChallengeDef>& table()`, `static const ChallengeDef* find(int id)`, and the predicate over `AchievementManager::HandEvent` + a per-shoe accumulator struct (reuse the **same** `HandEvent` the achievements consume — one feed, two evaluators; `#include "Achievement.hpp"` is a read-only include, it does not edit that file).
-   - `static bool completable(const ChallengeDef&)` — the (constraint, predicate) pair validator: a predicate that requires surrender is not completable under a constraint that sets `surrenderType = None`; likewise a predicate requiring a second split under `maxSplitHands` 2, etc.
-3. **`include/ChallengeManager.hpp` + `src/ChallengeManager.cpp` — the second evaluator, mirroring `AchievementManager`'s shape** (constructor-built table, per-shoe accumulators, a boundary hook, `resetPerShoe()`):
-   - `arm(int id)` / `disarm()`; `arm` **refuses** an id that is not in the table and **refuses** a def that fails `completable()` (milestone 7). Exactly one armed at a time (A9 #9): arming a second replaces the armed one; `active()` reports it.
-   - `GameRules rulesForShoe(const GameRules& baseRules) const` — **returns a COPY** of `baseRules` with only the flagged constraint fields overlaid; the argument is `const&` and is never mutated (milestone 3).
-   - `recordHand(const AchievementManager::HandEvent&)` — updates per-shoe accumulators **only**; it never touches a streak and never resolves anything.
-   - `ShoeVerdict onShoeBooked(const ShoeRecord&)` — the **one and only** place a streak advances or breaks (milestone 4) and the **only** place the predicate is resolved (milestone 5). `struct ShoeVerdict { enum class Outcome { Met, Missed, NotShoe } outcome; int byHowMuch; int streakAfter; }`. Compute `byHowMuch` from the **record** (`RoundRecord::netProfit()`, `handsWonInShoe()`), never from the live accumulators, so the summary stays correct after `resetPerShoe()` has run. When `shoe.isContinuation` is true, return `NotShoe` and move **nothing** — a continuation is not a new shoe.
-   - `met(int id)`, `currentStreak(int id)`, `bestStreak(int id)`, `active()`.
-   - Streak semantics modelled on `commitDailyResult()`: MET advances, a miss resets to 0, and the near-miss names the margin.
-4. **The tag, additive under the schema policy** (milestone 6): add to `ShoeRecord` (`include/GameRecord.hpp`, near `dateKey`, with the same additive comment) `bool underConstraint = false;` and `int constraintId = -1;`. In `include/Serialization.hpp`, write both **unconditionally** in `to_json(ShoeRecord&)` and read both with `j.value(key, default)` in `from_json(ShoeRecord&)` — a profile written before the tag loads with `false` / `-1`. Per A9 #8 the tagged shoe **still routes to career history**: do **not** touch `PlayerProfile::addShoeRecord()`'s router.
-5. **The two profile fields** in `include/PlayerProfile.hpp` (public, matching `unlockedAchievementIds` / `dailyStreak` style): `std::vector<int> challengesMetIds;` and a `std::vector<ChallengeProgress>` (`struct ChallengeProgress { int id; int current; int best; };` in `Challenge.hpp`) so a streak survives a save/reload mid-run. Serialise both in `include/Serialization.hpp`: written unconditionally (or non-empty, mirroring `unlockedAchievementIds`), read with `jsonOrArray<T>` / `j.value` defaults.
-6. **Register everything**: the two new .cpp files in **both** the `Blackjack2` list (after line 120) and the `Blackjack2Tests` list (after line 181); the two test TUs in the test list (after line 250). An unregistered TU looks like coverage and is nothing.
-7. **Re-run the FULL suite**: `cmake --build build -j4 && ctest --test-dir build --output-on-failure`, then `ctest --test-dir build -N | tail -1`. Then prove non-vacuity: break each of the four behaviours in turn (return the base rules by reference-effect, advance the streak on a miss, let a continuation advance, drop the pair validation) and record each red, then restore. Also run the clean-configure check into a fresh directory (`cmake -B /tmp/bj_clean_b6a -S . && cmake --build /tmp/bj_clean_b6a -j4`) — an incremental build hides a non-compiling header.
-8. **Record the proof in `RESULT.md`** — the red output, the green suite count, the md5 before/after, the four non-vacuity breaks, the three A9 answers with their reasons. **Run no harness command** (`hetero_*.py`), write no `TASK.md`, and make no git mutation.
+1. **Write the failing test FIRST and confirm it is red.** Restore the test TU: `cp -a /home/william-ament/.cache/hetero_phase/halted/B2c-20261120-185824/untracked/tests/test_fork_render.cpp tests/test_fork_render.cpp`. Register it in `CMakeLists.txt` immediately after `tests/test_replay_fork_mode.cpp` (line 240). Build: `cmake --build build -j4 2>&1 | tail -20`. **Confirm RED** — the compiler cannot name the missing pure layer: `fatal error: ForkStrip.hpp: No such file or directory`, so the TU is not built and the suite cannot run. **The named FIRST_RED_TEST is the Catch2 case `"fork strip rows come from the fork module's data, not a second copy"` (tags `[ForkRender][Strip]`) in `tests/test_fork_render.cpp`**; its four siblings are `"the fork marker is the ASCII literal >> and every drawn fork string is SFML-safe"` `[ForkRender][Ascii]`, `"the study label and the drift caveat are in the drawn data, not a tooltip"` `[ForkRender][StudyLabel]`, `"AppMode::ReplayFork has a render entry in the mode table"` `[ForkRender][Mode]`, `"the strip geometry is world units and identical at 1600x900 / 1280x800 / 900x560"` `[ForkRender][WorldUnits]`, `"the divergence point is the fork's own (round, hand) key"` `[ForkRender][Divergence]`. Record the red output in `RESULT.md` before writing any code.
+2. **Restore the prior attempt's tracked half — do not rewrite it.** `cd /home/william-ament/Documents/Quantum2 && git apply --exclude=CMakeLists.txt /home/william-ament/.cache/hetero_phase/halted/B2c-20261120-185824/work.patch` (planner-verified: this applies clean at HEAD `f648f8b` for every file EXCEPT `CMakeLists.txt`, whose hunk context has moved — that one line is added by hand in step 1). Then `cp -a` the two remaining untracked files: `.../untracked/include/ForkStrip.hpp include/ForkStrip.hpp` and `.../untracked/tools/visual_check/check_fork.py tools/visual_check/check_fork.py`. **Milestone 1 is done. Do not restructure, reformat, rename or "tidy" anything the patch restores** — three gates are already green and a rewrite is how a green gate turns red.
+3. **Milestones 2-4 — the drawing, already in the restored patch; verify it, do not re-author it.** The marker is the ASCII literal `">>"` (`ForkStrip::kForkMarker`) — a multi-byte literal reaching `sf::Text` is decoded as ANSI and renders as tofu (U13). The two lines and the divergence point render from the module's data: `GameRenderer::forkStripRowsForTest()` and `ReplayView::drawForkStrip()` both read `ForkStrip`, and the marker set is `fork::forkMarkers()` by delegation, never a second walk. The study label is the FIRST line of the strip, 20 pt `sf::Color(255,60,60)`; the drift caveat is the line under it, 14 pt `sf::Color(200,200,210)`; the taken line and the what-if line follow at 14 pt and cyan. Render these two strings **verbatim, byte-for-byte, ASCII-only**:
+   - `STUDY_LABEL` = `STUDY - reveals the dealer's hole card` — this is the string B2b already ships at `src/Game.cpp:155` and `:1177`, exposed by `Game::replayForkStudyLabelForTest()` and locked ASCII-safe by `tests/test_replay_fork_mode.cpp:129`. `src/Game.cpp` is on DO_NOT_TOUCH: **render it, never reword it, never restate it as a second literal at the draw site** (the fork pane draws `rows[0]`, which is the accessor's own string).
+   - `DRIFT_CAVEAT` = `Exact for this hand. After it the shoe drifts, so the second line is a what-if, not a fate.` — this string does not exist in the tree; it is authored in the DRAWN data (`ForkStrip::kDriftCaveat`), read by both draw sites. A tooltip is not in scope and does not count.
+   - Keep the lowercase self-documenting comment at each draw site: `// study label -- rule 8: this lens reveals the dealer's hole card`. The drawing gate greps **case-insensitively** (`grep -qi "study"`) and must hit BOTH `src/GameRenderer.cpp` and `src/ReplayView.cpp`.
+   - Both must pass `PresentationLayout::isSfmlSafeAscii` (the test asserts it).
+4. **Build and run the full suite.** `cmake --build build -j4 && ctest --test-dir build --output-on-failure`. The six `[ForkRender]` cases go green; the suite goes from **553** (measured at `f648f8b`) to **559** and must never be below the 508 floor.
+5. **Milestone 5 — the on-screen check.** `export DISPLAY=:97` (start `Xvfb :97 -screen 0 1600x1024x24 &` if none), run **one script at a time**: `python3 tools/visual_check/check_fork.py`. It must print PASS for F1-F7, resolve every navigation row BY NAME from `Blackjack2 --print-layout=1600x900` (the `main` section has 11 rows today, `ReviewHistory` is index 4), crop in **world** units through the letterbox, and never press Escape at the main menu.
+6. **Milestone 6 — verify at a size OTHER than 1600x900.** F5 requires the same world-unit bands to land on the same content at **1280x800 and 900x560**; a 1600x900-only pass is verifying nothing (the A3 rule).
+7. **Prove the check non-vacuous, then restore.** Stub the marker loop in `ReplayView::drawRoundSlider` to empty → **F2 goes red at all three sizes** while F1/F3/F5 stay green. Stub `ForkStrip::kDriftCaveat` to `""` → **F3 goes red**. Record both measurements, then `git checkout` the two files and re-run to green.
+8. **List the script in `tools/visual_check/README.md`**: add the `DISPLAY=:97 python3 tools/visual_check/check_fork.py` run line (after the `check_replay_sizes.py` line, 21) and a `| check_fork.py | ... |` row in the "What each script proves" table (after the `check_replay_sizes.py` row, 58) recording the checks, the measured counts and the non-vacuity proof.
+9. **Milestone 7 — mark IDEAS.md #1 Built IN PLACE. This is the gate that failed last round.** The gate is `grep -n "Built" .summaries/0.4/IDEAS.md | grep -qi "fork"` — a **per-line** grep, so the word `Built` and the word `fork` must appear **on the same line**. Do both:
+   - line 46, the index-table row for #1: change the status cell `**approved · 4th**` to `**Built — B2c (the strip + markers + study label) · 2026-11-21**` — that single line contains `Built` and `Decision Fork`, which is what the gate reads (the `| 8 | Practice Tool |` row at line 53 is the precedent);
+   - insert a `**Built — B2c (2026-11-21).**` block after line 223 (inside the #1 section, before the blank + `---` at 224-225) with the three-part note: **what shipped** (`include/ForkStrip.hpp`, the `>>` markers, the two-line strip, the study label, the drift caveat, `ReplayLayout`'s world-unit strip band, `tests/test_fork_render.cpp` red-first, `tools/visual_check/check_fork.py`), **deliberately not built** (rest-of-shoe forks v2, pinning forks to the profile, betting what-ifs = postponed #5, `reshuffleWithRemainingWithSeed`, the human-facing key binding into `AppMode::ReplayFork`), **what this makes cheap** (A2/#4b reuses the divergence machinery and the strip band).
+10. **Strike B2c in `.summaries/0.5/NEXT_STEPS.md`** inside the B2 section (522-584): shipped / deliberately not built / what the feature made cheap next.
+11. **Re-run the FULL suite and the full gate.** `cmake --build build -j8 && ctest --test-dir build -j8 --output-on-failure`, clean at `-j4` AND `-j8`; 10× `-j8` soak 10 clean / 0 failing; clean configure + build into a fresh directory exits 0 (`cmake -B /tmp/bj_clean -S . && cmake --build /tmp/bj_clean -j8`); the developer's real profile md5 unchanged against a baseline taken outside the suite. Record every number in `RESULT.md`. **Run no harness command** (`hetero_orch.py` / `hetero_phase.py` / `hetero_metrics.py`) — the driver scores this item.
 
 ## Acceptance
-- The four named cases went **red first** (compile failure naming the missing headers, recorded) and are **green**.
-- The twelve achievement definitions, ids, feed and persistence are **byte-identical** (`git diff --quiet -- include/Achievement.hpp src/Achievement.cpp tests/test_achievements.cpp` clean), `Achievement::Id` still has **12** entries `FirstDeal`…`DeviationFree`, and `ctest -R "AchievementManager defines all 12"` passes **untouched**.
-- `include/GameRules.hpp` is **not widened** (`git diff --quiet -- include/GameRules.hpp` clean) — the constraint is a value.
-- `rulesForShoe(baseRules)` returns a copy with the constraint applied and the caller's `baseRules` unchanged.
-- The streak break lives in **exactly one place** (`onShoeBooked`); `recordHand()` never moves a streak; a streak advances **only** on MET; a continuation shoe advances and breaks nothing.
-- Evaluation is at **booking time**, and the near-miss `byHowMuch` is computed from the **record**, so it is correct after `resetPerShoe()`.
-- The un-completable (constraint, predicate) pair is **rejected at construction** (and `arm()` refuses it).
-- The record tag is **additive**: a profile saved before the tag loads unchanged, and the tagged shoe still feeds the career aggregates (router untouched).
-- `tests/test_challenge_streak.cpp` is registered in `CMakeLists.txt`; the suite is green at **≥ 508** (measured 553 at `bd491e9` — never finish below the count you started).
-- `include/Challenge.hpp` and `include/ChallengeManager.hpp` exist and contain **none** of the strings `payout`, `reward`, `currency`, `coins` (case-insensitive) — **including in comments**.
-- The developer's real profile md5 is unchanged across the suite; the tree is left with only the ten scope files changed.
+- The render test went **red first** (named case `[ForkRender][Strip]`, red because `include/ForkStrip.hpp` did not exist) and is green; all six `[ForkRender]` cases pass.
+- The marker is the ASCII literal `">>"`; every drawn fork string passes `isSfmlSafeAscii`; **zero** non-ASCII characters inside string literals in `src/GameRenderer.cpp` (the already-green gate, must stay 0).
+- The strip renders from the module's data — one source of truth for draw and test, asserted by size AND membership; the divergence point is the fork's own `(round, hand)` key.
+- The study label and the card-drift caveat are **on screen**, in the drawn data, byte-identical to the two operator strings above; `grep -qi "study"` hits BOTH `src/GameRenderer.cpp` and `src/ReplayView.cpp`.
+- `tools/visual_check/check_fork.py` exists, runs on `:97`, resolves rows BY NAME from `--print-layout`, is listed in that README's table, and **verifies at 1280x800 and 900x560, not 1600x900 alone**; proven non-vacuous by breaking the code (stubbed markers → F2 red; stubbed caveat → F3 red), then restored.
+- The strip's band is world-unit geometry, identical at all three window sizes, and clears every live control: `stripTop = worldH - 280 = 620`, pitch 24, four rows at 620/644/668/692, text bottom ~716 < `summaryTop` 720 < `sliderTop` 750 < `controlsTop` 840; `stripLeft = 60`, `stripRight = panelX - 20 = 1300 < panelX` 1320. **`window.getSize()` count in `src/Replay.cpp` + `src/ReplayView.cpp` stays 0** (the already-green gate).
+- `.summaries/0.4/IDEAS.md` marks #1 **Built** in place, with `Built` and `fork` on the same line.
+- Suite green at **≥ 508** (baseline 553, expected 559), clean at `-j4` and `-j8`, 10× soak 10 clean / 0 failing, profile md5 unmoved, clean configure into a fresh directory exits 0.
+- All six postchecks green: `check_fork.py` ships; 0 non-ASCII literals in `GameRenderer.cpp`; `grep -qi "study"` hits the drawing pair; 0 `window.getSize()` in the Replay pair; IDEAS.md marks #1 Built; suite ≥ 508.
+- Record in `RESULT.md`: the strip's layout **in world units** (never window pixels — the coordinate-basis rule A3 enforced), the red-first output, the three-size on-screen measurements with the non-vacuity proof, the suite count, the profile md5, and the named follow-up (the key binding into `AppMode::ReplayFork`).
 
 ## Guardrails
-- **One item.** B6a is the pure half. No screen, no feeder wiring, no toast queue, no `Game`/`GameRenderer`/`AchievementFeeder` edit — that is B6b. Do not "while I'm here" anything.
-- **Never re-order, renumber, insert into, or rename an `Achievement::Id`.** Twelve entries, append-only, persisted through `toInt`/`fromInt`. This is the single most dangerous rule in the feature: renumbering silently rewrites every player's unlocks and has no visible symptom.
-- **Do not widen `GameRules`** (rule 2). Every modifier worth using is already a field; the constraint is a `GameRules` **value** plus a field mask, applied to a **copy**.
-- **A challenge must never be un-completable by accident** — validate the (constraint, predicate) pair at construction.
-- **A challenge never runs inside the Daily** (rule 4). B6a enforces it structurally by never being reachable from the Daily's fixed `dailyRules()`; the UI sentence is B6b's, not this round's.
-- **The streak break is evaluated in exactly one place, at the shoe boundary**, and `isContinuation` is not a new shoe. Do not redefine the continuation.
-- **Evaluate at booking time**, not by scanning history later — the per-mode vectors are capped 30/20/20.
-- **Schema policy (rule 6):** write new fields unconditionally, read with `j.value(key, default)` / `jsonOr*`. A guard must **replace** the throwing line, never follow it (B26). No reader for a field that is not written.
-- **A9 #7 is law this round:** the challenge module pays out nothing. The words `payout`, `reward`, `currency`, `coins` must not appear in `include/Challenge.hpp` or `include/ChallengeManager.hpp` **in any comment** — write "cosmetic-only for v1", never "no reward field".
-- **A9 #9 is law:** exactly ONE active challenge. Build no picker, no choose-of-three, no multi-arm set.
-- **A9 #8 is law:** tagged shoes feed the career aggregates. Do not add a filter, do not route them away, do not touch `addShoeRecord()`.
-- Pure module: no SFML type, no `Game&`, no window, no filesystem. ASCII-only strings (U13) — every `name`/`description` in the table.
-- Headless-first: no display, no audio device, `test_support::IsolatedHome` for anything touching a real profile; never add a per-test HOME guard.
-- No new `AppMode` / `ShoeMode` / `MenuOption` / `Tab` value this round. No second currency, no networking, no second RNG, no parallel engine.
-- Do not write `TASK.md`, do not run the harness, no mutating git (`git status`/`diff`/`log` are fine). Do not touch the developer's real profile. Do not invent a number — measure it.
+- **One item only.** B2c and nothing else: no A2/#4b, no B3, no rest-of-shoe forks, no betting what-ifs, no "while I'm here" change belonging to another idea.
+- **Three gates are ALREADY GREEN — do not rebuild, rewrite, reformat or tidy what satisfies them**: 0 non-ASCII string literals in `src/GameRenderer.cpp`; 0 `window.getSize()` in `src/Replay.cpp`/`src/ReplayView.cpp`; suite ≥ 508. Make exactly the 3 RED checks green and nothing else. (The restored patch carries one `window.getSize()` mention in a `GameRenderer.cpp` **comment** — the gate greps only the Replay pair, so it is green; leave it, and never add that token to the Replay pair.)
+- **ASCII only** for any string reaching `sf::Text`, or build it as `sf::String(U"…")` (U13). Comments may hold em-dashes; literals may not.
+- **Layout is in world units**, derived from the view size (`GameRenderer::worldSizeOf`, `ReplayView::worldDrawSize`, `ReplayLayout::geometryFor`) — never a window pixel, never an absolute. Verify at 1600x900, 1280x800 AND 900x560.
+- **Headless-first, rule 7**: the strings and the marker walk live in `include/ForkStrip.hpp`, which stays free of any window type and of `Game&`; the drawn result is measured by the harness. Both halves, every time — never a headless test papering over a presentation problem.
+- **Forks are never authoritative**: no `PlayerStats`, no `longHistory`, no achievements, no bankroll; the gate is the shared `Game::persistsProgress()` predicate via `setPersistsProgress(false)`, not a fork-specific conditional. Forks live **in memory only** — no schema change, no `forks` array on `ShoeRecord`, no touch to `include/Serialization.hpp`.
+- **Rule 8**: this lens reveals the dealer's hole card, so it is labelled study, unmissably, and stays out of the Daily and out of any race.
+- **Do not write `reshuffleWithRemainingWithSeed(played, seed)`** — forks refuse continuation shoes by name.
+- **`AppMode` grows only by appending**; no enumerator is renumbered, no ad-hoc booleans in `update()`. `AppMode::ReplayFork` already exists (B2b) — B2c adds only its render row.
+- **Register the test TU in `CMakeLists.txt`** — the suite is an explicit source list, not a glob; an unregistered TU looks like coverage and is nothing.
+- **Never touch the developer's real profile**: temp `$HOME` (`test_support::IsolatedHome`) for tests, isolated home for the visual run; check the run log for `Corrupt profile … relocated` before trusting a blank screenshot.
+- **Visual scripts: ONE at a time** on `:97`; resolve rows by name from `--print-layout`; crop a row's slot, not its hover band; crop in world units; assert baseline ink before trusting a 0-diff; prove non-vacuity by breaking the code.
+- **Do not run the game to discover card orders** and do not derive tables in scratch — the first Part B night died that way inside a 131k window.
+- **Reading budget ≤ 25,000 tokens** (PHASE_A.md rule 1); range-read, never whole, the files named NEVER-open above.
+- **Docs in the same round, tree clean at the end.** `.summaries/0.4/CONTEXT.md`, `.summaries/0.4/first_handoff.md` and `.summaries/0.4/LEDGER.md` stay byte-identical; `LEDGER.md` is appended by the orchestrator, never by you.
+- **Do not weaken a gate**: no POSTCHECK and no DO_NOT_TOUCH entry may be removed, narrowed or softened.
 
 ## Do NOT touch
-- include/Achievement.hpp
-- src/Achievement.cpp
-- tests/test_achievements.cpp
-- include/AchievementFeeder.hpp
-- src/AchievementFeeder.cpp
-- include/GameRules.hpp
-- src/DailyChallenge.cpp
-- include/DailyChallenge.hpp
-- src/HandEvaluator.cpp
-- include/nlohmann/json.hpp
-- .summaries/0.4/CONTEXT.md
-- .summaries/0.4/first_handoff.md
-- .summaries/0.4/LEDGER.md
-<!-- verbatim from the block; the guards below are added because B6a's surface sits directly beside B6b's wiring and the persistence router -->
-- src/PlayerProfile.cpp — the `addShoeRecord()` router and `commitDailyResult()`'s streak body are not this round's (A9 #8: a tagged shoe routes to career history exactly as it does today)
-- include/Game.hpp
-- src/Game.cpp
-- src/GameRenderer.cpp
-- include/HUDState.hpp
-- src/RoundEngine.cpp
-- src/SessionLifecycle.cpp
-- include/InputHandler.hpp
-- src/InputHandler.cpp
-- .summaries/0.4/IDEAS.md
-- .summaries/0.5/NEXT_STEPS.md
-- tools/visual_check/README.md
+- `include/DecisionFork.hpp`
+- `src/DecisionFork.cpp`
+- `include/Game.hpp`
+- `src/Game.cpp`
+- `src/InputHandler.cpp`
+- `src/Deck.cpp`
+- `include/LayoutDump.hpp`
+- `tests/test_layout_dump.cpp`
+- `include/nlohmann/json.hpp`
+- `.summaries/0.4/CONTEXT.md`
+- `.summaries/0.4/first_handoff.md`
+- `.summaries/0.4/LEDGER.md`
+- Also off-limits this round: `include/Serialization.hpp`, `src/PlayerProfile.cpp`, `src/Replay.cpp`, `include/Replay.hpp`, `include/Deck.hpp`, `tests/test_replay_fork_mode.cpp`, `tests/test_decision_fork.cpp`, `tools/visual_check/harness.py`, `tools/visual_check/check_daily_summary.py`, `tools/visual_check/check_replay_sizes.py` (read-only references), and `.summaries/0.5/LEDGER.md` / `.summaries/0.5/PHASE_LEDGER.md` (the orchestrator's).
 
 ## Carry over
-- B6b owns: the Achievements-screen second list, the shoe-boundary arming, the feeder wiring that feeds **both** evaluators from the one `HandEvent` stream, the toast queue (queue + timer in one change), `tools/visual_check/check_challenges.py`, and the doc strike + marking `IDEAS.md` #7 **Built** — B6a deliberately left both docs untouched.
-- The UI phrase B6b must emit **exactly**: `Challenges never run inside the Daily` (its postcheck greps those words).
-- B6b consumes this API: `arm(int)/disarm()`, `rulesForShoe(const GameRules&) -> GameRules`, `recordHand(const AchievementManager::HandEvent&)`, `onShoeBooked(const ShoeRecord&) -> ShoeVerdict{Met|Missed|NotShoe, byHowMuch, streakAfter}`, `active()`, `met(id)`, `currentStreak(id)`, `bestStreak(id)`, `Challenge::table()/find(id)/completable(def)`.
-- Persistence contract B6b inherits: `ShoeRecord::underConstraint` + `ShoeRecord::constraintId`; `PlayerProfile::challengesMetIds` + `PlayerProfile::challengeProgress` (`{id, current, best}`) — the streak survives save/reload mid-run and survives the 30/20/20 eviction because it was settled at booking.
-- The near-miss readout ("finished +$40, needed +$100") is drawn **after** the shoe boundary: read `ShoeVerdict::byHowMuch`, never a live accumulator (the B26 shape).
-- A constraint must reach the table: B6b's screen test asserts the game **refuses the disallowed action** under `rulesForShoe` (surrender off → not offered; `maxSplitHands` 2 → a second split rejected). A constraint that is only a label is this feature's most likely failure mode.
-- No payout exists anywhere in the challenge module (A9 #7); if anyone later wants one, that is a new decision, not a field to fill in.
-- Suite floor for the postchecks is **508**; the tree measured **553** at `bd491e9` — report the number you measured, not the floor.
+- The prior attempt is preserved at `/home/william-ament/.cache/hetero_phase/halted/B2c-20261120-185824`; it FAILED on `scope_complete`, `read_budget`, `coder_finished_clean` and the IDEAS.md Built postcheck — not on the code. Its gate was green at 533→539 tests.
+- `git apply --exclude=CMakeLists.txt` of that `work.patch` applies clean at HEAD `f648f8b`; only the `CMakeLists.txt` hunk is stale (context moved) — add `tests/test_fork_render.cpp` by hand after line 240.
+- The IDEAS.md gate is a **per-line** grep: `Built` and `fork` must be on the SAME line — the index-table row at line 46 is the reliable edit, the in-place block goes after line 223.
+- The human-facing key binding into `AppMode::ReplayFork` is NOT built (`src/InputHandler.cpp` is off-limits); the on-screen route is `main.cpp`'s `--fork-fixture` seam. Name it as the follow-up in `NEXT_STEPS.md` and `RESULT.md`.
+- `DecisionFork::verdict()` returns the literal `"fork"` (`src/DecisionFork.cpp:290-296`), so the what-if line is built from `result()` + the markers, never from invented prose; a real verdict string is a follow-up, not B2c's.
+- In the Replay PLAYING pane no fork is resolved, so `ReplayView::drawForkStrip` prints `"(fork this decision to see it)"` and uses `replay.getBasicStrategyAction()` for the alternative — it never invents a verdict (rule 2).
+- `check_fork.py` imports `check_daily_summary` as `D` for `launch/stop/geom/row_center/win_origin/LOG` and repoints `BJ_BIN` at `build/Blackjack2` **before** importing `harness` — keep both, or every shot photographs a stale binary.
+- Suite baseline is **553** at `f648f8b` (floor 508); expect **559** after the six `[ForkRender]` cases.
+- `TIMEOUT` for this item is raised 4200 → 6000: the prior leg used 4,118 s and was cut off mid-suite.
+- Delete the preserved directory only after this round's postchecks replay green (its MANIFEST says so).

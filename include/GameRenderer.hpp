@@ -168,6 +168,10 @@ public:
     // assert each mode clears to its documented backdrop color and routes to a render fn without opening an SFML window.
     // Mirrors the *ForTest() pattern
     ModeEntry modeEntryForTest(AppMode appMode);
+    // B2c: the strip's row list the fork pane draws -- the study label, the drift caveat,
+    // the played line and the forked line, in that order. Exposed so the test and the draw
+    // read ONE list (one source of truth), never a second copy of the strings.
+    std::vector<std::string> forkStripRowsForTest(Game &game) const;
     void resizeView(sf::RenderWindow &window, sf::View &view);
 
     // Menu-item index under the cursor, or -1; shared source of truth with input selection: see mainMenuItems().
@@ -272,6 +276,11 @@ private:
     // The shoe-code entry screen (IDEAS.md #4 milestone 2b): prompt, in-progress text with cursor,
     // the paste/typing hint, and the last rejection reason in red.
     void drawShoeCodeEntry(Game &game);
+    // B2c: the Decision Fork study lens (AppMode::ReplayFork). The mode had NO render path at
+    // all before this round -- modeTable() had no row, so the mode drew nothing. This draws the
+    // replay pane plus the strip (the study label, the drift caveat, the two lines) from the
+    // LIVE fork store through the ForkStrip pure layer.
+    void drawReplayFork(Game &game);
     void drawPauseMenu(Game &game);
     void drawSummaryOverlay(Game &game);
     // browse-only list of every achievement with its unlocked/locked state, and a brief
