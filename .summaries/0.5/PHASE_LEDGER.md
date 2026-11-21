@@ -43,3 +43,4 @@
 - 2026-11-20 21:11Z B4c FAIL: tests 546->546, gate True, commit -, 1352.5s -- orchestrator exit 1; acceptance FAIL: scope_complete; postcheck failed: bash -c 'test -f tools/visual_check/check_simulation_lab.py && echo "the on-screen check ships with the feat
 - 2026-11-20 22:56Z B4c FAIL: tests 546->555, gate False, commit -, 6286.3s -- orchestrator exit 1; gate red; acceptance FAIL: gate_passed,scope_complete,read_budget,coder_finished_clean; postcheck failed: bash -c 'test -f tools/visual_check/check_simulation_
 - 2026-11-21 00:00Z B5a FAIL: tests 546->553, gate True, commit -, 3809.1s -- orchestrator exit 1; acceptance FAIL: scope_respected,scope_complete,read_budget
+- 2026-11-21 01:04Z B5b FAIL: tests 553->553, gate False, commit -, 3837.7s -- orchestrator exit 1; gate red; acceptance FAIL: gate_passed,scope_respected,read_budget,coder_finished_clean; postcheck failed: bash -c 'grep -q tests/test_drill_scorer CMakeLists.
