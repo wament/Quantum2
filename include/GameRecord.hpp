@@ -218,6 +218,14 @@ struct ShoeRecord
     // a profile written before this field loads with an empty date and is otherwise unchanged.
     std::string dateKey;
 
+    // A shoe played under a CONSTRAINT (a challenge). The tag is what keeps the charts honest: the
+    // shoe still feeds the career aggregates -- hiding it would make the career history a lie about
+    // what was played -- but a modified shoe's result is not comparable to an ordinary one, so any
+    // view that mixes them has to say so. Additive per the JSON rule: a profile written before this
+    // field loads with no tag and is otherwise unchanged.
+    bool underConstraint = false;
+    int constraintId = -1;
+
     // The shoe's real card count as dealt, captured from Deck::size() at shoe creation. For a FRESH shoe this is
     // derivable -- shoeDecks*52 + 1 for the cut card -- and the seed above reproduces the order exactly. For a
     // CONTINUATION shoe it is NOT derivable: reshuffleWithRemaining() shuffles the full deck MINUS every card already

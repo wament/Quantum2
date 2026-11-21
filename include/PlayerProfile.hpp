@@ -8,6 +8,10 @@
 #include "DailyChallenge.hpp"
 #include "GameRecord.hpp"
 #include "GameRules.hpp"
+// The challenge module's value types (ChallengeProgress) ride on the profile exactly as the shoe
+// records and the rule set do. Read-only include: this header owns the two fields below and nothing
+// of the challenge logic.
+#include "Challenge.hpp"
 
 using json = nlohmann::json;
 
@@ -45,6 +49,22 @@ class PlayerProfile
     // the schema stays additive: profiles saved before custom rules existed have no such key and keep their default
     // struct on load. Mirrors how sound settings + achievements ride along additively on the same profile save path.
     GameRules gameRules;
+
+    // ---- Challenges -------------------------------------------------------
+    // A challenge is a constraint a seat plays under, chosen before the shoe; it is met or missed
+    // all at once and pays nothing out (cosmetic-only for v1). What persists is deliberately the
+    // minimum: the met set, and the per-challenge current/best streak. A challenge's live attempt
+    // is NOT a resource and must not look like one, so it is not stored here.
+    //
+    // ADDITIVE per the schema policy (CONTEXT.md §5): written unconditionally, read with
+    // j.value(key, default) / jsonOrArray, so a profile saved before the challenge module existed
+    // loads unchanged with nothing met and no streak.
+    //
+    // The streak is settled at the shoe boundary, not read back off history, so it survives the
+    // 30/20/20 eviction of the shoe vectors it was computed from -- and a mid-run streak survives a
+    // save/reload, which is what these two fields are for.
+    std::vector<int> challengesMetIds;
+    std::vector<ChallengeProgress> challengeProgress;
 
     // ---- Daily Challenge --------------------------------------------------
     // One shoe per calendar day, seeded from the date so it is identical on every machine. These

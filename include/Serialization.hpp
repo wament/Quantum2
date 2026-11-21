@@ -7,6 +7,9 @@
 #include "Deck.hpp"
 #include "GameRecord.hpp"
 #include "PlayerProfile.hpp"
+// The challenge value types (ChallengeProgress) are written here. Read-only include: the schema
+// owns the fields, the module owns the meaning.
+#include "Challenge.hpp"
 
 using json = nlohmann::json;
 
@@ -179,7 +182,11 @@ inline void to_json(json& j, const ShoeRecord& s)
         {"bankrollAtShoeEnd", s.bankrollAtShoeEnd},
         // The day a date-keyed mode's shoe belongs to (the Daily). Additive: an old file has no key and
         // loads with an empty date.
-        {"dateKey", s.dateKey}
+        {"dateKey", s.dateKey},
+        // A shoe played under a constraint (a challenge). Written unconditionally per the schema policy;
+        // a profile written before the tag loads with no tag (see from_json below).
+        {"underConstraint", s.underConstraint},
+        {"constraintId", s.constraintId}
     };
 }
 
@@ -217,6 +224,10 @@ inline void from_json(const json& j, ShoeRecord& s)
     // additive: absent "completed" keeps its default (true).
     // additive: missing key falls back to 0 (unknown bankroll).
     s.bankrollAtShoeEnd = j.value("bankrollAtShoeEnd", 0);
+    // A shoe played under a constraint. Read with the struct's own defaults, so a profile written
+    // before the tag loads untagged and is otherwise unchanged (rule 6).
+    s.underConstraint = j.value("underConstraint", false);
+    s.constraintId = j.value("constraintId", -1);
 }
 
 // Rolled-out-shoe carry (T2): additive schema, all fields optional with zero defaults so legacy saves without "rollup" load fine.
@@ -237,6 +248,26 @@ inline void from_json(const json& j, ModeStats& m)
     m.bestBankroll = j.value("bestBankroll", 0);
     m.mostHandsWon = j.value("mostHandsWon", 0);
     m.bestFinish = j.value("bestFinish", 0);
+}
+
+// A challenge's per-challenge streak: {id, current, best}. Written unconditionally and read with
+// the struct's own defaults (rule 6), so a profile written before the challenge module existed
+// loads with no streak -- and, more importantly, so a streak that was settled at the shoe boundary
+// survives a save/reload mid-run rather than being re-derived from a capped history window.
+inline void to_json(json& j, const ChallengeProgress& c)
+{
+    j = {
+        {"id", c.id},
+        {"current", c.current},
+        {"best", c.best}
+    };
+}
+
+inline void from_json(const json& j, ChallengeProgress& c)
+{
+    c.id = j.value("id", 0);
+    c.current = j.value("current", 0);
+    c.best = j.value("best", 0);
 }
 
 inline void to_json(json& j, const RollupCarry& r)
@@ -384,6 +415,13 @@ inline void to_json(json& j, const PlayerProfile& p)
     // additive schema: persist unlocked ids only when non-empty
     if (!p.unlockedAchievementIds.empty())
         j["unlockedAchievementIds"] = p.unlockedAchievementIds;
+    // Challenge fields: written UNCONDITIONALLY per the schema policy (CONTEXT.md §5). These are
+    // fields this program always writes, so the j.value()/jsonOrArray reads below are a partial-write
+    // guard (a save interrupted mid-write keeps its present fields, per B14), not legacy support. A
+    // profile saved before the challenge module existed has none of these keys and loads with nothing
+    // met and no streak.
+    j["challengesMetIds"] = p.challengesMetIds;
+    j["challengeProgress"] = p.challengeProgress;
     // written unconditionally to round-trip; additive on load (see from_json)
     j["gameRules"] = p.gameRules;
 }
@@ -438,4 +476,9 @@ inline void from_json(const json& j, PlayerProfile& p)
     if (j.is_object() && j.contains("multiplayerStats") && j.at("multiplayerStats").is_object())
         j.at("multiplayerStats").get_to(p.multiplayerStats);
     p.tournamentsCompleted = jsonOrInt(j, "tournamentsCompleted", 0);
+    // Challenge fields: the same additive, type-tolerant reads as every other profile field. A
+    // profile saved before the challenge module existed has none of these keys and lands on the
+    // struct defaults (nothing met, no streak), so it loads exactly as before.
+    p.challengesMetIds = jsonOrArray<int>(j, "challengesMetIds", std::vector<int>{});
+    p.challengeProgress = jsonOrArray<ChallengeProgress>(j, "challengeProgress", std::vector<ChallengeProgress>{});
 }

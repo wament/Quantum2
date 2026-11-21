@@ -125,6 +125,9 @@ target_sources(Blackjack2 PRIVATE
     src/ActionEV.cpp
     src/ShoeShare.cpp
     src/DecisionFork.cpp
+    # B6a: the challenge module's own TUs (IDEAS.md #7) -- the app's source list.
+    src/Challenge.cpp
+    src/ChallengeManager.cpp
 
 
 )
@@ -191,6 +194,10 @@ add_executable(Blackjack2Tests
     src/ShoeShare.cpp
     src/ActionEV.cpp
     src/DecisionFork.cpp
+    # B6a: the challenge module's own TUs (IDEAS.md #7). An unregistered TU looks like coverage
+    # and is nothing -- register it in BOTH source lists.
+    src/Challenge.cpp
+    src/ChallengeManager.cpp
 
 
     tests/test_card.cpp
@@ -270,6 +277,10 @@ add_executable(Blackjack2Tests
     # B4c: the Simulation Lab surface's own TU (IDEAS.md #2). The suite is an EXPLICIT source list, not a
     # glob -- an unregistered TU looks like coverage and is nothing.
     tests/test_sim_lab_surface.cpp
+    # B6a: the challenge module's own TUs (IDEAS.md #7: the streak/tag/schema half). The suite is an
+    # EXPLICIT source list, not a glob -- an unregistered TU looks like coverage and is nothing.
+    tests/test_challenge.cpp
+    tests/test_challenge_streak.cpp
 )
 
 target_include_directories(Blackjack2Tests PRIVATE include)
