@@ -117,6 +117,8 @@ target_sources(Blackjack2 PRIVATE
     src/HandEvaluator.cpp
     src/RoundDealer.cpp
     src/RoundEngine.cpp
+    # B6b (IDEAS.md #7): the toast queue with a real lifetime -- an unregistered TU is not built.
+    src/ToastQueue.cpp
     src/SessionLifecycle.cpp
     src/DailyChallenge.cpp
     src/ChartPrimitives.cpp
@@ -186,6 +188,8 @@ add_executable(Blackjack2Tests
     src/HandEvaluator.cpp
     src/RoundDealer.cpp
     src/RoundEngine.cpp
+    # B6b (IDEAS.md #7): the toast queue -- registered in BOTH source lists.
+    src/ToastQueue.cpp
     src/SessionLifecycle.cpp
     src/DailyChallenge.cpp
     src/ChartPrimitives.cpp
@@ -281,6 +285,10 @@ add_executable(Blackjack2Tests
     # EXPLICIT source list, not a glob -- an unregistered TU looks like coverage and is nothing.
     tests/test_challenge.cpp
     tests/test_challenge_streak.cpp
+    # B6b: the toast queue's own TU and the challenge screen's wiring TU. Both are registered BEFORE
+    # the module's production sources, so the first build names the missing symbols (see RESULT.md).
+    tests/test_toast_queue.cpp
+    tests/test_challenge_screen.cpp
 )
 
 target_include_directories(Blackjack2Tests PRIVATE include)

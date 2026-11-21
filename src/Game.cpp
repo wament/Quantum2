@@ -156,6 +156,11 @@ Game::Game()
     replay->setStartingBankroll(players[0].getBankroll());
     // restore previously-unlocked achievements from the profile (additive: empty for new/legacy profiles).
     achievementManager_.loadUnlockedFrom(profile.unlockedAchievementIds);
+    // B6b (IDEAS.md #7): the second evaluator loads from the SAME profile read, beside the
+    // achievement manager and never through it. Additive like the achievements: a profile saved
+    // before the challenge module existed loads with nothing met and no streak (rule 6).
+    challengeManager_.loadMetIds(profile.challengesMetIds);
+    challengeManager_.loadProgressFrom(profile.challengeProgress);
     Logger::info(startupControlsBanner());
 
 }
@@ -300,9 +305,31 @@ void Game::bookShoeProgress(bool stampUnlockedAchievements)
 
     PlayerProfile profile = players[0].getProfile();
     profile.addShoeRecord(currentShoeRecord);
+
+    // B6b (IDEAS.md #7, B6 hard rules 6/7): resolve the booked shoe against the armed challenge HERE
+    // -- the ONE booking path is the only place that can still read the finished record -- and hold
+    // the verdict until the boundary reset surfaces it. The streak itself moves inside onShoeBooked,
+    // which is the single place allowed to move it; a continuation returns NotShoe and moves nothing.
+    challengePendingId_ = challengeManager_.active();
+    pendingShoeVerdict_ = challengeManager_.onShoeBooked(currentShoeRecord);
+
     // stamp the current unlocked-achievement ids onto the profile too
     if (stampUnlockedAchievements)
         achievementManager_.persistUnlockedTo(profile.unlockedAchievementIds);
+
+    // B6b (IDEAS.md #7): the challenge's durable state rides the SAME one booking path -- the met
+    // set and the current/best streak are stamped here so a streak survives a save/reload mid-run
+    // (the profile is the only thing that does). No schema change: B6a already serializes both
+    // fields (rule 6, additive). Gated by the same predicate as everything else above, so a drill,
+    // a sim, a fork or a tutorial writes nothing at all.
+    challengeManager_.persistProgressTo(profile.challengeProgress);
+    // The met set is read through the manager's own `met(id)` over the table's ids -- the ids are
+    // append-only and stable (ChallengeDef::id), so a player's met set cannot be renumbered.
+    profile.challengesMetIds.clear();
+    for (const auto& def : Challenge::table())
+        if (challengeManager_.met(def.id))
+            profile.challengesMetIds.push_back(def.id);
+
     players[0].updateProfile(profile);
     players[0].saveProfile();
 }
@@ -1035,6 +1062,25 @@ void Game::resetShoeAnalytics()
     // non-persisting session resolves no shoe-end unlock.
     if (persistsProgress_)
         achievementFeeder_.surfaceNewlyUnlocked(achievementManager_.onNewShoe());
+
+    // B6b (IDEAS.md #7, B6 hard rules 6/7): the challenge's streak moves in this ONE place, beside
+    // the achievement boundary it shares. `pendingShoeVerdict_` is the verdict of the shoe that was
+    // just BOOKED (bookShoeProgress is the ONE booking path, and it is the only place that can read
+    // a finished record -- by the time this reset runs, callers have already replaced currentShoeRecord
+    // with the fresh shoe). Surfacing it here is what keeps the near-miss numbers honest: they come
+    // from the record, so they survive the resetPerShoe() that onShoeBooked() itself performs.
+    // A continuation and an unarmed manager both come back NotShoe, so a tournament stage / a
+    // mid-shoe reshuffle moves nothing -- the rule is not re-implemented here. A boundary that
+    // booked nothing moves nothing either: the streak only moves when a shoe is booked (B6 hard
+    // rule 7), and ChallengeManager::onShoeBooked owns the attempt reset that follows a booking.
+    if (pendingShoeVerdict_.outcome != ShoeVerdict::Outcome::NotShoe)
+    {
+        const ChallengeDef* def = Challenge::find(challengePendingId_);
+        if (def != nullptr)
+            achievementFeeder_.surfaceShoeVerdict(pendingShoeVerdict_, *def);
+        pendingShoeVerdict_ = ShoeVerdict{};
+        challengePendingId_ = -1;
+    }
 }
 
 void Game::startNewShoe()
@@ -1049,6 +1095,20 @@ void Game::startNewShoeWith(std::optional<unsigned long long> seed)
     // A fresh, full shoe plus the shared analytics reset. Used by the R key at end of shoe and by auto-play's
     // auto-advance; the mid-shoe reshuffle (handleEmptyDeck) reuses resetShoeAnalytics() but keeps its partially
     // dealt cards, and startNewGame() resets a whole session rather than just a shoe.
+    // B6b (IDEAS.md #7, B6 hard rule 5): the constraint reaches the TABLE, not just the record.
+    // A challenge overlays a rule set on a COPY (B6a's rulesForShoe) and the seat plays under it.
+    // `gameRules_` is also what rememberTableSettings() stamps into the profile at every save point,
+    // so the overlay is applied to a live copy here and the player's OWN set is restored from the
+    // capture taken at arm() -- the constraint never reaches the career's table settings, and the
+    // deck is built from the OVERLAID rules, which is what makes a two-deck challenge deal two
+    // decks. GameRules is not widened; the base lives on Game, not on a new rule field.
+    if (challengeManager_.active() >= 0)
+    {
+        if (challengeBaseRulesValid_)
+            gameRules_ = challengeBaseRules_; // rebuild the base, then overlay it -- never compound
+        gameRules_ = challengeManager_.rulesForShoe(gameRules_);
+    }
+
     deck.create(gameRules_.numDecks);
     if (seed)
         deck.shuffleWithSeed(*seed);
@@ -1062,6 +1122,15 @@ void Game::startNewShoeWith(std::optional<unsigned long long> seed)
     // ordinary play, and PlayerProfile::addShoeRecord() routes the record on this value into the
     // career history. A default that silently does the routing is a default that will one day mis-route.
     currentShoeRecord.mode = ShoeMode::Regular;
+
+    // B6b (IDEAS.md #7, B6 hard rule 5): the shoe played under a constraint is TAGGED in its record.
+    // The tag is what keeps the charts honest -- the shoe still feeds the career aggregates (A9 #8:
+    // hiding it would make the career history a lie about what was played) but its result is not
+    // comparable to ordinary play, so every surface that mixes them has to say so (the Progress tab
+    // labels it; the Daily's streak never sees it, because a challenge never runs inside the Daily).
+    currentShoeRecord.underConstraint = challengeManager_.active() >= 0;
+    currentShoeRecord.constraintId = currentShoeRecord.underConstraint ? challengeManager_.active() : -1;
+
     resetShoeAnalytics();
 }
 
@@ -1077,6 +1146,37 @@ void Game::recordHandAchievements(const RoundRecord& round)
     if (!persistsProgress_)
         return;
     achievementFeeder_.recordHandAchievements(round);
+}
+
+// B6b (IDEAS.md #7): the base rules are captured BEFORE the manager's state changes, so an arm
+// that the manager refuses leaves no half-applied overlay behind.
+bool Game::armChallenge(int id)
+{
+    if (dailyActive_)
+        return false;
+    if (!challengeManager_.arm(id))
+        return false;
+    challengeBaseRules_ = gameRules_;
+    challengeBaseRulesValid_ = true;
+    challengeScreenCursor = id; // the screen's cursor follows what was just armed
+    return true;
+}
+
+void Game::disarmChallenge()
+{
+    challengeManager_.disarm();
+    // Leaving a constrained shoe returns the table to the player's own rules -- the tag's other
+    // half. Only a valid capture restores: an arm the manager refused never made one.
+    if (challengeBaseRulesValid_)
+    {
+        gameRules_ = challengeBaseRules_;
+        challengeBaseRulesValid_ = false;
+    }
+}
+
+int Game::activeChallenge() const
+{
+    return challengeManager_.active();
 }
 
 void Game::setPlayerCount(int count)
@@ -1255,6 +1355,26 @@ void Game::tickTimer(float& timerField, float deltaTime)
         if (timerField < 0.0f)
             timerField = 0.0f;
     }
+}
+
+// B6b (IDEAS.md #7, B6 hard rule 8): the ONE mirror from the toast queue to the legacy HUD pair.
+// HUDState::pendingAchievementName + achievementToastTimer are the pre-fix single slot, and
+// tests/test_achievements.cpp asserts that pair UNTOUCHED -- the compatibility contract, not a
+// suggestion. The queue is the source of truth and those two fields are a view of its front: the
+// visible text plus whatever is left of the front's lifetime. Clearing both when the queue is empty
+// is what keeps a never-cleared banner impossible (the B2 contract).
+//
+void Game::syncToastToHud()
+{
+    const ToastQueueEntry* visible = toastQueue.front();
+    if (visible == nullptr)
+    {
+        hudState.pendingAchievementName.clear();
+        hudState.achievementToastTimer = 0.0f;
+        return;
+    }
+    hudState.pendingAchievementName = visible->text;
+    hudState.achievementToastTimer = visible->remainingSeconds;
 }
 
 void Game::updateHUDState()

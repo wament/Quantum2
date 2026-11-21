@@ -790,7 +790,27 @@ row identity stable) or a **new `AppMode`** (what the project's rule prefers)? A
 sub-drills stay, or ship one (bet-to-edge is the valuable one) with the mask built general?
 
 **Done when.** All of B1's done-when, plus the byte-identical test for **both** branches, plus the
-## B6 — `IDEAS.md` #7: Achievements *and* Challenges (M)
+## B6 — `IDEAS.md` #7: Achievements *and* Challenges (M) — ~~struck, B6a (module) + B6b (queue/screen/phrase) shipped 2026-11-21~~
+
+**B6b is DONE (2026-11-21).** What shipped: the toast queue (`include/ToastQueue.hpp` + `src/ToastQueue.cpp`,
+registered in **both** production source lists) — queue + timer + push order + per-entry lifetime in one change, a
+queued toast not expiring while queued, `GameTiming::ACHIEVEMENT_TOAST_SECONDS` the ONE lifetime, ticked only at
+`src/RoundEngine.cpp`; `AchievementFeeder::recordHandAchievements` building ONE `HandEvent` and feeding **both**
+evaluators from it (the win count tallied in the same seat-0 loop that sets `wonAny`, so no new round-path plumbing);
+`Game::syncToastToHud()` as the ONE mirror to the legacy `HUDState` pair, so `tests/test_achievements.cpp` stayed
+green **untouched**; `SessionLifecycle::beginExclusiveSession()` disarming on every exclusive entry (B25);
+`Game::armChallenge()` refusing while a Daily runs; and the Achievements screen's `CHALLENGES` section (armed marker,
+name, description, `streak N / best M` from the manager's own `currentStreak`/`bestStreak`, the tag rule as the
+section's note line) plus the exact locked phrase `Challenges never run inside the Daily` in gold at world x 40 on
+the footer line — all in world units inside the band the same `ListLayout` derives, with the `rowCount` argument to
+`achievementListLayout` unchanged so the `ach` pitch stays 12 rows. Proven on screen by `tools/visual_check/check_challenges.py`
+(10/10 at 1600x900, 1280x800 and 900x560; C4 reads **0 gold** with the phrase line commented out — the non-vacuity proof).
+**Deliberately NOT built here:** payouts (challenges stay cosmetic-only for v1, A9 #7); challenges inside the Daily
+(rule 4 — said in the UI in the locked words, never silently refused); any picker screen or multi-arm set (A9 #9:
+**ONE** active challenge; `ChallengePicker`/`chooseChallenge`/`selectChallenge` do not exist in `src` or `include`);
+and the **Progress-tab / `ModeStats` tag readout** — `src/StatsDashboard.cpp` is guarded this round, the record tag
+(`underConstraint`/`constraintId`) already ships from B6a, so **that readout is the next cheap step**: it is a display
+change over data that already exists on the record.
 
 **Re-scoped 2026-11-13.** The earlier framing — "achievements *become* a challenge framework" — is dropped.
 The twelve achievements stay **exactly as they are**: one-shot unlocks, fed by cumulative career and

@@ -230,6 +230,123 @@ void GameRenderer::drawAchievementList(Game& game)
         ++drawn;
     }
 
+    // -----------------------------------------------------------------------
+    // B6b (IDEAS.md #7, milestones 5 + 6) -- the challenge section, in the band
+    // between the LAST achievement row and the footer line.
+    //
+    // The band is derived from the SAME ListLayout the achievement rows use: its
+    // top is where the row grid ends (L.startRowY + L.visibleRows * L.rowHeight),
+    // its bottom is the footer line minus the layout's own footer gap
+    // (L.footerY - PresentationLayout::kListFooterGap). Nothing here hard-codes a
+    // y, so the section follows the list through every world size.
+    //
+    // The rowCount argument to achievementListLayout is deliberately UNCHANGED:
+    // the --print-layout dump, tests/test_layout_dump.cpp and check_u3_u11.py all
+    // read the 12-row achievement pitch, and widening it would move every `ach`
+    // row on screen. The challenge rows live in the leftover band instead, and
+    // clip to whatever actually fits -- at a squashed world that means fewer
+    // rows, never an overlap.
+    //
+    // The readouts come from the manager's own accessors -- currentStreak()/bestStreak()
+    // -- never from a second counter, which is the one contract the screen must not
+    // break. The Daily is not a row here: a challenge never runs inside the Daily,
+    // and the section's note line says so in the exact locked words.
+    const float sectionTop = L.startRowY + static_cast<float>(L.visibleRows) * L.rowHeight;
+    const float sectionBottom = L.footerY - PresentationLayout::kListFooterGap;
+    const float sectionH = sectionBottom - sectionTop;
+
+    const auto& chDefs = Challenge::table();
+    const int activeId = game.challengeManager_.active();
+
+    if (sectionH > 0.f && !chDefs.empty())
+    {
+        // The band is short by construction (the achievement rows already own the
+        // list), so the pitch is the band divided by what actually FITS rather than
+        // by every definition: header + as many rows as the band can carry + the
+        // note line. A row is never squeezed below kMinChallengeLine, so a squashed
+        // world draws fewer rows rather than an unreadable wall of type.
+        // The floor is the layout's own readable minimum (achievementListLayout's
+        // kMinRowH, 26) halved: a challenge row is a single line, not a name +
+        // description pair, so half of that is the same legibility promise.
+        constexpr float kMinChallengeLine = 13.f;
+        const int total = static_cast<int>(chDefs.size());
+        int rowsToDraw = 0;
+        // header + rows + note line must all fit at a readable pitch.
+        while (rowsToDraw + 1 <= total &&
+               sectionH / static_cast<float>(rowsToDraw + 3) >= kMinChallengeLine)
+        {
+            ++rowsToDraw;
+        }
+        const int lines = rowsToDraw + 2;  // header + rows + note line
+        const float lineH = sectionH / static_cast<float>(lines);
+        const int headFont = std::max(8, static_cast<int>(lineH * 0.62f));
+        const int nameFont = std::max(8, static_cast<int>(lineH * 0.55f));
+        const int descFont = std::max(7, static_cast<int>(lineH * 0.42f));
+
+        sf::Text chHead(FontManager::get(), "CHALLENGES", headFont);
+        chHead.setFillColor(sf::Color(180, 180, 255));
+        chHead.setPosition(sf::Vector2f(cx - 224.f, sectionTop));
+        game.window.draw(chHead);
+
+        float cy = sectionTop + lineH;
+        int chDrawn = 0;
+        for (const auto& def : chDefs)
+        {
+            if (chDrawn >= rowsToDraw)
+                break;  // the rest would collide with the footer
+
+            const int id = def.id;
+            const bool armed = (id == activeId);
+            const bool met = game.challengeManager_.met(id);
+
+            // The armed marker is '>' on the armed id; '[X]' marks a challenge already met.
+            const std::string marker = met ? std::string("[X]") : (armed ? std::string(">  ") : std::string("[ ]"));
+            sf::Text chState(FontManager::get(), marker, headFont);
+            chState.setFillColor(armed ? sf::Color(255, 215, 0) : (met ? sf::Color(103, 255, 103) : sf::Color(160, 160, 160)));
+            chState.setPosition(sf::Vector2f(cx - 224.f, cy));
+            game.window.draw(chState);
+
+            sf::Text chName(FontManager::get(), def.name, nameFont);
+            chName.setFillColor(armed ? sf::Color(255, 215, 0) : sf::Color(190, 190, 190));
+            chName.setPosition(sf::Vector2f(cx - 184.f, cy));
+            game.window.draw(chName);
+            
+            sf::Text chDesc(FontManager::get(), def.description, descFont);
+            chDesc.setFillColor(sf::Color(160, 160, 160));
+            chDesc.setPosition(sf::Vector2f(cx - 184.f, cy + lineH * 0.30f));
+            game.window.draw(chDesc);
+            
+            // The streak readout is the manager's own -- never a second counter.
+            const std::string streak = std::string("streak ") + std::to_string(game.challengeManager_.currentStreak(id)) +
+                                       std::string(" / best ") + std::to_string(game.challengeManager_.bestStreak(id));
+            sf::Text chStreak(FontManager::get(), streak, descFont);
+            chStreak.setFillColor(sf::Color(160, 160, 160));
+            chStreak.setPosition(sf::Vector2f(cx - 184.f, cy + lineH * 0.62f));
+            game.window.draw(chStreak);
+            cy += lineH;
+            ++chDrawn;
+        }
+
+        // The section's note line: the tag rule, in the same band.
+        if (cy + lineH <= sectionBottom)
+        {
+            sf::Text chNote(FontManager::get(), "A constrained shoe is tagged in its career history.", descFont);
+            chNote.setFillColor(sf::Color(140, 140, 140));
+            chNote.setPosition(sf::Vector2f(cx - 224.f, cy));
+            game.window.draw(chNote);
+        }
+    }
+
+    // Milestone 5 -- the rule stated in the UI, in the exact locked words. One
+    // contiguous ASCII literal (no concatenation) so the postcheck grep and the
+    // on-screen gold-pixel probe both find it. Drawn at world x 40.f on the
+    // footer line, left-aligned, so it never collides with the centred "Esc:
+    // back" hint that stays exactly where it is.
+    sf::Text dailyRule(FontManager::get(), "Challenges never run inside the Daily", 14);
+    dailyRule.setFillColor(sf::Color(255, 215, 0));
+    dailyRule.setPosition(sf::Vector2f(40.f, L.footerY));
+    game.window.draw(dailyRule);
+
     sf::Text hint(FontManager::get(), "Esc: back", 14);
     hint.setFillColor(sf::Color(140, 140, 140));
     hint.setPosition(sf::Vector2f(cx, L.footerY));

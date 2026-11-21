@@ -13,11 +13,22 @@ void RoundEngine::tick(float deltaTime, Game& game)
     game.tickTimer(game.hudState.summaryTimer, deltaTime);
     game.tickTimer(game.hudState.afterHandTimer, deltaTime);
     game.tickTimer(game.hudState.afterShoeTimer, deltaTime);
-    // Achievement toast: tick its lifetime alongside the other HUD timers and clear the popup once it elapses so a
-    // never-cleared banner cannot persist across rounds (B2). The renderer only draws while a name is set.
-    game.tickTimer(game.hudState.achievementToastTimer, deltaTime);
-    if (game.hudState.achievementToastTimer <= 0.0f)
-        game.hudState.pendingAchievementName.clear();
+    // Achievement toast: tick its lifetime alongside the other HUD timers and clear the popup once it
+    // elapses so a never-cleared banner cannot persist across rounds (B2).
+    //
+    // B6b (IDEAS.md #7, B6 hard rule 8): the lifetime is now the QUEUE's -- a queue has a real
+    // lifetime from nowhere else, and this is the one place that drives it. Only the visible front
+    // ages; when its lifetime reaches zero the entry behind it starts its own, so a same-hand pair
+    // (an achievement AND a challenge completing together -- the NORMAL case) is readable in turn
+    // rather than the first being overwritten by the second, which is the pre-fix single-slot defect
+    // this module exists to kill.
+    //
+    // The legacy pair (hudState.pendingAchievementName + achievementToastTimer) stays working through
+    // ONE mirror implementation, Game::syncToastToHud(), shared with the feeder's push site -- the
+    // compatibility contract tests/test_achievements.cpp asserts UNTOUCHED. The queue is the source
+    // of truth; the legacy fields are a mirror of its front, so neither can drift from the other.
+    game.toastQueue.tick(deltaTime);
+    game.syncToastToHud();
 
     // Auto-play: auto-advance to new shoe after shoe delay. A finished tournament holds here instead so Escape can return to the
     // menu rather than looping into another stage.

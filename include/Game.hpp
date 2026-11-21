@@ -114,6 +114,19 @@ class BettingHandler;
 // Game owns a value member and exposes it through *ForTest() accessors. It pulls in Constants only, no new cycle.
 #include "GameRules.hpp"
 
+// B6b (IDEAS.md #7): the second evaluator, owned beside achievementManager_ and deliberately NOT
+// merged into it. Pure logic (Challenge.hpp/ChallengeManager.hpp pull no window type), so it is a
+// value member like AchievementManager: a headless Game must reach the streak/tag readouts through
+// the *ForTest() accessors below, and the screen draws the table through challengesForTest().
+
+// B6b (IDEAS.md #7, B6 hard rule 8): the toast queue with a real lifetime. Headless-first like the
+// module itself -- no SFML type, no `Game&`, no filesystem -- so it is a plain value member, owned
+// by Game (the thing whose HUD it feeds) and ticked only in RoundEngine::tick. The legacy HUD pair
+// (HUDState::pendingAchievementName + achievementToastTimer) is a MIRROR of this queue's front,
+// never a second source of truth: tests/test_achievements.cpp stays green untouched through it.
+#include "ToastQueue.hpp"
+#include "ChallengeManager.hpp"
+
 // B4c: the Simulation Lab's pure surface helper (IDEAS.md #2). Included fully because Game owns
 // the Lab's state machine — a Phase, a RunSummary and the setup values — and exposes them through
 // *ForTest() accessors. It pulls in BetPolicy only: no window type, no Game&, no RNG (rule 7),
@@ -679,6 +692,16 @@ class Game
     GameRules gameRules_;
     int gameRulesSelectedRow = 0;
 
+    // B6b (IDEAS.md #7): the player's OWN table rules, captured the moment a challenge is armed.
+    // A challenge overlays a rule set on a COPY (B6a's rulesForShoe) and the seat plays under it --
+    // but `gameRules_` is also what rememberTableSettings() stamps into the profile at every save
+    // point, so an overlay that simply overwrote gameRules_ would leak the constraint into the
+    // career's table settings on the next launch. This is the one place the base is kept, and the
+    // one place it is restored (startNewShoeWith restores before it overlays, disarmChallenge
+    // restores outright). GameRules is not widened; this is a Game member, not a rule field.
+    GameRules challengeBaseRules_;
+    bool challengeBaseRulesValid_ = false;
+
     // B6 rules-panel keyboard edit edge detection. rulesRightPrev_ / rulesLeftPrev_ hold the previous frame's held state so
     // applyGameRuleEdit fires only on a false->true press (one step per tap, no repeat-storm while a key is held). The m_rules*
     // members are a headless test seam: when override is off (default) update() reads real SFML hardware keys via isKeyPressed();
@@ -776,6 +799,14 @@ class Game
     RoundRecord currentRoundRecord;
     ShoeRecord currentShoeRecord;
 
+    // B6b (IDEAS.md #7): the verdict of the shoe that was just BOOKED, held between the booking
+    // (bookShoeProgress, the ONE path that can read a finished record) and the boundary reset
+    // (resetShoeAnalytics, the ONE place a streak moves). The near-miss numbers are record-derived,
+    // so they must be taken from the record before the reset erases it -- which is why this is a
+    // held value rather than a read at the boundary. NotShoe means "nothing was booked here".
+    ShoeVerdict pendingShoeVerdict_;
+    int challengePendingId_ = -1; // the armed id the pending verdict belongs to
+
     // Per-hand action tracking (parallel to player.hands)
     std::vector<std::vector<std::string>> handActions;
 
@@ -810,6 +841,13 @@ class Game
     // zeroes shoe_ and re-seeds both running counts (see resetShoeAnalytics).
     int shoeGeneration = 0;
 
+    // B6b (IDEAS.md #7, B6 hard rule 8): the notifications a just-completed thing produced. Owned by
+    // Game (the thing whose HUD it feeds), ticked ONLY in RoundEngine::tick beside the other HUD
+    // timers, and pushed ONLY by AchievementFeeder -- the one place that knows both evaluators.
+    // The legacy HUD pair is a mirror of this queue's front (syncToastToHud), never a second source
+    // of truth, so tests/test_achievements.cpp stays green untouched.
+    ToastQueue toastQueue;
+
     // The shared non-persisting-session predicate (see persistsProgress() above). True by default:
     // ordinary play persists. Set false by a drill / sim / fork / tutorial running on this Game.
     bool persistsProgress_ = true;
@@ -826,6 +864,47 @@ class Game
     // UI reads achievementListForTest() to render the list view.
     AchievementManager& achievementsForTest() { return achievementManager_; }
     const std::vector<Achievement>& achievementListForTest() const { return achievementManager_.all(); }
+
+    // B6b (IDEAS.md #7): the second evaluator, owned BESIDE achievementManager_ -- never merged into
+    // it, so the twelve achievement definitions, their ids and their persistence stay byte-identical
+    // (the acceptance rule). Pure logic like AchievementManager, so it is a value member built in
+    // BOTH ctors: a headless Game must reach the streak/tag readouts, and the screen draws the
+    // challenge table through challengesForTest().
+    ChallengeManager challengeManager_;
+
+    // The ONE active challenge (A9 #9: exactly one at a time, no picker screen, no multi-arm set).
+    // arm() refuses an id the table does not have, refuses a def that fails Challenge::completable(),
+    // and -- this round's rule -- refuses while a Daily is running, because the Daily's fixed rule
+    // set is what makes its streak mean anything. The cursor is the screen's held-key navigation
+    // state (driven from Game::update(), exactly like the GameRules panel's), never a menu row.
+    bool armChallenge(int id);
+    void disarmChallenge();
+    int activeChallenge() const; // the armed id, or -1 when nothing is armed
+
+    // The screen's row cursor + the edge-detection pair, mirroring the GameRules panel's
+    // rulesRightPrev_/rulesLeftPrev_ (B6): one tap is exactly one step, no repeat-storm while held.
+    int challengeScreenCursor = 0;
+    bool challengeRightPrev_ = false;
+    bool challengeLeftPrev_ = false;
+
+    // Test seams for the challenge screen's wiring (the *ForTest() convention the suite already
+    // uses). These reach the manager's OWN readouts -- there is no second counter anywhere, which
+    // is what the streak-readout test asserts.
+    ChallengeManager& challengeManagerForTest() { return challengeManager_; }
+    // arm/disarm go through Game's OWN methods, never a parallel path into the manager: the Daily
+    // refusal (B6 hard rule 4) and the restore of the player's own rule set on disarm are Game's
+    // rules, not the manager's, and a seam that skipped them would test a different path than the
+    // one the screen uses.
+    bool armChallengeForTest(int id) { return armChallenge(id); }
+    void disarmChallengeForTest() { disarmChallenge(); }
+    int activeChallengeForTest() const { return challengeManager_.active(); }
+    int challengeCurrentStreakForTest(int id) const { return challengeManager_.currentStreak(id); }
+    int challengeBestStreakForTest(int id) const { return challengeManager_.bestStreak(id); }
+    const std::vector<ChallengeDef>& challengesForTest() const { return Challenge::table(); }
+    int challengeCursorForTest() const { return challengeScreenCursor; }
+    void setChallengeCursorForTest(int row) { challengeScreenCursor = row; }
+    // The live shoe record -- the tag the screen reads and the boundary stamps.
+    const ShoeRecord& currentShoeRecordForTest() const { return currentShoeRecord; }
 
     // feed one settled round's human-seat outcome into the achievement engine (called by HandEvaluator after
     // settlement) and set a HUDState popup for any just-unlocked achievement. Resolving shoe-end achievements happens in
@@ -899,6 +978,12 @@ class Game
 
     // Shared HUD timer countdown for summary / after-hand / after-shoe timers.
     void tickTimer(float& timerField, float deltaTime);
+    // B6b (IDEAS.md #7, B6 hard rule 8): the ONE mirror from the toast queue to the legacy HUD pair
+    // (HUDState::pendingAchievementName + achievementToastTimer). Called from RoundEngine::tick right
+    // after toastQueue.tick(), and from AchievementFeeder after a push, so the pair is always a view of
+    // the queue's front -- never a second source of truth -- which is what keeps tests/test_achievements.cpp
+    // green UNTOUCHED while the queue becomes the real, multi-entry, per-entry-lifetime owner.
+    void syncToastToHud();
     // Advance + wrap activePlayerIndex (and evaluate Blackjack) at insurance-loop boundaries.
     void advanceToNextInsurancePlayer();
 

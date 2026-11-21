@@ -969,10 +969,38 @@ they diverged.
 
 **Effort M · a second table beside the first · the existing twelve achievements are not touched**
 
-**Status: re-scoped 2026-11-13 · 8th in the 0.5 slate.** The earlier framing — "achievements *become* a challenge
-framework" — is dropped. The achievements stay **exactly as they are**: twelve one-shot unlocks, fed by cumulative
-career and per-shoe counters, persisted as `unlockedAchievementIds`. Challenges are added **beside** them, and they
-are a different kind of thing, not a harder rung of the same ladder.
+**Status: Built — B6a (the module: streak / tag / schema) · B6b (the queue, the screen, the exact Daily phrase) · 2026-11-21.**
+What shipped in B6a: the pure `include/Challenge.hpp` module (the `ChallengeDef` table, the `Constraint` as a
+`GameRules` **value** plus a `FieldMask` over the seven overlayable fields, the predicate + `margin()` + `predicateUnit()`
+over the feed and the booked record), `ChallengeManager` **beside** `AchievementManager` (`arm`/`disarm`/`active`,
+`rulesForShoe()` returning a COPY with only the flagged fields overlaid, `recordHand()`, `onShoeBooked()` as the ONE
+place a streak moves, `met`/`currentStreak`/`bestStreak`), the un-completable-pair validator (`completable()` +
+`requiredAffordance()`), the record tag (`underConstraint`/`constraintId`) and the profile's challenge keys.
+What shipped in B6b: `include/ToastQueue.hpp` + `src/ToastQueue.cpp` — queue + timer + push order + per-entry
+lifetime in one change, a queued toast not expiring while queued and `GameTiming::ACHIEVEMENT_TOAST_SECONDS` being
+the ONE lifetime (ticked at `src/RoundEngine.cpp`, the only tick site); `AchievementFeeder::recordHandAchievements`
+building ONE `HandEvent` and feeding **both** evaluators from it, the win count tallied in the same seat-0 loop that
+sets `wonAny` (no new round-path plumbing); `Game::syncToastToHud()` as the ONE mirror to the legacy `HUDState` pair,
+so `tests/test_achievements.cpp` stayed green **untouched**; `SessionLifecycle::beginExclusiveSession()` disarming on
+every exclusive entry (B25); `Game::armChallenge()` refusing while a Daily runs; and the Achievements screen's
+`CHALLENGES` section — armed marker, name, description, `streak N / best M` read from the manager's own accessors,
+the tag rule as the section's note line, and the exact locked phrase `Challenges never run inside the Daily` in gold
+at world x 40 on the footer line, all in world units inside the band the same `ListLayout` derives, with the
+`rowCount` argument to `achievementListLayout` deliberately unchanged so the `ach` pitch stays 12 rows.
+**Deliberately NOT built:** payouts (challenges are cosmetic-only for v1 — the economy stays out of scope, A9 #7);
+challenges inside the Daily (rule 4, and it is said in the UI in the locked words rather than silently refused);
+any picker screen or multi-arm set (A9 #9: **ONE** active challenge, chosen by arming an id from the existing screen —
+the identifiers `ChallengePicker`/`chooseChallenge`/`selectChallenge` do not exist in `src` or `include`); and the
+Progress-tab / `ModeStats` tag **readout** (`src/StatsDashboard.cpp` is guarded this round — the record tag already
+ships from B6a, so the aggregate display is the next cheap step, recorded in `NEXT_STEPS.md`).
+**What this makes cheap next:** the tag is already on the record and the streak already survives save/reload, so the
+Progress-tab readout is a display change over data that exists; and the screen's section band is derived from the
+shared `ListLayout`, so any later list screen reuses the same band helper.
+
+The earlier framing — "achievements *become* a challenge framework" — is dropped. The achievements stay **exactly as
+they are**: twelve one-shot unlocks, fed by cumulative career and per-shoe counters, persisted as
+`unlockedAchievementIds`. Challenges are added **beside** them, and they are a different kind of thing, not a
+harder rung of the same ladder.
 
 **The line between the two, stated once (this is the whole design):**
 

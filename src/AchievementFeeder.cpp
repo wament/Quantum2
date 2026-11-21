@@ -2,6 +2,15 @@
 #include "GameRecord.hpp"  // handIsNaturalBJ: single record-derived source of truth for every blackjack tally
 #include "Game.hpp"  // complete type: RoundRecord, HandOutcome, Hand: needed to qualify game.* members used below.
 
+// B6b (IDEAS.md #7): the ONE feed, two evaluators. This file already owned the game->manager seam
+// and the toast, so it is the only place that knows both: the HandEvent built below is handed to
+// AchievementManager AND to ChallengeManager, and the round's win count -- which the challenge's
+// predicate reads -- is counted in the SAME loop that sets `wonAny`, so no new plumbing enters the
+// round path and Game::recordHandAchievements' persistsProgress_ gate covers both evaluators.
+#include "Challenge.hpp"        // ChallengeDef / Challenge::predicateUnit: the unit a margin is counted in
+#include "ChallengeManager.hpp" // ShoeVerdict: the boundary's verdict, surfaced as a toast
+#include "ToastQueue.hpp"       // the queue with a real lifetime -- two toasts, one hand
+
 AchievementFeeder::AchievementFeeder(Game& game) : game(game) {}
 
 // feed one settled round's human-seat outcome into the achievement engine and surface any
@@ -13,6 +22,10 @@ void AchievementFeeder::recordHandAchievements(const RoundRecord& round)
     AchievementManager::HandEvent e;
     int bet = 0;
     int seat0Outcomes = 0;
+    // B6b: the round's win count the CHALLENGE predicate reads. Declared here so it is counted in
+    // the SAME loop below that already sets `wonAny` -- one pass over the record, no second pass,
+    // which is why no new plumbing enters the round path (B6 hard rule: one HandEvent, two evaluators).
+    int handsWonThisRound = 0;
     for (const auto& h : round.playerHands)
     {
         if (h.playerIndex != 0)
@@ -23,6 +36,11 @@ void AchievementFeeder::recordHandAchievements(const RoundRecord& round)
         e.busted = e.busted || hand.getValue() > 21;
         e.wonAny = e.wonAny || h.won;
         bet += h.wager;
+        // B6b: the round's win count the CHALLENGE predicate reads is counted in this SAME loop --
+        // the one that already sets `wonAny` -- so no new pass over the record and no new plumbing
+        // enters the round path. One HandEvent, two evaluators.
+        if (h.won)
+            ++handsWonThisRound;
     }
     e.splitHand = seat0Outcomes > 1;                   // a split produces more than one seat-0 outcome on the record
     e.followedStrategy = (game.deviationsThisRound_ == 0); // whole round matched basic strategy if no deviation was logged
@@ -31,22 +49,86 @@ void AchievementFeeder::recordHandAchievements(const RoundRecord& round)
     e.positiveTrueCount = round.trueCount > 0.0f;
 
     std::vector<Achievement::Id> newly = game.achievementManager_.recordHand(e);
+    game.challengeManager_.recordHand(e, handsWonThisRound);
     surfaceNewlyUnlocked(newly);
 }
 
-// Given the just-unlocked achievement ids, set the HUD popup to the highest-priority one (first in definition order) by name.
-// Pure lookup over the manager's fixed name table + a target string; needs no friendship. Lifted verbatim from Game.cpp
-// the recordHandAchievements() path and Game::resetShoeAnalytics()'s onNewShoe() call share this one implementation.
+// B6b (IDEAS.md #7, B6 hard rule 8): surface ONE booked-shoe verdict as a toast. A Met and a near-Miss
+// both surface; a NotShoe (a continuation, an unarmed manager) surfaces nothing -- the rule lives in
+// ChallengeManager::onShoeBooked, not here, so a tournament stage / mid-shoe reshuffle moves nothing.
+//
+// The margin is labelled honestly: Challenge::predicateUnit names the unit the predicate counts in, and
+// ShoeVerdict::byHowMuch is how far short it fell IN THAT UNIT, so the readout never says a generic
+// "failed". The strings built here are ASCII-only (U13) and go through the queue, so a challenge verdict
+// and an achievement unlock on the same hand are BOTH readable -- the pre-fix single-slot overwrite.
+// The unit a predicate's target is counted in, spelled out so a near-Miss names its margin honestly
+// (Challenge::predicateUnit's documented space: 0 hands won, 1 surrendered hands, 2 naturals dealt,
+// 3 rounds that departed from basic strategy). ASCII-only (U13). Kept beside the only consumer so the
+// label and the unit cannot drift.
+static const char* unitLabel(int unit)
+{
+    switch (unit)
+    {
+        case 1: return "surrendered";
+        case 2: return "natural";
+        case 3: return "deviating round";
+        default: return "hand"; // 0 = hands the human seat won
+    }
+}
+
+void AchievementFeeder::surfaceShoeVerdict(const ShoeVerdict& verdict, const ChallengeDef& def)
+{
+    if (verdict.outcome == ShoeVerdict::Outcome::NotShoe)
+        return;
+
+    std::string text(def.name);
+    text += " - ";
+    if (verdict.outcome == ShoeVerdict::Outcome::Met)
+    {
+        text += "met";
+    }
+    else
+    {
+        // A near-Miss: name the shortfall in the predicate's own unit, never a generic "failed".
+        text += "missed by ";
+        text += std::to_string(verdict.byHowMuch);
+        text += ' ';
+        text += unitLabel(Challenge::predicateUnit(def.id));
+    }
+
+    game.toastQueue.push(text, GameTiming::ACHIEVEMENT_TOAST_SECONDS, ToastQueue::Kind::Challenge);
+    game.syncToastToHud();
+}
+
+// Given the just-unlocked achievement ids, queue them in definition order -- the front of the queue is
+// therefore the highest-priority one, exactly the entry the pre-fix single HUD slot chose to show, so
+// tests/test_achievements.cpp's readouts stay byte-identical while the rest of the unlocks are no longer
+// silently lost. Pure lookup over the manager's fixed name table; needs no friendship. Shared by the
+// recordHandAchievements() path and Game::resetShoeAnalytics()'s onNewShoe() call.
 void AchievementFeeder::surfaceNewlyUnlocked(const std::vector<Achievement::Id>& newly)
 {
     if (newly.empty())
         return;
+    // A NEW batch of notifications replaces what an older batch put on screen. This is the pre-fix
+    // last-write-wins behaviour of the single HUD slot, and tests/test_achievements.cpp:472 asserts
+    // it UNTOUCHED: a per-hand unlock followed by a shoe-boundary unlock must show the boundary's
+    // ("Deviation Free"), and one 5 s tick must leave nothing on screen (:559/:560).
+    //
+    // This does NOT reintroduce the defect the queue exists to kill. The defect is a SECOND toast
+    // INSIDE ONE batch overwriting the first -- an achievement and a challenge completing on the
+    // SAME hand, which the source calls NORMAL -- and within one batch nothing is overwritten: every
+    // entry is queued, in push order, each with its own finite lifetime (tests/test_toast_queue.cpp).
+    game.toastQueue.clear();
+    // Definition order is the priority order, so the first push is what a consumer reads first.
     for (const auto& def : game.achievementManager_.all())
         for (auto id : newly)
             if (def.id == id)
             {
-                game.hudState.pendingAchievementName = def.name;
-                game.hudState.achievementToastTimer = GameTiming::ACHIEVEMENT_TOAST_SECONDS; // re-arm the popup lifetime
-                return;
+                game.toastQueue.push(def.name, GameTiming::ACHIEVEMENT_TOAST_SECONDS, ToastQueue::Kind::Achievement);
+                break;
             }
+    // The legacy HUD pair is a MIRROR of the queue's front, never a second source of truth: syncing here
+    // (and in RoundEngine::tick) is what keeps the two from drifting, and what keeps a never-cleared
+    // banner impossible.
+    game.syncToastToHud();
 }

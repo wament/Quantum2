@@ -221,6 +221,14 @@ void SessionLifecycle::beginExclusiveSession()
     game.dailyNet_ = 0;
     game.importedActive_ = false;
     game.importedCode_.clear();
+    // B6b (IDEAS.md #7, B25's rule): an armed challenge is a SESSION-SCOPED preference -- a
+    // constraint the seat plays under, chosen for this session's shoes. A preference set on one
+    // entry must be cleared on EVERY other entry, and this is the single place that does it: without
+    // this line an armed constraint leaks into the Daily (whose fixed rule set is what makes its
+    // streak mean anything), into the Tournament, into the trainer and into an imported shoe.
+    // Deliberately NOT cleared at a shoe boundary -- the constraint stays armed across shoes inside
+    // one open play window, which is what a streak of met shoes is.
+    game.disarmChallenge();
     // A guest session's non-persisting flag is a SESSION KIND, and it dies with the session. Every
     // entry point that builds a table calls this first, so an ordinary game started after an imported
     // one cannot inherit persistsProgress() == false and silently stop saving the player's career --

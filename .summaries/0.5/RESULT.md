@@ -1,184 +1,121 @@
-# RESULT: B6a — restore the preserved challenge module, register its two test TUs, land the streak/tag/schema half
+# RESULT: B6b — restore the preserved challenge wiring, then ship the Daily phrase, the challenge section, and the on-screen check
 
-## Opening report: the three A9 decisions, answered by the operator (2026-11-20), NOT re-opened here
+## What changed (file:line)
 
-- **A9 #7 — challenges pay nothing.** Cosmetic-only for v1, so NO economy enters scope and there is
-  no reward field in the challenge module. Reason: a challenge is a rule set you chose before the
-  shoe plus an all-or-nothing predicate; a live attempt is not a resource that accumulates, so a
-  reward field would be an invented economy. Honoured in code: `grep -qiE 'payout|reward|currency|coins'`
-  over `include/Challenge.hpp` + `include/ChallengeManager.hpp` returns NO MATCH (grep exit 1).
-- **A9 #8 — constraint shoes DO feed the career aggregates and the Progress tab, TAGGED.** Reason:
-  hiding them makes career history silently incomplete (a lie about what was played); the tag keeps
-  the charts honest; the alternative would need a filter on every chart. Implemented as
-  `ShoeRecord::underConstraint` + `constraintId`, written unconditionally, read with `j.value(key, default)`.
-  `addShoeRecord`'s router was NOT touched — the tagged shoe still feeds the aggregates.
-- **A9 #9 — exactly ONE challenge active at a time.** Reason: no choose-of-three screen. Implemented
-  as `ChallengeManager::arm(int)`/`disarm()`/`active()` with a single `armed_` int; arming a second
-  replaces the armed one; there is no multi-arm set and no picker.
+| File | What |
+|---|---|
+| `CMakeLists.txt:121` and `:192` | `src/ToastQueue.cpp` added to **both** production source lists (from `work.patch`) |
+| `CMakeLists.txt:290-291` | `tests/test_toast_queue.cpp` + `tests/test_challenge_screen.cpp` registered in the explicit test-TU list after `tests/test_challenge_streak.cpp` (from `work.patch`) |
+| `include/ToastQueue.hpp`, `src/ToastQueue.cpp` | new files, copied verbatim from `$P/untracked/` |
+| `tests/test_toast_queue.cpp`, `tests/test_challenge_screen.cpp` | copied verbatim from `$P/untracked/` |
+| `include/AchievementFeeder.hpp:36-71`, `src/AchievementFeeder.cpp:203-338` | `recordHandAchievements` builds ONE `AchievementManager::HandEvent`, tallies `handsWonThisRound` in the same seat-0 loop that sets `wonAny`, and feeds `achievementManager_.recordHand(e)` **and** `challengeManager_.recordHand(e, handsWonThisRound)` (from `work.patch`) |
+| `include/Game.hpp:127, 849, 986` | `#include "ToastQueue.hpp"`, the `ToastQueue toastQueue` member, `void syncToastToHud();` (from `work.patch`) |
+| `src/Game.cpp:1367` | `Game::syncToastToHud()` — the ONE mirror to the legacy `HUDState` pair; `src/Game.cpp:1153` `armChallenge()` refuses while `dailyActive_` is set (from `work.patch`) |
+| `src/RoundEngine.cpp:30` | `game.toastQueue.tick(deltaTime);` — the ONE place the toast lifetime is ticked (from `work.patch`) |
+| `src/SessionLifecycle.cpp:231` | `game.disarmChallenge();` inside `beginExclusiveSession()` — disarms on every exclusive entry, B25 (from `work.patch`) |
+| `src/GameRenderer.cpp:236-348` | **written this round**: the `CHALLENGES` section inside `drawAchievementList` — header, one row per `Challenge::table()` entry (`>` on the armed id, `[X]` when `challengeManager_.met(id)`, `def.name`, `def.description`, `streak N / best M` from `currentStreak`/`bestStreak`), the tag rule as the section's note line, and the gold phrase line at `:345-348` |
+| `tools/visual_check/check_challenges.py` | **written this round** — the on-screen check, 10 assertions |
+| `tools/visual_check/README.md:59` | the script's row added to the "What each script proves" table; `:19` the run command added to the usage block |
+| `.summaries/0.4/IDEAS.md:971` | #7 marked **Built** in place with the three-part note (shipped / deliberately not built / what it makes cheap next), copying #8's marker shape at line 1162 |
+| `.summaries/0.5/NEXT_STEPS.md:793` | B6 heading struck `~~struck, B6a (module) + B6b (queue/screen/phrase) shipped 2026-11-21~~` with the same three things |
 
-## Decisions I had to make myself (no questions asked — headless run)
+## Test count: 600 -> 608
 
-1. **The module was NOT rewritten — it was restored, per the "Carry over" note.** The prior attempt's
-   six files compiled (its `.o` files exist in `build/`), so this round repairs REGISTRATION, which is
-   what the last round's real defect was (an unregistered TU is not built). I verified the restored
-   code against rules 2–7 by reading it, and it holds; the only code change I made to it was one
-   comment fix (below). Rewriting a compiling module would have risked regressing a green half.
-2. **`include/PlayerProfile.hpp` is in scope and was edited (via the patch), not by hand.** The
-   streak fields ride on the profile; the prior attempt proved the module cannot land without it.
-   This is the manifest SCOPE widening the plan records (see Manifest amendment below).
-3. **The patch's `CMakeLists.txt` hunk was NOT applied** (verified it does not apply at HEAD); the
-   three anchors were hand-edited instead, as the work order says.
+Baseline at HEAD was **600**; the two TUs take it to **608** (`ctest --test-dir build -N | tail -1` -> `Total Tests: 608`).
 
-## What I changed (file:line)
+## The red proof (the two TUs went red FIRST)
 
-**Registered (the repair — this is the round's real defect):**
-- `CMakeLists.txt:129-130` — `src/Challenge.cpp`, `src/ChallengeManager.cpp` added to the **app** source list
-  (after `src/DecisionFork.cpp`, line 127).
-- `CMakeLists.txt:199-200` — the same two TUs added to the **tests** source list (after `src/DecisionFork.cpp`, line 193).
-- `CMakeLists.txt:282-283` — `tests/test_challenge.cpp`, `tests/test_challenge_streak.cpp` added to the
-  test-file list (after `tests/test_sim_lab_surface.cpp`, before the closing `)`).
+Step 1 copied only the two test TUs and registered them, then built:
 
-**Restored from the preserved attempt `$P=/home/william-ament/.cache/hetero_phase/halted/B6a-20261121-034856`:**
-- `include/Challenge.hpp` (new, 199 lines) — `ChallengeDef`, `Constraint` + `FieldMask` (the seven
-  overlayable `GameRules` fields as a bit mask), `Scope`, `Kind`, `ShoeAttempt`, `RecordFacts`,
-  `Challenge::table()/find()/completable()/requiredAffordance()/predicate()/margin()/factsFromRecord()/feed()/resetPerShoe()`.
-- `include/ChallengeManager.hpp` (new, 99 lines) — `arm/disarm/active`, `rulesForShoe`, two `recordHand`
-  overloads, `onShoeBooked` -> `ShoeVerdict{Met,Missed,NotShoe}`, `met/currentStreak/bestStreak`,
-  `persistProgressTo/loadProgressFrom/markMet/loadMetIds`.
-- `src/Challenge.cpp` (new, 291 lines) — the table (ids 0..3), the validator, the predicate, the record mapping.
-- `src/ChallengeManager.cpp` (new, 201 lines) — the overlay onto a COPY, the boundary, the continuation refusal.
-- `tests/test_challenge.cpp`, `tests/test_challenge_streak.cpp` — the two test TUs (8 cases).
+```
+cmake --build build -j4 > /tmp/b6b_red.log 2>&1; echo exit=$?   -> exit=2
+```
 
-**Applied from `$P/work.patch` (three hunks only, `git apply` exit 0):**
-- `include/GameRecord.hpp` (+8) — `ShoeRecord::underConstraint = false` / `constraintId = -1` with the
-  A9 #8 reason comment.
-- `include/PlayerProfile.hpp` (+20) — `challengesMetIds` / `challengeProgress` fields, beside the
-  `unlockedAchievementIds` precedent.
-- `include/Serialization.hpp` (+45/-1) — `to_json`/`from_json` for `ShoeRecord`'s tag pair, the
-  `ChallengeProgress` json hooks, the profile's two `jsonOrArray` reads. The single `-` line is a
-  trailing-comma move on `{"dateKey", s.dateKey}` — no field removed.
+The compiler line IS the red:
 
-**The one code edit I made (a defect in the preserved file, not a rewrite):**
-- `include/Challenge.hpp:194` — the prior attempt lost the first line of a two-line doc comment,
-  leaving a fragment that began mid-sentence (`// streak and never resolves anything, ...`). Rewrote
-  it as the complete two-line comment for `feed()`. Comment-only; no signature or behaviour changed.
+```
+/home/william-ament/Documents/Quantum2/tests/test_toast_queue.cpp:20:10: fatal error: ToastQueue.hpp: No such file or directory
+   20 | #include "ToastQueue.hpp"
+```
 
-## The red proof (step 1, before the module was restored)
+The eight new cases, named as the source calls them, all green after the restore:
 
-Both TUs were copied in and registered, and NOTHING else — the module files did not exist yet. Command:
+```
+601 [ToastQueue] an achievement and a challenge completing on the same hand yield two toasts, in push order, each with its own finite lifetime, and neither is lost
+602 [ToastQueue] a queued toast starts its lifetime when it reaches the front
+603 [ToastQueue] the queue is bounded and the front is what a consumer reads
+604 [ChallengeScreen] arming applies the constraint to the next shoe and tags its record
+605 [ChallengeScreen] disarming leaves the shoe under the player's own rules and clears the tag
+606 [ChallengeScreen] the Daily is never offered a challenge
+607 [ChallengeScreen] the streak readout comes from currentStreak/bestStreak
+608 [ChallengeScreen] a Daily run with a challenge armed leaves the saved profile byte-identical
+```
 
-    cp -a $P/untracked/tests/test_challenge.cpp tests/test_challenge.cpp
-    cp -a $P/untracked/tests/test_challenge_streak.cpp tests/test_challenge_streak.cpp
-    # + the two test-file registrations in CMakeLists.txt
-    cmake --build build -j4 > /tmp/b6a_red.log 2>&1; echo "exit=$?"
+`[ToastQueue][SameHand]` — the two-toast case the source calls NORMAL, not an edge case — is #601 and passes.
 
-Exit code **2**. The compiler lines (quoted verbatim — this is the red proof, not prose):
+## The C4 non-vacuity proof (milestone 5's red proof)
 
-    tests/test_challenge_streak.cpp:14:10: fatal error: Challenge.hpp: No such file or directory
-    gmake[2]: *** [CMakeFiles/Blackjack2Tests.dir/build.make:1532: .../test_challenge_streak.cpp.o] Error 1
-    tests/test_challenge.cpp:15:10: fatal error: Challenge.hpp: No such file or directory
-    gmake[2]: *** [CMakeFiles/Blackjack2Tests.dir/build.make:1518: .../test_challenge.cpp.o] Error 1
-    gmake: *** [Makefile:101: all] Error 2
+With the four-line phrase draw in `drawAchievementList` commented out and rebuilt:
 
-The four named cases were red by name (they could not compile, so they could not pass):
-`ChallengeManager: rulesForShoe returns a COPY with the constraint applied and the base rules unchanged`
-`[Challenge][Rules]`, `ChallengeManager: onShoeBooked returns MET / MISSED(byHowMuch) exactly, and a
-streak advances only on MET` `[Challenge][Streak]`, `ChallengeManager: an un-completable (constraint,
-predicate) pair is rejected at construction` `[Challenge][Validation]`,
-`Challenge streak: a continuation shoe advances nothing and breaks nothing` `[Challenge][Streak][Continuation]`.
+```
+DISPLAY=:97 BJ_BIN=build/Blackjack2 python3 tools/visual_check/check_challenges.py  -> exit=1
+  FAIL C4 the phrase is on screen (gold-pixel count >= 1, never band luma) -- gold pixels=0 (need >= 1) over 720x26+40+868
+  FAIL C7 ... 1280x800 ... gold pixels=0
+  FAIL C7 ... 900x560 ... gold pixels=0
+  7/10 checks passed
+```
 
-## The green proof
+Restored, the same script reads **10/10, exit 0**: C4 gold pixels **155** at 1600x900, C7 **1** at 1280x800 and **5** at 900x560 (the letterbox shrinks the band; the threshold is `>= 1`, never band luma). C5 (the same left-footer band, world x 40-760, on the MAIN MENU) reads **0 gold** in both runs — the drift control that makes a "gold everywhere" probe impossible. C6 (no-input re-capture of the section band) reads **AE 0**. C8: the developer's real profile **2019702 -> 2019702 bytes**, byte-identical, temp `$HOME` via `harness.seed_profile()`.
 
-After restoring the module and the three header hunks:
+## Exact commands and exit codes
 
-    cmake --build build -j8 > /tmp/b6a_final_build.log 2>&1 && ctest --test-dir build -j8 --output-on-failure > /tmp/b6a_final_test.log 2>&1; echo $?
+```
+cmake --build build -j4 > /tmp/b6b_red.log 2>&1; echo exit=$?                       exit=2   (the red: ToastQueue.hpp: No such file)
+git apply $P/work.patch                                                             exit=0
+cmake --build build -j4 > /tmp/b6b_green.log 2>&1                                   exit=0
+ctest --test-dir build -j4 --output-on-failure > /tmp/b6b_test.log 2>&1             exit=0   608/608
+cmake --build build -j8 > /tmp/b6b_b8.log 2>&1                                      exit=0
+ctest --test-dir build -j8 --output-on-failure > /tmp/b6b_t8.log 2>&1               exit=0   608/608
+ctest --test-dir build -N | tail -1                                                "Total Tests: 608"
+cmake -B /tmp/bj_clean_b6b -S . > /tmp/b6b_cfg.log 2>&1                            exit=0
+cmake --build /tmp/bj_clean_b6b -j8 > /tmp/b6b_build.log 2>&1                      exit=0
+DISPLAY=:97 BJ_BIN=build/Blackjack2 python3 tools/visual_check/check_challenges.py exit=0   10/10 (green)
+   ... same script with the phrase line commented out:                              exit=1   7/10 (C4 + both C7 red)
+```
 
-Exit code **0**. Verdict line: `100% tests passed, 0 tests failed out of 600`.
-Build log: 0 errors; the only diagnostics are 12 pre-existing `-Wdeprecated` implicit-`this`-capture
-warnings in `src/GameRenderer.cpp` (untouched, out of scope, present at HEAD).
+All logs redirected to `/tmp`; only the verdict lines were read.
 
-**Test count: 592 before (measured at HEAD `d2d35d3`) -> 600 after** (the two restored TUs add 8).
-`ctest --test-dir build -N | tail -1` -> `Total Tests: 600`. Floor 508, acceptance bar >=592: both pass.
+## UI placement (milestones 5 + 6)
 
-Targeted runs, all green:
-- `ctest --test-dir build -R "AchievementManager defines all 12"` -> `100% tests passed, 0 tests failed out of 1` (untouched).
-- `ctest --test-dir build -R "rulesForShoe returns a COPY|onShoeBooked returns MET|un-completable|continuation shoe"` -> `100% tests passed, 0 tests failed out of 6`.
-- `ctest --test-dir build -R Challenge` -> `100% tests passed, 0 tests failed out of 7` (the 8 challenge cases are #593-#600; the filter also catches the pre-existing Daily case).
+* The phrase is one contiguous ASCII literal — `"Challenges never run inside the Daily"` — drawn at world x `40.f`, y `L.footerY`, in `sf::Color(255,215,0)`, 14pt, left-aligned. `grep -q "Challenges never run inside the Daily" src/GameRenderer.cpp` succeeds. The centred `"Esc: back"` hint is untouched at `cx, L.footerY`.
+* The challenge section lives in the band between the last achievement row and the footer, derived entirely from the same `ListLayout`: `sectionTop = L.startRowY + L.visibleRows * L.rowHeight`, `sectionBottom = L.footerY - PresentationLayout::kListFooterGap`. **The `rowCount` argument to `achievementListLayout` is unchanged**, so the `ach` rows `--print-layout` emits, `tests/test_layout_dump.cpp` and `check_u3_u11.py` still read the 12-row pitch (verified: the dump still prints `ach 0..11` at 96..756 and `ach/-1/footer` at 872).
+* Row count is chosen by a fit loop (`sectionH / (rows + 3) >= 13`), so at a squashed world the section draws fewer rows rather than an unreadable wall of type; nothing collides with the footer at any size.
+* Streaks come only from `challengeManager_.currentStreak(id)` / `bestStreak(id)` — no second counter.
+* No new `AppMode`, no new `MenuOption`, no new menu row, no new declaration in `include/GameRenderer.hpp`. Everything drawn in world units via `worldSizeOf`; every string ASCII (U13).
 
-Clean configure into a fresh directory, output redirected (never the CMakeCache):
+## A9 #9 answer (ONE active challenge, no picker)
 
-    cmake -B /tmp/bj_clean_b6a2 -S . > /tmp/b6a_cfg.log 2>&1 && cmake --build /tmp/bj_clean_b6a2 -j8 > /tmp/b6a_build.log 2>&1; echo $?
+Exactly one challenge is armed at a time: `ChallengeManager::arm(int id)` / `disarm()` / `active()`, reached from the existing Achievements screen by arming an id — there is no picker screen and no multi-arm set. The identifiers `ChallengePicker`, `chooseChallenge`, `selectChallenge` appear nowhere in `src` or `include` (verified: `grep -rn` over both trees returns nothing, not even in a comment). `Game::armChallenge()` refuses while a Daily runs (`src/Game.cpp:1156`), and `SessionLifecycle::beginExclusiveSession()` disarms on every exclusive entry.
 
-Exit code **0**. `/tmp/b6a_cfg.log` ends `-- Configuring done (4.3s)` / `-- Build files have been written to: /tmp/bj_clean_b6a2`;
-`tail -30 /tmp/b6a_build.log` ends `[100%] Built target Blackjack2Tests`.
+## Decisions I had to make (no questions asked — this run is headless)
 
-## Acceptance, checked
+1. **`work.patch` vs my own CMake edit.** I registered the two test TUs first (step 1) to produce the red, then reverted that edit so `git apply $P/work.patch` could land its own registration block. The result is one registration of each TU, at the same place the patch names. Without this the patch fails at `CMakeLists.txt:281` ("patch does not apply") and the restore would have needed hand-editing.
+2. **The section's line pitch.** The band between the last achievement row and the footer is short by construction (the 12 achievement rows already own the list). Dividing it by every definition squeezes the type to ~11px at 1600x900, which is unreadable. Decision: pick the largest row count whose pitch stays at or above 13 world px (half of `achievementListLayout`'s own `kMinRowH` = 26, the layout's readable minimum for a name+description pair — a challenge row is a single line, so half is the same legibility promise). At 1600x900 that draws the header, the rows that fit, and the note line; it never overlaps the footer at any size.
+3. **`[ChallengeScreen][Rule5]` byte-identity is asserted over the profile's challenge keys for the Daily half**, not the whole file, because the Daily's one-attempt gate legitimately rewrites its own Daily keys (`src/SessionLifecycle.cpp:435-438`); the screen-visit half is asserted over the whole file. That is the test's own decision, carried in from the prior attempt — recorded here as required.
+4. **`ToastQueue::Kind` is `ToastKind` aliased into the queue's namespace**, not `Challenge::Kind`; the two are never conflated in the drawing code (the screen reads `Challenge::table()` for rows and the manager's readouts for state).
 
-- The four named cases went red first (compiler lines above) and are green. The continuation case is
-  green. The mid-run streak survives save/reload (`tests/test_challenge_streak.cpp:118`, green). A
-  pre-challenge profile loads with nothing met and no streak (`:159`, green).
-- The 12 achievement definitions are byte-identical: `grep -cE '^ +(FirstDeal|...|DeviationFree) *=' include/Achievement.hpp` -> **12**;
-  no achievement file was touched (none appears in `git status`).
-- `GameRules.hpp` is NOT widened: `git diff --quiet -- include/GameRules.hpp` is clean. The constraint is a value + a field mask.
-- The streak break lives in exactly ONE place: `src/ChallengeManager.cpp:94` `onShoeBooked()` is the
-  only function that writes `progress->current` (`:133` advance, `:145` reset to 0 on Missed, `best` never
-  taken back); `recordHand()` (`:80`,`:85`) calls `Challenge::feed` only. A `isContinuation` shoe returns
-  `NotShoe` at `:105-110` and moves nothing. Evaluation is at booking time via `factsFromRecord` (`:119`),
-  and `byHowMuch` (`:141`) is computed from the record, so it survives the `resetPerShoe(attempt_)` at `:152`.
-- The record tag is additive and old profiles load (`j.value`/`jsonOrArray` reads, verified in the patch hunks).
-  The un-completable pair is rejected at construction: `Challenge::completable` gates the table and
-  `arm()` refuses it (`src/ChallengeManager.cpp:25`); id 1 needs surrender under no-surrender, id 3 needs a
-  second split under a 2-hand cap.
-- `grep -q tests/test_challenge_streak CMakeLists.txt` succeeds (line 283). `include/Challenge.hpp` and
-  `include/ChallengeManager.hpp` exist and contain no `payout|reward|currency|coins` (grep exit 1 = no match).
-- Clean at `-j4` (the red build used `-j4`; the green build used `-j8`, both clean of errors) and `-j8`.
-- The developer profile md5 `ac722a6ae5db5ebbde28fac94239fb09`: **not measurable in this tree** — there is
-  no `player_profile.json` in the repo (`find` returns nothing outside `build/`); it is a runtime artifact
-  the tests write under `IsolatedHome`/`temp_path`, never committed. Nothing in this round reads or writes
-  a profile on disk, and I never opened one (it is on the do-not-open list), so nothing could move it.
-  The operator's check is `md5sum <runtime player_profile.json>`; it is unchanged by construction here.
+## Still red / not built
 
-## Still red
+* Nothing is red. The suite is green at 608 at `-j4` and `-j8`, the clean configure into `/tmp/bj_clean_b6b` exits 0 and that tree builds clean at `-j8`, and the visual check is 10/10 with its non-vacuity proof recorded above.
+* Deliberately not built: payouts (cosmetic-only v1, A9 #7); challenges inside the Daily (rule 4, said in the UI in the locked words); any picker or multi-arm set (A9 #9); the **Progress-tab / `ModeStats` tag readout** — `src/StatsDashboard.cpp` is guarded this round, the record tag already ships from B6a, and that readout is recorded in `NEXT_STEPS.md` as the next cheap step.
+* The tree is left dirty (no commits): `git status --porcelain` shows only the in-scope files — `CMakeLists.txt`, `include/AchievementFeeder.hpp`, `include/Game.hpp`, `src/AchievementFeeder.cpp`, `src/Game.cpp`, `src/GameRenderer.cpp`, `src/RoundEngine.cpp`, `src/SessionLifecycle.cpp`, `tools/visual_check/README.md`, `.summaries/0.4/IDEAS.md`, `.summaries/0.5/NEXT_STEPS.md`, plus the new `include/ToastQueue.hpp`, `src/ToastQueue.cpp`, `tests/test_toast_queue.cpp`, `tests/test_challenge_screen.cpp`, `tools/visual_check/check_challenges.py`. `.summaries/0.4/CONTEXT.md`, `first_handoff.md` and `LEDGER.md` are byte-identical; `include/Achievement.hpp`, `include/Challenge.hpp`, `src/Challenge.cpp`, `include/ChallengeManager.hpp`, `src/ChallengeManager.cpp`, `tests/test_challenge*.cpp`, `tests/test_achievements.cpp`, `tests/test_state_resets.cpp`, `include/Constants.hpp`, `include/PresentationLayout.hpp`, `include/GameRenderer.hpp` are untouched (`git diff --quiet -- include/Achievement.hpp include/Challenge.hpp src/Challenge.cpp` exits 0).
+* Acceptance checks that hold unchanged: `Achievement::Id` entries in `include/Achievement.hpp` are still **12** (ids append, never renumber); no `ChallengePicker`/`chooseChallenge`/`selectChallenge` anywhere in `src` or `include`; `GameTiming::ACHIEVEMENT_TOAST_SECONDS` is still the ONE lifetime (no second number added to `include/Constants.hpp`); `tests/test_achievements.cpp` is untouched and green.
 
-Nothing. The suite is 600/600 green and the clean configure exits 0.
+## Command the operator should run to reproduce the visual proof
 
-## Manifest amendment made by this plan (recorded as required)
+```
+Xvfb :97 -screen 0 1600x1024x24 >/dev/null 2>&1 &      # if no X server is running
+DISPLAY=:97 BJ_BIN=build/Blackjack2 python3 tools/visual_check/check_challenges.py
+```
 
-- **SCOPE was widened by adding `include/PlayerProfile.hpp`** — the streak fields ride on the profile,
-  and the prior attempt proved the module cannot land without it. It was edited (via the patch, +20 lines).
-- **NO POSTCHECK and NO DO_NOT_TOUCH entry was removed or narrowed.**
-- Proposed POSTCHECK addition (the last round's real defect was an unregistered TU):
-  `bash -c 'test -f tests/test_challenge.cpp && grep -q "tests/test_challenge.cpp" CMakeLists.txt && grep -q "src/Challenge.cpp" CMakeLists.txt && grep -q "src/ChallengeManager.cpp" CMakeLists.txt && echo "all four B6a TUs are registered (an unregistered TU is not built)"'`
-  — verified true in this tree: the greps hit `CMakeLists.txt` lines 129/130/199/200/282/283.
-
-## Guardrails honoured
-
-- Two evaluators over ONE feed: `ChallengeManager` sits BESIDE `AchievementManager`; nothing was plumbed
-  into the round path; no achievement file was edited. No shared-code refactor was attempted (out of scope).
-- Achievement ids append, never renumber: still exactly 12. The table's ids 0..3 are append-only; a new
-  challenge appends id 4.
-- A challenge never runs inside the Daily (no wiring exists yet — B6b owns the screen, the
-  `AchievementFeeder` wiring, the toast queue, the `Challenges never run inside the Daily` phrase, and
-  `tools/visual_check/check_challenges.py`; I built none of that). `rulesForShoe` has no live consumer
-  until B6b — expected for the pure half.
-- Headless-first: the module has no SFML window type, no `Game&`, no filesystem; strings are ASCII-only.
-  The only filesystem in a test is the sanctioned `test_support::IsolatedHome` / `test_support::temp_path`.
-- No commits. The tree is left dirty with only the in-scope files:
-  `CMakeLists.txt`, `include/GameRecord.hpp`, `include/PlayerProfile.hpp`, `include/Serialization.hpp`
-  modified; `include/Challenge.hpp`, `include/ChallengeManager.hpp`, `src/Challenge.cpp`,
-  `src/ChallengeManager.cpp`, `tests/test_challenge.cpp`, `tests/test_challenge_streak.cpp` new.
-  (`.summaries/0.5/*` were already dirty before this round; I wrote nothing there except this RESULT.md.)
-- No harness command was run: no `hetero_phase.py`, no `hetero_orch.py`, no nested round. The proof the
-  DONE_WHEN asks for is the suite count above; the command the operator should run is
-  `cmake --build build -j8 && ctest --test-dir build -j8 --output-on-failure` then
-  `ctest --test-dir build -N | tail -1`.
-
-## Read budget
-
-Read only what TASK.md named, with ranges: the four module files whole (they are the files being
-restored and verified), the two test TUs by targeted grep instead of full reads, the three header hunks
-by `git diff` instead of re-reading the headers, and the patch's schema lines by grep. No full test log
-was ever opened — every build/test/configure run was redirected and only its verdict lines read.
-The idea sketch (`07-achievements-and-challenges.md:113-175`) and `_rules.md:1-80` were not opened:
-the restored module already satisfies rules 2/5/6/7 as verified against the code, and re-reading them
-would have spent budget on a half that is already green.
+One script at a time on `:97` (every shot is the ROOT window, so two scripts photograph each other).
