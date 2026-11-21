@@ -117,3 +117,4 @@ ALL GREEN; replay LANDED (7 items) + CONTROL PASSED (B2c).
 - 2026-11-21 12:00Z B4a VERIFY: 4/4 postchecks green in 0.0s -- the shipped work holds, no round dispatched
 - 2026-11-21 12:00Z B4c PRE-AUDIT: PARTIAL 2/6 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
 - 2026-11-21 13:55Z B4c FAIL: tests 559->569, gate True, commit -, 6924.1s -- orchestrator exit 1; acceptance FAIL: scope_respected,read_budget,coder_finished_clean
+- 2026-11-21 13:55Z B5a VERIFY: 5/6 postchecks green in 0.1s -- REGRESSION in work already committed; a human must look
