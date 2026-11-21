@@ -95,3 +95,4 @@ ALL GREEN; replay LANDED (7 items) + CONTROL PASSED (B2c).
 - 2026-11-21 10:07Z B2c PRE-AUDIT: PARTIAL 3/6 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
 - 2026-11-21 10:09Z B2c FAIL: tests 553->553, gate None, commit -, 100.0s -- orchestrator exit 2; no new record in /home/william-ament/Documents/Quantum2/.summaries/0.5/METRICS.jsonl -- this round produced no measurement; postcheck failed: bash -c 'test -f 
 - 2026-11-21 10:09Z B2c PRE-AUDIT: PARTIAL 3/6 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
+- 2026-11-21 10:09Z B3 VERIFY: 5/5 postchecks green in 0.0s -- the shipped work holds, no round dispatched

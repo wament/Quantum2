@@ -9,6 +9,7 @@ Started 2026-11-21T10:07:43Z   manifests: PHASE_B1.md, PHASE_B2.md, PHASE_B3.md,
 | 0 | B2a | DONE | 6/6 | - | True | None | 0.1 |
 | 0 | B2b | DONE | 4/4 | - | True | None | 0.1 |
 | 0 | B2c | FAIL | 3/6 | 553->553 | None | None | 100.0 |
+| 0 | B3 | DONE | 5/5 | - | True | None | 0.0 |
 | 1 | B2c | None | 0/0 | None | None | None | None |
 
 - `PHASE_B1.md` -> `.summaries/0.5/NIGHT_REPORT_B1.md`
@@ -20,7 +21,7 @@ Started 2026-11-21T10:07:43Z   manifests: PHASE_B1.md, PHASE_B2.md, PHASE_B3.md,
 
 ## NOT FINISHED
 
-**2 of 6 rows are neither DONE nor committed.**
+**2 of 7 rows are neither DONE nor committed.**
 
 | item | pass | verdict | commit | why |
 |---|---|---|---|---|
