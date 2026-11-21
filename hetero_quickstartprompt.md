@@ -105,7 +105,7 @@ python3 hetero_replay.py --part-b --audit
 python3 hetero_replay.py --part-b --mark          # dry run, prints what it would do
 python3 hetero_replay.py --part-b --mark --yes    # writes it; then commit the manifests
 
-# LAUNCH: hetero_launch.sh runs the audit as gate 5/5, and hetero_overnight.py prints the
+# LAUNCH: hetero_launch.sh runs the audit as gate 4/4, and hetero_overnight.py prints the
 # same table at launch. The driver also audits each item with a prior attempt BEFORE
 # dispatching it, and marks it itself.
 ./hetero_launch.sh 10 --go

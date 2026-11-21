@@ -201,7 +201,7 @@ TREE instead of trusting the score:
 
   3. Commit, then relaunch:
        git add -A && git commit -m 'chore(0.5 B): mark landed items DRIVER: verify'
-       ./hetero_launch.sh 10            # rehearse; gate 5/5 prints the audit
+       ./hetero_launch.sh 10            # rehearse; gate 4/4 prints the audit
        ./hetero_launch.sh 10 --go
 
   You do not have to do any of it by hand. hetero_launch.sh runs the audit as a launch gate,
