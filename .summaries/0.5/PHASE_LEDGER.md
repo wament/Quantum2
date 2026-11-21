@@ -123,3 +123,4 @@ ALL GREEN; replay LANDED (7 items) + CONTROL PASSED (B2c).
 - 2026-11-21 14:45Z B5a VERIFY: 5/6 postchecks green in 0.0s -- REGRESSION in work already committed; a human must look
 - 2026-11-21 14:45Z B6a PRE-AUDIT: PARTIAL 5/7 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
 - 2026-11-21 15:56Z B6a DONE: tests 592->600, gate True, commit c1e8c2c, 4229.3s
+- 2026-11-21 17:27Z B6b FAIL: tests 600->608, gate False, commit -, 5473.2s -- orchestrator exit 1; gate red; acceptance FAIL: gate_passed,scope_complete,read_budget; postcheck failed: bash -c 'grep -q "Challenges never run inside the Daily" src/GameRenderer.
