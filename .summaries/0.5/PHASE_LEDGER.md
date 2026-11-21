@@ -109,3 +109,4 @@ ALL GREEN; replay LANDED (7 items) + CONTROL PASSED (B2c).
 - 2026-11-21 11:22Z HARNESS (hetero_stop.sh alive()): control (y) MISSED its last assertion and exposed a third defect -- liveness was counted with `kill -0`, which SUCCEEDS on a zombie. A queue started with `&` from a shell that never reaps leaves exactly that, so the stop waited the full 60s escalation on a corpse every time. Now counts only pids present in a `ps -eo pid=,stat=` snapshot AND not in state Z.
 - 2026-11-21 10:49Z B1a VERIFY: 4/4 postchecks green in 0.0s -- the shipped work holds, no round dispatched
 - 2026-11-21 10:49Z B1b VERIFY: 5/5 postchecks green in 0.0s -- the shipped work holds, no round dispatched
+- 2026-11-21 10:49Z B2a VERIFY: 6/6 postchecks green in 0.1s -- the shipped work holds, no round dispatched
