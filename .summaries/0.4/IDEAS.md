@@ -1159,17 +1159,25 @@ comparability rule is deliberately revisited — that is a decision, not a featu
 
 **Effort S · the smallest real feature here · a rename, a chooser, and a HUD filter — not a mode rewrite**
 
-**Status: Built — B5a (rename + chooser) · 2026-11-20.** What shipped: the one label string
-(`"Practice Basic Strategy"` → `"Practice Tool"` in `src/GameRenderer.cpp`'s menu-label switch), the pure
-chooser module `include/PracticeChooser.hpp`, and the chooser as a **state inside `StrategyTrainer`'s existing
-machine** — `openChooser()` / `chooseBranch()` / `moveChooserRow()`, the two rows drawn from
-`chooserRowRects`/`chooserIndexAt`, the in-tool title `"PRACTICE TOOL"` with the chosen branch named under it.
+**Status: Built — B5a (rename + chooser) · B5b (Counting branch: mask + drill + practice bankroll) · 2026-11-21.**
+What shipped in B5a: the one label string (`"Practice Basic Strategy"` → `"Practice Tool"` in `src/GameRenderer.cpp`'s
+menu-label switch), the pure chooser module `include/PracticeChooser.hpp`, and the chooser as a **state inside
+`StrategyTrainer`'s existing machine** — `openChooser()` / `chooseBranch()` / `moveChooserRow()`, the two rows drawn
+from `chooserRowRects`/`chooserIndexAt`, the in-tool title `"PRACTICE TOOL"` with the chosen branch named under it.
 The session is gated behind the choice: `case MenuOption::StrategyTrainer:` opens the chooser instead of calling
 `startTrainerSession()`, and `processTrainerEvents()` consumes the choosing event and returns (U1's shape).
-**The Counting branch is a labelled stub** — choosing it records `Branch::Counting`, deals no shoe, and the screen
-says the drill arrives in B5b. **Deliberately NOT built (B5b):** the `HUDState` `visibleFields` mask, `DrillScorer`,
-the fresh practice bankroll, the count label, `drillBest`, and the byte-identical-profile test for both branches.
-`AppMode` stays at 15 enumerators for the whole of B5. See `.summaries/0.5/RESULT.md` for the measurements.
+What shipped in B5b: the `HUDState` `visibleFields` mask authored as **coherent groups** (Money, Count, Cards,
+Advisor, Analytics, Streak, Overlays — the group is the smallest addressable unit, no per-field bit), consumed only
+in `src/HUD.cpp` with no new render path; the pure `DrillScorer` module (its own shoe through `Deck::create` +
+`Deck::shuffleWithSeed`, its own fresh practice stack seeded from `GameConfig::STARTING_BANKROLL`, never `Game::confirmBet`,
+the (true count, wager) grade with `correlationDefined` false for a flat series), `practice::CountScale` + `countScaleLabel`
+naming which count is on screen, `drillBest` per drill type kept out of the career aggregates, and the
+byte-identical-profile test for **both** branches. **Deliberately NOT built:** `drillBest` *persistence* (the round
+that persists it owes the schema round-trip test), the three counting sub-drills as three features (they ship as one
+bet-to-edge drill with the general mask), the **Drill these** button (needs B1's leak-report seam), and the drill
+screen's named `Layout overlap` case (needs the geometry accessors, i.e. the round that widens `include/StrategyTrainer.hpp`).
+`AppMode` stays at 15 enumerators for the whole of B5 — the counting branch is a state, not a mode.
+See `.summaries/0.5/RESULT.md` for the measurements.
 
 **Re-scoped 2026-11-13 · 7th in the 0.5 slate.** The count-only drill is no longer a separate menu
 destination. It **lives with the strategy trainer**, and the trainer's name changes to describe what it already is:

@@ -106,6 +106,9 @@ target_sources(Blackjack2 PRIVATE
     src/SoundManager.cpp
     src/SideBet.cpp
     src/StrategyTrainer.cpp
+    # B5b: the practice drill's own scoring module (IDEAS.md #8: the bet-to-edge drill).
+    # An unregistered TU looks like coverage and is nothing -- register it in BOTH lists.
+    src/DrillScorer.cpp
     src/Tournament.cpp
     src/Achievement.cpp
     src/GameRules.cpp
@@ -170,6 +173,8 @@ add_executable(Blackjack2Tests
     src/SoundManager.cpp
     src/SideBet.cpp
     src/StrategyTrainer.cpp
+    # B5b: the practice drill's own scoring module -- the second (tests) source list.
+    src/DrillScorer.cpp
     src/Tournament.cpp
     src/Achievement.cpp
     src/GameRules.cpp
@@ -258,6 +263,10 @@ add_executable(Blackjack2Tests
     # chooser as a state inside StrategyTrainer's machine). The suite is an EXPLICIT source list, not a
     # glob -- an unregistered TU looks like coverage and is nothing.
     tests/test_practice_chooser.cpp
+    # B5b: the practice drill's own TUs (IDEAS.md #8: the bet-to-edge drill + the byte-identical
+    # profile proof for BOTH branches). Explicit list, same rule as above.
+    tests/test_drill_scorer.cpp
+    tests/test_practice_drill.cpp
     # B4c: the Simulation Lab surface's own TU (IDEAS.md #2). The suite is an EXPLICIT source list, not a
     # glob -- an unregistered TU looks like coverage and is nothing.
     tests/test_sim_lab_surface.cpp

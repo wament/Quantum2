@@ -25,6 +25,18 @@ namespace practice
         BasicStrategy
     };
 
+    // B5b (milestone 6): WHICH count the Counting branch teaches. Reko and Hi-Lo differ, so the
+    // screen must say which one it is teaching -- the idea's gotch is that "the drill teaches a
+    // number that will not match the player's normal game". One enum, owned here because this is
+    // the module that owns the strings; DrillScorer.hpp only `using`-declares it, so the drill and
+    // the screen read the SAME enum and cannot drift apart. There is deliberately no parallel
+    // enum in the drill module.
+    enum class CountScale
+    {
+        HiLo,
+        Reko
+    };
+
     // The chooser's state: awaiting a decision, and (once made) which row resolved to which branch.
     struct State
     {
@@ -126,6 +138,20 @@ namespace practice
         case Branch::None:          break;
         }
         return "";
+    }
+
+    // B5b (milestone 6): the label the Count box carries while the drill runs. The label names the
+    // scale, because a bare number on screen would let the player read a Reko count as a true count
+    // and grade themselves against the wrong number. ASCII (U13) -- the test asserts it through
+    // PresentationLayout::isSfmlSafeAscii.
+    inline std::string countScaleLabel(CountScale scale)
+    {
+        switch (scale)
+        {
+        case CountScale::HiLo: return "True Count (Hi-Lo)";
+        case CountScale::Reko: return "Betting Count (Reko)";
+        }
+        return "True Count (Hi-Lo)";
     }
 
     // Each row says in one clause what the player will see and what they will be graded on, because

@@ -11,6 +11,10 @@
 // StrategyTrainer.hpp pulls it in for the tool, and this file names the branch enum directly, so the
 // include is explicit -- the input path and the screen read the SAME enum, never a parallel one.
 #include "PracticeChooser.hpp"
+// B5b: the Counting branch's drill is a pure module (its own shoe, its own practice stack, its own
+// grade) reached through drill::liveDrill() -- include/StrategyTrainer.hpp is off-limits this round,
+// so the drill gets no trainer members. Pure-logic header, no include cycle.
+#include "DrillScorer.hpp"
 // included here so activateMainMenuOption can start it and processStatsDashboardEvents can
 // drive its tab switching. Pure-logic + no new include cycle.
 #include "StatsDashboard.hpp"
@@ -44,6 +48,13 @@ void InputHandler::returnToMainMenu(Game& game, const char* fromMode)
     // session's bankroll / shoe record / settings, matching the window-close save that already happened. Runs before the
     // mode reset so the profile is durable even if the following state changes are later extended.
     game.persistOnExit();
+    // B5b (rule 5): a practice session says so with the shared predicate -- setPersistsProgress(false)
+    // on entry -- and leaving it RESTORES the gate, so no later ordinary session inherits a practice
+    // run's opt-out. persistOnExit() above already ran, so the practice run's own exit write was
+    // suppressed by the gate; this only re-opens it for the NEXT session. The Decision Fork's
+    // throwaway Game (DecisionFork.cpp) and the imported-shoe setup (ShoeImport.cpp) set the gate
+    // through their own paths, never through this one, so this restore is the only exit that needs it.
+    game.setPersistsProgress(true);
     game.appMode = AppMode::MainMenu;
     game.menuSelection = MenuOption::PlayGame;
 }
@@ -84,6 +95,26 @@ bool InputHandler::practiceSessionActiveForTest() const
 int InputHandler::practiceRemainingCardsForTest() const
 {
     return game.trainer ? game.trainer->remainingCardsForTest() : 0;
+}
+
+// B5b: the drill's read-outs. The drill is NOT a trainer member (include/StrategyTrainer.hpp is
+// off-limits, so the drill gets no new members and draw()'s signature stays fixed) -- the live
+// instance is the module-scope accessor in DrillScorer.hpp, which is also the door the branch uses
+// at runtime. These three are the *ForTest() side of it, so a headless test asserts what the
+// screen shows without reaching the drill header itself (rule 7: the read-out is pure).
+int InputHandler::practiceDrillBankrollForTest() const
+{
+    return drill::liveDrill().practiceBankroll();
+}
+
+int InputHandler::practiceDrillRoundsForTest() const
+{
+    return drill::liveDrill().sampleSizeForTest();
+}
+
+int InputHandler::practiceDrillCountForTest() const
+{
+    return drill::liveDrill().runningCountForTest();
 }
 
 // Single code path for keyboard (Enter) and mouse (left-click) menu activation
@@ -602,7 +633,22 @@ void InputHandler::processTrainerEvents(const sf::Event& event)
                     game.trainer->chooseBranch(chosen);
                     if (chosen == practice::Branch::BasicStrategy)
                         game.startTrainerSession(); // exactly one session, and only for the branch that runs one
-                    // Counting: the branch is recorded and NOTHING is started -- B5b owns the drill.
+                    else if (chosen == practice::Branch::Counting)
+                    {
+                        // B5b (milestone 5): the Counting branch arms the drill -- its OWN shoe and
+                        // its OWN practice stack, never a trainer session (tests/test_practice_chooser
+                        // .cpp pins that the trainer's deck stays empty) and never Game::confirmBet,
+                        // which is what escrows career money. The scale follows the game's counting
+                        // style so the drill teaches the number the player's own screen shows.
+                        // rule 5: the session says so with the shared predicate -- the gate is
+                        // restored in returnToMainMenu, so no later session inherits the opt-out.
+                        drill::liveDrill().beginDrill(drill::DrillType::BetToEdge, 6, 0xB5B5ULL,
+                                                     game.countingStyleForTest() ==
+                                                         static_cast<int>(BasicStrategy::CountingStyle::REKO)
+                                                         ? drill::CountScale::Reko
+                                                         : drill::CountScale::HiLo);
+                        game.setPersistsProgress(false);
+                    }
                 }
             }
             return; // a click is handled here; it never reaches the branch's own input path
@@ -631,6 +677,18 @@ void InputHandler::processTrainerEvents(const sf::Event& event)
             game.trainer->chooseBranch(chosen);
             if (chosen == practice::Branch::BasicStrategy)
                 game.startTrainerSession();
+            else if (chosen == practice::Branch::Counting)
+            {
+                // B5b (milestone 5): the same arm as the click path -- one branch, one door. The
+                // drill owns its shoe and its practice stack, so no trainer session is started and
+                // the trainer's deck stays empty (tests/test_practice_chooser.cpp stays green).
+                drill::liveDrill().beginDrill(drill::DrillType::BetToEdge, 6, 0xB5B5ULL,
+                                             game.countingStyleForTest() ==
+                                                 static_cast<int>(BasicStrategy::CountingStyle::REKO)
+                                                 ? drill::CountScale::Reko
+                                                 : drill::CountScale::HiLo);
+                game.setPersistsProgress(false);
+            }
             return; // the Enter that chose a branch graded nothing inside it
         }
         case sf::Keyboard::Key::Escape:

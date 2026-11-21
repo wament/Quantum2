@@ -145,19 +145,35 @@ void HUD::update(const HUDState& hudState)
     // Recompute graph-pane geometry each frame
     layoutLeftPanels();
 
+    // B5b (IDEAS.md #8, "Practice Tool" -- the Counting drill): the display mask.
+    //
+    // `visibleFields` defaults to every group visible, so ordinary play is bit-for-bit unchanged.
+    // A drill hands a masked COPY of the state, and the boxes whose fields sit outside the mask get
+    // an EMPTY value text with their TITLE intact -- the box still occupies its slot, so the layout
+    // does not move and a hidden number is not a hole in the panel. There is no second draw path
+    // and no `StatBox::setVisible`: the mask is a property of the state, and this function is its
+    // only consumer.
+    const std::uint32_t visible = hudState.visibleFields;
+    const bool showMoney = (visible & fieldMask(FieldGroup::Money)) != 0u;
+    const bool showCount = (visible & fieldMask(FieldGroup::Count)) != 0u;
+    const bool showCards = (visible & fieldMask(FieldGroup::Cards)) != 0u;
+    const bool showAdvisor = (visible & fieldMask(FieldGroup::Advisor)) != 0u;
+    const bool showAnalytics = (visible & fieldMask(FieldGroup::Analytics)) != 0u;
+    const bool showStreak = (visible & fieldMask(FieldGroup::Streak)) != 0u;
+
     if (m_bankrollBox)
-        m_bankrollBox->setValue(std::to_string(hudState.bankroll));
+        m_bankrollBox->setValue(showMoney ? std::to_string(hudState.bankroll) : std::string());
 
     if (m_betBox)
-        m_betBox->setValue(std::to_string(hudState.currentBet));
+        m_betBox->setValue(showMoney ? std::to_string(hudState.currentBet) : std::string());
 
     if (m_countingStyleBox)
-        m_countingStyleBox->setValue(hudState.countingStyleName);
+        m_countingStyleBox->setValue(showCount ? hudState.countingStyleName : std::string());
 
     if (m_countBox)
     {
         m_countBox->setTitle("Count");
-        m_countBox->setValue(std::to_string(hudState.runningCount));
+        m_countBox->setValue(showCount ? std::to_string(hudState.runningCount) : std::string());
     }
 
     if (m_trueCountBox)
@@ -166,7 +182,7 @@ void HUD::update(const HUDState& hudState)
         m_trueCountBox->setTitle(hudState.countingBoxLabel);
         std::ostringstream oss;
         oss << std::fixed << std::setprecision(1) << hudState.trueCount;
-        m_trueCountBox->setValue(oss.str());
+        m_trueCountBox->setValue(showCount ? oss.str() : std::string());
 
         // White when Hi-Lo is active (running + true count are the same system); yellow when Reko is active so
         // the surfaced Hi-Lo true count stands out as a cross-check. sf::Color(255, 215, 0) matches the game's
@@ -175,14 +191,14 @@ void HUD::update(const HUDState& hudState)
     }
 
     if (m_cardsRemainingBox)
-        m_cardsRemainingBox->setValue(std::to_string(hudState.cardsRemaining));
+        m_cardsRemainingBox->setValue(showCards ? std::to_string(hudState.cardsRemaining) : std::string());
 
     if (m_streakBox)
     {
         std::string streakStr;
-        if (hudState.streak == 0)
+        if (!showStreak || hudState.streak == 0)
         {
-            streakStr = "-";
+            streakStr = showStreak ? "-" : std::string();
         }
         else
         {
@@ -197,14 +213,14 @@ void HUD::update(const HUDState& hudState)
         std::string strategyStr;
         // Per-shoe accuracy for the human seat only (Game::shoe_ is zeroed at every boundary and NPC plays are not
         // counted), so the box reads "how am I playing THIS shoe" instead of a career average that never resets.
-        if (hudState.shoeAnalytics && hudState.shoeAnalytics->strategyTotal > 0)
+        if (showAnalytics && hudState.shoeAnalytics && hudState.shoeAnalytics->strategyTotal > 0)
         {
             int pct = (hudState.shoeAnalytics->strategyHits * 100) / hudState.shoeAnalytics->strategyTotal;
             strategyStr = std::to_string(pct) + "%";
         }
         else
         {
-            strategyStr = "-";
+            strategyStr = showAnalytics ? "-" : std::string();
         }
         m_strategyBox->setValue(strategyStr);
     }
@@ -219,9 +235,9 @@ void HUD::update(const HUDState& hudState)
         const sf::Color deviated = sf::Color(220, 50, 50);  // red: deviated from the book
         const sf::Color normal = sf::Color::White;
 
-        if (hudState.isDealerTurn || hudState.basicStrategyHint.empty())
+        if (!showAdvisor || hudState.isDealerTurn || hudState.basicStrategyHint.empty())
         {
-            m_bookBox->setValue("-");
+            m_bookBox->setValue(showAdvisor ? "-" : std::string());
             m_bookBox->setValueColor(normal);
         }
         else if (hudState.advisorFeedback == AdvisorFeedback::Correct)
@@ -248,17 +264,17 @@ void HUD::update(const HUDState& hudState)
     {
         std::ostringstream devOss;
         devOss << std::fixed << std::setprecision(2) << hudState.analyticsStdDev;
-        m_stdDevBox->setValue(hudState.analyticsStdDev != 0.0 ? devOss.str() : "-");
+        m_stdDevBox->setValue(showAnalytics ? (hudState.analyticsStdDev != 0.0 ? devOss.str() : std::string("-")) : std::string());
     }
     if (m_longWinBox)
-        m_longWinBox->setValue(hudState.longestWinningStreak > 0 ? std::to_string(hudState.longestWinningStreak) : "-");
+        m_longWinBox->setValue(showAnalytics ? (hudState.longestWinningStreak > 0 ? std::to_string(hudState.longestWinningStreak) : std::string("-")) : std::string());
     if (m_longLossBox)
-        m_longLossBox->setValue(hudState.longestLosingStreak > 0 ? std::to_string(hudState.longestLosingStreak) : "-");
+        m_longLossBox->setValue(showAnalytics ? (hudState.longestLosingStreak > 0 ? std::to_string(hudState.longestLosingStreak) : std::string("-")) : std::string());
     if (m_edgeBox)
     {
         std::ostringstream edgeOss;
         edgeOss << std::fixed << std::setprecision(2) << hudState.edgePercent;
-        m_edgeBox->setValue(edgeOss.str() + "%");
+        m_edgeBox->setValue(showAnalytics ? edgeOss.str() + "%" : std::string());
     }
 
     // Chart backing data, copied from HUDState

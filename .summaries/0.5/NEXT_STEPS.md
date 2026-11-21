@@ -711,6 +711,34 @@ the strategy trainer**, and the trainer's name changes to describe what it alrea
 *practise*. Flow: main menu → **Practice Tool** → *choose what to practise: **Counting** or **Basic
 Strategy*** → the chosen screen.
 
+**B5b — SHIPPED (the Counting branch: the mask + the drill + the practice bankroll).** See `.summaries/0.5/RESULT.md`
+for the measurements. What shipped: the `HUDState` `visibleFields` mask as a `std::uint32_t` over the existing struct
+with `enum class FieldGroup` — **coherent groups only**, Money / Count / Cards / Advisor / Analytics / Streak /
+Overlays, the group being the smallest addressable unit (no single-field bit is reachable, and a mask naming a bit no
+group owns addresses nothing) — consumed **only** in `src/HUD.cpp`, where a gated box keeps its title and gets an
+empty value text so the layout does not move; `src/GameRenderer.cpp` untouched, no `StatBox::setVisible`, no second
+draw path. The pure module `include/DrillScorer.hpp` + `src/DrillScorer.cpp` (no SFML type, no `Game&`): its own
+shoe through `Deck::create` + `Deck::shuffleWithSeed` (rule 3, no second RNG), its own practice stack seeded fresh
+from `GameConfig::STARTING_BANKROLL`, wagers only through `placeWager` clamped to `[MINIMUM_BET, MAXIMUM_BET]` and
+to its own stack, **never** `Game::confirmBet`. "Hide" is never "don't compute": the count comes from
+`Game::syncCounting` / the drill's own shoe and is asserted correct with Money, Cards, Advisor and Analytics hidden.
+`practice::CountScale` + `countScaleLabel` live in `include/PracticeChooser.hpp` — the module that owns the strings —
+and are `using`-declared into `drill::`, one enum, never a parallel one ("True Count (Hi-Lo)" / "Betting Count (Reko)").
+`drillBest` is per `DrillType`, kept out of the career aggregates: **no profile field, no schema change**
+(`include/Serialization.hpp`, `src/PlayerProfile.cpp` byte-identical). The branch is armed in
+`src/InputHandler.cpp`'s `processTrainerEvents` on `Branch::Counting` through the module-scope `drill::liveDrill()`
+(`include/StrategyTrainer.hpp` is off-limits, so the drill gets no trainer members and `draw()`'s signature stays
+fixed), with `game.setPersistsProgress(false)` on entry and the restored `game.setPersistsProgress(true)` in
+`returnToMainMenu` so no later session inherits the opt-out (rule 5). The A5 named case
+`State field reset visibleFields` is appended to `tests/test_state_resets.cpp`. Suite **569 → 592** (23 new cases,
+red first — the restored round's build died on `CountScale` not being declared in `practice` and on
+`std::uint32_t` without `<cstdint>`). **Deliberately NOT built:** `drillBest` **persistence** (the round that
+persists it owes the schema round-trip test), the three counting sub-drills as three features (shipped as one
+bet-to-edge drill with the general mask), the **Drill these** button (needs B1's leak-report seam; a postcheck
+asserts the string stays absent), and the drill screen's named `Layout overlap` case (needs the geometry
+accessors, i.e. the round that widens `include/StrategyTrainer.hpp`). `AppMode` stays at 15 enumerators —
+the counting branch is a state inside the tool.
+
 **Why it is a day and not a week.** `HUDState` already carries every displayed number as a separate field —
 `bankroll`, `currentBet`, `runningCount`, `trueCount`, `edgePercent`, `basicStrategyHint`,
 `cardsRemaining`, `countingStyleName`. A counting drill is therefore a **mask over `HUDState`** (a

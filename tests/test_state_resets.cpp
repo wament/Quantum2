@@ -631,3 +631,49 @@ TEST_CASE("State field reset graphView", "[state][reset][A5]")
     REQUIRE_FALSE(game.hudGraphScopeIsSessionForTest(1));
     REQUIRE_FALSE(game.hudGraphScopeIsSessionForTest(2));
 }
+
+// ---------------------------------------------------------------------------
+// B5b's new field
+// ---------------------------------------------------------------------------
+
+TEST_CASE("State field reset visibleFields", "[state][reset][A5]")
+{
+    // CLASSIFICATION: written by one path, cleared on session entry -- the same shape as graphView
+    // above, and the reason the A5 contract a new HUDState field inherits.
+    //
+    // WRITER: the Counting drill's display copy. Nothing in Game::updateHUDState (or any of its six
+    // sync* writers) ever assigns hudState.visibleFields -- the mask is a property of the COPY a drill
+    // builds and hands HUD::update, never of the Game's own state. So the field's only writer is a
+    // drill path that sets it to a partial group mask; the Game's own hudState keeps the struct
+    // default (all groups visible) for the whole of a career session.
+    //
+    // CLEAR PATH: the struct default itself. HUDState::visibleFields defaults to allFieldsMask(), and
+    // SessionLifecycle::beginExclusiveSession() -- the single B25 clear site every table-building
+    // entry point calls, the one that names graphView at src/SessionLifecycle.cpp -- leaves a
+    // default-constructed HUDState at that default, so a second session cannot inherit a first one's
+    // mask. If a later round ever lets a drill write the Game's OWN hudState, this case is what
+    // forces that round to name the clear too.
+    test_support::IsolatedHome home("state-reset");
+    Game game(true);
+    game.startNewGame();
+
+    // The field sits at its struct default -- every group visible -- so ordinary play is bit-for-bit
+    // unchanged and the existing renderer draws everything it is told.
+    REQUIRE(game.hudStateForTest().visibleFields == allFieldsMask());
+
+    // Drive real play: the mask is not one of the six sync* writers, so a driven session must not
+    // blank anything. The count and the money are both still populated -- "hide" is never "don't
+    // compute" (the idea's gotcha), and the mask never silently opts a session out of showing it.
+    game.startTestRound();
+    game.nextRoundForTest();
+    game.confirmBet();
+    game.stand();
+    game.updateHUDStateForTest();
+    REQUIRE(game.hudStateForTest().visibleFields == allFieldsMask());
+    REQUIRE(game.hudStateForTest().bankroll == game.testPlayer(0).getBankroll());
+
+    // A second session entry: the field comes back at the default, so a previous session's mask
+    // cannot leak into this one.
+    game.startNewGame();
+    REQUIRE(game.hudStateForTest().visibleFields == allFieldsMask());
+}

@@ -41,6 +41,14 @@ public:
     int practiceBranchForTest() const;
     bool practiceSessionActiveForTest() const;
     int practiceRemainingCardsForTest() const;
+    // B5b: the Counting drill's read-outs. The drill is NOT a trainer member -- include/StrategyTrainer
+    // .hpp is off-limits this round and draw(window, texture)'s signature is fixed -- so the live
+    // instance lives in the pure drill module (drill::liveDrill(), DrillScorer.hpp) and these are the
+    // *ForTest() side of it, same shape as the B5a accessors above. Defined in src/InputHandler.cpp,
+    // where the drill header is included; this header only declares them.
+    int practiceDrillBankrollForTest() const;
+    int practiceDrillRoundsForTest() const;
+    int practiceDrillCountForTest() const;
     // B5a: the Practice Tool row's activation through a public door, so a headless test drives the REAL
     // entry path (activateMainMenuOption's `case MenuOption::StrategyTrainer:`) rather than hand-building
     // the state the chooser needs. The windowed run loop keeps calling the private activateMainMenuOption()
