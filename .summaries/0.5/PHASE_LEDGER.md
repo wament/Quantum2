@@ -88,3 +88,4 @@ disclaims work is NOT prior work, one with work IS. mark_verify's first version 
 closing fence -- the manifest-defect detector caught it and a control now locks it. Healthcheck
 ALL GREEN; replay LANDED (7 items) + CONTROL PASSED (B2c).
 
+- 2026-11-21 10:07Z B1a VERIFY: 4/4 postchecks green in 0.1s -- the shipped work holds, no round dispatched
