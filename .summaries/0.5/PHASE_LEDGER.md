@@ -101,3 +101,4 @@ ALL GREEN; replay LANDED (7 items) + CONTROL PASSED (B2c).
 - 2026-11-21 10:09Z B4c PRE-AUDIT: PARTIAL 2/6 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
 - 2026-11-21 10:09Z B5a VERIFY: 6/6 postchecks green in 0.0s -- the shipped work holds, no round dispatched
 - 2026-11-21 10:09Z B5b PRE-AUDIT: PARTIAL 2/5 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
+- 2026-11-21 10:09Z B5b PRE-AUDIT: PARTIAL 2/5 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH

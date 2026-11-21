@@ -13,9 +13,12 @@ Started 2026-11-21T10:07:43Z   manifests: PHASE_B1.md, PHASE_B2.md, PHASE_B3.md,
 | 0 | B4a | DONE | 4/4 | - | True | None | 0.0 |
 | 0 | B4b | None | 0/0 | None | None | None | None |
 | 0 | B4c | None | 0/0 | None | None | None | None |
+| 0 | B5a | DONE | 6/6 | - | True | None | 0.0 |
+| 0 | B5b | None | 0/0 | None | None | None | None |
 | 1 | B2c | None | 0/0 | None | None | None | None |
 | 1 | B4b | None | 0/0 | None | None | None | None |
 | 1 | B4c | None | 0/0 | None | None | None | None |
+| 1 | B5b | None | 0/0 | None | None | None | None |
 
 - `PHASE_B1.md` -> `.summaries/0.5/NIGHT_REPORT_B1.md`
 - `PHASE_B2.md` -> `.summaries/0.5/NIGHT_REPORT_B2.md`
@@ -26,7 +29,7 @@ Started 2026-11-21T10:07:43Z   manifests: PHASE_B1.md, PHASE_B2.md, PHASE_B3.md,
 
 ## NOT FINISHED
 
-**6 of 12 rows are neither DONE nor committed.**
+**8 of 15 rows are neither DONE nor committed.**
 
 | item | pass | verdict | commit | why |
 |---|---|---|---|---|
@@ -36,5 +39,7 @@ Started 2026-11-21T10:07:43Z   manifests: PHASE_B1.md, PHASE_B2.md, PHASE_B3.md,
 | B4c | 0 | None | PRESERVED | no postchecks ran -- nothing measures this item's own goal |
 | B4b | 1 | None | PRESERVED | no postchecks ran -- nothing measures this item's own goal |
 | B4c | 1 | None | PRESERVED | no postchecks ran -- nothing measures this item's own goal |
+| B5b | 0 | None | PRESERVED | no postchecks ran -- nothing measures this item's own goal |
+| B5b | 1 | None | PRESERVED | no postchecks ran -- nothing measures this item's own goal |
 
 Resume: `python3 hetero_overnight.py --manifest <the manifests that did not finish> --cascade --retry-passes 1 --yes`

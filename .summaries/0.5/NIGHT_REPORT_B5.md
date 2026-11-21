@@ -9,6 +9,7 @@ commits a round whose postchecks are green and stops on anything it cannot verif
 |---|---|---|---|---|---|---|---|
 | 0 | B5a | DONE | 6/6 green | - | True | - | 0.0 |
 | 0 | B5b | None | 0/0 green | None | None | PRESERVED | None |
+| 1 | B5b | None | 0/0 green | None | None | PRESERVED | None |
 
 ## pass 0 · B5a
 
@@ -27,12 +28,19 @@ commits a round whose postchecks are green and stops on anything it cannot verif
 - the queue's own rule said: **no postchecks ran -- nothing measures this item's own goal**
 - **work preserved, not discarded**: `/home/william-ament/.cache/hetero_phase/halted/B5b-20261121-100928` — read its `MANIFEST.txt`, which carries the restore commands
 
+## pass 1 · B5b
+
+- verdict **None**, queue exit 1, 0.5s
+- the queue's own rule said: **no postchecks ran -- nothing measures this item's own goal**
+- **work preserved, not discarded**: `/home/william-ament/.cache/hetero_phase/halted/B5b-20261121-100928` — read its `MANIFEST.txt`, which carries the restore commands
+
 ## NOT FINISHED
 
-**1 of 2 rows are neither DONE nor committed.**
+**2 of 3 rows are neither DONE nor committed.**
 
 | item | pass | verdict | commit | why |
 |---|---|---|---|---|
 | B5b | 0 | None | PRESERVED | no postchecks ran -- nothing measures this item's own goal |
+| B5b | 1 | None | PRESERVED | no postchecks ran -- nothing measures this item's own goal |
 
 Resume: `python3 hetero_phase.py --from <item> --xvfb`
