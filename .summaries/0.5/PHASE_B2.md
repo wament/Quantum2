@@ -179,6 +179,7 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 508 at df2959d)"; test "$n" -ge 508'
 DONE_WHEN: The render test went red first and is green; the marker is ASCII ">>"; the strip renders from the module's data; the study label and the drift caveat are on screen; the on-screen check runs on :97, resolves rows by name, and verifies at a size other than 1600x900; the suite is green at or above 508, clean at -j4/-j8, 10x soak clean, profile md5 unmoved, clean configure into a fresh directory exits 0; IDEAS.md marks #1 Built. Record the proof in RESULT.md -- run no harness command.
 COMMIT: feat(B2c): Decision Fork on-screen -- two-line strip, ASCII >> markers, study label, drift caveat, IDEAS.md #1 Built
+DRIVER: verify
 ```
 
 **Deliberately not built in B2:** rest-of-shoe forks (v2, they drift); pinning forks to the

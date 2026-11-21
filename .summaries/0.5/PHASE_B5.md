@@ -52,13 +52,13 @@ MILESTONES:
   - 4. The chooser is a state, not a new AppMode -- record the A9 #10 answer in RESULT.md first.
   - 5. Every comment in tools/visual_check/ naming the renamed row is updated in THIS commit, and no coordinate is taken from a comment.
   - 6. The click that chooses a branch does not also act inside the branch.
-OPEN_DECISIONS: ANSWERED by the operator (2026-11-20): A9 #10 = a STATE inside the tool, NOT a new AppMode -- the counting branch shares the tool's machine and the menu row's identity stays stable, so AppMode gains NO new enumerator anywhere in B5 (a postcheck locks the count at 15). Record the answer in RESULT.md with that reason; do NOT re-open it. Still open for the planner to answer in RESULT.md: do the three counting sub-drills stay, or ship one (bet-to-edge is the valuable one) with the mask built general?
+OPEN_DECISIONS: ANSWERED by the operator (2026-11-20): A9 #10 = a STATE inside the tool, NOT a new AppMode -- the counting branch shares the tool's machine and the menu row's identity stays stable, so AppMode gains NO new enumerator anywhere in B5 (a postcheck locks the count at 16: the 15 measured at be6c369 plus `Simulation`, which B4c appended under A9 #5 -- a pinned global count must name the sanctioned additions, or the next sanctioned mode landing trips it and the audit dispatches a round to "repair" work that is fine). Record the answer in RESULT.md with that reason; do NOT re-open it. Still open for the planner to answer in RESULT.md: do the three counting sub-drills stay, or ship one (bet-to-edge is the valuable one) with the mask built general?
 POSTCHECK:
   - bash -c 'n=$(grep -rn "Practice Basic Strategy" src include tools | wc -l); echo "old label left in src/include/tools: $n (must be 0)"; test "$n" -eq 0'
   - bash -c 'grep -rn "Practice Tool" src/GameRenderer.cpp | grep -q . && echo "the row label is the new string"'
   - bash -c './build/Blackjack2 --print-layout=1600x900 2>/dev/null | grep -qP "^main\t5\tStrategyTrainer\t420\.00$" && echo "row 5 key and world-Y unchanged -- the dump key is the enum, never the label"'
   - bash -c 'grep -rn "MenuOption::StrategyTrainer" src include | wc -l | grep -qv "^0$" && grep -rn "AppMode::StrategyTrainer" src include | wc -l | grep -qv "^0$" && echo "the enums are untouched: row identity and state machine intact"'
-  - bash -c 'n=$(sed -n "/enum class AppMode/,/};/p" include/Game.hpp | grep -cE "^ +[A-Z][A-Za-z]+,?$"); echo "AppMode enumerators: $n (measured 15 at be6c369; A9 #10 answered STATE, so B5 adds NONE)"; test "$n" -eq 15'
+  - bash -c 'n=$(sed -n "/enum class AppMode/,/};/p" include/Game.hpp | grep -cE "^ +[A-Z][A-Za-z]+,?$"); echo "AppMode enumerators: $n (15 at be6c369 + Simulation, appended by B4c under A9 #5 = 16; A9 #10 answered STATE so B5 adds NONE -- if this reads 17, B5 grew the enum)"; test "$n" -eq 16'
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 508 at df2959d)"; test "$n" -ge 508'
 DONE_WHEN: The chooser test went red first and is green by name (lands, one branch, unskippable, Escape, no shoe dealt); the label is changed in exactly one place; --print-layout shows row 5 unchanged at the same world Y with the new label; the enums are byte-unchanged; every visual_check comment naming the row is updated in the same commit; the A9 #10 answer is recorded. Record the proof in RESULT.md -- run no harness command.
 COMMIT: feat(B5a): rename the trainer row to Practice Tool (one string) and add the Counting|Basic-Strategy chooser
@@ -110,6 +110,7 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 508 at df2959d)"; test "$n" -ge 508'
 DONE_WHEN: Both tests went red first and are green; the mask is a bitmask over HUDState with no new render path; the group coherence, the count-stays-computed, the practice-bankroll and the count-label assertions are green by name; the byte-identical-profile test is green for BOTH branches; drillBest is out of the career aggregates; the new strings pass isSfmlSafeAscii; the suite is green at or above 508. Record the proof in RESULT.md -- run no harness command.
 COMMIT: feat(B5b): Practice Tool counting branch -- HUDState field groups, DrillScorer, practice bankroll, byte-identical profile for both branches
+DRIVER: verify
 ```
 
 **The seam B5 leaves for later:** the **Drill these** button, which feeds off B1's leak

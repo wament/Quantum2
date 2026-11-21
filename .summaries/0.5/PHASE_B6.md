@@ -81,6 +81,7 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 508 at df2959d)"; test "$n" -ge 508'
 DONE_WHEN: The four named cases went red first and are green; the twelve achievement definitions, ids, feed and persistence are byte-identical and the achievement tests are green untouched; GameRules is not widened; the streak break lives in exactly one place; a continuation shoe does not move a streak; evaluation is at booking time; the record tag is additive and old profiles load; the un-completable pair is rejected at construction; the suite is green at or above 508. Record the proof in RESULT.md -- run no harness command.
 COMMIT: feat(B6a): Challenge + ChallengeManager beside AchievementManager -- constraint as a GameRules value, streak at booking time, tagged shoe record
+DRIVER: verify
 ```
 
 ```step0
@@ -140,6 +141,7 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 508 at df2959d)"; test "$n" -ge 508'
 DONE_WHEN: Both tests went red first and are green, including the same-hand two-toast case; the feeder feeds both evaluators with no new round-path plumbing; the twelve achievements are byte-identical and the achievement tests are green untouched; the Daily is excluded in the UI; the on-screen check runs on :97 resolving rows by name at a size other than 1600x900; the suite is green at or above 508, clean at -j4/-j8, 10x soak clean, profile md5 unmoved, clean configure into a fresh directory exits 0; IDEAS.md marks #7 Built. Record the proof in RESULT.md -- run no harness command.
 COMMIT: feat(B6b): challenge screen, AchievementFeeder feeds both evaluators, toast queue with a real lifetime, IDEAS.md #7 Built
+DRIVER: verify
 ```
 
 **Deliberately not built in B6:** payouts (cosmetic-only for v1 keeps the economy out of

@@ -106,8 +106,8 @@ OPEN_DECISIONS: Record in RESULT.md: the stated convergence band and the seed th
 POSTCHECK:
   - bash -c 'test -f include/Simulator.hpp && test -f src/Simulator.cpp && grep -q Simulator CMakeLists.txt && grep -q test_simulator CMakeLists.txt && echo "module and test registered"'
   - bash -c 'grep -q tests/test_simulator CMakeLists.txt && echo "the sim test is registered in CMakeLists.txt"'
-  - bash -c '! grep -rn "SFML" include/Simulator.hpp && echo "no SFML types in the header"'
-  - bash -c '! grep -rn "std::mt19937|std::random_device|std::shuffle" src/Simulator.cpp && echo "no second RNG engine: every shuffle goes through the app seam"'
+  - bash -c 'test -f include/Simulator.hpp && ! grep -rn "SFML" include/Simulator.hpp && echo "no SFML types in the header"'
+  - bash -c 'test -f src/Simulator.cpp && ! grep -rnE "std::mt19937|std::random_device|std::shuffle" src/Simulator.cpp && echo "no second RNG engine: every shuffle goes through the app seam"'
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 508 at df2959d)"; test "$n" -ge 508'
 DONE_WHEN: The four named cases went red first and are green; the seed is printed and the result is bit-for-bit reproducible; the convergence band is stated and passes with a fixed seed; ruin, stop conditions and the three policy boundaries are asserted; the profile is byte-identical after a run; setPersistsProgress(false) is the only gate; a shoe end is a stop condition; no SFML in the header and no second RNG engine; the suite is green at or above 508. Record the proof in RESULT.md -- run no harness command.
 COMMIT: feat(B4b): Simulator module -- N headless Games behind the BetPolicy seam, seeded and printed, byte-identical profile
@@ -164,6 +164,7 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 508 at df2959d)"; test "$n" -ge 508'
 DONE_WHEN: The surface test went red first and is green; the results screen renders from SimResult's data; the seed, hands count and real-time estimate are displayed; the plot uses ChartPrimitives in world units; no schema array was added; the on-screen check runs on :97 resolving rows by name at a size other than 1600x900; the suite is green at or above 508, clean at -j4/-j8, 10x soak clean, profile md5 unmoved, clean configure into a fresh directory exits 0; the A9 #5 answer is recorded; IDEAS.md marks #2 Built. Record the proof in RESULT.md -- run no harness command.
 COMMIT: feat(B4c): Simulation Lab surface -- convergence plot from SimResult, seed printed with the result, IDEAS.md #2 Built
+DRIVER: verify
 ```
 
 **Deliberately not built in B4:** the parallel version (the 0.3 per-instance concurrency
