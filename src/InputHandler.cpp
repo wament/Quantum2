@@ -7,6 +7,10 @@
 #include "Logger.hpp"
 #include "StrategyTrainer.hpp"
 #include "Tournament.hpp"
+// B5a: the Practice Tool's chooser is a pure module (branch enum, transition function, label strings);
+// StrategyTrainer.hpp pulls it in for the tool, and this file names the branch enum directly, so the
+// include is explicit -- the input path and the screen read the SAME enum, never a parallel one.
+#include "PracticeChooser.hpp"
 // included here so activateMainMenuOption can start it and processStatsDashboardEvents can
 // drive its tab switching. Pure-logic + no new include cycle.
 #include "StatsDashboard.hpp"
@@ -36,6 +40,44 @@ void InputHandler::returnToMainMenu(Game& game, const char* fromMode)
     game.persistOnExit();
     game.appMode = AppMode::MainMenu;
     game.menuSelection = MenuOption::PlayGame;
+}
+
+// B5a: the Practice Tool row's activation, through the public door tests use. The windowed run loop keeps
+// calling the private activateMainMenuOption() below; this is only the test's side door to it -- the same
+// shape the other per-mode handlers have, so a headless test drives the REAL entry path rather than
+// hand-building the state the chooser needs.
+void InputHandler::openPracticeToolForTest()
+{
+    activateMainMenuOption(game, MenuOption::StrategyTrainer);
+}
+
+// B5a: the chooser's read-outs. The chooser is a STATE inside StrategyTrainer's machine, so it has no AppMode
+// and no Game accessor of its own (include/Game.hpp is untouched by this round); InputHandler is a friend of
+// Game, so these are the *ForTest() read-out side for that one member. Every one is nullptr-safe -- no
+// trainer means no chooser, which is what a headless Game that never entered the tool looks like.
+bool InputHandler::practiceChooserActiveForTest() const
+{
+    return game.trainer && game.trainer->chooserActiveForTest();
+}
+
+int InputHandler::practiceChooserRowForTest() const
+{
+    return game.trainer ? game.trainer->chooserRowForTest() : -1;
+}
+
+int InputHandler::practiceBranchForTest() const
+{
+    return game.trainer ? static_cast<int>(game.trainer->branchForTest()) : -1;
+}
+
+bool InputHandler::practiceSessionActiveForTest() const
+{
+    return game.trainer && game.trainer->sessionActiveForTest();
+}
+
+int InputHandler::practiceRemainingCardsForTest() const
+{
+    return game.trainer ? game.trainer->remainingCardsForTest() : 0;
 }
 
 // Single code path for keyboard (Enter) and mouse (left-click) menu activation
@@ -111,7 +153,14 @@ void InputHandler::activateMainMenuOption(Game &game, MenuOption option)
     case MenuOption::StrategyTrainer:
     {
         Logger::info() << "Entering strategy trainer.";
-        game.startTrainerSession();
+        // B5a: the row is the Practice Tool, and the chooser sits IN FRONT of the session. The row used to
+        // call startTrainerSession() here, which dealt a shoe before the player chose anything; the shoe is
+        // dealt only once a branch is chosen. The nullptr-guard mirrors SessionLifecycle's own build (src/
+        // SessionLifecycle.cpp:17-18) rather than going through Game::startTrainerSession(), because that
+        // entry point starts a session -- and include/Game.hpp is untouched by this round.
+        if (!game.trainer)
+            game.trainer = std::make_unique<StrategyTrainer>();
+        game.trainer->openChooser();
         game.appMode = AppMode::StrategyTrainer;
         break;
     }
@@ -367,9 +416,67 @@ void InputHandler::processEvents()
     }
 }
 
-// keyboard drives the trainer directly. H/S/D/P/Y/I choose the play to grade; Enter/Space starts or restarts a fresh shoe; Escape returns to the main menu. Grading uses submitAction(char)
+// keyboard drives the trainer directly. H/S/D/P/Y/I choose the play to grade; Enter/Space starts or restarts a fresh shoe; Escape returns the main menu. Grading uses submitAction(char)
+// B5a: while the chooser is up it owns the screen -- Up/Down move the selection, Enter/Space or a click
+// confirms it, Escape leaves. The choosing event is CONSUMED here and returns, so the click/Enter that
+// picks a branch cannot also act inside the branch (U1's shape, the same consume-and-return
+// processReplayForkEvents uses). H/S/D/P/R stay reachable only after the chooser is gone.
 void InputHandler::processTrainerEvents(const sf::Event& event)
 {
+    if (game.trainer && game.trainer->chooserActiveForTest())
+    {
+        if (auto clicked = event.getIf<sf::Event::MouseButtonPressed>())
+        {
+            if (clicked->button == sf::Mouse::Button::Left)
+            {
+                auto pos = sf::Mouse::getPosition(game.window);
+                const int row = game.trainer->chooserIndexAt(static_cast<float>(pos.x), static_cast<float>(pos.y),
+                                                            static_cast<float>(game.window.getSize().x),
+                                                            static_cast<float>(game.window.getSize().y));
+                if (row >= 0)
+                {
+                    const practice::Branch chosen = practice::branchOf(row);
+                    game.trainer->chooseBranch(chosen);
+                    if (chosen == practice::Branch::BasicStrategy)
+                        game.startTrainerSession(); // exactly one session, and only for the branch that runs one
+                    // Counting: the branch is recorded and NOTHING is started -- B5b owns the drill.
+                }
+            }
+            return; // a click is handled here; it never reaches the branch's own input path
+        }
+
+        auto pressed = event.getIf<sf::Event::KeyPressed>();
+        if (!pressed)
+            return;
+
+        switch (pressed->code)
+        {
+        case sf::Keyboard::Key::Up:
+            game.trainer->moveChooserRow(-1);
+            return;
+        case sf::Keyboard::Key::Down:
+            game.trainer->moveChooserRow(+1);
+            return;
+        case sf::Keyboard::Key::Space:
+        case sf::Keyboard::Key::Enter:
+        {
+            // The chooser cannot be skipped: with no row selected, Enter chooses nothing and starts nothing.
+            const int row = game.trainer->chooserRowForTest();
+            if (row < 0)
+                return;
+            const practice::Branch chosen = practice::branchOf(row);
+            game.trainer->chooseBranch(chosen);
+            if (chosen == practice::Branch::BasicStrategy)
+                game.startTrainerSession();
+            return; // the Enter that chose a branch graded nothing inside it
+        }
+        case sf::Keyboard::Key::Escape:
+            returnToMainMenu(game, "practice tool");
+            return;
+        }
+        return; // while the chooser is up, nothing else reaches the branch's own input path
+    }
+
     // Mouse clicks on the action buttons (drawn by the trainer). The five plays remain available via keyboard below; this lets
     // either input grade an answer. buttonIndexAt() recomputes the same button geometry draw() renders
     // exactly. submitAction() is a no-op while no question is live

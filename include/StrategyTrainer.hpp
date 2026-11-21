@@ -9,6 +9,12 @@
 #include "Hand.hpp"
 #include "Card.hpp"
 
+// B5a (IDEAS.md #8): the Practice Tool's chooser is a pure module (branch enum, transition function, label
+// strings) exactly like ModeStatsLabels.hpp / HistoryBrowser.hpp / LayoutDump.hpp, so the ASCII guard can
+// reach the labels and the transition can be asserted without a window. The branch enum is ONE type -- the
+// tool's Branch IS the module's -- so the screen, the input path and the test cannot name two enums.
+#include "PracticeChooser.hpp"
+
 // a self-contained basic-strategy training mode. The trainer presents a player hand
 // plus the dealer's up-card and asks the player to call the play basic strategy prescribes; it grades each answer
 // against BasicStrategy::getRecommendedAction (the same primitive Game::giveBasicStrategyAdvice wraps), tracks
@@ -45,6 +51,28 @@ class StrategyTrainer
     };
 
     StrategyTrainer();
+    // B5a: the Practice Tool's two branches. The row used to be named for one of them ("Practice Basic
+    // Strategy"); the tool is a place to practise, and the branch is chosen on a screen INSIDE this machine
+    // -- deliberately NOT a new AppMode, MenuOption, Tab or ShoeMode value (AppMode grows only with a value
+    // that owns its own state machine, and a two-row list is a state inside this one). The enum is the
+    // pure module's, so the labels and the transition live in one place.
+    using Branch = practice::Branch;
+
+    // B5a: open the chooser -- the entry state of the tool. Sets the branch to None and leaves NO session:
+    // the chooser must not start one, so this deliberately does not touch `deck` (a shoe is dealt only
+    // once a branch is chosen). chooseBranch() is the only transition out.
+    void openChooser();
+
+    // B5a: the only transition out of the chooser -- exactly one branch, and the chooser is gone. Choosing
+    // BasicStrategy does not start a session either (the input path does, right after), so the tool never
+    // deals a shoe behind a choice the player has not confirmed.
+    void chooseBranch(Branch branch);
+
+    // B5a: move the selection by `direction` (-1 = Up, +1 = Down). The list does not wrap, so a chooser
+    // can never be walked past its end and silently skipped; from the entry state either arrow lands on
+    // a row. The row is the tool's own state, so the input path drives it through here.
+    void moveChooserRow(int direction);
+
 
     // Start (or restart) a session from a fresh shoe of `deckCount` decks. A positive `secondsPerSession` bounds the
     // session by wall-clock time via update(); <=0 means untimed: it ends only when the shoe runs out.
@@ -75,6 +103,12 @@ class StrategyTrainer
 
     // --- Test accessors (mirror the *ForTest() convention) ---
     SessionStats statsForTest() const { return stats; }
+    // B5a: the chooser's own state. The row is a state inside this machine, so its readouts follow the
+    // same convention; InputHandler (a friend of Game) exposes them to tests for the tool's member, which
+    // include/Game.hpp never grew (see InputHandler::practice*ForTest()).
+    bool chooserActiveForTest() const { return chooserActive; }
+    int chooserRowForTest() const { return chooserRow; }
+    Branch branchForTest() const { return branch; }
     bool sessionActiveForTest() const { return active; }
     bool sessionCompleteForTest() const { return complete; }
     int deckCountForTest() const { return deckCount; }
@@ -107,6 +141,12 @@ class StrategyTrainer
     // Index of the action button under window-pixel (x,y), or -1 if outside every button. Hit-test backing InputHandler mouse clicks.
     int buttonIndexAt(float x, float y, float w, float h) const;
 
+    // B5a: the chooser's two rows given the size passed in, and the row under (x,y). The same size-parameterised
+    // shape as buttonRects/buttonIndexAt -- world units derived from w/h, never window pixels read off a comment,
+    // so the hit-test and what draw() renders agree exactly.
+    std::vector<sf::Rect<float>> chooserRowRects(float w, float h) const;
+    int chooserIndexAt(float x, float y, float w, float h) const;
+
   private:
     // Shared body of startSession() / startSessionWithSeedForTest(); an engaged `seed` shuffles deterministically.
     void startSessionWith(int deckCount_, int secondsPerSession_, std::optional<unsigned long long> seed);
@@ -115,6 +155,11 @@ class StrategyTrainer
     int deckCount = 6;
 
     bool active = false;   // a session is running (answers being graded)
+    // B5a: the chooser's state -- a state inside this machine, not a mode and not an ad-hoc flag in
+    // update() (update() never reads it: while the chooser is up there is no session to advance).
+    bool chooserActive = false;
+    int chooserRow = -1; // -1: no row selected yet (the entry state -- the chooser cannot be skipped)
+    Branch branch = Branch::None;
     bool timed = false;    // session bounded by wall-clock time
     int secondsPerSession = 0;
     float elapsedSeconds = 0.0f;

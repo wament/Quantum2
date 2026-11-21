@@ -244,6 +244,10 @@ add_executable(Blackjack2Tests
     # B4a: the BetPolicy seam's own TU. The suite is an EXPLICIT source list, not a glob --
     # an unregistered TU looks like coverage and is nothing.
     tests/test_bet_policy.cpp
+    # B5a: the Practice Tool chooser's own TU (IDEAS.md #8: the rename + the Counting|Basic-Strategy
+    # chooser as a state inside StrategyTrainer's machine). The suite is an EXPLICIT source list, not a
+    # glob -- an unregistered TU looks like coverage and is nothing.
+    tests/test_practice_chooser.cpp
 )
 
 target_include_directories(Blackjack2Tests PRIVATE include)

@@ -1665,7 +1665,12 @@ void GameRenderer::drawMainMenu(Game& game)
             label = "Review History";
             break;
         case MenuOption::StrategyTrainer:
-            label = "Practice Basic Strategy";
+            // B5a (IDEAS.md #8): the one string that changes. The row is named for what the tool already
+            // is -- a place to practise -- and the branch is chosen on a screen inside it. Everything keyed
+            // off the row is an enum (MenuOption::StrategyTrainer, mainMenuItems()'s geometry, the
+            // --print-layout dump key in LayoutDump.hpp), so the row stays where it is and the menu does
+            // not reflow. The label is never a key.
+            label = "Practice Tool";
             break;
         case MenuOption::Tournament:
         {

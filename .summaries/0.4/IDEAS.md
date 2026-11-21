@@ -50,7 +50,7 @@ functions. The expensive ones (2, 5) point the headless engine at a question, wh
 | 5 | Bet Spread Designer | L | **postponed 2026-11-13** | No — needs #2 | #2 |
 | 6 | Bankroll Chart tab | — | **SHELVED 2026-11-13 — the whole entry, incl. the shipped Progress tab** | — | — (the tab is on screen today; see #6 in place for what removing it would take) |
 | 7 | Achievements **and** Challenges | M | **re-scoped 2026-11-13 · 8th** | No — a second table beside the first | nothing |
-| 8 | **Practice Tool** — counting *or* basic strategy | **S** | **re-scoped 2026-11-13 · 7th** | No — a HUD filter + a chooser | nothing |
+| 8 | **Practice Tool** — counting *or* basic strategy | **S** | **Built — B5a (rename + chooser) · 2026-11-20** | No — a HUD filter + a chooser; the HUD filter is B5b | B5b (the mask, `DrillScorer`, the practice bankroll, `drillBest`, the byte-identical-profile test) — the Counting branch is a labelled stub in B5a |
 | 9 | Ghost Rival | M | **postponed 2026-11-13** | No — replays a recorded shoe | #4's codes, #2's policies, ~~#6's primitives~~ (built, **no consumer since #6 was shelved the same day**) |
 | 10 | Onboarding Campaign | L | **postponed 2026-11-13** | No — a scripted mode | nothing |
 
@@ -1126,7 +1126,19 @@ comparability rule is deliberately revisited — that is a decision, not a featu
 
 **Effort S · the smallest real feature here · a rename, a chooser, and a HUD filter — not a mode rewrite**
 
-**Status: re-scoped 2026-11-13 · 7th in the 0.5 slate.** The count-only drill is no longer a separate menu
+**Status: Built — B5a (rename + chooser) · 2026-11-20.** What shipped: the one label string
+(`"Practice Basic Strategy"` → `"Practice Tool"` in `src/GameRenderer.cpp`'s menu-label switch), the pure
+chooser module `include/PracticeChooser.hpp`, and the chooser as a **state inside `StrategyTrainer`'s existing
+machine** — `openChooser()` / `chooseBranch()` / `moveChooserRow()`, the two rows drawn from
+`chooserRowRects`/`chooserIndexAt`, the in-tool title `"PRACTICE TOOL"` with the chosen branch named under it.
+The session is gated behind the choice: `case MenuOption::StrategyTrainer:` opens the chooser instead of calling
+`startTrainerSession()`, and `processTrainerEvents()` consumes the choosing event and returns (U1's shape).
+**The Counting branch is a labelled stub** — choosing it records `Branch::Counting`, deals no shoe, and the screen
+says the drill arrives in B5b. **Deliberately NOT built (B5b):** the `HUDState` `visibleFields` mask, `DrillScorer`,
+the fresh practice bankroll, the count label, `drillBest`, and the byte-identical-profile test for both branches.
+`AppMode` stays at 15 enumerators for the whole of B5. See `.summaries/0.5/RESULT.md` for the measurements.
+
+**Re-scoped 2026-11-13 · 7th in the 0.5 slate.** The count-only drill is no longer a separate menu
 destination. It **lives with the strategy trainer**, and the trainer's name changes to describe what it already is:
 a place to *practise*. The two are the same activity — deliberate repetition of a skill with immediate feedback —
 and one menu row that offers both is more honest than two rows that each offer half of it.
@@ -1210,14 +1222,19 @@ that discipline; it does not invent its own.
 
 - **Changed** the menu label string in `src/GameRenderer.cpp`'s menu-label switch: `"Practice Basic Strategy"` →
   `"Practice Tool"`. One line.
+  **B5a: done — one string, at `src/GameRenderer.cpp:1673` after the edit; `grep -rn "Practice Basic Strategy" src include tools` prints 0 lines.**
 - **New** a small **pure** chooser module (no window, no `Game&`): the branch enum (`None` / `Counting` /
   `BasicStrategy`), the transition function, and the label strings — the same reason `ModeStatsLabels.hpp` and
   `HistoryBrowser.hpp` exist, and the same ASCII guard.
+  **B5a: done — `include/PracticeChooser.hpp`, header-only inline, namespace `practice`; `StrategyTrainer::Branch` is a `using` of that one enum, so the screen, the input path and the test cannot name two enums. Asserted by `tests/test_practice_chooser.cpp` through `PresentationLayout::isSfmlSafeAscii`.**
 - **New** `struct HudMask { uint32_t visible; }`, applied where `HUDState` is populated rather than inside the
   renderer — keep the renderer dumb and the decision testable.
+  **B5b, deliberately not built in B5a.**
 - **New** `DrillScorer` — takes `(trueCount, wager)` pairs, returns mean absolute error and correlation. Pure.
+  **B5b, deliberately not built in B5a.**
 - **Changed** `SessionLifecycle` gains `startCountingSession()` beside the existing entry points; `AppMode`
   unchanged (the chooser is a state).
+  **B5a: not taken — `startCountingSession()` would be a second session entry point for a branch that starts no session. The chooser is a state inside `StrategyTrainer`, and the Counting branch deals no shoe in B5a, so there is nothing to start. `AppMode` unchanged (15 enumerators) is the part that shipped.**
 - **Data** a `drillBest` per drill type, under rule 6 — a **practice** stat, kept out of the career aggregates,
   because a number earned with the bankroll hidden is not comparable to one earned in play.
 
@@ -1259,10 +1276,26 @@ None.
 - Is the counting branch a **state** inside the Practice Tool (the design above), or a new `AppMode`? A state is
   smaller and keeps the row identity stable; a mode is what the project's rule prefers for a thing with its own
   machine. Decide before the first commit, not during it.
+  **ANSWERED (A9 #10, STATE): a state inside the tool.** B5a built it that way: `AppMode` stays at 15 enumerators,
+  `MenuOption::StrategyTrainer` / its geometry / its `--print-layout` key are untouched, and the chooser is
+  `StrategyTrainer`'s own state (`chooserActive` / `chooserRow` / `branch`). Reason: the standing rule is that
+  `AppMode` grows only with a value that owns its own state machine, and a two-row list is not one — the row's
+  identity must stay stable for the rename to be one string, and a new `AppMode` would move it. B5b extends the
+  same machine for the counting drill; if the drill ever grows its own machine, that is when an `AppMode` would be
+  justified, and it is not today.
 - Do the three counting drills stay as **sub-choices**, so the flow is 2 rows then 3? A second menu level is real UI;
   one drill at v1 (bet-to-edge is the valuable one) with the mask built general is the cheaper honest start.
+  **ANSWERED (planner): ship ONE counting drill at v1 — bet-to-edge — with the mask built GENERAL** (coherent
+  field groups, not per-field). Reason: a second menu level is real UI; the mask is B5b's subject so generality
+  costs nothing extra; and running-count / true-count are the same mask with different reveals, i.e. a data change,
+  not a new mechanism. B5a builds neither the mask nor a drill — the Counting branch is a labelled stub.
 - Do the deck-count and timer choices move onto the chooser screen, or stay defaulted?
+  **ANSWERED: stay defaulted.** The chooser offers two rows, not a settings panel; `startTrainerSession()`'s
+  existing defaults (6 decks, untimed) are unchanged by B5a.
 - Is a `drillBest` stored per drill, and is it shown on the chooser (a number on a chooser invites grinding it)?
+  **ANSWERED: not in B5a — `drillBest` is B5b's, and it is never shown on the chooser.** A number on a chooser
+  invites grinding a screen that is meant to be a choice, and a `drillBest` earned with the bankroll hidden is not
+  comparable to one earned in play, so it stays outside the career aggregates (rule 5's discipline).
 
 ### Where it grows
 

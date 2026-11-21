@@ -670,6 +670,21 @@ which matches the project's rule. And: is the Lab on the main menu, or tucked be
 **Done when.** All of B1's done-when, plus the byte-identical-profile test, plus the results screen's tab
 ## B5 — `IDEAS.md` #8: Practice Tool — counting *or* basic strategy (S)
 
+**B5a — SHIPPED (rename + chooser as a state inside the tool).** See `.summaries/0.5/RESULT.md` for the
+measurements. What shipped: the one label string in `src/GameRenderer.cpp`'s menu-label switch
+(`"Practice Basic Strategy"` → `"Practice Tool"`); the pure chooser module `include/PracticeChooser.hpp`
+(branch enum `None`/`Counting`/`BasicStrategy`, the transition function, the label strings, ASCII-guarded);
+the chooser as a state inside `StrategyTrainer` (`openChooser()` / `chooseBranch()` / `moveChooserRow()` /
+`chooserRowRects` + `chooserIndexAt`, the two rows drawn, the in-tool title `"PRACTICE TOOL"` with the chosen
+branch named under it); and the session gated behind the choice in `src/InputHandler.cpp`
+(`case MenuOption::StrategyTrainer:` opens the chooser instead of calling `startTrainerSession()`, and
+`processTrainerEvents()` consumes the choosing event and returns — U1's shape). The Counting branch ships as a
+**labelled stub**: choosing it records `Branch::Counting`, deals no shoe, and the screen says the drill arrives
+in B5b. Suite 546 → 553 (7 new cases, red first). **Deliberately NOT built — B5b owns all of it:** the
+`HUDState` `visibleFields` mask (authored as coherent groups), `DrillScorer`, the fresh practice bankroll, the
+count label, `drillBest` outside the career aggregates, and the byte-identical-profile test for both branches.
+`AppMode` stays at 15 enumerators for the whole of B5 — the counting branch is a state, not a mode.
+
 **Re-scoped 2026-11-13.** The count-only drill is no longer a separate menu destination. It **lives with
 the strategy trainer**, and the trainer's name changes to describe what it already is: a place to
 *practise*. Flow: main menu → **Practice Tool** → *choose what to practise: **Counting** or **Basic

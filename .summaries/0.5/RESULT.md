@@ -1,166 +1,246 @@
-# RESULT: B4a -- extract the BetPolicy seam (Flat / Kelly / RekoRamp / BasicStrategyNoCount + a separate strategy axis)
+# RESULT: B5a — rename the trainer's menu row to "Practice Tool" (one string) and add the Counting | Basic Strategy chooser as a state inside the tool's machine
 
-Round: A1b (B4a). HEAD `97f3f02` untouched (no git commands run). Tree left dirty on purpose -- the dirty tree IS the
-evidence; the driver commits the measured round.
+## 0. The tree, measured before any code
 
-## 1. What changed (file:line)
+Measured at the start of this round, not copied from the plan:
 
-### New files (created)
-- `include/BetPolicy.hpp` (154 lines) -- the seam's interface.
-  - `:38` `enum class BetPolicyId { Flat, Kelly, RekoRamp, BasicStrategyNoCount }` (append-only, documented at `:18`).
-  - `:47` `const char* betPolicyName(BetPolicyId);`
-  - `:63` `int clampBet(int wager, int minBet, int maxBet, int bankroll);` -- the ONE clamp, declared here so the
-    BasicStrategy wrappers use the same function (no second clamp in the tree).
-  - `:76` `class BetPolicy` -- `rawBetFor(float,int,int)`, `betFor(float,int,int,int)`, `id()`, virtual dtor defaulted.
-  - `:90` `class Flat` / `:104` `class Kelly` / `:118` `class RekoRamp` / `:131` `class BasicStrategyNoCount`.
-  - `:149` `enum class StrategyPolicy { BasicOnly, CountAwareDeviations }` + `:155` `strategyPolicyName` -- a
-    SEPARATE axis, documented as a label this round (no deviation tables written, `getRecommendedAction` untouched).
-- `src/BetPolicy.cpp` (181 lines) -- the implementations.
-  - `:33` `clampBet` -- the shared clamp, external linkage on purpose.
-  - `:41` `betPolicyName`, `:53` `strategyPolicyName` (ASCII names).
-  - `:70/:75` `Flat::betFor` / `Flat::rawBetFor`; `:96/:104` `Kelly::betFor` / `Kelly::rawBetFor` (the extracted
-    formula byte-for-byte); `:137/:144` `RekoRamp::betFor` / `rawBetFor`; `:167/:172` `BasicStrategyNoCount`.
-- `tests/test_bet_policy.cpp` (239 lines) -- ten named cases, tags `[Betting][Policy]` (see §4).
+| measurement | value |
+| --- | --- |
+| `git rev-parse --short HEAD` | `37633b4` |
+| `ctest --test-dir build -N \| tail -1` | `Total Tests: 546` (the block's floor is 508 — the real number is used as the starting count) |
+| `grep -rn "Practice Basic Strategy" src include tools tests` | **1 hit**: `src/GameRenderer.cpp:1668: label = "Practice Basic Strategy";` |
+| `grep -rn "Practice Tool" src include tools tests` | **0 hits** |
+| `sed -n '/enum class AppMode/,/};/p' include/Game.hpp \| grep -cE '^ +[A-Z][A-Za-z]+,?$'` | **15** enumerators |
+| `./build/Blackjack2 --print-layout=1600x900 \| sed -n '6p'` | `main\t5\tStrategyTrainer\t420.00` |
+| `md5sum ~/.local/share/blackjack/saves/player_profile.json` | `ac722a6ae5db5ebbde28fac94239fb09` |
 
-### Existing files (edited)
-- `include/BettingHandler.hpp:6` `#include "BetPolicy.hpp"`; `:32` the new policy-taking overload
-  `calculateOptimalBet(float trueCount, const BetPolicy& policy, int bankroll, int minBet, int maxBet) const`.
-  The pre-extraction signature at `:26` is unchanged -- `src/Game.cpp:1578` still compiles against it.
-- `src/BettingHandler.cpp:8-11` doc note; `:32` the counting-style overload keeps its exact signature and body shape
-  (Reko -> `RekoRamp`, Hi-Lo -> `Kelly(kellyFraction)`) but reaches the numbers through the policy; `:57` the
-  policy-taking overload forwards to `policy.betFor(...)`. No betting formula remains in this file.
-- `include/BasicStrategy.hpp:22-27` and `:42-47` -- doc comments now say the logic lives in `BetPolicy`
-  (`BetPolicyId::Kelly` / `BetPolicyId::RekoRamp`) and that the function is the compatibility entry point. Signatures
-  unchanged.
-- `src/BasicStrategy.cpp:2` `#include "BetPolicy.hpp"`; `:167-182` `calculateKellyBet` is now a thin wrapper
-  (`Kelly(kellyFraction).rawBetFor(...)` + `clampBet(..., -1)`); `:222-230` `calculateRekoBet` is the same over
-  `RekoRamp(baseBet)`. The formula bodies are gone -- they live only in `src/BetPolicy.cpp`.
-- `CMakeLists.txt:88` `src/BetPolicy.cpp` in `target_sources(Blackjack2 ...)`; `:149` `src/BetPolicy.cpp` in
-  `add_executable(Blackjack2Tests ...)`; `:246` `tests/test_bet_policy.cpp` in the test source list (explicit, not a
-  glob).
+## 1. Scope changes (the planner's, recorded here as required)
 
-## 2. Policy identity list (what #5 / #9 extend -- append-only)
+- **Added `src/InputHandler.cpp`** — the menu row's activation (`case MenuOption::StrategyTrainer:` in
+  `activateMainMenuOption()`) calls `game.startTrainerSession()` **immediately**, which is exactly the call the
+  chooser must sit in front of. The idea's "the chooser must not start a session" is unimplementable without this
+  file. `InputHandler` is a `friend of Game` and `src/InputHandler.cpp` already includes `StrategyTrainer.hpp`,
+  so the null-guard + `openChooser()` were written there with **zero** changes to `include/Game.hpp` / `src/Game.cpp`
+  (both in `## Do NOT touch`).
+- **Added `include/PracticeChooser.hpp`** — the idea's sketch names a **pure** chooser module for the same reason
+  `ModeStatsLabels.hpp` / `HistoryBrowser.hpp` / `LayoutDump.hpp` exist. Made **header-only inline** so
+  `CMakeLists.txt` gains only the test TU, not a new source. No SFML type, no `Game&` in it.
+- **Kept `tools/visual_check/` as a directory entry — proven no-op.** `grep -rn -i "practice\|trainer\|basic strategy"
+  tools/visual_check --include=*.py --include=*.md` returns, in full:
+  ```
+  tools/visual_check/check_daily_summary.py:287:            {"dateKey": TODAY, "net": 140, "isContinuation": False, "practice": False},
+  tools/visual_check/check_daily_summary.py:288:            {"dateKey": YESTERDAY, "net": -60, "isContinuation": False, "practice": True},
+  ```
+  Those two lines are a **profile fixture's `"practice"` boolean key** (the Daily's past-runs list), not a comment
+  naming the renamed row — read at `check_daily_summary.py:283-292`, they sit inside `dailyHistory`. No comment in
+  `tools/visual_check/` names the trainer row; the only row-label comments in the tree are in
+  `retired/README.md` / `retired/check_menu.py` and name Achievements / Tournament / Play Game. **Milestone 5 is a
+  no-op: nothing changed there, and no literal `tools/visual_check/README.md` was declared.** No coordinate was taken
+  from a comment — the row's position comes from `--print-layout`.
+- **Dropped nothing.** Every other declared file was written by this round.
 
-| BetPolicyId | betPolicyName | constructor arguments | sizing |
-|---|---|---|---|
-| `Flat` | `"Flat"` | `explicit Flat(int stake = 0)`; `stake <= 0` = the table minimum | fixed stake, count ignored |
-| `Kelly` | `"Kelly"` | `explicit Kelly(float fraction = 0.33f)` | `TC < 2 -> minBet`; `edge = 0.005f*(TC-1)-0.0005f`; `edge <= 0 -> minBet`; `raw = fraction * (edge / Constants::BLACKJACK_VARIANCE) * bankroll`, truncated to int |
-| `RekoRamp` | `"RekoRamp"` | `explicit RekoRamp(int unit = 0)`; `unit <= 0` = one unit is `minBet` | `TC <= 0 -> 1 unit`, `0 < TC < 2 -> 2 units`, else `1 + floor(TC)` units, x unit |
-| `BasicStrategyNoCount` | `"BasicStrategyNoCount"` | none (`= default`) | always the table minimum, count ignored |
+## 2. What changed (file:line)
+- `include/PracticeChooser.hpp` (new, 1–160) — the pure module: `enum class Branch { None, Counting, BasicStrategy }`
+  in `namespace practice` (`:21`), `struct State` (`:29`), `entryState()` (`:37`), `chooserRows()`/`rowCount()`
+  (`:44`/`:50`), `advance(State,int)` (`:58` — the transition: an off-list index never chooses, a state already past
+  the chooser cannot re-pick), `branchOf`/`indexOf` (`:71`/`:78`), `nextRow(row,direction)` (`:91`, the list does not
+  wrap), and the label strings as inline functions so the ASCII guard can reach them: `menuRowLabel()` = `"Practice Tool"`
+  (`:108`), `inToolTitle()` = `"PRACTICE TOOL"` (`:115`), `branchLabel()` = `"Counting"` / `"Basic Strategy"` (`:120`),
+  `rowSubtext(0..1)` (`:133`, one clause each: what you see and what you are graded on),
+  `countingArrivesInB5bLine()` (`:145`), `chooserHintLine()` (`:151`), `notCareerPlayLine()` (`:157`).
+  `"Counting"` / `"Basic Strategy"`, `rowSubtext(0..1)` (one clause each: what you see and what you are graded on),
+  `countingArrivesInB5bLine()`, `chooserHintLine()`, `notCareerPlayLine()`.
+- `tests/test_practice_chooser.cpp` (new, 1–300) — the seven cases, names exactly as ordered:
+  `83` entry lands on the chooser, no branch chosen, no shoe dealt · `112` choosing Basic Strategy starts exactly one
+  session and leaves the chooser · `147` choosing Counting records the branch and deals no shoe (B5b owns the drill) ·
+  `180` the chooser cannot be skipped — Enter on entry starts no session · `208` Escape from the chooser returns to the
+  main menu · `222` one choosing event resolves one branch and nothing inside it · `272` every chooser label is ASCII.
+  The entry state is produced by the **real production call** (`input.openPracticeToolForTest()` →
+  `activateMainMenuOption`), not hand-built; the trainer is read only through `InputHandler`'s `*ForTest()` accessors.
 
-Separate axis: `StrategyPolicy { BasicOnly, CountAwareDeviations }`, names `"BasicOnly"` / `"CountAwareDeviations"`.
-Label only this round -- no deviation tables exist, so B4b cannot measure a count-aware playing strength until someone
-writes them. `betFor` takes no `StrategyPolicy` argument, so the axis cannot reach the bet; the test proves it.
+**Registered**
+- `CMakeLists.txt:250` — `tests/test_practice_chooser.cpp` added to the explicit `add_executable(Blackjack2Tests …)`
+  source list (next to `tests/test_bet_policy.cpp`), with the "explicit list, not a glob" comment the suite carries.
 
-## 3. Exact clamp order
+**The one string**
+- `src/GameRenderer.cpp:1673` — `label = "Practice Basic Strategy";` → `label = "Practice Tool";` (was 1668; the
+  comment above it names why the row identity is an enum). Nothing else in that file, that switch,
+  `mainMenuItems()`, `mainMenuRowYAt()`, `table[AppMode::StrategyTrainer]` or `menuOptionName()` moved.
 
-`clampBet(wager, minBet, maxBet, bankroll)`, defined ONCE at `src/BetPolicy.cpp:33`:
-1. floor to `minBet`, 2. cap to `maxBet`, 3. cap to `bankroll` when `bankroll >= 0`.
+**The chooser as a state inside the tool**
+- `include/StrategyTrainer.hpp:15` — `#include "PracticeChooser.hpp"`; `:59` `using Branch = practice::Branch;`
+  (ONE enum — the screen, the input path and the test cannot name two); `:64` `openChooser()`, `:69`
+  `chooseBranch(Branch)`, `:74` `moveChooserRow(int)`; `:109-111` `chooserActiveForTest()` / `chooserRowForTest()` /
+- `src/StrategyTrainer.cpp:76` `openChooser()` — sets the branch to `None`, `active = false`, `complete = false`,
+  and **does not touch `deck`** (or `deckCount`/`timed`/`secondsPerSession`); `:89` `chooseBranch()` — the only
+  transition out, no session started; `:100` `moveChooserRow()`; `:116` `startSessionWith()` gained one line,
+  `chooserActive = false` (a session is a session — the shoe build is unchanged); `:240-300` `draw()` — the in-tool title
+  is `practice::inToolTitle()` with the chosen branch named under it, the two rows are drawn while the chooser is up
+  (`:259`, from `chooserRowRects`, world units from the size passed in) and the Counting branch draws the B5b stub line
+  (`:279`); `:426` `chooserRowRects()` and `:445` `chooserIndexAt()` copy `buttonRects`/`buttonIndexAt`'s
+  size-parameterised shape.
+  `practice::inToolTitle()` with the chosen branch named under it, and the Counting branch draws the B5b stub line;
+  `:426` `chooserRowRects()` and `:445` `chooserIndexAt()` copy `buttonRects`/`buttonIndexAt`'s size-parameterised shape.
 
-- `bankroll < 0` means "no bankroll constraint" -- the convention the wrappers use.
-- Bankroll-last consequence: with `bankroll < minBet` the seam returns the bankroll, i.e. BELOW the table minimum
-  (you cannot bet money you do not have). Asserted: `Kelly(1.0f).betFor(10.0f, 5, 10, 100) == 5`, and the same for
-  Flat / RekoRamp / BasicStrategyNoCount. A caller that must honour the felt floor checks it itself (the live escrow
-  is `Game::confirmBet`).
-- `betFor(tc, br, min, max) == clampBet(rawBetFor(tc, br, min), min, max, br)` -- asserted in the extraction case.
+- `src/InputHandler.cpp:424-477` — `processTrainerEvents()` handles the chooser **first**: while it is up, only Up/Down
+  (`moveChooserRow`), Enter/Space/click (`chooseBranch`, then `game.startTrainerSession()` **for BasicStrategy only**;
+  Counting records the branch and starts nothing), and Escape (`returnToMainMenu(game, "practice tool")`) — and every
+  branch **returns** (`:477`), so the choosing event never reaches the branch's own input path. H/S/D/P/R stay reachable
+  only after the chooser is gone.
+  (`moveChooserRow`), Enter/Space/click (`chooseBranch`, then `game.startTrainerSession()` **for BasicStrategy only**;
+  Counting records the branch and starts nothing), and Escape (`returnToMainMenu(game, "practice tool")`) — and every
+  branch **returns**, so the choosing event never reaches the branch's own input path. H/S/D/P/R stay reachable only
+  after the chooser is gone.
+- `include/InputHandler.hpp:39-43` + `src/InputHandler.cpp:49-90` — the `*ForTest()` read-out side for the tool's one
+  member (`openPracticeToolForTest()`, `practiceChooserActiveForTest`, `practiceChooserRowForTest`,
+  `practiceBranchForTest`, `practiceSessionActiveForTest`, `practiceRemainingCardsForTest`), all nullptr-safe, defined
+  in the .cpp because this header only forward-declares `Game`. **`include/Game.hpp` is untouched** — the chooser has
+  no AppMode and no Game accessor of its own.
 
-### DECISIONS (recorded, not asked -- this run is headless, no question was asked)
+**Docs**
+- `.summaries/0.5/NEXT_STEPS.md:671` — B5a struck at the head of §B5: what shipped, and that the mask, `DrillScorer`,
+  the practice bankroll, the count label, `drillBest` and the byte-identical-profile test are **deliberately not built** (B5b).
+- `.summaries/0.4/IDEAS.md:53` — the table row now reads **Built — B5a (rename + chooser) · 2026-11-20**, naming B5b's
+  list and that the Counting branch is a labelled stub; `:1129` the #8 status line marked **Built — B5a** in place;
+  `:1211-1224` the implementation sketch annotated per bullet (the `HudMask`/`DrillScorer` bullets marked B5b, and the
+  sketch's `startCountingSession()` marked **not taken** — a second session entry point for a branch that starts no
+  session); `:1263-1276` the four open questions answered.
 
-1. **The bankroll has two roles, and the seam spells them apart.** `rawBetFor(trueCount, bankroll, minBet)` is the
-   formula half (unclamped); `betFor` is `clampBet(rawBetFor(...), min, max, bankroll)`. The BasicStrategy wrappers and
-   `BettingHandler`'s counting-style overload price `rawBetFor` with the REAL bankroll and clamp with `bankroll = -1`,
-   because pre-extraction those entry points clamped only to `[minBet, maxBet]` -- the bankroll never capped them.
-   Reason it is forced: `tests/test_game.cpp:32-36` ("Kelly bet scales with true count", bankroll 10000) requires the
-   formula to see the real bankroll; feeding `-1` into the formula prices every Kelly bet at the minimum and that test
-   fails (`10 > 10` was the observed red). So the wrapper suppresses the THIRD CLAMP, not the formula input.
-2. **One deviation from the task's hand-computed list, and it is a slip in the task, not in the code.** The task lists
-   `Kelly(1.0f).betFor(10.0f, 50, 10, 1000) == 50` annotated "(raw 32481 -> max 100 -> bankroll 50)". With the
-   task's OWN formula (`raw = fraction * f* * bankroll`) and `bankroll = 50`, the raw is `1.62 -> 1`, so the answer is
-   the floor `10`, not `50`. The annotation assumed a raw computed at a large bankroll. Every other listed value
-   reproduces exactly (34, 54, 10, 10, 100, 5, and the whole Reko/Flat/NoCount table). The test asserts the
-   formula-consistent values and adds a bankroll-binding case that does not depend on the ambiguity:
-   `Kelly(100.0f).betFor(10.0f, 50, 10, 1000) == 50` (raw 162 -> max 1000 -> bankroll 50). The three boundary rules
-   are each still asserted by name.
-3. **`rawBetFor` takes `minBet`.** Two policies define their default in terms of it ("stake <= 0 means the table
-   minimum", "unit <= 0 means one unit = the minimum"), so the unclamped form needs it. The returned wager is still
-   unclamped.
+## 3. Red first, then green
 
-## 4. Red-first proof (captured, not narrated)
-
-The test TU and both targets were registered BEFORE the header existed, so the build failed naming it:
-
-```
-$ mv include/BetPolicy.hpp /tmp/betpolicy_hold.hpp && cmake --build build -j8 > /tmp/red.log 2>&1
-src/BetPolicy.cpp:12:10: fatal error: BetPolicy.hpp: No such file or directory
-include/BettingHandler.hpp:6:10: fatal error: BetPolicy.hpp: No such file or directory
-gmake[2]: *** [.../src/BetPolicy.cpp.o] Error 1
-gmake[2]: *** [.../src/BettingHandler.cpp.o] Error 1
-```
-(both `Blackjack2` and `Blackjack2Tests` failed; exit non-zero. Header restored immediately after.)
-
-Test ids written (ten cases, all green at the end):
-1. `BetPolicy: Flat prices a fixed stake at every true count`
-2. `BetPolicy: Kelly(fraction) prices the exact hand-computed bet`
-3. `BetPolicy: RekoRamp prices the exact unit ramp`
-4. `BetPolicy: BasicStrategyNoCount ignores the count and bets the floor`
-5. `BetPolicy boundary: never below MINIMUM_BET`
-6. `BetPolicy boundary: never above MAXIMUM_BET`
-7. `BetPolicy boundary: never above bankroll`
-8. `BetPolicy: the clamp order is min then max then bankroll, and bankroll-last can go below the minimum`
-9. `BetPolicy: the strategy axis (BasicOnly vs CountAwareDeviations) changes no bet`
-10. `BetPolicy extraction: the seam reproduces BettingHandler's and BasicStrategy's pre-extraction numbers`
-
-## 5. Non-vacuity proof (a clamp broken, a boundary test red)
-
-Broke the FLOOR of the shared clamp in `src/BetPolicy.cpp:35`
-(`std::max(minBet, std::min(maxBet, wager))` -> `std::min(maxBet, wager)`), rebuilt, ran the suite:
+**Red proof.** The TU was compiled against HEAD's headers (`git show HEAD:include/StrategyTrainer.hpp` and
+`include/InputHandler.hpp` into `/tmp/b5a_head_include`), i.e. before any of my edits:
 
 ```
-531/546 Test #538: BetPolicy: Kelly(fraction) prices the exact hand-computed bet ......... ***Failed
-535/546 Test #541: BetPolicy boundary: never below MINIMUM_BET .......................... ***Failed
-538/546 Test #544: BetPolicy: the clamp order is min then max then bankroll ............. ***Failed
-99% tests passed, 3 tests failed out of 546
-```
-The named boundary test went red, as required. The clamp was restored to
-`std::max(minBet, std::min(maxBet, wager))` and the suite is green again (see §6).
-
-## 6. Test count before / after, and the exact commands
-
-Before: **536** (`ctest --test-dir build -N | tail -1` -> `Total Tests: 536`).
-After: **546** -- 536 + the 10 new cases. Nothing was weakened, renamed, deleted or re-indented; the four
-pre-extraction locks (`tests/test_betting_handler.cpp`, `tests/test_reko_counting.cpp`, `tests/test_game.cpp`,
-`tests/test_player.cpp`) are untouched and pass.
-
-```
-cmake --build build -j8 > /tmp/b.log 2>&1; tail -4 /tmp/b.log                       # exit 0
-ctest --test-dir build -j8 --output-on-failure > /tmp/t.log 2>&1; grep -E 'Failed|tests passed' /tmp/t.log
-  -> 100% tests passed, 0 tests failed out of 546                                   # exit 0
-ctest --test-dir build -N | tail -1 -> Total Tests: 546
-ctest --test-dir build -j4 --output-on-failure > /tmp/t5.log 2>&1; grep -E 'Failed|tests passed' /tmp/t5.log
-  -> 100% tests passed, 0 tests failed out of 546                                   # exit 0
-cmake -B /tmp/bj_clean -S . ; cmake --build /tmp/bj_clean -j8                      # both exit 0
-g++ -std=c++17 -fsyntax-only -I include /tmp/hdr_check.cpp                         # exit 0 (header stands alone)
-grep -q BetPolicy CMakeLists.txt            # exit 0
-grep -q tests/test_bet_policy CMakeLists.txt # exit 0
+$ g++ -std=c++20 -fsyntax-only -I /tmp/b5a_head_include -I include -I build/_deps/catch2-src/src \
+      -I build/_deps/catch2-build/generated-includes -x c++ tests/test_practice_chooser.cpp
+exit=1
+/tmp/b5a_head_include/InputHandler.hpp:9:7: error: redefinition of ‘class InputHandler’
+tests/test_practice_chooser.cpp:93:13: error: ‘class StrategyTrainer’ has no member named ‘openChooser’
+tests/test_practice_chooser.cpp:94:19: error: ‘class StrategyTrainer’ has no member named ‘chooserActiveForTest’
+tests/test_practice_chooser.cpp:95:19: error: ‘class StrategyTrainer’ has no member named ‘branchForTest’
+tests/test_practice_chooser.cpp:124:13: error: ‘class StrategyTrainer’ has no member named ‘chooseBranch’
+… 41 errors in total
 ```
 
-Hermeticity gate: `md5sum ~/.local/share/blackjack/saves/player_profile.json` is
-`ac722a6ae5db5ebbde28fac94239fb09` before and after the suite -- unmoved.
+`PracticeChooser::Branch`, `openChooser()`, `branchForTest()` and `chooserActiveForTest()` do not exist at HEAD, so
+the TU does not compile — the test is not vacuous.
 
-## 7. Still red / still open
+**Green.** Exact commands and exit codes:
 
-- Nothing is red. The suite is green at `-j8` and `-j4`, 546/546, and a fresh configure/build exits 0.
-- `StrategyPolicy::CountAwareDeviations` is a LABEL only: no deviation tables exist, so B4b cannot measure a
-  count-aware playing strength until someone writes them.
-- No simulation code exists, as required: `include/Simulator.hpp`, `src/Simulator.cpp`, `tests/test_simulator.cpp`
-  do not exist, and the three new files contain no `Simulator`, no `SimResult`, no `<thread>`, no `std::async`,
-  no SFML type, no `Game&`.
-- The out-of-scope call sites (`src/Player.cpp:221`, `src/ReplayView.cpp:416`, `src/RoundEngine.cpp:44`,
-  `src/InputHandler.cpp:1098`, `src/Game.cpp:1578`) route through the seam TRANSITIVELY via the wrappers -- those
-  files were not opened or edited.
-- `git status` shows only in-scope edits: `CMakeLists.txt`, `include/BasicStrategy.hpp`, `include/BettingHandler.hpp`,
-  `src/BasicStrategy.cpp`, `src/BettingHandler.cpp`, plus the three new files. `.summaries/0.5/LEDGER.md` and
-  `.summaries/0.5/TASK.md` were already dirty at dispatch (the harness's own bookkeeping) and this round wrote
-  neither. `.summaries/0.4` is byte-identical.
-- Proof the operator should run (not run here -- no harness command is run by a round):
-  `ctest --test-dir build -N | tail -1` must read `Total Tests: 546`.
+```
+$ cmake --build build -j8 > /tmp/b.log 2>&1 ; exit 0
+$ ctest --test-dir build -j4 --output-on-failure > /tmp/t.log 2>&1 ; exit 0   # 100% tests passed, 0 failed out of 553
+$ ctest --test-dir build -j8 --output-on-failure > /tmp/t8.log 2>&1 ; exit 0  # 100% tests passed, 0 failed out of 553
+$ ctest --test-dir build -N | tail -1                                         # Total Tests: 553
+$ cmake -S . -B /tmp/b5a_fresh_configure > /tmp/cfg.log 2>&1 ; exit 0         # clean configure into a fresh dir
+```
+
+**Test count: 546 before → 553 after (+7).** All seven new cases are registered by name
+(`grep -c 'Practice Tool chooser' /tmp/names.log` → 7).
+
+One intermediate run had 552/553 green: the "one choosing event" case asserted a keyboard path on a chooser the
+preceding click had already left. That was a wrong test, not wrong code — the case was split so the click and the
+keyboard each get their own chooser. No existing test was weakened, deleted or skipped; nothing else went red at any
+point.
+
+## 4. Acceptance, measured after
+
+| check | result |
+| --- | --- |
+| `grep -rn "Practice Basic Strategy" src include tools` | **0 lines** |
+| `grep -rn "Practice Tool" src/GameRenderer.cpp` | `1673: label = "Practice Tool";` (non-empty) |
+| `./build/Blackjack2 --print-layout=1600x900 \| sed -n '6p'` | `main\t5\tStrategyTrainer\t420.00` — the row did not move; the dump key is the enum |
+| `MenuOption::StrategyTrainer` in src/include | 8 hits (unchanged) |
+| `AppMode::StrategyTrainer` in src/include | 5 hits (unchanged) |
+| AppMode enumerator count | **15** — B5 adds none |
+| `grep -rn "Drill these" src include tools` | **0** — the seam stays unbuilt |
+| profile md5 after the suite | `ac722a6ae5db5ebbde28fac94239fb09` — **unchanged** |
+| `git status --porcelain` | dirty by design (rule 8: the DRIVER commits; a dirty tree is the evidence). My edits: `CMakeLists.txt`, `include/InputHandler.hpp`, `include/StrategyTrainer.hpp`, `src/GameRenderer.cpp`, `src/InputHandler.cpp`, `src/StrategyTrainer.cpp`, new `include/PracticeChooser.hpp` + `tests/test_practice_chooser.cpp`, docs `.summaries/0.4/IDEAS.md` + `.summaries/0.5/NEXT_STEPS.md` + this file. `.summaries/0.5/TASK.md`, `.summaries/0.5/LEDGER.md`, `.summaries/0.5/METRICS.jsonl` were already dirty from the driver — **I did not touch them.** |
+
+## 5. Decisions taken (no question was asked — this run is headless)
+
+1. **The chooser is a state inside `StrategyTrainer`, not an `AppMode`** (A9 #10 answered STATE). Reason: the standing
+   rule is that `AppMode` grows only with a value that owns its own state machine, and a two-row list is not one; the
+   row's identity must stay stable for the rename to be one string. `AppMode` stays at 15 enumerators for all of B5.
+2. **`include/Game.hpp` untouched; the read-outs live on `InputHandler`.** The acceptance demands Game.hpp's AppMode
+   stay at 15 and Game.hpp is in `## Do NOT touch`, so the tool's member cannot grow a Game accessor. `InputHandler`
+   is already a `friend of Game` and already owns the per-mode handlers, so the `practice*ForTest()` read-outs and the
+   `openPracticeToolForTest()` entry door are the smallest honest place for them.
+3. **`StrategyTrainer::Branch` is a `using` of `practice::Branch`, not a second enum.** Two enums would let the screen,
+   the input path and the test disagree silently; one type cannot.
+4. **The chooser's rows do not wrap** (`nextRow` clamps). A wrapping list lets a player walk past the end and reach a
+   row they never chose; clamping keeps "the chooser cannot be skipped" true for the arrows as well as for Enter.
+   From the entry state (no row) either arrow lands on the nearer end, so the first press always leaves the chooser
+   with a selection.
+5. **`startSessionWith()` gained `chooserActive = false`** rather than a guard in `update()`. The guardrail forbids
+   ad-hoc booleans in `update()`; a session is a session, so leaving the chooser is the session entry point's job.
+   `startSession()` / `startSessionWithSeedForTest()` semantics are otherwise unchanged — `tests/test_strategy_trainer.cpp`,
+   `tests/test_session_lifecycle.cpp:39-50` and `tests/test_rendering.cpp:94-111` stayed green untouched.
+6. **The Counting branch starts nothing at all** — no `startCountingSession()`, no shoe, no session. The idea's sketch
+   named one; it would be a second session entry point for a branch that starts no session in B5a. Recorded in the
+   sketch above so B5b does not read it as an oversight.
+7. **Still-open sub-drill question, answered:** ship **one** counting drill at v1 — **bet-to-edge** — with the mask
+   built **general** (coherent field groups, not per-field). Reason: a second menu level is real UI; the mask is B5b's
+   subject so generality costs nothing extra; running-count / true-count are the same mask with different reveals, so
+   they are a data change, not a new mechanism. Deck-count and timer choices **stay defaulted** — the chooser offers
+   two rows, not a settings panel, and `startTrainerSession()`'s defaults are unchanged.
+
+## 6. Still red / still open
+
+- **Nothing is red.** Suite green at `-j4` and `-j8`, 553/553, at or above the 546 this round started from.
+- **B5b owns, deliberately not built here:** the `HUDState` `visibleFields` mask, `DrillScorer`, the fresh practice
+  bankroll, the count label, `drillBest` outside the career aggregates, and the byte-identical-profile test for both
+  branches. The Counting branch is a **labelled stub** and must not be read as a working drill.
+- **No harness command was run** (rule 9). The operator's proof commands are the ones in §3 above; the DONE_WHEN for
+  this round is the seven named cases in `tests/test_practice_chooser.cpp`, which `ctest -N` lists and the suite runs
+  green.
+- `tools/visual_check/` gained no new script; the chooser screen's on-screen check belongs with B5b's surface round.
+| `git rev-parse --short HEAD` | `8abdc9c` |
+| `ctest --test-dir build -N \| tail -1` | `Total Tests: 546` |
+| `ls -la include/Simulator.hpp src/Simulator.cpp tests/test_simulator.cpp` | **no such files** (command exited 2) |
+| `md5sum ~/.local/share/blackjack/saves/player_profile.json` (before) | `ac722a6ae5db5ebbde28fac94239fb09` |
+
+**The B4b gap is real: `include/Simulator.hpp`, `src/Simulator.cpp` and `tests/test_simulator.cpp`
+do not exist in this tree.** B4b produced no source, and creating those three paths is forbidden by
+`## Do NOT touch`. So the surface is built against the aggregate it owns — `simlab::RunSummary` in
+`include/SimLabSurface.hpp` — filled by `simlab::demoSummary(seed, hands, policyId)`, which is pure,
+deterministic and seeded through `Deck::create` + `Deck::shuffleWithSeed` (rule 3: no second RNG,
+every shuffle goes through that seam). **When the demo path fills the summary, the results header
+reads `SIMULATION LAB - DEMO (run engine B4b pending)` on screen**, so the screen never claims a
+number the app did not compute. No Simulator, no worker-thread run engine, no second RNG was written.
+
+## 1. Scope changes (the two the plan names)
+
+- **Dropped** `include/ChartPrimitives.hpp`, `include/StatsDashboard.hpp`, `src/StatsDashboard.cpp`
+  from the changed set: A9 #5 is answered **mode**, so the Lab is not a dashboard panel, and
+  `ChartPrimitives` is consumed **read-only** (`frame/range/isFlat/scaleY/scaleX/polyline/runningPeak`
+  — note `runningPeak`, not `runningPeaks` — `drawdowns/drawdownBands/bucketExtremes`); `NEXT_STEPS.md`
+  §A7 says do not touch it. A declared literal file that is never changed fails `scope_complete`.
+- **Added** `include/GameRenderer.hpp` (the `mainMenuItems()` table and `ModeEntry` live in the
+  header, not the `.cpp`), `include/InputHandler.hpp` + `src/InputHandler.cpp` (the mode's event
+  handler and the menu row's activation), `include/LayoutDump.hpp` (`menuOptionName()` must gain the
+  key or `--print-layout` prints `Unknown`), `include/SimLabSurface.hpp` + `src/SimLabSurface.cpp`
+  (rule 7: rows, series and geometry are a pure helper, not inline draw code), and
+  `tests/test_menu_navigation.cpp` + `tests/test_layout_dump.cpp` + `tests/test_rendering.cpp`
+  (all three assert the menu table's exact contents/length and the mode-dispatch table, so
+  appending a row and a mode makes them red **by design**; updating them is part of this round).
+
+## 2. A9 #5 — answered, and closed
+
+**The Simulation Lab is a MODE, not a dashboard panel.** The operator's reason, verbatim:
+
+> a thing with its own state machine owns a mode, and the Lab has one (setup, run, progress, results)
+
+So `AppMode` goes **15 → 16** (`Simulation` appended after `ReplayFork`) and `MenuOption`
+**11 → 12** (`SimulationLab` appended after `LoadShoeCode`).
+
+**Menu placement: append the row**, as the last main-menu row (`{MenuOption::SimulationLab, 660.f}`
+after `LoadShoeCode` at 620). `AppMode` and `MenuOption` numeric order drive dispatch and the label
+tables, so insertion is forbidden; `mainMenuRowYAt()` scales the table, so the last row keeps
+clearing the hint line (U3) and the rows stay pairwise disjoint at 900×560 (A5).
+
+**Not answered: #12** — deferred with the postponed #10. #5 is not re-opened.
+
+**Renumber the operator owes B5:** B5's postcheck locks the `AppMode` count at **15**; B4c makes it
+**16**, and B5 runs after B4c, so that postcheck needs the renumber to 16.

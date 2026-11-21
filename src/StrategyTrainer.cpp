@@ -70,12 +70,50 @@ void StrategyTrainer::startSessionWithSeedForTest(int deckCount_, int secondsPer
     startSessionWith(deckCount_, secondsPerSession_, seed);
 }
 
+// B5a: the chooser's entry state. Deliberately does NOT touch `deck`, `deckCount`, `timed` or
+// secondsPerSession -- the menu row used to call startSession() here, which dealt a shoe before the player
+// chose anything. A shoe is dealt only after a branch is chosen, so the tool's own entry point deals none.
+void StrategyTrainer::openChooser()
+{
+    chooserActive = true;
+    chooserRow = -1; // no row selected yet: the chooser cannot be skipped
+    branch = Branch::None;
+    active = false;
+    complete = false;
+    lastVerdict.clear();
+}
+
+// B5a: the only transition out of the chooser. Exactly one branch, and the chooser is gone. This does not
+// start a session either -- the input path does, right after, so the tool never deals a shoe behind a
+// choice the player has not confirmed, and B5a's Counting branch stays a labelled stub (no shoe, no session).
+void StrategyTrainer::chooseBranch(Branch chosen)
+{
+    if (!chooserActive)
+        return; // already past the chooser: a choosing event cannot re-pick
+    branch = chosen;
+    chooserActive = false;
+    chooserRow = practice::indexOf(branch);
+}
+
+// B5a: move the selection. The list does not wrap, so a chooser can never be walked past its end and
+// silently skipped; from the entry state (no row yet) either arrow lands on a row.
+void StrategyTrainer::moveChooserRow(int direction)
+{
+    if (!chooserActive)
+        return; // past the chooser: the arrows belong to the branch, not to the list
+    chooserRow = practice::nextRow(chooserRow, direction);
+}
+
 // Shared body of startSession() and startSessionWithSeedForTest(); the seed is the only thing that differs, so the
 // production and test paths cannot drift. With no seed, Deck's own RNG drives the deal order (reseeded from the OS
 // each shuffle), so auto-generated questions are unpredictable; the trainer only needs to grade whatever the shoe deals.
 void StrategyTrainer::startSessionWith(int deckCount_, int secondsPerSession_, std::optional<unsigned long long> seed)
 {
     deckCount = deckCount_;
+    // B5a: a session is a session -- if a chooser was up, it has been left by the time one starts. This
+    // changes nothing about how the shoe is built (startSession()/startSessionWithSeedForTest() semantics are
+    // unchanged); it only keeps the chooser and the session from being up at the same time.
+    chooserActive = false;
     // Rebuild a fresh shoe and shuffle it.
     deck.create(deckCount);
     if (seed)
@@ -205,8 +243,48 @@ void StrategyTrainer::draw(sf::RenderWindow& window, const sf::Texture& cardText
     const float h = static_cast<float>(window.getSize().y);
     const float cx = w / 2.0f;
 
-    centeredText(window, "STRATEGY TRAINER", 34, sf::Color(255, 215, 0), cx, h * 0.09f);
-    centeredText(window, "Call the play basic strategy prescribes.", 15, sf::Color(200, 200, 200), cx, h * 0.09f + 40.f);
+    // B5a: the row is named for what the tool already is, so the screen says the same thing as the menu.
+    // Every string here comes from the pure module (PracticeChooser.hpp) -- the labels the headless ASCII
+    // test asserts and the ones drawn are the same strings, so they cannot drift.
+    centeredText(window, practice::inToolTitle(), 34, sf::Color(255, 215, 0), cx, h * 0.09f);
+    // The chosen branch is named under the title so the screen always says which half is running.
+    const std::string branchName = practice::branchLabel(branch);
+    if (!branchName.empty())
+        centeredText(window, branchName, 18, sf::Color(255, 215, 0), cx, h * 0.09f + 40.f);
+    else
+        centeredText(window, practice::notCareerPlayLine(), 15, sf::Color(200, 200, 200), cx, h * 0.09f + 40.f);
+
+    // B5a: the chooser -- two rows, drawn from the same geometry the hit-test uses, both derived from the
+    // size passed in (world units, never window pixels read off a comment). Nothing is dealt here.
+    if (chooserActive)
+    {
+        const auto rows = chooserRowRects(w, h);
+        for (int i = 0; i < static_cast<int>(rows.size()); ++i)
+        {
+            const float rowCx = rows[i].position.x + rows[i].size.x / 2.f;
+            const float rowTop = rows[i].position.y;
+            const bool selected = (i == chooserRow);
+            centeredText(window, practice::branchLabel(practice::chooserRows()[static_cast<std::size_t>(i)]),
+                         selected ? 26 : 22,
+                         selected ? sf::Color(255, 215, 0) : sf::Color(200, 200, 200),
+                         rowCx, rowTop + 12.f);
+            centeredText(window, practice::rowSubtext(i), 13, sf::Color(170, 170, 170), rowCx, rowTop + 40.f);
+        }
+        centeredText(window, practice::chooserHintLine(), 14, sf::Color(150, 150, 150), cx, h * 0.86f);
+        return;
+    }
+
+    // B5a: the Counting branch is a labelled stub -- the branch is recorded, no shoe is dealt, and the
+    // screen says the drill arrives in B5b. It must never read as a working drill.
+    if (branch == Branch::Counting)
+    {
+        centeredText(window, practice::countingArrivesInB5bLine(), 20, sf::Color(235, 235, 235), cx, h * 0.46f);
+        centeredText(window, "Esc: back to menu", 14, sf::Color(150, 150, 150), cx, h * 0.46f + 38.f);
+        return;
+    }
+
+    // Basic Strategy is today's trainer, unchanged.
+    centeredText(window, "Call the play basic strategy prescribes.", 15, sf::Color(200, 200, 200), cx, h * 0.09f + 74.f);
 
     if (!active)
     {
@@ -330,6 +408,43 @@ std::vector<sf::Rect<float>> StrategyTrainer::buttonRects(float w, float h) cons
 int StrategyTrainer::buttonIndexAt(float x, float y, float w, float h) const
 {
     const auto rects = buttonRects(w, h);
+    for (int i = 0; i < static_cast<int>(rects.size()); ++i)
+    {
+        const float left = rects[i].position.x;
+        const float top = rects[i].position.y;
+        const float right = left + rects[i].size.x;
+        const float bottom = top + rects[i].size.y;
+        if (x >= left && x <= right && y >= top && y <= bottom)
+            return i;
+    }
+    return -1;
+}
+
+// B5a: the chooser's two rows, derived from the size passed in -- the same shape as buttonRects (world
+// units from w/h, one source of truth shared by draw() and the hit-test). The rows are a list, so they
+// are layout: full-width bands, centred, spaced off h.
+std::vector<sf::Rect<float>> StrategyTrainer::chooserRowRects(float w, float h) const
+{
+    std::vector<sf::Rect<float>> rects;
+    const int count = practice::rowCount();
+    if (count <= 0)
+        return rects;
+    const float bandW = w * 0.84f;
+    const float bandH = 56.f;
+    const float gap = 24.f;
+    const float totalH = static_cast<float>(count) * bandH + static_cast<float>(count - 1) * gap;
+    const float startY = h * 0.30f;
+    const float startX = w / 2.0f - bandW / 2.f;
+    for (int i = 0; i < count; ++i)
+        rects.emplace_back(sf::Rect<float>(sf::Vector2f(startX, startY + i * (bandH + gap)), sf::Vector2f(bandW, bandH)));
+    return rects;
+}
+
+// B5a: the row under (x,y), or -1 if outside every row -- the same hit-test shape as buttonIndexAt, so
+// a click chooses exactly the row that is drawn.
+int StrategyTrainer::chooserIndexAt(float x, float y, float w, float h) const
+{
+    const auto rects = chooserRowRects(w, h);
     for (int i = 0; i < static_cast<int>(rects.size()); ++i)
     {
         const float left = rects[i].position.x;

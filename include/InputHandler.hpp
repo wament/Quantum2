@@ -29,6 +29,23 @@ public:
     // (play as practice / replay the recorded shoe).
     void processDailySummaryEvents(const sf::Event& event);
     void processDailyHistoryEvents(const sf::Event& event);
+    // B5a: the Practice Tool chooser is a STATE inside StrategyTrainer's machine, so it has no AppMode and
+    // no Game accessor of its own (include/Game.hpp is untouched by this round). InputHandler is a friend
+    // of Game, so these are the read-out side of the *ForTest() convention for that one member: they let
+    // tests/test_practice_chooser.cpp assert what the chooser did (or deliberately did not) do after an
+    // event. Every one is nullptr-safe -- no trainer means no chooser, which is what a headless Game
+    // that never entered the tool looks like. Defined in src/InputHandler.cpp, where Game and StrategyTrainer
+    // are complete (this header only forward-declares Game).
+    bool practiceChooserActiveForTest() const;
+    int practiceChooserRowForTest() const;
+    int practiceBranchForTest() const;
+    bool practiceSessionActiveForTest() const;
+    int practiceRemainingCardsForTest() const;
+    // B5a: the Practice Tool row's activation through a public door, so a headless test drives the REAL
+    // entry path (activateMainMenuOption's `case MenuOption::StrategyTrainer:`) rather than hand-building
+    // the state the chooser needs. The windowed run loop keeps calling the private activateMainMenuOption()
+    // below; this is only the test's side door to it -- the same shape the other per-mode handlers have.
+    void openPracticeToolForTest();
     // B2b: the Decision Fork study mode. Its own handler -- NOT the Replay pair's, which
     // forwards every event into replay->processEvents() and would double-fire the branch
     // choice. Public so a headless test can deliver one synthetic event to it.
