@@ -30,16 +30,22 @@ cd "$REPO"
 export PATH="$HOME/.local/bin:$PATH"          # clite is NOT on a non-login shell's PATH
 set -a; source .hetero.env; set +a
 
-echo "== 1/4 preflight gate =="
+echo "== 1/5 preflight gate =="
 ./hetero_healthcheck.py
 echo
-echo "== 2/4 is 'landed' real? (replay the items' OWN postchecks) =="
+echo "== 2/5 is 'landed' real? (replay the items' OWN postchecks) =="
 python3 hetero_replay.py --part-b --verify-rows --expect landed | tail -8
 echo
-echo "== 3/4 can the gate go red? (rule-0 control: B2c is unbuilt) =="
+echo "== 4/5 can the gate go red? (rule-0 control: B2c is unbuilt) =="
 python3 hetero_replay.py --part-b --item B2c --expect unlanded | tail -3
 echo
-echo "== 4/4 the plan it will run =="
+echo "== 5/5 the landed audit: what is already built, and what a relaunch would burn =="
+# The queue knows what a round SCORED, never what the tree CONTAINS. One night ended with
+# 6.0h of landed work (B3, B4a, B5a) still declared as full rounds. This is the moment that
+# can still change the plan -- before any leg runs.
+python3 hetero_replay.py --part-b --audit | tail -22
+echo
+echo "== the plan it will run =="
 python3 hetero_overnight.py --part-b --dry-run > "$PLAN" 2>&1
 grep -E '^  B' "$PLAN"
 V=$(grep -cE '^  B[0-9]+[a-z]?: verify' "$PLAN" || true)

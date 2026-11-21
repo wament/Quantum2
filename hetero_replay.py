@@ -32,6 +32,8 @@ nothing and commits nothing.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import sys
 from pathlib import Path
 
@@ -61,6 +63,117 @@ def select(manifests: list[Path], want: list[str], verify_rows_only: bool) -> li
                 continue
             picked.append((mf, item))
     return picked
+def prior_attempt(repo: str, item_id: str, hist: dict) -> bool:
+    """Was this item ATTEMPTED before? Two sources, because one of them goes missing.
+
+    PHASE_METRICS.jsonl is the primary record, and it has a hole: a round that dies before
+    scoring writes NO record. B4b ran twice, produced work, and never scored -- so the
+    metrics say it has never run, and the audit would dispatch it blind and pay to rebuild
+    what its two attempts already put in the tree. The preserved --cascade copies under
+    ~/.cache/hetero_phase/halted/ are the second source, and they exist precisely for the
+    rounds that died mid-write.
+    """
+    return item_id in hist or bool(P.halted_dir(repo, item_id))
+
+
+def audit_rows(manifests: list[Path], repo: str, measure: bool = True) -> list[dict]:
+    """Classify every item BEFORE a single agent leg runs.
+
+    The queue used to know only what a round scored, never what the tree contains, so an
+    item that landed by rescue was still described as a full round and a relaunch paid ~1 h
+    to redo it. Six hours of that happened in one night (B3, B4a, B5a). This is the answer
+    to "what is already done, and what would a relaunch burn?" -- asked before dispatch,
+    not discovered at 04:00.
+
+    Classes:
+      VERIFY-ROW   marked DRIVER: verify -- costs 0.1 s, measures, dispatches nothing
+      LANDED       all postchecks green AND a recorded prior attempt proves the checks
+                   could be red -- a relaunch would be pure redo. Mark it.
+      VACUOUS-GREEN all green, never dispatched. Green here means GUARDS, not features:
+                   B6b shows 4/7 green and has never run. Must be dispatched.
+      PARTIAL      some green, some red, with a prior attempt -- finish it, do not rebuild
+                   it. The driver seeds the round with the green/red split.
+      UNBUILT      nothing green that is a feature check -- dispatch blind.
+      NO-CHECKS    declares no POSTCHECK block: nothing measures its own goal. It cannot be
+                   verified, so it cannot be trusted as landed.
+    """
+    hist = P.history_items(repo)
+    rows: list[dict] = []
+    for mf in manifests:
+        for item in P.parse_manifest(mf):
+            name = item["ITEM"]
+            if not name:
+                continue
+            leg = int((item.get("TIMEOUT") or "1800").strip().split()[0] or 1800)
+            drv = P.driver_of(item)
+            row = {"item": name, "title": item["TITLE"], "manifest": mf.name,
+                   "driver": drv, "leg": leg, "green": 0, "total": len(item["postchecks"]),
+                   "history": prior_attempt(repo, name, hist),
+                   "halted": P.halted_dir(repo, name)}
+            if drv == "verify":
+                row["cls"], row["cost"] = "VERIFY-ROW", 0.0
+            elif drv in ("manual", "none", "cline"):
+                row["cls"], row["cost"] = "MANUAL", 0.0
+            elif not item["postchecks"]:
+                row["cls"], row["cost"] = "NO-CHECKS", 2 * leg
+            elif not measure:
+                row["cls"], row["cost"] = "UNMEASURED", 2 * leg
+            else:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    res = P.run_postchecks(item, repo)
+                green = sum(1 for r in res if r["ok"])
+                row["green"], row["total"] = green, len(res)
+                if green == len(res):
+                    row["cls"] = "LANDED" if row["history"] else "VACUOUS-GREEN"
+                    row["cost"] = 2 * leg if row["cls"] == "LANDED" and drv != "verify" else 0.0
+                elif green and row["history"]:
+                    row["cls"], row["cost"] = "PARTIAL", 2 * leg
+                else:
+                    row["cls"], row["cost"] = "UNBUILT", 2 * leg
+            rows.append(row)
+    return rows
+
+
+def print_audit(rows: list[dict]) -> float:
+    print(f"\n{'item':6} {'class':14} {'checks':8} {'history':8} {'relaunch cost':16} title")
+    print("-" * 96)
+    redo = 0.0
+    for r in rows:
+        cost = (f"{r['cost'] / 3600:.1f}h" if r["cost"] else "0.1s")
+        if r["cls"] == "LANDED" and r["driver"] != "verify":
+            cost += " REDO"
+            redo += r["cost"]
+        checks = f"{r['green']}/{r['total']}"
+        print(f"{r['item']:6} {r['cls']:14} {checks:8} "
+              f"{('yes' if r['history'] else 'no'):8} {cost:16} {r['title'][:34]}")
+    print("-" * 96)
+    print(f"landed-but-unmarked work a naive relaunch would REDO: {redo / 3600:.1f} hours"
+          + ("   -> mark it: python3 hetero_replay.py --part-b --mark --yes" if redo else ""))
+    return redo
+
+
+def do_mark(rows: list[dict], root: Path, apply: bool) -> int:
+    targets = [r for r in rows if r["cls"] == "LANDED" and r["driver"] != "verify"]
+    if not targets:
+        print("[replay] nothing to mark: no item is LANDED with proof and unmarked")
+        return 0
+    if not apply:
+        print("[replay] would mark (dry run, nothing written):")
+        for r in targets:
+            print(f"  {r['item']:6} {r['green']}/{r['total']} green, prior attempt on record"
+                  f"  ->  {r['manifest']}")
+        print("[replay] re-run with --yes to write DRIVER: verify into those blocks")
+        return 0
+    bad = 0
+    for r in targets:
+        wrote, msg = P.mark_verify(root / r["manifest"], r["item"])
+        print(f"[replay] {'MARKED ' if wrote else 'NOT MARKED'} {msg}")
+        bad += 0 if wrote else 1
+    print("[replay] commit the manifest change: every later run costs 0.1s per item, not ~1h")
+    return 1 if bad else 0
+
+
+
 
 
 def main() -> int:
@@ -76,6 +189,16 @@ def main() -> int:
     ap.add_argument("--expect", choices=["landed", "unlanded"], default="",
                     help="landed: all green. unlanded: at least one red each (the control). "
                          "omit for a report that cannot certify anything.")
+    ap.add_argument("--audit", action="store_true",
+                    help="classify EVERY item before any agent leg runs: VERIFY-ROW / LANDED / "
+                         "VACUOUS-GREEN / PARTIAL / UNBUILT / NO-CHECKS, with the relaunch "
+                         "cost of each. This is the 'what is already built, and what would a "
+                         "relaunch burn?' question, asked before dispatch")
+    ap.add_argument("--mark", action="store_true",
+                    help="write DRIVER: verify into every item the audit proved LANDED (needs "
+                         "--yes to write; without --yes it prints what it would do). Never "
+                         "writes STATUS: landed")
+    ap.add_argument("--yes", action="store_true", help="confirm a --mark write")
     ap.add_argument("--repo", default=str(HERE), help="working directory (default: repo root)")
     args = ap.parse_args()
 
@@ -88,6 +211,15 @@ def main() -> int:
         return 2
 
     want = [w.strip() for w in args.item.split(",") if w.strip()]
+
+    if args.audit or args.mark:
+        repo_root = str(Path(args.repo).resolve())
+        rows = audit_rows(manifests, repo_root)
+        print_audit(rows)
+        if args.mark:
+            return do_mark(rows, HERE / H.handoff_dir(), args.yes)
+        return 0
+
     picked = select(manifests, want, args.verify_rows)
     if not picked:
         # Selecting nothing is not passing: a filter that matches no item certifies every item.

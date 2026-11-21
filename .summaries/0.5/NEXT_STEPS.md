@@ -974,21 +974,3 @@ feature — a full pass over the ideas ledger's reference table found eight rows
 and one that was flatly false. Prefer naming the **function**. If a fix reveals that a claim in these docs is
 wrong, **correct the doc** rather than quietly working around it: the next window trusts it, and a silent
 edit is how a stale claim survives.
-
-
----
-
-`--print-layout` row-identity assertion.
-
----
-
-**appended** (never inserted) with **both** `Tab` uses checked, plus an on-screen check of the convergence
-plot proven non-vacuous.
-
----
-
-(a perfect-basic-strategy run over your own seed, as its own replay, side by side) lands here too.
-
----
-
----

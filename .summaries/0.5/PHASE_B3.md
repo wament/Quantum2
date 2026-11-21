@@ -60,6 +60,7 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 508 at df2959d)"; test "$n" -ge 508'
 DONE_WHEN: Every test that needs a known shoe pins one through the harness; the three named cases are green by name; the 10x -j8 soak is 10 clean / 0 failing; NO per-test HOME guard was added; shuffleShoe is byte-identical (git diff --quiet src/Deck.cpp); the suite is green at or above 508. Record the proof in RESULT.md -- run no harness command.
 COMMIT: test(B3): determinism harness -- every shoe-dependent test pins its shoe through Deck::shuffleWithSeed
+DRIVER: verify
 ```
 
 **What this unlocks:** A2 (#4b, the two-replay comparison) reuses this machinery, and #3's

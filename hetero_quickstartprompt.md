@@ -88,21 +88,52 @@ python3 hetero_overnight.py --manifest .summaries/0.5/PHASE_B3.md \
 python3 hetero_phase.py --manifest .summaries/0.5/PHASE_B4.md --from B4b --dry-run
 ```
 
-### 1c-bis. Resume after a partial night — do this BEFORE relaunching
+### 1c-bis. Resume after a partial night — the audit does this now
 
-**The driver has no "skip items already DONE" mechanism.** Selection is `--from` / `--only` /
-`--max-items` plus the manifest's own `DRIVER` key. So relaunching the same slate **re-dispatches
-tonight's finished items as full planner+coder rounds (~1 h each)** — that is exactly how four
-landed items once cost ~4.4 h of redone work.
+**The harness used to know only what a round SCORED, never what the tree CONTAINS.** So an item
+that landed by rescue (B3, B5a) or by a committed round (B4a) was still declared a full round, and
+a relaunch paid ~1 h each to redo it — **6.0 hours** of already-finished work after one real
+night. And an item that finished 5/6 built was dispatched to rebuild all 6.
+
+That is now automatic, in three places:
 
 ```bash
-# 1. prove each item that completed, by replaying ITS OWN postchecks
-python3 hetero_replay.py --part-b --item <ID> --expect landed        # exit 0 = landed
-# 2. for each green one, add to its ```step0 block:   DRIVER: verify
-#    and make sure it does NOT carry `STATUS: landed` (STATUS is tested BEFORE DRIVER)
-# 3. commit the manifest change, then
+# ASK: what is built, and what would a relaunch burn? (no agent legs; ~2-3 min)
+python3 hetero_replay.py --part-b --audit
+
+# MARK: write DRIVER: verify into every item the audit PROVED landed
+python3 hetero_replay.py --part-b --mark          # dry run, prints what it would do
+python3 hetero_replay.py --part-b --mark --yes    # writes it; then commit the manifests
+
+# LAUNCH: hetero_launch.sh runs the audit as gate 5/5, and hetero_overnight.py prints the
+# same table at launch. The driver also audits each item with a prior attempt BEFORE
+# dispatching it, and marks it itself.
 ./hetero_launch.sh 10 --go
 ```
+
+**The six classes, and why each one matters:**
+
+| Class | Meaning | Action |
+|---|---|---|
+| `VERIFY-ROW` | marked `DRIVER: verify` | 0.1 s, measures, dispatches nothing |
+| `LANDED` | all green **and** a prior attempt proves the checks could be red | **mark it** — a relaunch is pure redo |
+| `VACUOUS-GREEN` | all green, **never dispatched** | **must dispatch** — those greens are *guards*, not features |
+| `PARTIAL` | some green, some red, prior attempt on record | **seeded, not rebuilt** — the round is told which checks to finish |
+| `UNBUILT` | no feature check green | dispatch blind |
+| `NO-CHECKS` | declares no `POSTCHECK` block | nothing measures its own goal — never trust it as done |
+
+`VACUOUS-GREEN` is the class that keeps the audit honest. **B6b shows 4/7 green and has never
+run.** B4b shows 3/5, of which **two pass vacuously on a missing file** (`! grep -rn "SFML"
+include/Simulator.hpp` is true when the header does not exist) and one is a suite floor — so
+**zero feature checks are green** and it is `UNBUILT`. A green check on an unbuilt item is a
+guard, never a feature (rule 0).
+
+**The planner may amend its own manifest** — widen `SCOPE` for a file the round discovers it
+must write, add a `POSTCHECK`, raise `TIMEOUT`, record the repair. That is the permission that
+lets a `PARTIAL` item be *finished* instead of rebuilt. **It may not shrink its own gate:**
+`hetero_phase.py` snapshots the item's claim sets before the round and compares them after —
+removing a `POSTCHECK`, rewording one into a tautology, or dropping a `DO_NOT_TOUCH` entry is a
+**hard FAIL**. Sets, not text, so a reword reads as remove+add.
 
 Green under its own postchecks **+ a FAIL score = the checker was wrong, not the work.** Do not
 "fix" working code to satisfy a broken check.

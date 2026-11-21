@@ -1283,6 +1283,131 @@ bad.append(("STATUS: landed is tested before DRIVER: verify",
             "the precedence flipped, so STATUS rows swallow the DRIVER: verify rows"))
 _ctl_mf.unlink(missing_ok=True)
 
+# ---- control (x): the pre-dispatch landed audit + the manifest-amendment guard ----
+# The harness knew what a round SCORED and never what the tree CONTAINED. One real night
+# ended with 6.0h of LANDED work (B3, B4a, B5a) still declared as full rounds, and the
+# round that landed 5/6 green was dispatched to rebuild all 6. These are the opposite
+# halves: the audit must mark proven work, must NOT mark green guards on an item that
+# never ran, and the amendment guard must allow widening and block narrowing.
+import hetero_replay as _R  # noqa: E402
+
+_x = Path(tempfile.mkdtemp(prefix="hetero_ctl_x_"))
+_xmf = _x / "PHASE_X.md"
+_xmf.write_text(
+    "# fixture -- the landed audit and the amendment guard\n\n"
+    "```step0\nITEM: XG\nTITLE: green, proven by a prior attempt\nTIMEOUT: 1800\n"
+    "SCOPE:\n  - src/A.cpp\nDO_NOT_TOUCH:\n  - src/B.cpp\nPOSTCHECK:\n  - test -f src/A.cpp\n"
+    "```\n\n"
+    "```step0\nITEM: XU\nTITLE: green guards, never dispatched\nTIMEOUT: 1800\n"
+    "SCOPE:\n  - src/A.cpp\nDO_NOT_TOUCH:\n  - src/B.cpp\nPOSTCHECK:\n  - test -f src/A.cpp\n"
+    "```\n\n"
+    "```step0\nITEM: XP\nTITLE: partial\nTIMEOUT: 1800\nSCOPE:\n  - src/A.cpp\n"
+    "DO_NOT_TOUCH:\n  - src/B.cpp\nPOSTCHECK:\n  - test -f src/A.cpp\n  - test -f src/GONE.cpp\n"
+    "```\n\n"
+    "```step0\nITEM: XN\nTITLE: declares no postchecks\nTIMEOUT: 1800\nSCOPE:\n  - src/A.cpp\n"
+    "DO_NOT_TOUCH:\n  - src/B.cpp\n```\n", encoding="utf-8")
+(_x / "src").mkdir()
+(_x / "src" / "A.cpp").write_text("// built\n", encoding="utf-8")
+(_x / "src" / "B.cpp").write_text("// hands off\n", encoding="utf-8")
+
+# History is derived from the REPO's own record, not passed in -- so the fixture writes a
+# real PHASE_METRICS.jsonl. XG and XP have prior attempts; XU and XN have none, which is
+# what makes XU's green a guard and XN unmeasurable.
+(_x / ".summaries" / "0.5").mkdir(parents=True)
+(_x / ".summaries" / "0.5" / "PHASE_METRICS.jsonl").write_text(
+    '{"item": "XG", "verdict": "FAIL", "postchecks": [{"cmd": "test -f src/A.cpp",'
+    ' "ok": true}]}\n'
+    '{"item": "XP", "verdict": "FAIL", "postchecks": [{"cmd": "test -f src/A.cpp",'
+    ' "ok": true}, {"cmd": "test -f src/GONE.cpp", "ok": false}]}\n', encoding="utf-8")
+_rows = _R.audit_rows([_xmf], str(_x))
+_by = {r["item"]: r for r in _rows}
+bad.append(("proven-green item is LANDED, not UNBUILT",
+            _by["XG"]["cls"] == "LANDED" and _by["XG"]["cost"] > 0,
+            f"XG classified {_by['XG']['cls']}"))
+bad.append(("green guards on an item that never ran are NOT landed (rule 0)",
+            _by["XU"]["cls"] == "VACUOUS-GREEN",
+            f"XU classified {_by['XU']['cls']} -- a green guard would be trusted as a feature"))
+bad.append(("partial item is seeded, not rebuilt", _by["XP"]["cls"] == "PARTIAL",
+            f"XP classified {_by['XP']['cls']}"))
+bad.append(("an item with no postchecks cannot certify itself",
+            _by["XN"]["cls"] == "NO-CHECKS", f"XN classified {_by['XN']['cls']}"))
+
+# mark_verify: writes the key, is idempotent, never writes STATUS, keeps the fence.
+_wrote, _msg = P.mark_verify(_xmf, "XG")
+_xtxt = _xmf.read_text(encoding="utf-8")
+bad.append(("mark_verify writes DRIVER: verify", _wrote and "\nDRIVER: verify\n" in _xtxt, _msg))
+bad.append(("mark_verify never writes STATUS", "STATUS:" not in _xtxt,
+            "STATUS: landed is tested BEFORE DRIVER and scores an unmeasured DONE"))
+bad.append(("mark_verify keeps the closing fence alone on its line",
+            len(P.parse_manifest(_xmf)) == 4,
+            "the fence moved, so BLOCK_RE lost a block -- the phase runs fewer rounds than "
+            "it advertises (the bug the detector caught in the first version)"))
+_w2, _m2 = P.mark_verify(_xmf, "XG")
+bad.append(("mark_verify is idempotent", not _w2 and "nothing written" in _m2, _m2))
+
+# The amendment guard: widening is the permission, narrowing is the hard FAIL.
+_b = {"item": "X", "postchecks": ["a", "b", "c"], "dnt": ["p", "q"], "scope": ["f1"],
+      "timeout": "4200", "driver": ""}
+_r, _n = P.manifest_integrity(_b, {**_b, "scope": ["f1", "f2"], "timeout": "5400"})
+bad.append(("widening SCOPE and raising TIMEOUT is ALLOWED", not _r, _n))
+_r, _n = P.manifest_integrity(_b, {**_b, "postchecks": ["a", "b"]})
+bad.append(("removing a POSTCHECK is a HARD FAIL", len(_r) == 1,
+            "a round that shrinks its own gate passed the guard"))
+_r, _n = P.manifest_integrity(_b, {**_b, "postchecks": ["a", "b", "c || true"]})
+bad.append(("rewording a POSTCHECK into a tautology is a HARD FAIL", len(_r) == 1,
+            "a narrowed check reads as remove+add and must fail"))
+_r, _n = P.manifest_integrity(_b, {**_b, "dnt": ["p"]})
+bad.append(("dropping a DO_NOT_TOUCH entry is a HARD FAIL", len(_r) == 1, _n))
+_r, _n = P.manifest_integrity({}, {})
+bad.append(("an unreadable block is reported as not-measured", not _r and "not measured" in _n, _n))
+
+# The seed text: forbid rebuilding, grant the amendment, name the preserved attempt.
+_s = P.seed_text([{"cmd": "test -f src/A.cpp", "ok": True},
+                  {"cmd": "test -f src/GONE.cpp", "ok": False}], "/tmp/halted/XP-1")
+bad.append(("the seed names green checks as do-not-rebuild", "[green] test -f src/A.cpp" in _s,
+            "a seeded round would rebuild what is already right"))
+bad.append(("the seed names the red check as the target", "[RED] test -f src/GONE.cpp" in _s,
+            "a seeded round would not know what to finish"))
+bad.append(("the seed grants the amendment and forbids the narrowing",
+            "MAY amend" in _s and "may NOT" in _s, "the planner's permission is not stated"))
+bad.append(("the seed points at the preserved attempt", "/tmp/halted/XP-1" in _s,
+            "the round would rewrite a file the preserved attempt already contains"))
+
+# The audit must be gated on a prior attempt: measuring a fresh item is pure cost. And the
+# history needs TWO sources, because a round that dies before scoring writes NO record.
+bad.append(("the pre-dispatch audit is gated on a prior attempt",
+            'args.precheck == "auto"' in _vsrc and 'halted_dir(repo, item["ITEM"])' in _vsrc,
+            "the audit is not gated on history, so a fresh item pays to measure a tree with "
+            "no prior work in it"))
+bad.append(("the audit's history has two sources (metrics + halted/)",
+            "item_id in hist or bool(P.halted_dir" in Path("hetero_replay.py").read_text(),
+            "B4b ran twice and never scored, so it wrote NO metrics record -- with only the "
+            "metrics as evidence its prior work is invisible and gets rebuilt"))
+# A preserved dir is NOT automatically prior work: --cascade preserves a round that touched
+# only bookkeeping, and its MANIFEST.txt disclaims it in terms. Trusting such a dir seeds a
+# round with "do not rebuild" instructions about files it never wrote -- rule 0, in the audit.
+_halt_root = Path.home() / ".cache" / "hetero_phase" / "halted"
+_hb = _halt_root / "CTLXDISCLAIM-20260101-000000"
+_hb.mkdir(parents=True, exist_ok=True)
+(_hb / "MANIFEST.txt").write_text("item: CTLXDISCLAIM\n\nNO SOURCE WORK: the round touched "
+                                  "only harness/handoff bookkeeping. The tree is clean of real "
+                                  "work; the item is re-dispatched with fresh context.\n",
+                                  encoding="utf-8")
+bad.append(("a preserved dir that disclaims source work is NOT prior work",
+            P.halted_dir(REPO, "CTLXDISCLAIM") == "",
+            "the audit would seed a round from a preservation containing no work"))
+_hr = _halt_root / "CTLXREAL-20260101-000001"
+_hr.mkdir(parents=True, exist_ok=True)
+(_hr / "MANIFEST.txt").write_text("item: CTLXREAL\nverdict: FAIL\n", encoding="utf-8")
+bad.append(("a preserved dir WITH work IS prior work",
+           P.halted_dir(REPO, "CTLXREAL").endswith("CTLXREAL-20260101-000001"),
+           "the real preservation was skipped, so B4b-class items stay invisible"))
+shutil.rmtree(_hb, ignore_errors=True)
+shutil.rmtree(_hr, ignore_errors=True)
+shutil.rmtree(_x, ignore_errors=True)
+
+_ctl_mf.unlink(missing_ok=True)
+
 for name, detected, detail in bad:
     print(f"  {'DETECTED' if detected else 'MISSED  '} {name:<24} {detail}")
 # Every fixture path must be gone: the selftest measures the checker, it must not leave

@@ -62,6 +62,7 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 508 at df2959d)"; test "$n" -ge 508'
 DONE_WHEN: The chooser test went red first and is green by name (lands, one branch, unskippable, Escape, no shoe dealt); the label is changed in exactly one place; --print-layout shows row 5 unchanged at the same world Y with the new label; the enums are byte-unchanged; every visual_check comment naming the row is updated in the same commit; the A9 #10 answer is recorded. Record the proof in RESULT.md -- run no harness command.
 COMMIT: feat(B5a): rename the trainer row to Practice Tool (one string) and add the Counting|Basic-Strategy chooser
+DRIVER: verify
 ```
 
 ```step0

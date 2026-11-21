@@ -45,3 +45,46 @@
 - 2026-11-21 00:00Z B5a FAIL: tests 546->553, gate True, commit -, 3809.1s -- orchestrator exit 1; acceptance FAIL: scope_respected,scope_complete,read_budget
 - 2026-11-21 01:04Z B5b FAIL: tests 553->553, gate False, commit -, 3837.7s -- orchestrator exit 1; gate red; acceptance FAIL: gate_passed,scope_respected,read_budget,coder_finished_clean; postcheck failed: bash -c 'grep -q tests/test_drill_scorer CMakeLists.
 - 2026-11-21 02:31Z B5b FAIL: tests 553->576, gate False, commit -, 5176.2s -- orchestrator exit 1; gate red; acceptance FAIL: gate_passed,scope_respected,read_budget,coder_finished_clean
+- 2026-11-21 03:48Z B6a FAIL: tests 553->561, gate False, commit -, 4649.2s -- orchestrator exit 1; gate red; acceptance FAIL: gate_passed,scope_respected,read_budget,coder_finished_clean
+
+## 2026-11-21 -- harness: the landed audit (pre-dispatch verification)
+
+**The gap.** The queue knew what a round SCORED and never what the tree CONTAINED. An item that
+landed by rescue (B3, B5a) or by a committed round (B4a) was still declared a full round, and a
+relaunch paid ~1 h each to redo it: **6.0 hours** of finished work sat unmarked after the
+2026-11-20 night. An item 5/6 built (B2c) was dispatched to rebuild all 6.
+
+**The process, in three places.** (1) `hetero_replay.py --audit` classifies every item before any
+leg runs -- VERIFY-ROW / LANDED / VACUOUS-GREEN / PARTIAL / UNBUILT / NO-CHECKS -- with the
+relaunch cost of each; `--mark --yes` writes DRIVER: verify into every item it PROVED landed.
+(2) `hetero_overnight.py` prints the same table at launch (--no-audit to skip);
+`hetero_launch.sh` runs it as gate 5/5. (3) `hetero_phase.py` audits each item with a recorded
+prior attempt BEFORE dispatching: all green -> score DONE, dispatch nothing, mark it; some green
+-> SEED the round with the green/red split so it FINISHES the item instead of rebuilding it.
+Items with no history are dispatched blind -- measuring a tree with no prior work in it is pure
+cost. --precheck off / --no-auto-mark restore the old behaviour.
+
+**The planner may amend its own manifest** -- the permission that lets a PARTIAL item be finished
+rather than rebuilt: widen SCOPE, add a POSTCHECK, raise TIMEOUT, record the repair. It may NOT
+shrink its own gate: manifest_integrity() snapshots the claim sets before the round and compares
+after, so removing a POSTCHECK, rewording one into a tautology, or dropping a DO_NOT_TOUCH entry
+is a HARD FAIL. Sets, not text -- a reword reads as remove+add.
+
+**Marked by the tool from its own proof:** B3 5/5, B4a 4/4, B5a 6/6. Plan moved 4 verify + 9
+round -> **7 verify + 6 round**; the 6.0 h of redo is now 0.1 s per item.
+
+**Three findings made while building it.** (a) **B4b ran twice and produced NO source work** --
+all four preserved attempts say NO SOURCE WORK and the tree has no Simulator.hpp/Simulator.cpp;
+my earlier report that it "produced work and never scored" was WRONG, and the audit corrected it.
+(b) **B4b's 3/5 green is 2 vacuous + 1 suite floor** -- the no-SFML-in-header and no-second-RNG
+checks are TRUE when the files do not exist (the rule-0 grep-error inversion, in a shipped
+manifest); zero feature checks green, so UNBUILT is right. (c) **B6b's two preserved dirs
+disclaim source work**; counting them made it PARTIAL and would have seeded a round with "do not
+rebuild" instructions about files it never wrote -- halted_dir() now skips such preservations.
+
+**Controls:** selftest **128 controls, 0 MISSED, ALL CONTROLS PASS** (21 new) -- both directions
+on every rule: widening SCOPE ALLOWED, narrowing a POSTCHECK a HARD FAIL; a preservation that
+disclaims work is NOT prior work, one with work IS. mark_verify's first version dropped the
+closing fence -- the manifest-defect detector caught it and a control now locks it. Healthcheck
+ALL GREEN; replay LANDED (7 items) + CONTROL PASSED (B2c).
+

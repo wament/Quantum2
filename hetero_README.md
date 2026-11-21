@@ -410,7 +410,7 @@ Passing the role root to `--config` loads zero providers and you get
 | `hetero_phase.py` | runs a whole phase from a `step0` manifest: preflight → round → read the record back → postchecks → commit, halt on the first red item |
 | `hetero_ideas_split.py` | splits `.summaries/0.4/IDEAS.md` into `.summaries/0.5/ideas/`, one file per idea (1.4k–6.5k tokens each) so a feature round reads its idea, not 34.4k tokens |
 | `hetero_overnight.py` | runs a **queue** of manifests unattended: cascade, retry passes, budget gate, `--status`, `--dry-run`, `--part-b`; refuses to start without `systemd-inhibit` |
-| `hetero_replay.py` | re-verifies items by replaying their **own** `POSTCHECK` blocks against the tree — `--expect landed` proves a "landed" item, `--expect unlanded` is the rule-0 control. The ledger's verdict is not evidence |
+| `hetero_replay.py` | re-verifies items by replaying their **own** `POSTCHECK` blocks against the tree — `--expect landed` proves a "landed" item, `--expect unlanded` is the rule-0 control. The ledger's verdict is not evidence. **`--audit`** classifies every item before any leg runs (`LANDED` / `VACUOUS-GREEN` / `PARTIAL` / `UNBUILT` / `NO-CHECKS` / `VERIFY-ROW`) with the relaunch cost of each; **`--mark --yes`** writes `DRIVER: verify` into every item it proved landed |
 | `hetero_selftest.py` | proves `hetero_metrics` can go red — run it after editing the checker |
 | `hetero_README.md` | this file |
 | `hetero_EXAMPLES.md` | worked command examples, grounded in this repo |

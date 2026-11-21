@@ -65,6 +65,7 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 508 at df2959d)"; test "$n" -ge 508'
 DONE_WHEN: The test went red first and is green; all four policies price exactly; the three boundary rules are asserted; strategy policy is a separate axis; the old call sites route through the seam with no duplicated logic left; the extraction reproduces the pre-extraction numbers; NO simulation code exists in the commit; the suite is green at or above 508. Record the proof in RESULT.md -- run no harness command.
 COMMIT: refactor(B4a): BetPolicy seam -- Flat/Kelly/RekoRamp/BasicStrategyNoCount extracted, separate strategy axis, no simulation code
+DRIVER: verify
 ```
 
 ```step0

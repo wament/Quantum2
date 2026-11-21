@@ -38,6 +38,7 @@ Stdlib only, like the rest of the hetero_* family.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -135,7 +136,218 @@ def _clean(value: str) -> str:
     return value.strip().strip("`").strip()
 
 
+def check_fp(cmd: str) -> str:
+    """A stable fingerprint of one postcheck command string.
+
+    Whitespace-normalised so reformatting a manifest line does not invent a new check, and
+    short so it survives in a JSON record. It exists to prove a **red -> green transition**:
+    a check that is green now proves nothing on its own (guards are green at baseline --
+    B6b shows 4/7 green and has never been dispatched). A check recorded RED that is green
+    now is evidence the feature was built.
+    """
+    return hashlib.sha1(" ".join(cmd.split()).encode("utf-8")).hexdigest()[:12]
+
+
+def manifest_sets(path: Path, item_id: str) -> dict:
+    """The item's claim sets, for the manifest-integrity guard.
+
+    The planner is ALLOWED to amend the manifest -- widen SCOPE for a file the round
+    discovers it must write, add a POSTCHECK, raise TIMEOUT, record what it repaired. That
+    is the right call on a partially built item, where re-scoping beats starting from scratch.
+
+    It is NOT allowed to shrink its own gate. So the guard compares SETS, not text:
+    POSTCHECK and DO_NOT_TOUCH may only GROW; SCOPE may grow; a removal from the first two
+    is a hard FAIL. A reworded check shows up as remove+add, which is what a narrowing
+    looks like.
+    """
+    for it in parse_manifest(path):
+        if it["ITEM"] == item_id:
+            return {
+                "item": item_id,
+                "postchecks": sorted(check_fp(c) for c in it["postchecks"]),
+                "dnt": sorted(_clean(p) for p in it["do_not_touch"]),
+                "scope": sorted(_clean(p) for p in it["scope"]),
+                "timeout": (it.get("TIMEOUT") or "").strip(),
+                "driver": driver_of(it),
+            }
+    return {}
+
+
+def mark_verify(path: Path, item_id: str) -> tuple[bool, str]:
+    """Write `DRIVER: verify` into an item's step0 block, in place.
+
+    Why the driver writes the plan of record at all: an item whose postchecks are ALL GREEN
+    before a round is dispatched is already built, and dispatching it costs ~1 h to redo
+    committed work. Marking it costs 0.1 s forever. On one real night that was **6.0 hours**
+    of landed work (B3, B4a, B5a) sitting unmarked, because they landed by rescue and the
+    manifest still described them as full rounds.
+
+    Rules: never write `STATUS: landed` (hetero_phase tests STATUS BEFORE DRIVER, so STATUS
+    scores an unmeasured DONE and prints postchecks it never runs); never write a trailing
+    comment on the key (driver_of strips it, a bare comparison elsewhere does not);
+    idempotent -- an item that already carries DRIVER is left alone.
+    """
+    text = path.read_text(encoding="utf-8")
+    out, marked = [], False
+    in_block, cur, block = False, None, []
+    for line in text.splitlines(keepends=True):
+        if not in_block and line.startswith("```step0"):
+            in_block, block, cur = True, [line], None
+            continue
+        if in_block:
+            if cur is None and line.startswith("ITEM:"):
+                cur = line.split(":", 1)[1].strip()
+            if line.startswith("```"):
+                if cur == item_id and not any(l.strip().startswith("DRIVER:") for l in block):
+                    block.append("DRIVER: verify\n")   # BEFORE the fence: a block whose closing
+                    marked = True                      # fence is not alone on its line is
+                block.append(line)                     # invisible to BLOCK_RE, and the item
+                out.extend(block)                      # vanishes -- the phase then runs fewer
+                in_block, cur, block = False, None, [] # rounds than it advertises
+                continue
+            block.append(line)
+            continue
+        out.append(line)
+    if not marked:
+        return False, f"{item_id}: block not found, or DRIVER already present -- nothing written"
+    path.write_text("".join(out), encoding="utf-8")
+    return True, f"{item_id}: DRIVER: verify written into {path.name}"
+
+
+def manifest_integrity(before: dict, after: dict) -> tuple[list[str], str]:
+    """Compare an item's claim sets across a round. Returns (hard reasons, note).
+
+    The permission this encodes: on a partially built item the planner is ALLOWED to amend
+    its own manifest block -- widen SCOPE for a file the round discovers it must write, add
+    a POSTCHECK, raise TIMEOUT, record what it repaired. That is the right call, and a
+    blanket ban on touching the manifest would force rounds to start from scratch.
+
+    The guardrail: a round may not shrink its own gate. Removing a POSTCHECK, rewording one
+    into a tautology, or dropping a DO_NOT_TOUCH entry widens what can pass, and the round
+    is the party being graded. Sets, not text: an addition is fine, a removal is a hard
+    FAIL, and a reword shows up as remove+add, which is exactly what a narrowing looks
+    like.
+    """
+    if not before or not after:
+        return [], "manifest block not readable -- integrity not measured"
+    reasons: list[str] = []
+    gone = set(before["postchecks"]) - set(after["postchecks"])
+    added = set(after["postchecks"]) - set(before["postchecks"])
+    dnt_gone = set(before["dnt"]) - set(after["dnt"])
+    dnt_added = set(after["dnt"]) - set(before["dnt"])
+    scope_added = set(after["scope"]) - set(before["scope"])
+    scope_gone = set(before["scope"]) - set(after["scope"])
+    if gone:
+        reasons.append(
+            f"MANIFEST INTEGRITY: {len(gone)} POSTCHECK(s) removed or narrowed during the "
+            f"round ({len(before['postchecks'])} -> {len(after['postchecks'])}). A round "
+            f"that edits its own gate cannot certify itself -- restore the removed check(s).")
+    if dnt_gone:
+        reasons.append(
+            f"MANIFEST INTEGRITY: {len(dnt_gone)} DO_NOT_TOUCH entr(ies) removed "
+            f"({len(before['dnt'])} -> {len(after['dnt'])}) -- the round widened its own "
+            f"permission not to touch files.")
+    notes = []
+    if added:
+        notes.append(f"+{len(added)} POSTCHECK added")
+    if dnt_added:
+        notes.append(f"+{len(dnt_added)} DO_NOT_TOUCH added")
+    if scope_added:
+        notes.append(f"+{len(scope_added)} SCOPE added (allowed: the round discovered a file "
+                     f"it must write)")
+    if scope_gone:
+        notes.append(f"-{len(scope_gone)} SCOPE dropped (allowed: scope_complete fails a "
+                     f"declared file that is never changed)")
+    if before.get("timeout") != after.get("timeout"):
+        notes.append(f"TIMEOUT {before.get('timeout') or '-'} -> {after.get('timeout') or '-'}")
+    return reasons, ("manifest amended: " + ", ".join(notes) if notes else "manifest unchanged")
+
+
+def history_items(repo: str) -> dict:
+    """item id -> its LAST recorded round, from PHASE_METRICS.jsonl.
+
+    The dispatch history is the evidence that an item was ATTEMPTED. That is what separates
+    "already built -- do not pay an hour to redo it" from "never built -- dispatch it
+    blind", and it is why the pre-dispatch audit is cheap: an item with no history has no
+    prior work in the tree, so measuring it before the round is pure cost.
+    """
+    path = phase_dir(repo) / PHASE_METRICS_FILE
+    last: dict = {}
+    if not path.exists():
+        return last
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            rec = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        item = rec.get("item")
+        if item:
+            last[item] = rec
+    return last
+
+
+def halted_dir(repo: str, item_id: str) -> str:
+    """The newest preserved attempt for an item that contains REAL work, if any.
+
+    A preserved dir is not automatically evidence of work in the tree. --cascade preserves
+    a halted round's directory, and when the round touched only harness/handoff bookkeeping
+    its MANIFEST.txt says so in terms: "NO SOURCE WORK ... The tree is clean of real work;
+    the item is re-dispatched with fresh context." B6b has two such dirs from an earlier
+    session; treating them as prior work would classify it PARTIAL and seed a round with
+    "do not rebuild" instructions about files it never wrote -- the rule-0 trap, in the
+    audit itself. So the newest dir whose manifest does NOT disclaim source work.
+    """
+    root = Path.home() / ".cache" / "hetero_phase" / "halted"
+    if not root.exists():
+        return ""
+    hits = sorted((d for d in root.iterdir()
+                   if d.is_dir() and d.name.startswith(f"{item_id}-")),
+                  key=lambda d: d.name, reverse=True)
+    for d in hits:
+        man = d / "MANIFEST.txt"
+        if not man.exists():
+            return str(d)
+        if "NO SOURCE WORK" not in man.read_text(encoding="utf-8", errors="replace"):
+            return str(d)
+    return ""
+
+
+def seed_text(pre: list[dict], halted: str = "") -> str:
+    """What the planner is told about work the tree ALREADY contains, on a partial item.
+
+    Without this a round on a partially built item starts from scratch: it re-reads, re-
+    plans and re-writes what is already green, and the parts that were right get churned.
+    B2c's best attempt was 5/6 green with the only red being a docs marker -- a round told
+    "build B2c" rebuilds all of it; a round told "these five are green, make this one red
+    check green" finishes it.
+    """
+    green = [p["cmd"] for p in pre if p["ok"]]
+    red = [p["cmd"] for p in pre if not p["ok"]]
+    parts = [
+        f"PARTIAL ITEM -- the tree already contains a prior attempt. {len(green)} of "
+        f"{len(pre)} post-round checks are ALREADY GREEN: do not rebuild, rewrite or tidy "
+        f"what satisfies them. They are:"
+        + "".join(f"\n  [green] {c}" for c in green),
+        f"Make exactly these {len(red)} RED checks green, and nothing else:"
+        + "".join(f"\n  [RED] {c}" for c in red),
+        "You MAY amend this item's manifest block: widen SCOPE for a file this round must "
+        "write, add a POSTCHECK, raise TIMEOUT, and record what you repaired. You may NOT "
+        "remove or narrow a POSTCHECK or a DO_NOT_TOUCH entry -- acceptance compares those "
+        "sets before and after the round and a shrink is a hard FAIL. A gate you weakened "
+        "is a gate that certifies nothing.",
+    ]
+    if halted:
+        parts.append(f"A preserved copy of the prior attempt is at {halted} (its MANIFEST.txt "
+                     f"carries the restore commands) -- read it before rewriting a file it "
+                     f"already contains.")
+    return " ".join(parts)
+
+
 def driver_of(item: dict) -> str:
+
     """The item's DRIVER key, normalized: lower-cased, with the manifest's trailing
     `# comment` removed the way `item_timeout` strips TIMEOUT's.
 
@@ -362,9 +574,12 @@ def resolve_handoff_dir(item: dict, repo: str, cache: dict) -> str:
 
 
 
-def goal_text(item: dict, manifest_rel: str) -> str:
+def goal_text(item: dict, manifest_rel: str, seed: str = "") -> str:
     """The goal handed to the planner. It POINTS at the manifest block instead of restating
     it, so the manifest stays the single source of truth and TASK.md stays inside its budget.
+
+    `seed` is the PARTIAL note from the pre-dispatch audit: which checks the tree already
+    satisfies, which remain, and that the prior attempt is preserved. Empty on a fresh item.
     """
     parts = [
         f"{item['ITEM']} - {item['TITLE']}.",
@@ -381,6 +596,8 @@ def goal_text(item: dict, manifest_rel: str) -> str:
         "One item only: do not start any other Part A or Part B item, and write nothing "
         "outside the declared scope.",
     ]
+    if seed:
+        parts.insert(3, seed)   # the planner must see the state of the tree BEFORE it plans
     return " ".join(parts)
 
 
@@ -864,16 +1081,31 @@ def main() -> int:
                          "mid-write and left dirty. 3 rounds x (planner+coder) x TIMEOUT is "
                          "6h of authorized legs; a 3h wall clock kills that arithmetic.")
     ap.add_argument("--stall-minutes", type=int, default=12,
+
                     help="kill a leg whose coder transcript has not advanced for this many "
                          "minutes (0 disables). The livelock signature measured 2026-11-20: "
                          "clite at 57%% CPU for 73 minutes with the coder server idle.")
+    ap.add_argument("--precheck", choices=["auto", "off"], default="auto",
+                    help="for an item with a RECORDED PRIOR ATTEMPT, run its own postchecks "
+                         "BEFORE dispatching. All green -> score DONE, dispatch nothing (the "
+                         "work is already in the tree; a round here pays ~1h to redo it). "
+                         "Some green -> seed the round with the green/red split so it FINISHES "
+                         "the item instead of rebuilding it. Items with no history are "
+                         "dispatched blind: no prior work exists, so measuring first is pure "
+                         "cost. --precheck off restores the old behaviour.")
+    ap.add_argument("--no-auto-mark", dest="auto_mark", action="store_false",
+                    help="do not write DRIVER: verify into an item the pre-audit found fully "
+                         "green. Default writes it: an unmarked landed item is ~1h of redone "
+                         "work on every future run, and 6.0h of it on one real night. Never "
+                         "writes STATUS: landed (STATUS is tested BEFORE DRIVER, so it scores "
+                         "an unmeasured DONE and prints postchecks it never runs).")
     ap.add_argument("--thinking", default="high",
                     choices=["none", "low", "medium", "high", "xhigh"],
                     help="planner reasoning effort")
     ap.add_argument("--xvfb", metavar="DISPLAY", nargs="?", const=":97", default=None,
                     help="start this Xvfb display if it is not up (bare --xvfb means :97) -- "
                          "the visual-check harness needs one")
-    ap.set_defaults(commit=True, verify=True, strict=True)
+    ap.set_defaults(commit=True, verify=True, strict=True, auto_mark=True)
     args = ap.parse_args()
 
     repo = str(Path(args.repo).resolve())
@@ -1074,6 +1306,66 @@ def main() -> int:
             metrics_append(repo, {**row, "ts": now()})
             print(f"[phase] {line}")
             continue
+
+        # ---- pre-dispatch audit: never pay an hour to redo what the tree already has ----
+        # The driver used to know only what a round SCORED, never what the tree CONTAINS. So
+        # an item that landed by rescue (B3, B5a) or by a committed round (B4a) was still
+        # described as a full round, and a relaunch paid ~1 h each to redo it: 6.0 hours of
+        # already-finished work on one real night. And an item that is 5/6 built was started
+        # from scratch, churning the five parts that were right.
+        #
+        # So: for an item with a RECORDED PRIOR ATTEMPT, run its own postchecks before
+        # dispatching anything.
+        #   all green  -> the work is in the tree. Score DONE, dispatch nothing, and (unless
+        #                --no-auto-mark) write DRIVER: verify so every future run costs 0.1s.
+        #   some green -> seed the round with the green/red split. It finishes the item; it
+        #                does not rebuild it.
+        #   none green -> dispatch blind, as before.
+        # An item with NO history has no prior work in the tree, so measuring it first is
+        # pure cost -- that is why the audit is gated on history, not run on everything.
+        seed = ""
+        if (args.precheck == "auto" and item["postchecks"]
+                and (item["ITEM"] in history_items(repo) or halted_dir(repo, item["ITEM"]))):
+            print(f"[phase] pre-dispatch audit -- {item['ITEM']} has a recorded prior "
+                  f"attempt: running its {len(item['postchecks'])} postchecks, no agent legs.")
+            t_pre = time.time()
+            pre = run_postchecks(item, repo)
+            pre_secs = round(time.time() - t_pre, 1)
+            pre_red = [p for p in pre if not p["ok"]]
+            pre_green = len(pre) - len(pre_red)
+            if not pre_red:
+                mark = ""
+                if args.auto_mark:
+                    wrote, mark = mark_verify(Path(args.manifest), item["ITEM"])
+                    mark = (mark + " -- commit it: every later run costs 0.1s, not ~1h") \
+                        if wrote else f"[no mark written] {mark}"
+                line = (f"{item['ITEM']} PRE-AUDIT: {pre_green}/{len(pre)} postchecks green in "
+                        f"{pre_secs}s BEFORE dispatch -- the tree already contains this item. "
+                        f"No round dispatched. {mark}")
+                row = {"item": item["ITEM"], "title": item["TITLE"], "verdict": "DONE",
+                       "tests": "-", "gate": True, "commit": None,
+                       "reasons": [f"pre-dispatch audit: {pre_green}/{len(pre)} green, so the "
+                                   f"work is already in the tree; dispatching a round here "
+                                   f"would pay ~1h to redo committed work"],
+                       "secs": pre_secs, "handoff": item["HANDOFF_DIR"], "log": None,
+                       "orchestrator_exit": None, "record_seen": False,
+                       "coder_input": None, "coder_output": None, "coder_finish": [],
+                       "touched": [], "postchecks": pre}
+                results.append(row)
+                ledger_append(repo, line)
+                metrics_append(repo, {**row, "ts": now()})
+                print(f"[phase] {line}")
+                continue
+            seed = seed_text(pre, halted_dir(repo, item["ITEM"]))
+            print(f"[phase] PARTIAL {item['ITEM']}: {pre_green}/{len(pre)} green, "
+                  f"{len(pre_red)} red in {pre_secs}s -- seeding the round to FINISH it, "
+                  f"not rebuild it. Prior attempt preserved at "
+                  f"{halted_dir(repo, item['ITEM']) or 'no halted copy'}.")
+            ledger_append(repo, f"{item['ITEM']} PRE-AUDIT: PARTIAL "
+                                f"{pre_green}/{len(pre)} green before dispatch -- round seeded "
+                                f"with the green/red split; the planner may amend SCOPE, may "
+                                f"not narrow POSTCHECK/DO_NOT_TOUCH")
+
         print(f"\n=== {item['ITEM']} -- {item['TITLE']} ===")
         _to = item_timeout(item, args)
         # How many verify rounds can this item actually PAY FOR out of the driver's own
@@ -1132,8 +1424,11 @@ def main() -> int:
                             "gate": None, "commit": None, "reasons": [why], "secs": 0.0})
             break
         t_before = test_count(repo, bd)
+        # Snapshot the item's claim sets BEFORE the round, so the integrity guard can compare
+        # them after. The planner may amend the block; it may not shrink its own gate.
+        m_before = manifest_sets(Path(args.manifest), item["ITEM"])
         cmd = build_cmd(item, args, repo, handoff,
-                        goal_text(item, str(args.manifest)), cache,
+                        goal_text(item, str(args.manifest), seed), cache,
                         vision_available(item, repo),
                         deadline=run_deadline, max_rounds=_rounds)
         log_path = log_root / f"{item['ITEM']}.log"
@@ -1145,6 +1440,18 @@ def main() -> int:
         rec = read_new_record(mpath, before)
         posts = run_postchecks(item, repo)
         reasons = verdict_of(rc, rec, posts, mpath)
+        # Manifest integrity: the round may amend its own block (widen SCOPE, add a check,
+        # raise TIMEOUT, record the repair) -- that is the permission that lets a PARTIAL
+        # item be finished instead of rebuilt. It may not shrink its own gate: a removed
+        # POSTCHECK or DO_NOT_TOUCH entry widens what can pass, and this is the party being
+        # graded. Sets, not text, so a reworded check reads as remove+add and FAILS.
+        m_reasons, m_note = manifest_integrity(m_before, manifest_sets(Path(args.manifest),
+                                                                       item["ITEM"]))
+        reasons = reasons + m_reasons
+        print(f"[phase] {item['ITEM']} {m_note}")
+        if m_reasons:
+            for r in m_reasons:
+                print(f"[phase] !! {r}")
         if kill_why:
             # Name the kill. "orchestrator exit 137" alone reads like a crash; the whole
             # point is that the harness chose to stop the leg and knows why.

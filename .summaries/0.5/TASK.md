@@ -1,111 +1,144 @@
-# TASK: B5a — rename the trainer's menu row to "Practice Tool" (one string) and add the Counting | Basic Strategy chooser as a state inside the tool's machine
+# TASK: B6a — `include/Challenge.hpp` + `ChallengeManager` beside `AchievementManager`: the constraint as a `GameRules` **value**, the streak settled at booking time, the constrained shoe tagged in its record — zero achievement code touched
 
 ## Files in scope
-- `src/GameRenderer.cpp`
-- `include/StrategyTrainer.hpp`
-- `src/StrategyTrainer.cpp`
-- `include/PracticeChooser.hpp`
-- `src/InputHandler.cpp`
-- `tests/test_practice_chooser.cpp`
-- `CMakeLists.txt`
-- `tools/visual_check/`
-- `.summaries/0.4/IDEAS.md`
-- `.summaries/0.5/NEXT_STEPS.md`
-- `.summaries/0.5/RESULT.md`
-
-Scope changes from the block, deliberate, and both belong in `RESULT.md` §1:
-- **Added** `src/InputHandler.cpp` — the menu row's activation (`case MenuOption::StrategyTrainer:` in `activateMainMenuOption()`) calls `game.startTrainerSession()` **immediately**, which is exactly the call the chooser must sit in front of. The idea's "the chooser must not start a session" is unimplementable without this file. `InputHandler` is a `friend of Game` and `src/InputHandler.cpp` already includes `StrategyTrainer.hpp`, so the null-guard + `openChooser()` can be written there with **zero** changes to `include/Game.hpp` / `src/Game.cpp` (both are in `## Do NOT touch`).
-- **Added** `include/PracticeChooser.hpp` — the idea's implementation sketch names a **pure** chooser module (branch enum, transition function, label strings, ASCII guard) for the same reason `ModeStatsLabels.hpp` / `HistoryBrowser.hpp` / `LayoutDump.hpp` exist. Make it **header-only inline** (like those three) so `CMakeLists.txt` gains only the test TU, not a new source. No SFML type, no `Game&` in it.
-- **Kept** `tools/visual_check/` as a **directory** entry (open-ended, satisfied by any matching edit, never demanded by name). Measured at `37633b4`: `grep -rn -i "practice\|trainer\|basic strategy" tools/visual_check --include=*.py --include=*.md` returns **zero** comments naming this row — the only row-label comments in the tree are in `retired/README.md` / `retired/check_menu.py` and they name **Achievements / Tournament / Play Game**, not the trainer. So milestone 5 is a **proven no-op**: run the grep, paste its output in `RESULT.md`, and change nothing. Do **not** declare `tools/visual_check/README.md` as a literal file — a declared literal that is never changed fails `scope_complete`.
-- **Dropped** nothing else. Every remaining declared file is written by this round.
+- include/Challenge.hpp
+- src/Challenge.cpp
+- include/ChallengeManager.hpp
+- src/ChallengeManager.cpp
+- include/PlayerProfile.hpp
+- include/GameRecord.hpp
+- include/Serialization.hpp
+- tests/test_challenge.cpp
+- tests/test_challenge_streak.cpp
+- CMakeLists.txt
+<!-- The block's nine files, all of which WILL be written, plus `include/PlayerProfile.hpp`, which the block omitted and the round discovers it must write: A9 #8's answer needs a place to persist `challengesMet` and the per-challenge current/best streak, and profile fields live in that header (mirroring `unlockedAchievementIds` / `dailyStreak`). `scope_complete` FAILS a declared literal file that is never changed, so nothing above is optional: Challenge.hpp/ChallengeManager.hpp/both .cpp = the module; PlayerProfile.hpp = the two new fields; GameRecord.hpp = the shoe tag; Serialization.hpp = the tag + the two fields; CMakeLists.txt = registering two .cpp files in two lists and two test TUs. Everything not listed is off-limits. -->
 
 ## Read first
-- `.summaries/0.5/ideas/08-practice-tool-counting-or-basic-strategy.md` lines 9-92 — the flow, the experience, and the two design-detail bullets that decide this round: "the chooser is a state, not a new `AppMode`" and "the chooser must not start a session"
-- `.summaries/0.5/ideas/_rules.md` lines 1-80 — the eight rules every change inherits (ASCII, world units, `persistsProgress()`, extract-the-helper-then-test-it)
-- `include/StrategyTrainer.hpp` lines 1-131 — whole, small: the machine you are adding a state to, its `*ForTest()` accessor convention, `buttonActions()`/`buttonRects()`/`buttonIndexAt()`
-- `src/StrategyTrainer.cpp` lines 61-135 — `startSessionWith()` (the only place the shoe is built) and `submitAction()`'s `!active || complete` guard
-- `src/StrategyTrainer.cpp` lines 183-215 — `update()` (returns while `!active`) and `draw()`'s head, including the on-screen title `"STRATEGY TRAINER"`
-- `src/StrategyTrainer.cpp` lines 300-343 — `buttonRects()`/`buttonIndexAt()`: the size-parameterised geometry pattern the chooser's two rows copy
-- `src/GameRenderer.cpp` lines 95-105 — `table[AppMode::StrategyTrainer]`: the one render row (purple backdrop → `trainer->draw`); the chooser is drawn by the tool, so this row does not move
-- `src/GameRenderer.cpp` lines 1597-1700 — `drawMainMenu()` and the menu-label switch: **the one string**, `label = "Practice Basic Strategy";` at 1668
-- `include/GameRenderer.hpp` lines 14-45 — `mainMenuItems()` (`{MenuOption::StrategyTrainer, 420.f}`) and `mainMenuRowYAt()`'s world-unit scaling: the row must not move
-- `include/LayoutDump.hpp` lines 30-55 — `menuOptionName()`: the dump key is the enum name, never the label (read-only; it is in `## Do NOT touch`)
-- `include/Game.hpp` lines 9-60 — `enum class AppMode` (15 enumerators) and `enum class MenuOption`: **read to confirm, write nothing**
-- `src/InputHandler.cpp` lines 26-135 — `returnToMainMenu()` (the shared Escape path) and `activateMainMenuOption()`'s `case MenuOption::StrategyTrainer:` (the call the chooser must precede)
-- `src/InputHandler.cpp` lines 276-412 — `processEvents()`'s mode switch, `processTrainerEvents()` (H/S/D/P/R + Enter/Space + Escape), and `processReplayForkEvents()`'s **consume-and-return** comment: the pattern that stops one click choosing a branch AND acting inside it
-- `include/InputHandler.hpp` lines 1-90 — the public per-mode handler declarations (`processTrainerEvents` is already public, so no new declaration is needed)
-- `tests/test_strategy_trainer.cpp` lines 1-40 and 125-160 — the file's conventions, and the `sessionActiveForTest()` assertions that **must stay green** (so `startSession()` semantics cannot change)
-- `tests/test_input_return_to_main_menu.cpp` lines 1-90 — the `escapeEvent()` recipe (SFML 3 tagged subtype) and `IsolatedHome`, both of which the chooser's Escape test copies
-- `tests/test_support.hpp` lines 1-40 — `IsolatedHome` and the headless `Game(true)` recipe
-- `tests/test_support/DeterministicShoe.hpp` lines 240-261 — `pinTrainer()`, the pinned-shoe seam for any case that reads the deal order
-- `CMakeLists.txt` lines 144-250 — `add_executable(Blackjack2Tests …)`: the **explicit** test source list (no glob); an unregistered TU is not built
-- `include/PresentationLayout.hpp` lines 105-125 — `isSfmlSafeAscii()`, the predicate the chooser-label test asserts
-- `tools/visual_check/README.md` lines 1-30 — the run block and the one-script-at-a-time rule (no new script this round)
-- `tools/visual_check/retired/README.md` lines 1-25 — the row-label comments and the "resolve rows by NAME, never by literal" rule (read to prove the grep is empty)
-- `.summaries/0.5/NEXT_STEPS.md` lines 671-728 — the B5 section: strike **B5a only**, record what shipped and what was deliberately not built
-- `.summaries/0.4/IDEAS.md` lines 50-56, 1125-1140, 1205-1220, 1255-1266 — the #8 table row, the status line to mark **Built (B5a)** in place, the implementation sketch, and the open questions to answer
-- `.summaries/0.4/IDEAS.md` is 143k — **range-read only, never whole.** Same for `src/GameRenderer.cpp` (86.8k), `src/Game.cpp`, `include/Game.hpp` (55.2k), `src/InputHandler.cpp` (54.7k), `include/nlohmann/json.hpp` (225k), `.summaries/0.4/CONTEXT.md` (302k, planner-only)
-
-Target: **≤ 25,000 tokens** of ranged reading (the list above measures ≈19.5k).
+- include/Achievement.hpp lines 1-137 — READ ONLY, never edited: the evaluator shape to mirror (the 12-value `Id` enum, `toInt`/`fromInt`, `struct HandEvent` — **the same feed the challenge predicate consumes**, `recordHand()`, `onNewShoe()`, `CareerProgress`/`ShoeProgress`/`resetPerShoe()`, `persistUnlockedTo`/`loadUnlockedFrom`)
+- src/Achievement.cpp lines 1-175 — READ ONLY: how the static table is built in the constructor, how `unlock()` appends to a return vector, how per-shoe resolve-then-reset is ordered at the boundary
+- include/GameRules.hpp lines 1-112 — READ ONLY, **never edited** (rule 2): the seven fields a constraint may set, `SurrenderType`, `surrenderEnabled()`, and the `Constants::` defaults each field mirrors
+- include/GameRecord.hpp lines 130-230 — `HandOutcome` / `RoundRecord` / `ShoeRecord` (the record the near-miss is computed from), `isContinuation`, `mode`, `dateKey` (the additive-field comment to copy), and where the new tag goes
+- include/GameRecord.hpp lines 254-320 — `ModeStats`, `handsWonInShoe()`, `RoundRecord::netProfit()` / `overallWin()`: the record-derived measures a predicate reads at booking time
+- include/Serialization.hpp lines 160-245 — `to_json`/`from_json(ShoeRecord&)`: the additive write + `j.value()` read pattern, and the B26/B24 rule that a guard must **replace** the throwing line, not follow it
+- include/Serialization.hpp lines 290-345 — `jsonOrString/Int/Bool/Array`: the helpers a new field's read uses
+- include/Serialization.hpp lines 344-395 — `to_json(PlayerProfile&)`: where `unlockedAchievementIds` is written (the pattern for `challengesMet` / `challengeProgress`)
+- include/PlayerProfile.hpp lines 40-115 — the public-field style to follow (`dailyStreak`, `dailyBest`, `unlockedAchievementIds`): where the two new challenge fields go
+- src/PlayerProfile.cpp lines 355-395 — `commitDailyResult()`'s streak body: the working streak (advance / restart / never-extend-on-rollback) to model a multi-shoe streak on. **Read only — this file is NOT edited**
+- include/DailyChallenge.hpp lines 90-115 — `dailyRules()`: the precedent that a seat plays a rule set that is not the career's, and that the Daily's set is fixed (rule 4)
+- tests/test_support.hpp lines 1-130 — `make_card`, `seed_deck`, `IsolatedHome`, `temp_path`: what a test TU may use
+- tests/test_shoe_mode.cpp lines 1-110 — `makeShoe(...)`: the fixture for building a `ShoeRecord` by hand, and the two contracts about who fills `rounds`
+- tests/test_shoe_mode.cpp lines 214-296 — the save/load round-trip and "a profile saved before per-mode history loads unchanged" cases: the exact shape of the schema tests to copy
+- tests/test_achievements.cpp lines 1-60 — the TU header/includes and the `AchievementManager defines all 12 achievements` lock test (it must stay green untouched)
+- tests/test_daily_challenge.cpp lines 130-180 — the streak test prose style: first / extend / lapse / rollback cases named in the title
+- tests/test_daily_challenge.cpp lines 265-291 — "A profile saved before the Daily existed loads unchanged": the old-profile test to copy
+- include/Constants.hpp lines 145-175 — the per-mode caps (30 / 20 / 20): why evaluation happens at booking, not by scanning later
+- include/Constants.hpp lines 205-242 — `NUM_DECKS`, `MAX_SPLIT_HANDS(_UNLIMITED)`, `DOUBLE_AFTER_SPLIT_ALLOWED`, `RESPLIT_*_ALLOWED`, `MINIMUM_BET`/`MAXIMUM_BET`, `MAX_LONG_HISTORY_SHOES`
+- include/Constants.hpp lines 320-335 — `STARTING_BANKROLL` (the base a net-based predicate measures from)
+- CMakeLists.txt lines 100-124 — the `Blackjack2` production list: append `src/Challenge.cpp` and `src/ChallengeManager.cpp` after `src/DecisionFork.cpp` (line 120)
+- CMakeLists.txt lines 144-186 — the `Blackjack2Tests` production list: append the same two .cpp files after `src/DecisionFork.cpp` (line 181)
+- CMakeLists.txt lines 240-253 — the test source list (explicit, **not a glob**): register `tests/test_challenge.cpp` and `tests/test_challenge_streak.cpp` after `tests/test_practice_chooser.cpp` (line 250)
+- .summaries/0.5/ideas/07-achievements-and-challenges.md lines 74-150 — the design detail + implementation sketch + headless test surface + gotchas for this module (the near-miss-from-the-record trap, the farmable streak, the continuation rule)
+- .summaries/0.5/ideas/_rules.md lines 1-81 — the eight rules every change inherits (rule 6 schema, rule 7 pure module, rule 8 cheating lens)
+- .summaries/0.5/NEXT_STEPS.md lines 744-818 — B6's architecture table, the eight hard rules in priority order, and done-when
+- .summaries/0.5/context_concise.md lines 196-265 — §5, the rules every change inherits, in the project's own words
+<!-- Budget: ~98k chars (~24.5k tokens) of ranged reading. NEVER open: include/nlohmann/json.hpp (919,975 chars), src/Game.cpp, src/GameRenderer.cpp, include/Game.hpp, .summaries/0.4/IDEAS.md whole, .summaries/0.5/NEXT_STEPS.md whole, .summaries/0.4/CONTEXT.md whole, .summaries/0.4/LEDGER.md, .summaries/0.5/LEDGER.md. -->
 
 ## Do exactly
-0. **Measure before writing anything.** `git rev-parse --short HEAD`, `ctest --test-dir build -N | tail -1`, `grep -rn "Practice Basic Strategy" src include tools tests`, `sed -n "/enum class AppMode/,/};/p" include/Game.hpp | grep -cE "^ +[A-Z][A-Za-z]+,?$"`, `./build/Blackjack2 --print-layout=1600x900 | sed -n '6p'`, `md5sum ~/.local/share/blackjack/saves/player_profile.json`. Measured at plan time (HEAD `37633b4`): suite **546** (the block's floor is 508 — use the real number, never the floor, as your starting count), old label **exactly 1** hit (`src/GameRenderer.cpp:1668`), **0** hits for `"Practice Tool"` in `src`/`include`/`tools`/`tests`, AppMode **15** enumerators, row 5 = `main 5 StrategyTrainer 420.00`, profile md5 `ac722a6ae5db5ebbde28fac94239fb09`. Report these in `RESULT.md` **before** any code.
-1. **Write the failing test FIRST and confirm it is red.** Create `tests/test_practice_chooser.cpp` with these seven `TEST_CASE` names, exactly:
-   - `Practice Tool chooser: entry lands on the chooser, no branch chosen, no shoe dealt`
-   - `Practice Tool chooser: choosing Basic Strategy starts exactly one session and leaves the chooser`
-   - `Practice Tool chooser: choosing Counting records the branch and deals no shoe (B5b owns the drill)`
-   - `Practice Tool chooser: the chooser cannot be skipped — Enter on entry starts no session`
-   - `Practice Tool chooser: Escape from the chooser returns to the main menu`
-   - `Practice Tool chooser: one choosing event resolves one branch and nothing inside it`
-   - `Practice Tool chooser: every chooser label is ASCII`
-   Register the TU in `CMakeLists.txt`'s `Blackjack2Tests` list (next to `tests/test_bet_policy.cpp`). **Confirm red**: build and show the failure — it is red because `PracticeChooser::Branch`, `openChooser()`, `branchForTest()` and `chooserActiveForTest()` do not exist, so the TU does not compile. Paste the compiler output in `RESULT.md`. A test that has only ever reported green is vacuous.
-2. **Change the label string in the one place.** `src/GameRenderer.cpp:1668`: `label = "Practice Basic Strategy";` → `label = "Practice Tool";`. Nothing else in that file, that switch, `mainMenuItems()`, `mainMenuRowYAt()`, `table[AppMode::StrategyTrainer]` or `menuOptionName()` moves.
-3. **Add the pure chooser module** `include/PracticeChooser.hpp` (header-only, inline, **no SFML type, no `Game&`**): `enum class Branch { None, Counting, BasicStrategy }`, the transition function (entry → `None`; a choosing event → exactly one branch; never a skip), and the label strings (`"Practice Tool"`, `"Counting"`, `"Basic Strategy"`, the one-clause subtext each row carries, the Counting "arrives in B5b" line) as inline functions so the ASCII guard can reach them.
-4. **Make the chooser a state inside the tool.** In `include/StrategyTrainer.hpp` + `src/StrategyTrainer.cpp`: `openChooser()` sets the branch to `None`, sets `active = false`, `complete = false`, and **does not touch `deck`**; `chooseBranch(Branch)` is the only transition out; add `branchForTest()`, `chooserActiveForTest()`, `chooserRowRects(w,h)` and `chooserIndexAt(x,y,w,h)` (copy `buttonRects`/`buttonIndexAt`'s size-parameterised shape). `draw()` draws the two rows while `chooserActiveForTest()`, and the in-tool title becomes `"PRACTICE TOOL"` with the chosen branch named under it. **`startSession()` / `startSessionWithSeedForTest()` semantics do not change** — `tests/test_strategy_trainer.cpp`, `tests/test_session_lifecycle.cpp:39-50` and `tests/test_rendering.cpp:94-111` must stay green untouched.
-5. **Gate the session behind the choice.** `src/InputHandler.cpp`, `case MenuOption::StrategyTrainer:` in `activateMainMenuOption()`: replace the immediate `game.startTrainerSession()` with the `if (!game.trainer) game.trainer = std::make_unique<StrategyTrainer>();` guard (mirroring `src/SessionLifecycle.cpp:17-18`) then `game.trainer->openChooser();` and `game.appMode = AppMode::StrategyTrainer;`. In `processTrainerEvents()`: **while the chooser is up**, handle only Up/Down, Enter/Space/click (→ `chooseBranch`, then `game.startTrainerSession()` for `BasicStrategy` only; for `Counting` record the branch and start **nothing**), and Escape (→ `returnToMainMenu(game, "practice tool")`) — then **`return`** after consuming the choosing event, the `processReplayForkEvents` shape, so the click that chooses a branch cannot also submit an action inside it. Existing H/S/D/P/R keys stay reachable only after the chooser is gone.
-6. **Re-run the full suite.** `cmake --build build -j4 && ctest --test-dir build --output-on-failure`, then `-j8`, then `ctest --test-dir build -N | tail -1`. The count must be **≥ 546** (you started at 546; you add ≥ 7). Confirm the profile md5 is unchanged.
-7. **Docs in the same commit:** strike **B5a** in `.summaries/0.5/NEXT_STEPS.md` §B5 (671-728) recording what shipped and that the mask, the scorer, the practice bankroll and the byte-identical-profile test were **deliberately not built** (B5b); mark `.summaries/0.4/IDEAS.md` #8 **Built — B5a (rename + chooser)** in place at 1125-1140 and the table row at 53, naming the Counting stub as deliberately not built. Write the proof in `.summaries/0.5/RESULT.md`. Commit message: `feat(B5a): rename the trainer row to Practice Tool (one string) and add the Counting|Basic-Strategy chooser`. **Run no harness command.**
+0. **Opening report first, before any code** (in `RESULT.md`, and restate at the end): the measured baseline — `git rev-parse --short HEAD`, `ctest --test-dir build -N | tail -1` (measured **553** at `bd491e9`; the postcheck floor is **508**), the profile md5 before the suite — and the three A9 answers **as given, verbatim, not re-opened**:
+   - **#7** challenges do **NOT** pay out; cosmetic-only for v1, so **no economy enters scope and no reward field exists in the challenge module**.
+   - **#8** constraint shoes **DO** feed the career aggregates and the Progress tab, **TAGGED** — hiding them makes career history silently incomplete; the tag keeps the charts honest (the alternative needs a filter on every chart).
+   - **#9** exactly **ONE** challenge active at a time, so there is no choose-of-three screen.
+   State the pure module's shape and the red test, then code.
+1. **Write the failing tests FIRST and confirm they are red.** Create `tests/test_challenge.cpp` and `tests/test_challenge_streak.cpp` (empty module API named in the includes) and register both in `CMakeLists.txt` (lines 240-253 block). Build, and **confirm red** — the four named cases from the block, by these exact test-case names:
+   - `ChallengeManager: rulesForShoe returns a COPY with the constraint applied and the base rules unchanged` `[Challenge][Rules]` — in `tests/test_challenge.cpp`
+   - `ChallengeManager: onShoeBooked returns MET / MISSED(byHowMuch) exactly, and a streak advances only on MET` `[Challenge][Streak]` — in `tests/test_challenge.cpp`
+   - `ChallengeManager: an un-completable (constraint, predicate) pair is rejected at construction` `[Challenge][Validation]` — in `tests/test_challenge.cpp` (a def whose predicate needs surrender must not be selectable under a constraint with `surrenderType = None`)
+   - `Challenge streak: a continuation shoe advances nothing and breaks nothing` `[Challenge][Streak][Continuation]` — in `tests/test_challenge_streak.cpp`
+   Red reason: `include/Challenge.hpp` and `include/ChallengeManager.hpp` do not exist, so the TUs do not compile and `catch_discover_tests` registers nothing. **Record the red output (the compile failure naming the missing headers) in `RESULT.md` before writing the module.**
+2. **`include/Challenge.hpp` + `src/Challenge.cpp` — the pure module, no SFML, no `Game&`, no window type** (rule 7). Define:
+   - `enum class Kind { Difficult, Streak }` — every challenge names **which kind of hard it is**; a "do it 20 times" grind is an achievement in a costume and must not be added.
+   - `enum class Scope { OneShoe, StreakOfShoes }`.
+   - `struct Constraint { GameRules rules; std::uint32_t applies = 0; }` with one named bit per `GameRules` field (`kNumDecks`, `kDealerStandsOnSoft17`, `kDoublesAfterSplit`, `kResplitAces`, `kResplitTens`, `kSurrenderType`, `kMaxSplitHands`). **`GameRules` is NOT widened** — the constraint is a value plus a mask of which existing fields it overlays.
+   - `struct ChallengeDef { int id; const char* name; const char* description; Constraint constraint; Scope scope; int target; Kind kind; }` — **no reward/payout field** (A9 #7).
+   - `class Challenge` with the static table (a small set of genuinely hard ones — a handful, not a grind list), `static const std::vector<ChallengeDef>& table()`, `static const ChallengeDef* find(int id)`, and the predicate over `AchievementManager::HandEvent` + a per-shoe accumulator struct (reuse the **same** `HandEvent` the achievements consume — one feed, two evaluators; `#include "Achievement.hpp"` is a read-only include, it does not edit that file).
+   - `static bool completable(const ChallengeDef&)` — the (constraint, predicate) pair validator: a predicate that requires surrender is not completable under a constraint that sets `surrenderType = None`; likewise a predicate requiring a second split under `maxSplitHands` 2, etc.
+3. **`include/ChallengeManager.hpp` + `src/ChallengeManager.cpp` — the second evaluator, mirroring `AchievementManager`'s shape** (constructor-built table, per-shoe accumulators, a boundary hook, `resetPerShoe()`):
+   - `arm(int id)` / `disarm()`; `arm` **refuses** an id that is not in the table and **refuses** a def that fails `completable()` (milestone 7). Exactly one armed at a time (A9 #9): arming a second replaces the armed one; `active()` reports it.
+   - `GameRules rulesForShoe(const GameRules& baseRules) const` — **returns a COPY** of `baseRules` with only the flagged constraint fields overlaid; the argument is `const&` and is never mutated (milestone 3).
+   - `recordHand(const AchievementManager::HandEvent&)` — updates per-shoe accumulators **only**; it never touches a streak and never resolves anything.
+   - `ShoeVerdict onShoeBooked(const ShoeRecord&)` — the **one and only** place a streak advances or breaks (milestone 4) and the **only** place the predicate is resolved (milestone 5). `struct ShoeVerdict { enum class Outcome { Met, Missed, NotShoe } outcome; int byHowMuch; int streakAfter; }`. Compute `byHowMuch` from the **record** (`RoundRecord::netProfit()`, `handsWonInShoe()`), never from the live accumulators, so the summary stays correct after `resetPerShoe()` has run. When `shoe.isContinuation` is true, return `NotShoe` and move **nothing** — a continuation is not a new shoe.
+   - `met(int id)`, `currentStreak(int id)`, `bestStreak(int id)`, `active()`.
+   - Streak semantics modelled on `commitDailyResult()`: MET advances, a miss resets to 0, and the near-miss names the margin.
+4. **The tag, additive under the schema policy** (milestone 6): add to `ShoeRecord` (`include/GameRecord.hpp`, near `dateKey`, with the same additive comment) `bool underConstraint = false;` and `int constraintId = -1;`. In `include/Serialization.hpp`, write both **unconditionally** in `to_json(ShoeRecord&)` and read both with `j.value(key, default)` in `from_json(ShoeRecord&)` — a profile written before the tag loads with `false` / `-1`. Per A9 #8 the tagged shoe **still routes to career history**: do **not** touch `PlayerProfile::addShoeRecord()`'s router.
+5. **The two profile fields** in `include/PlayerProfile.hpp` (public, matching `unlockedAchievementIds` / `dailyStreak` style): `std::vector<int> challengesMetIds;` and a `std::vector<ChallengeProgress>` (`struct ChallengeProgress { int id; int current; int best; };` in `Challenge.hpp`) so a streak survives a save/reload mid-run. Serialise both in `include/Serialization.hpp`: written unconditionally (or non-empty, mirroring `unlockedAchievementIds`), read with `jsonOrArray<T>` / `j.value` defaults.
+6. **Register everything**: the two new .cpp files in **both** the `Blackjack2` list (after line 120) and the `Blackjack2Tests` list (after line 181); the two test TUs in the test list (after line 250). An unregistered TU looks like coverage and is nothing.
+7. **Re-run the FULL suite**: `cmake --build build -j4 && ctest --test-dir build --output-on-failure`, then `ctest --test-dir build -N | tail -1`. Then prove non-vacuity: break each of the four behaviours in turn (return the base rules by reference-effect, advance the streak on a miss, let a continuation advance, drop the pair validation) and record each red, then restore. Also run the clean-configure check into a fresh directory (`cmake -B /tmp/bj_clean_b6a -S . && cmake --build /tmp/bj_clean_b6a -j4`) — an incremental build hides a non-compiling header.
+8. **Record the proof in `RESULT.md`** — the red output, the green suite count, the md5 before/after, the four non-vacuity breaks, the three A9 answers with their reasons. **Run no harness command** (`hetero_*.py`), write no `TASK.md`, and make no git mutation.
 
 ## Acceptance
-- The chooser test went **red first** (compile failure shown) and is **green by name** — all seven names above pass: it lands on the chooser; it advances to exactly one branch; it cannot be skipped; Escape returns to the menu; **no shoe is dealt while the chooser is up** (`remainingCardsForTest() == 0` and `sessionActiveForTest() == false`); one choosing event resolves one branch and nothing inside it; every chooser label passes `isSfmlSafeAscii`.
-- The label is changed in **exactly one place**: `grep -rn "Practice Basic Strategy" src include tools` prints **0** lines, and `grep -rn "Practice Tool" src/GameRenderer.cpp` is non-empty.
-- The row did not move: `./build/Blackjack2 --print-layout=1600x900` still prints `main	5	StrategyTrainer	420.00` — the dump key is the enum, never the label.
-- The enums are byte-unchanged: `MenuOption::StrategyTrainer` and `AppMode::StrategyTrainer` both still present in `src`/`include`, and `include/Game.hpp`'s `AppMode` still has **15** enumerators (A9 #10 answered STATE, so B5 adds none).
-- Every comment in `tools/visual_check/` naming the renamed row is updated **in this commit** — measured: there are none, so the acceptance is the grep output recorded in `RESULT.md`, plus no coordinate taken from a comment.
-- The A9 #10 answer is recorded in `RESULT.md` with the operator's reason, and the still-open sub-drill question is answered there.
-- Suite green at `-j4` and `-j8`, at or above the 546 you started from; clean configure into a fresh dir exits 0; developer profile md5 unchanged; `git status --porcelain` empty.
+- The four named cases went **red first** (compile failure naming the missing headers, recorded) and are **green**.
+- The twelve achievement definitions, ids, feed and persistence are **byte-identical** (`git diff --quiet -- include/Achievement.hpp src/Achievement.cpp tests/test_achievements.cpp` clean), `Achievement::Id` still has **12** entries `FirstDeal`…`DeviationFree`, and `ctest -R "AchievementManager defines all 12"` passes **untouched**.
+- `include/GameRules.hpp` is **not widened** (`git diff --quiet -- include/GameRules.hpp` clean) — the constraint is a value.
+- `rulesForShoe(baseRules)` returns a copy with the constraint applied and the caller's `baseRules` unchanged.
+- The streak break lives in **exactly one place** (`onShoeBooked`); `recordHand()` never moves a streak; a streak advances **only** on MET; a continuation shoe advances and breaks nothing.
+- Evaluation is at **booking time**, and the near-miss `byHowMuch` is computed from the **record**, so it is correct after `resetPerShoe()`.
+- The un-completable (constraint, predicate) pair is **rejected at construction** (and `arm()` refuses it).
+- The record tag is **additive**: a profile saved before the tag loads unchanged, and the tagged shoe still feeds the career aggregates (router untouched).
+- `tests/test_challenge_streak.cpp` is registered in `CMakeLists.txt`; the suite is green at **≥ 508** (measured 553 at `bd491e9` — never finish below the count you started).
+- `include/Challenge.hpp` and `include/ChallengeManager.hpp` exist and contain **none** of the strings `payout`, `reward`, `currency`, `coins` (case-insensitive) — **including in comments**.
+- The developer's real profile md5 is unchanged across the suite; the tree is left with only the ten scope files changed.
 
 ## Guardrails
-- **`AppMode` gains NO new enumerator anywhere in B5** — the chooser is a state inside the tool's existing machine, and the menu row's identity stays stable. No new `MenuOption`, `Tab` or `ShoeMode` value either. No ad-hoc booleans in `update()`.
-- **No mask, no `DrillScorer`, no practice bankroll, no `drillBest`, no profile field, no byte-identical-profile test** — all of that is B5b. Do not "while I'm here" it.
-- **One click, one state.** The event that chooses a branch must be consumed and must not reach the branch's own input path (U1's shape). Consume-and-return, as `processReplayForkEvents` does.
-- **Every string reaching `sf::Text` is ASCII** (U13) — `"Practice Tool"`, `"Counting"`, `"Basic Strategy"`, the subtext lines. Assert them with `PresentationLayout::isSfmlSafeAscii`.
-- **World units, never window pixels.** The chooser's rows derive from the `w`/`h` passed in (like `buttonRects`), and the row's own position comes from `--print-layout`, never from a comment.
-- **Register the new test TU in `CMakeLists.txt`** — the suite is an explicit source list, not a glob.
-- **Never add a per-test HOME guard**; use `test_support::IsolatedHome` for anything driving a real `Game`. Never touch the developer's real profile.
-- **No second RNG**; any new shuffle goes through `Deck::shuffleWithSeed`. Do not widen `GameRules`. No new currency, no networking.
-- **Do not touch `.summaries/0.4/CONTEXT.md`, `.summaries/0.4/first_handoff.md`, `.summaries/0.4/LEDGER.md`** — byte-identical. Do not weaken, delete or skip an existing test to get green; if a test goes red, the code is wrong.
-- **Reading budget ≤ 25k tokens**; a bigger window does not fix a reading round, it enlarges it. Range-read every file over ~50k chars.
-- **Do not invent a number** — every figure in `RESULT.md` comes from a command you ran this round.
+- **One item.** B6a is the pure half. No screen, no feeder wiring, no toast queue, no `Game`/`GameRenderer`/`AchievementFeeder` edit — that is B6b. Do not "while I'm here" anything.
+- **Never re-order, renumber, insert into, or rename an `Achievement::Id`.** Twelve entries, append-only, persisted through `toInt`/`fromInt`. This is the single most dangerous rule in the feature: renumbering silently rewrites every player's unlocks and has no visible symptom.
+- **Do not widen `GameRules`** (rule 2). Every modifier worth using is already a field; the constraint is a `GameRules` **value** plus a field mask, applied to a **copy**.
+- **A challenge must never be un-completable by accident** — validate the (constraint, predicate) pair at construction.
+- **A challenge never runs inside the Daily** (rule 4). B6a enforces it structurally by never being reachable from the Daily's fixed `dailyRules()`; the UI sentence is B6b's, not this round's.
+- **The streak break is evaluated in exactly one place, at the shoe boundary**, and `isContinuation` is not a new shoe. Do not redefine the continuation.
+- **Evaluate at booking time**, not by scanning history later — the per-mode vectors are capped 30/20/20.
+- **Schema policy (rule 6):** write new fields unconditionally, read with `j.value(key, default)` / `jsonOr*`. A guard must **replace** the throwing line, never follow it (B26). No reader for a field that is not written.
+- **A9 #7 is law this round:** the challenge module pays out nothing. The words `payout`, `reward`, `currency`, `coins` must not appear in `include/Challenge.hpp` or `include/ChallengeManager.hpp` **in any comment** — write "cosmetic-only for v1", never "no reward field".
+- **A9 #9 is law:** exactly ONE active challenge. Build no picker, no choose-of-three, no multi-arm set.
+- **A9 #8 is law:** tagged shoes feed the career aggregates. Do not add a filter, do not route them away, do not touch `addShoeRecord()`.
+- Pure module: no SFML type, no `Game&`, no window, no filesystem. ASCII-only strings (U13) — every `name`/`description` in the table.
+- Headless-first: no display, no audio device, `test_support::IsolatedHome` for anything touching a real profile; never add a per-test HOME guard.
+- No new `AppMode` / `ShoeMode` / `MenuOption` / `Tab` value this round. No second currency, no networking, no second RNG, no parallel engine.
+- Do not write `TASK.md`, do not run the harness, no mutating git (`git status`/`diff`/`log` are fine). Do not touch the developer's real profile. Do not invent a number — measure it.
 
 ## Do NOT touch
-- include/HUDState.hpp
-- src/HUD.cpp
-- include/Game.hpp
-- src/Game.cpp
-- include/LayoutDump.hpp
-- tests/test_layout_dump.cpp
+- include/Achievement.hpp
+- src/Achievement.cpp
+- tests/test_achievements.cpp
+- include/AchievementFeeder.hpp
+- src/AchievementFeeder.cpp
+- include/GameRules.hpp
+- src/DailyChallenge.cpp
+- include/DailyChallenge.hpp
+- src/HandEvaluator.cpp
 - include/nlohmann/json.hpp
 - .summaries/0.4/CONTEXT.md
 - .summaries/0.4/first_handoff.md
 - .summaries/0.4/LEDGER.md
+<!-- verbatim from the block; the guards below are added because B6a's surface sits directly beside B6b's wiring and the persistence router -->
+- src/PlayerProfile.cpp — the `addShoeRecord()` router and `commitDailyResult()`'s streak body are not this round's (A9 #8: a tagged shoe routes to career history exactly as it does today)
+- include/Game.hpp
+- src/Game.cpp
+- src/GameRenderer.cpp
+- include/HUDState.hpp
+- src/RoundEngine.cpp
+- src/SessionLifecycle.cpp
+- include/InputHandler.hpp
+- src/InputHandler.cpp
+- .summaries/0.4/IDEAS.md
+- .summaries/0.5/NEXT_STEPS.md
+- tools/visual_check/README.md
 
 ## Carry over
-- **B5b owns**: the `HUDState` `visibleFields` mask (authored as coherent groups), `DrillScorer`, the fresh practice bankroll, the count label, `drillBest` outside the career aggregates, and the byte-identical-profile test for **both** branches.
-- The counting branch is a **state**, not a mode: B5b extends the same `StrategyTrainer` machine — `AppMode` stays at 15 enumerators for the whole of B5.
-- **B5a ships the Counting branch as a labelled stub**: choosing it records `Branch::Counting`, deals no shoe, and the screen says the drill arrives in B5b. B5b replaces that stub; do not let it be mistaken for a working drill.
-- **Planner's answer to the open sub-drill question (record in `RESULT.md`)**: ship **one** counting drill at v1 — **bet-to-edge** — with the mask built **general** (coherent field groups, not per-field). Reason: a second menu level is real UI, the mask is B5b's subject so generality costs nothing extra, and running-count / true-count are the same mask with different reveals, so they are a data change, not a new mechanism.
-- **Deck-count and timer choices stay defaulted** (the idea's open question 3): the chooser offers two rows, not a settings panel; `startTrainerSession()`'s existing defaults are unchanged.
-- The **"Drill these"** seam stays unbuilt (it needs B1's leak report and B5's drill on the tree together); `grep -rn "Drill these" src include tools` must stay empty.
-- `tools/visual_check/` gains **no** new script in B5a; the chooser screen's on-screen check belongs with B5b's surface round, and A4/U15 owns the five retired pixel-driven scripts.
-- The suite floor for B5 rounds is **508**; the tree is at **546** at `37633b4` — quote the measured number.
+- B6b owns: the Achievements-screen second list, the shoe-boundary arming, the feeder wiring that feeds **both** evaluators from the one `HandEvent` stream, the toast queue (queue + timer in one change), `tools/visual_check/check_challenges.py`, and the doc strike + marking `IDEAS.md` #7 **Built** — B6a deliberately left both docs untouched.
+- The UI phrase B6b must emit **exactly**: `Challenges never run inside the Daily` (its postcheck greps those words).
+- B6b consumes this API: `arm(int)/disarm()`, `rulesForShoe(const GameRules&) -> GameRules`, `recordHand(const AchievementManager::HandEvent&)`, `onShoeBooked(const ShoeRecord&) -> ShoeVerdict{Met|Missed|NotShoe, byHowMuch, streakAfter}`, `active()`, `met(id)`, `currentStreak(id)`, `bestStreak(id)`, `Challenge::table()/find(id)/completable(def)`.
+- Persistence contract B6b inherits: `ShoeRecord::underConstraint` + `ShoeRecord::constraintId`; `PlayerProfile::challengesMetIds` + `PlayerProfile::challengeProgress` (`{id, current, best}`) — the streak survives save/reload mid-run and survives the 30/20/20 eviction because it was settled at booking.
+- The near-miss readout ("finished +$40, needed +$100") is drawn **after** the shoe boundary: read `ShoeVerdict::byHowMuch`, never a live accumulator (the B26 shape).
+- A constraint must reach the table: B6b's screen test asserts the game **refuses the disallowed action** under `rulesForShoe` (surrender off → not offered; `maxSplitHands` 2 → a second split rejected). A constraint that is only a label is this feature's most likely failure mode.
+- No payout exists anywhere in the challenge module (A9 #7); if anyone later wants one, that is a new decision, not a field to fill in.
+- Suite floor for the postchecks is **508**; the tree measured **553** at `bd491e9` — report the number you measured, not the floor.

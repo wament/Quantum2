@@ -59,6 +59,8 @@ LOGDIR = Path.home() / ".cache" / "hetero_overnight"
 sys.path.insert(0, str(REPO))
 import hetero_lib as H  # noqa: E402  (the shared leg-funding arithmetic)
 import hetero_phase as P  # noqa: E402  (the driver owns manifest parsing; do not fork it)
+import hetero_replay as R  # noqa: E402  (the landed audit, shared with the operator's CLI --
+                          # one implementation, so the launch table and the CLI table agree)
 
 # The queue's kill is a BACKSTOP, not the policy. The driver is handed a wall clock this
 # much shorter than the queue's --item-timeout, so it reaches its own deadline, preserves
@@ -804,6 +806,11 @@ def main() -> int:
                     help="stop dispatching past this many seconds (default 7h)")
     ap.add_argument("--wait-for-current", type=int, default=14400,
                     help="seconds to wait for a round already in flight (default 4h)")
+    ap.add_argument("--no-audit", action="store_true",
+                    help="skip the launch-time landed audit (it measures every item's own "
+                         "postchecks before dispatching anything, ~2-3 min on the Part B "
+                         "slate). The audit is what stops a night from paying ~1h per item to "
+                         "redo work the tree already contains -- 6.0h of it on 2026-11-20.")
     ap.add_argument("--allow-suspend", action="store_true",
                     help="run without a sleep inhibitor (not recommended)")
     ap.add_argument("--yes", action="store_true", help="confirm an unattended run")
@@ -848,6 +855,32 @@ def main() -> int:
               f"--item-timeout (and --total-budget to match), or lower TIMEOUT in the "
               f"manifest. Re-run with --dry-run to see the whole plan.")
         return 1
+
+    # The landed audit, at the one moment it can still change the plan: before any leg runs.
+    # The 2026-11-20 night finished with 6.0 h of LANDED work (B3, B4a, B5a) still described by
+    # the manifests as full rounds, because the queue knew what a round SCORED and never what
+    # the tree CONTAINED. A relaunch that night would have paid ~1 h each to redo it.
+    if not args.no_audit:
+        rows = R.audit_rows(manifests, str(Path.cwd()))
+        redo = R.print_audit(rows)
+        partial = [r["item"] for r in rows if r["cls"] == "PARTIAL"]
+        vacuous = [r["item"] for r in rows if r["cls"] == "VACUOUS-GREEN"]
+        nochecks = [r["item"] for r in rows if r["cls"] == "NO-CHECKS"]
+        if partial:
+            print(f"[queue] PARTIAL -- seeded, not rebuilt: {', '.join(partial)}. Each round "
+                  f"is told which checks are already green and which to make green, and may "
+                  f"amend its own SCOPE; it may not narrow POSTCHECK/DO_NOT_TOUCH.")
+        if vacuous:
+            print(f"[queue] all-green with NO prior dispatch: {', '.join(vacuous)} -- those "
+                  f"greens are GUARDS, not features (rule 0). They must be dispatched.")
+        if nochecks:
+            print(f"[queue] NO POSTCHECKS -- nothing measures their own goal: "
+                  f"{', '.join(nocheks)}. They cannot be verified, so do not trust them as done.")
+        if redo:
+            print(f"[queue] {redo / 3600:.1f}h of landed work is UNMARKED. The driver's "
+                  f"pre-dispatch audit marks it as it goes (DRIVER: verify, 0.1s per item "
+                  f"thereafter) -- commit those manifest edits, or run "
+                  f"`python3 hetero_replay.py --part-b --mark --yes` now.")
 
     if not args.yes and not args.dry_run:
         print("[queue] refusing to run unattended without --yes: this queue commits rounds "

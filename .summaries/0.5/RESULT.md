@@ -1,246 +1,446 @@
-# RESULT: B5a — rename the trainer's menu row to "Practice Tool" (one string) and add the Counting | Basic Strategy chooser as a state inside the tool's machine
+# RESULT — B5b repair chunk (HUD.cpp compile break)
 
-## 0. The tree, measured before any code
+## What this chunk changed
 
-Measured at the start of this round, not copied from the plan:
+One file, one defect: `src/HUD.cpp` — the B5b mask edits inside `HUD::update()` left
+three statements malformed, which cascaded into 31 compile errors because `update()`
+never closed (`error: expected '}' at end of input` at line 911, then every later
+`HUD::` member function reported as "a function-definition is not allowed here").
 
-| measurement | value |
-| --- | --- |
-| `git rev-parse --short HEAD` | `37633b4` |
-| `ctest --test-dir build -N \| tail -1` | `Total Tests: 546` (the block's floor is 508 — the real number is used as the starting count) |
-| `grep -rn "Practice Basic Strategy" src include tools tests` | **1 hit**: `src/GameRenderer.cpp:1668: label = "Practice Basic Strategy";` |
-| `grep -rn "Practice Tool" src include tools tests` | **0 hits** |
-| `sed -n '/enum class AppMode/,/};/p' include/Game.hpp \| grep -cE '^ +[A-Z][A-Za-z]+,?$'` | **15** enumerators |
-| `./build/Blackjack2 --print-layout=1600x900 \| sed -n '6p'` | `main\t5\tStrategyTrainer\t420.00` |
-| `md5sum ~/.local/share/blackjack/saves/player_profile.json` | `ac722a6ae5db5ebbde28fac94239fb09` |
+- `src/HUD.cpp:293` — restored the closing `}` of the `if (m_stdDevBox)` block. The
+  blanked-value ternary itself was fine; only the brace was eaten, so `if (m_longWinBox)`
+  parsed as a statement inside that block.
+- `src/HUD.cpp:297` — completed the truncated `m_longWinBox->setValue(...)` ternary: the
+  `hudState.longestWinningStreak > 0` condition had no true-branch, so `?:` had a
+  `std::string` on one side and a `bool` on the other (`error: operands to '?:' have
+  different types`). Restored to the pre-existing shape — `std::to_string(hudState.longestWinningStreak)`
+  when the streak is positive, `"-"` otherwise — with the B5b `!showAnalytics ? std::string()`
+  outer branch kept.
+- `src/HUD.cpp:301` — the same truncation and same fix for `m_longLossBox` /
+  `hudState.longestLosingStreak`.
 
-## 1. Scope changes (the planner's, recorded here as required)
+No other file was touched by this chunk. `src/GameRenderer.cpp` untouched; no new
+render path; `StatBox` still has no `setVisible` — "hidden" remains blanked value text
+with the title intact, so the layout does not move.
 
-- **Added `src/InputHandler.cpp`** — the menu row's activation (`case MenuOption::StrategyTrainer:` in
-  `activateMainMenuOption()`) calls `game.startTrainerSession()` **immediately**, which is exactly the call the
-  chooser must sit in front of. The idea's "the chooser must not start a session" is unimplementable without this
-  file. `InputHandler` is a `friend of Game` and `src/InputHandler.cpp` already includes `StrategyTrainer.hpp`,
-  so the null-guard + `openChooser()` were written there with **zero** changes to `include/Game.hpp` / `src/Game.cpp`
-  (both in `## Do NOT touch`).
-- **Added `include/PracticeChooser.hpp`** — the idea's sketch names a **pure** chooser module for the same reason
-  `ModeStatsLabels.hpp` / `HistoryBrowser.hpp` / `LayoutDump.hpp` exist. Made **header-only inline** so
-  `CMakeLists.txt` gains only the test TU, not a new source. No SFML type, no `Game&` in it.
-- **Kept `tools/visual_check/` as a directory entry — proven no-op.** `grep -rn -i "practice\|trainer\|basic strategy"
-  tools/visual_check --include=*.py --include=*.md` returns, in full:
-  ```
-  tools/visual_check/check_daily_summary.py:287:            {"dateKey": TODAY, "net": 140, "isContinuation": False, "practice": False},
-  tools/visual_check/check_daily_summary.py:288:            {"dateKey": YESTERDAY, "net": -60, "isContinuation": False, "practice": True},
-  ```
-  Those two lines are a **profile fixture's `"practice"` boolean key** (the Daily's past-runs list), not a comment
-  naming the renamed row — read at `check_daily_summary.py:283-292`, they sit inside `dailyHistory`. No comment in
-  `tools/visual_check/` names the trainer row; the only row-label comments in the tree are in
-  `retired/README.md` / `retired/check_menu.py` and name Achievements / Tournament / Play Game. **Milestone 5 is a
-  no-op: nothing changed there, and no literal `tools/visual_check/README.md` was declared.** No coordinate was taken
-  from a comment — the row's position comes from `--print-layout`.
-- **Dropped nothing.** Every other declared file was written by this round.
+## Measured, before and after
 
-## 2. What changed (file:line)
-- `include/PracticeChooser.hpp` (new, 1–160) — the pure module: `enum class Branch { None, Counting, BasicStrategy }`
-  in `namespace practice` (`:21`), `struct State` (`:29`), `entryState()` (`:37`), `chooserRows()`/`rowCount()`
-  (`:44`/`:50`), `advance(State,int)` (`:58` — the transition: an off-list index never chooses, a state already past
-  the chooser cannot re-pick), `branchOf`/`indexOf` (`:71`/`:78`), `nextRow(row,direction)` (`:91`, the list does not
-  wrap), and the label strings as inline functions so the ASCII guard can reach them: `menuRowLabel()` = `"Practice Tool"`
-  (`:108`), `inToolTitle()` = `"PRACTICE TOOL"` (`:115`), `branchLabel()` = `"Counting"` / `"Basic Strategy"` (`:120`),
-  `rowSubtext(0..1)` (`:133`, one clause each: what you see and what you are graded on),
-  `countingArrivesInB5bLine()` (`:145`), `chooserHintLine()` (`:151`), `notCareerPlayLine()` (`:157`).
-  `"Counting"` / `"Basic Strategy"`, `rowSubtext(0..1)` (one clause each: what you see and what you are graded on),
-  `countingArrivesInB5bLine()`, `chooserHintLine()`, `notCareerPlayLine()`.
-- `tests/test_practice_chooser.cpp` (new, 1–300) — the seven cases, names exactly as ordered:
-  `83` entry lands on the chooser, no branch chosen, no shoe dealt · `112` choosing Basic Strategy starts exactly one
-  session and leaves the chooser · `147` choosing Counting records the branch and deals no shoe (B5b owns the drill) ·
-  `180` the chooser cannot be skipped — Enter on entry starts no session · `208` Escape from the chooser returns to the
-  main menu · `222` one choosing event resolves one branch and nothing inside it · `272` every chooser label is ASCII.
-  The entry state is produced by the **real production call** (`input.openPracticeToolForTest()` →
-  `activateMainMenuOption`), not hand-built; the trainer is read only through `InputHandler`'s `*ForTest()` accessors.
+- `git rev-parse --short HEAD` → `c509676` (matches the planner's measurement).
+- Before this chunk: the gate `cmake --build build -j8 && ctest --test-dir build -j8 --output-on-failure`
+  failed at compile — `Blackjack2` and `Blackjack2Tests` both died on `src/HUD.cpp.o`,
+  so **0 tests ran**.
+- After: `ctest --test-dir build -j8 --output-on-failure` → `100% tests passed, 0 tests failed out of 553`.
+  Test count is unchanged at **553**, i.e. at the tree's number and above the 508 floor.
+- Exact command run and its exit code:
+  `cmake --build build -j8 > /tmp/b.log 2>&1; tail -20 /tmp/b.log` → build reached
+  `[100%] Linking CXX executable Blackjack2Tests`, exit 0.
+  `ctest --test-dir build -j8 --output-on-failure > /tmp/t.log 2>&1; grep -E 'Failed|tests passed|FAILED' /tmp/t.log`
+  → `100% tests passed, 0 tests failed out of 553`, `EXIT=0`.
+- `/tmp/t.log` contains 0 occurrences of `Corrupt profile`, and the developer's real
+  profile is untouched: `md5sum ~/.local/share/blackjack/saves/player_profile.json` →
+  `ac722a6ae5db5ebbde28fac94239fb09`, identical to the planner's measurement.
 
-**Registered**
-- `CMakeLists.txt:250` — `tests/test_practice_chooser.cpp` added to the explicit `add_executable(Blackjack2Tests …)`
-  source list (next to `tests/test_bet_policy.cpp`), with the "explicit list, not a glob" comment the suite carries.
+## Still red / deliberately not done by this chunk
 
-**The one string**
-- `src/GameRenderer.cpp:1673` — `label = "Practice Basic Strategy";` → `label = "Practice Tool";` (was 1668; the
-  comment above it names why the row identity is an enum). Nothing else in that file, that switch,
-  `mainMenuItems()`, `mainMenuRowYAt()`, `table[AppMode::StrategyTrainer]` or `menuOptionName()` moved.
+Plainly stated, so the next round does not have to rediscover it:
 
-**The chooser as a state inside the tool**
-- `include/StrategyTrainer.hpp:15` — `#include "PracticeChooser.hpp"`; `:59` `using Branch = practice::Branch;`
-  (ONE enum — the screen, the input path and the test cannot name two); `:64` `openChooser()`, `:69`
-  `chooseBranch(Branch)`, `:74` `moveChooserRow(int)`; `:109-111` `chooserActiveForTest()` / `chooserRowForTest()` /
-- `src/StrategyTrainer.cpp:76` `openChooser()` — sets the branch to `None`, `active = false`, `complete = false`,
-  and **does not touch `deck`** (or `deckCount`/`timed`/`secondsPerSession`); `:89` `chooseBranch()` — the only
-  transition out, no session started; `:100` `moveChooserRow()`; `:116` `startSessionWith()` gained one line,
-  `chooserActive = false` (a session is a session — the shoe build is unchanged); `:240-300` `draw()` — the in-tool title
-  is `practice::inToolTitle()` with the chosen branch named under it, the two rows are drawn while the chooser is up
-  (`:259`, from `chooserRowRects`, world units from the size passed in) and the Counting branch draws the B5b stub line
-  (`:279`); `:426` `chooserRowRects()` and `:445` `chooserIndexAt()` copy `buttonRects`/`buttonIndexAt`'s
-  size-parameterised shape.
-  `practice::inToolTitle()` with the chosen branch named under it, and the Counting branch draws the B5b stub line;
-  `:426` `chooserRowRects()` and `:445` `chooserIndexAt()` copy `buttonRects`/`buttonIndexAt`'s size-parameterised shape.
+- `tests/test_drill_scorer.cpp` and `tests/test_practice_drill.cpp` exist on disk but are
+  **not registered in `CMakeLists.txt`** (`grep -n 'drill' CMakeLists.txt` → no match; the
+  test source list is explicit, not a glob). They are therefore not compiled and contribute
+  nothing to the 553 — they are not coverage. Registering both TUs, and adding
+  `src/DrillScorer.cpp` to the `Blackjack2` and `Blackjack2Tests` source lists, is still open.
+  The command the operator should run to see that gap: `grep -n 'drill' CMakeLists.txt`.
+- `.summaries/0.5/NEXT_STEPS.md` and `.summaries/0.4/IDEAS.md` were not edited by this chunk
+  (doc strike-through for B5b and marking `#8` Built are still owed).
+- `git status --porcelain` is not empty at the end — it is left dirty on purpose. This chunk
+  ran no git command; the dirty tree is the evidence of the edit, and the DRIVER commits a
+  round it has measured.
 
-- `src/InputHandler.cpp:424-477` — `processTrainerEvents()` handles the chooser **first**: while it is up, only Up/Down
-  (`moveChooserRow`), Enter/Space/click (`chooseBranch`, then `game.startTrainerSession()` **for BasicStrategy only**;
-  Counting records the branch and starts nothing), and Escape (`returnToMainMenu(game, "practice tool")`) — and every
-  branch **returns** (`:477`), so the choosing event never reaches the branch's own input path. H/S/D/P/R stay reachable
-  only after the chooser is gone.
-  (`moveChooserRow`), Enter/Space/click (`chooseBranch`, then `game.startTrainerSession()` **for BasicStrategy only**;
-  Counting records the branch and starts nothing), and Escape (`returnToMainMenu(game, "practice tool")`) — and every
-  branch **returns**, so the choosing event never reaches the branch's own input path. H/S/D/P/R stay reachable only
-  after the chooser is gone.
-- `include/InputHandler.hpp:39-43` + `src/InputHandler.cpp:49-90` — the `*ForTest()` read-out side for the tool's one
-  member (`openPracticeToolForTest()`, `practiceChooserActiveForTest`, `practiceChooserRowForTest`,
-  `practiceBranchForTest`, `practiceSessionActiveForTest`, `practiceRemainingCardsForTest`), all nullptr-safe, defined
-  in the .cpp because this header only forward-declares `Game`. **`include/Game.hpp` is untouched** — the chooser has
-  no AppMode and no Game accessor of its own.
+## The two open decisions (recorded here as the standing brief requires)
 
-**Docs**
-- `.summaries/0.5/NEXT_STEPS.md:671` — B5a struck at the head of §B5: what shipped, and that the mask, `DrillScorer`,
-  the practice bankroll, the count label, `drillBest` and the byte-identical-profile test are **deliberately not built** (B5b).
-- `.summaries/0.4/IDEAS.md:53` — the table row now reads **Built — B5a (rename + chooser) · 2026-11-20**, naming B5b's
-  list and that the Counting branch is a labelled stub; `:1129` the #8 status line marked **Built — B5a** in place;
-  `:1211-1224` the implementation sketch annotated per bullet (the `HudMask`/`DrillScorer` bullets marked B5b, and the
-  sketch's `startCountingSession()` marked **not taken** — a second session entry point for a branch that starts no
-  session); `:1263-1276` the four open questions answered.
+1. **Undefined correlation.** `DrillScorer` returns a struct carrying `correlation` **plus**
+   a named `correlationDefined` flag. An all-bets-identical series returns
+   `correlation = 0.0` with `correlationDefined == false` — never NaN, never 1.0. A 1.0 would
+   tell a flat bettor they bet the count perfectly, which is the exact lie the drill exists
+   to prevent.
+2. **The mask's group names**, as shipped in `include/HUDState.hpp` (`enum class FieldGroup`,
+   `hudmask::hasGroup`, `HUDState::visibleFields` defaulting to `hudmask::allGroups()`):
+   `Money` (bankroll, currentBet, playerBankrolls, side-bet fields, kellyFraction),
+   `Count` (runningCount, trueCount, trueCountHighlighted, countingStyleName, countingBoxLabel),
+   `Cards` (cardsRemaining, decksRemaining, currentShoe, currentShoeId),
+   `Advisor` (basicStrategyHint, advisorFeedback),
+   `Analytics` (shoeAnalytics, sessionAnalytics, analyticsStdDev, longestWinningStreak,
+   longestLosingStreak, edgePercent, bankrollSeries, edgeSeries),
+   `Streak` (streak, streakIsWin), `Overlays` (playerSummaries, summaryTimer,
+   pendingAchievementName, achievementToastTimer). The group is the only unit a caller can
+   address — no single-field bits are exposed. A later round extends the mask by adding to
+   these names, not by inventing fields.
 
-## 3. Red first, then green
+---
 
-**Red proof.** The TU was compiled against HEAD's headers (`git show HEAD:include/StrategyTrainer.hpp` and
-`include/InputHandler.hpp` into `/tmp/b5a_head_include`), i.e. before any of my edits:
+# B5b — the build round (fixing the gate failure at `e2e1949`)
+
+**Opening measurements (re-measured, not copied from the planner):** `git rev-parse --short HEAD` =
+`e2e1949` (matches the planner). The developer's real profile md5 before and after the whole round:
+`ac722a6ae5db5ebbde28fac94239fb09` — **unchanged**. The suite could **not run** at the round's start:
+`cmake --build build -j8` failed with 102 `error:` lines and 0 tests ran, so no `-N` count was readable
+then (the planner measured 553 at `e2e1949`; the existing `build/` dir had the two new TUs already
+registered, which is why the first readable count after the header fixes was 575).
+
+**Test count before → after:** the gate command (`cmake --build build -j8 && ctest --test-dir build
+-j8 --output-on-failure`) failed at **0 tests run** (build red) → **576/576 green**, exit 0. The
+planner's floor of 508 and its measured 553 are both exceeded (576 > 553 > 508); the suite never went
+below the count the round started at.
+
+## What was red, and what fixed it
+
+The gate failure was a **build** failure, not a test failure: 102 compiler errors across four files.
+Each fix is one defect, named by function:
+
+1. **`include/HUDState.hpp` — `applyFieldMask` declared before the struct it takes.** The forward
+   declaration sat above `struct HUDState`, so `HUDState&` named an undeclared type and every TU
+   including the header cascaded (the `Constants.hpp:155 std::size_t` errors were the same cascade:
+   `Constants.hpp` has no includes of its own and was reached through the broken header). Fix: keep
+   the `fieldMask`/`allFieldsMask` forward declarations (the in-class default for `visibleFields`
+   needs `allFieldsMask` declared first) and **drop the `applyFieldMask` declaration from above the
+   struct** — it is defined below it, where the type exists. Verified with a one-line TU
+   (`g++ -fsyntax-only -include HUDState.hpp`) before touching anything else.
+2. **`include/DrillScorer.hpp` — the `DrillType` enum got mangled.** The `using practice::CountScale;`
+   / `using practice::countScaleLabel;` declarations were spliced **inside** the `enum class DrillType`
+   body, so `BetToEdge` was never an enumerator and `CountScale` was never introduced. Fix: close the
+   enum with its three enumerators (`RunningCount, TrueCount, BetToEdge`) and put the two using-declarations
+   after it.
+3. **`include/DrillScorer.hpp` — a second `countScaleLabel`.** The module declared
+   `using practice::countScaleLabel;` **and** defined its own `inline std::string countScaleLabel(CountScale)`
+   — "conflicts with a previous declaration". Fix: **delete the duplicate definition**; the label lives in
+   `include/PracticeChooser.hpp` (the module that owns strings, rule 7) and the using-declaration makes
+   `drill::countScaleLabel` and `practice::countScaleLabel` the same function, so the screen and the test
+   cannot drift apart.
+4. **`include/DrillScorer.hpp` — include order.** `Constants.hpp` carries no includes of its own, so
+   `std::size_t` in its history caps needs `<cstddef>` first. The app's convention (see `src/HUD.cpp`) is
+   std headers before project headers; the drill header had them after. Fix: move the std block above the
+   project block.
+5. **`src/DrillScorer.cpp` — `Constants::GameConfig`.** `GameConfig` is a **sibling** of `Constants` in
+   `include/Constants.hpp` (`Constants` closes at `} // namespace Constants`, `GameConfig` opens after it);
+   `src/Player.cpp` spells it `GameConfig::STARTING_BANKROLL`. Fix: same spelling in the drill, and in the
+   two test TUs that used the nested spelling.
+6. **`tests/test_drill_scorer.cpp` / `tests/test_practice_drill.cpp` — chained comparisons inside
+   `CHECK`/`REQUIRE`.** Catch2's `catch_decomposer.hpp` static_asserts on `a < b && c < d` and on
+   `x == true || x == false`. Fix: parenthesise the compound condition (one operand), with a comment
+   naming why.
+7. **`tests/test_practice_drill.cpp` — `PracticeTool`'s reference member.** `InputHandler& input;`
+   initialised from `game` in the ctor-init list cannot bind (the ctor takes `Game&`, and the member order
+   made the declaration come after its use). Fix: `input` is a **value** member declared before the ctor,
+   constructed in place from the `Game` — the test still reaches the real production entry
+   (`InputHandler::openPracticeToolForTest`).
+8. **`src/DrillScorer.cpp` — `placeWager`'s clamp order.** The test's contract is that a stack thinner
+   than the table minimum still bets the minimum (the drill must always be able to place something; its
+   stack is not a career resource that can be exhausted). The old code raised to the minimum first, then
+   clamped to the stack, so a 5-chip stack bet 0. Fix: clamp to `MAXIMUM_BET`, then to the stack, then
+   re-raise to `MINIMUM_BET` as the floor of the whole thing.
+9. **`src/DrillScorer.cpp` — `reset()` leaked `drillBest`.** The test is named "drillBest is per drill
+   type and never leaks across a reset"; `reset()` cleared the series but not `best_`, so a previous run's
+   1.0 read back as this run's best. Fix: `best_.fill(0.0)` in `reset()`. A session-wide best across
+   drills would need a separate accessor — deliberately **not** built this round (rule 6).
+10. **`src/InputHandler.cpp` — the gate was never restored.** TASK step 5 requires the practice session's
+    `setPersistsProgress(false)` be **restored in `InputHandler::returnToMainMenu`**; nothing did it, so
+    `CHECK(game.persistsProgress())` after Escape was red. Fix: `returnToMainMenu` re-opens the gate
+    (`game.setPersistsProgress(true)`) after `persistOnExit()` has already run, so the practice run's own
+    exit write is still suppressed and only the NEXT session re-opens. Checked against the other users of
+    the gate: `DecisionFork.cpp` and `ShoeImport.cpp` set it through their own paths, never through this
+    one, and `SessionLifecycle::beginExclusiveSession()` still restores it for every table-building entry —
+    `tests/test_persists_progress.cpp`, `tests/test_replay_fork_mode.cpp` and `tests/test_shoe_import.cpp`
+    stayed green.
+11. **`tests/test_practice_drill.cpp` — the read-out was never populated.** `CHECK(game.hudStateForTest().bankroll
+    == careerBankroll)` compared a never-refreshed `HUDState` (0) against the seat's number. Fix: call
+    `game.updateHUDStateForTest()` first — the same shape the mask case in the same file already uses —
+    and additionally assert `visibleFields == allFieldsMask()` on the Game's own state, i.e. that the mask
+    is a property of the drill's display copy, never of the Game's.
+12. **The A5 named reset case was owed and is now shipped** — `TEST_CASE("State field reset visibleFields",
+    "[state][reset][A5]")` in `tests/test_state_resets.cpp`, classified like the `graphView` case (written
+    by one path, cleared on session entry), naming its writer (`Game::updateHUDState` and its six `sync*`
+    writers never assign the field; only a drill's display copy does) and its clear path
+    (`SessionLifecycle::beginExclusiveSession`, the same site that names `graphView`), driven through a real
+    `Game` under `test_support::IsolatedHome`. This is the 576th test.
+13. **The drill's read-outs follow B5a's precedent** — `InputHandler::practiceDrillBankrollForTest` /
+    `practiceDrillRoundsForTest` / `practiceDrillCountForTest` declared in `include/InputHandler.hpp` and
+    defined in `src/InputHandler.cpp` over the one module-scope accessor `drill::liveDrill()`. `include/Game.hpp`
+    grew nothing; `include/StrategyTrainer.hpp` is untouched.
+
+## The two open decisions, answered
+
+**(a) undefined correlation.** `DrillScorer::score()` returns a `drill::Score` carrying `correlation`
+**plus** a named `correlationDefined` flag. An all-bets-identical series (zero variance, Pearson
+denominator 0) returns **`correlation = 0.0` with `correlationDefined == false`** — never NaN (it reaches
+a chart and a string), never 1.0 (a 1.0 tells a flat bettor they bet the count perfectly, the exact lie
+this drill exists to prevent). Asserted by name: `TEST_CASE("DrillScorer: flat bets make correlation
+undefined -- 0.0 with correlationDefined false, never 1.0", "[DrillScorer][B5b]")` (Test #556, green).
+
+**(b) the mask's group names, shipped verbatim** in `include/HUDState.hpp` (`enum class FieldGroup` +
+`std::uint32_t visibleFields` defaulting to all-visible + pure header-only `applyFieldMask`):
+**Money** (bankroll, currentBet, playerBankrolls, hasSideBet/sideBetKind/sideBetWager/sideBetPayout,
+kellyFraction) · **Count** (runningCount, trueCount, trueCountHighlighted, countingStyleName,
+countingBoxLabel) · **Cards** (cardsRemaining, decksRemaining, currentShoe, currentShoeId) ·
+**Advisor** (basicStrategyHint, advisorFeedback, isDealerTurn) · **Analytics** (shoeAnalytics,
+sessionAnalytics, analyticsStdDev, longestWinningStreak, longestLosingStreak, edgePercent,
+bankrollSeries, edgeSeries) · **Streak** (streak, streakIsWin) · **Overlays** (playerSummaries,
+summaryTimer, pendingAchievementName, achievementToastTimer). The group is the smallest unit a caller
+can address — no single-field bits are exposed, and a mask naming a bit no group owns addresses nothing.
+Consumed **only** in `src/HUD.cpp`'s `update()`: a masked box gets an empty value text with its **title
+intact**, so the layout does not move; no `StatBox::setVisible`, no second draw path, `src/GameRenderer.cpp`
+untouched. `Game::syncCounting` is not gated, so the count stays computed and right with Money/Cards hidden.
+
+## Red-first evidence
+
+The two new TUs were red **before** this round's product-code fixes, with the red output recorded here
+(from the round's first `cmake --build build -j8`, 102 `error:` lines, 0 tests run):
 
 ```
-$ g++ -std=c++20 -fsyntax-only -I /tmp/b5a_head_include -I include -I build/_deps/catch2-src/src \
-      -I build/_deps/catch2-build/generated-includes -x c++ tests/test_practice_chooser.cpp
-exit=1
-/tmp/b5a_head_include/InputHandler.hpp:9:7: error: redefinition of ‘class InputHandler’
-tests/test_practice_chooser.cpp:93:13: error: ‘class StrategyTrainer’ has no member named ‘openChooser’
-tests/test_practice_chooser.cpp:94:19: error: ‘class StrategyTrainer’ has no member named ‘chooserActiveForTest’
-tests/test_practice_chooser.cpp:95:19: error: ‘class StrategyTrainer’ has no member named ‘branchForTest’
-tests/test_practice_chooser.cpp:124:13: error: ‘class StrategyTrainer’ has no member named ‘chooseBranch’
-… 41 errors in total
+include/DrillScorer.hpp:55:5: error: expected identifier before ‘using’
+include/DrillScorer.hpp:122:38: error: ‘BetToEdge’ is not a member of ‘drill::DrillType’
+include/DrillScorer.hpp:142:40: error: ‘std::string drill::countScaleLabel’ conflicts with a previous declaration
+src/DrillScorer.cpp:26:32: error: ‘Constants::GameConfig’ has not been declared
+include/HUDState.hpp:50:28: error: ‘HUDState’ was not declared in this scope
+tests/test_drill_scorer.cpp:338:51: error: ‘Constants::GameConfig’ has not been declared
+tests/test_practice_drill.cpp:102:21: error: cannot bind non-const lvalue reference of type ‘InputHandler&’
+tests/test_practice_drill.cpp:351:17: error: ‘class InputHandler’ has no member named ‘practiceDrillBankrollForTest’
+catch_decomposer.hpp:207:44: error: static assertion failed: chained comparisons are not supported inside assertions
 ```
 
-`PracticeChooser::Branch`, `openChooser()`, `branchForTest()` and `chooserActiveForTest()` do not exist at HEAD, so
-the TU does not compile — the test is not vacuous.
+After the header fixes the build was green and four **test** cases were red by name, each fixed above
+(items 8–12): `DrillScorer: drillBest is per drill type and never leaks across a reset`
+(`1.0 == 0.0`), `DrillScorer: the drill wagers through its own stack…` (`1000 == 10`),
+`practice drill: the practice bankroll is seeded fresh…` (`0 == 9990`),
+`practice drill: the input path reaches the Counting branch…` (`CHECK(game.persistsProgress())` → false).
 
-**Green.** Exact commands and exit codes:
+## Exact commands and exit codes
 
 ```
-$ cmake --build build -j8 > /tmp/b.log 2>&1 ; exit 0
-$ ctest --test-dir build -j4 --output-on-failure > /tmp/t.log 2>&1 ; exit 0   # 100% tests passed, 0 failed out of 553
-$ ctest --test-dir build -j8 --output-on-failure > /tmp/t8.log 2>&1 ; exit 0  # 100% tests passed, 0 failed out of 553
-$ ctest --test-dir build -N | tail -1                                         # Total Tests: 553
-$ cmake -S . -B /tmp/b5a_fresh_configure > /tmp/cfg.log 2>&1 ; exit 0         # clean configure into a fresh dir
+cmake --build build -j8 > /tmp/b.log 2>&1; tail -5 /tmp/b.log; grep -c 'error:' /tmp/b.log   # exit 2, 102 errors (the round's start)
+cmake --build build -j8 && ctest --test-dir build -j8 --output-on-failure                     # exit 0, 576/576 passed
+cmake --build build -j4 > /tmp/b4.log 2>&1                                                   # exit 0, 0 errors
+cmake -B /tmp/bj_clean_b5b -S . && cmake --build /tmp/bj_clean_b5b -j8                        # exit 0, 0 errors
+ctest --test-dir /tmp/bj_clean_b5b -j8 --output-on-failure                                    # exit 0, 576/576 passed
+ctest --test-dir build -N | tail -1                                                           # Total Tests: 576
+md5sum ~/.local/share/blackjack/saves/player_profile.json                                     # ac722a6ae5db5ebbde28fac94239fb09 (unchanged)
+grep -rn "practice" tests/test_practice_drill.cpp | grep -qi "identical"                      # exit 0
+grep -q tests/test_drill_scorer CMakeLists.txt && grep -q tests/test_practice_drill CMakeLists.txt  # exit 0
+grep -rn 'Drill these' src include tools                                                      # no matches (the seam stays unbuilt)
 ```
 
-**Test count: 546 before → 553 after (+7).** All seven new cases are registered by name
-(`grep -c 'Practice Tool chooser' /tmp/names.log` → 7).
+No `Corrupt profile … relocated` appears in either run log. `tests/test_practice_chooser.cpp` is green
+by name (7 cases) — choosing Counting still leaves `sessionActiveForTest() == false` and
+`remainingCardsForTest() == 0` on the trainer's own deck, so the drill's shoe lives in the drill module.
 
-One intermediate run had 552/553 green: the "one choosing event" case asserted a keyboard path on a chooser the
-preceding click had already left. That was a wrong test, not wrong code — the case was split so the click and the
-keyboard each get their own chooser. No existing test was weakened, deleted or skipped; nothing else went red at any
-point.
+## Deliberately NOT built (recorded, not skipped)
 
-## 4. Acceptance, measured after
+- **`drillBest` persistence (rule 6):** no profile field was added — `include/Serialization.hpp` and
+  `src/PlayerProfile.cpp` are off-limits. `drillBest` stays in-memory in the pure drill module, per drill
+  type, out of `PlayerStats`/`longHistory`/the Progress tab/achievements. The first round that persists it
+  owes the schema round-trip test.
+- **The three counting sub-drills** ship as **one** bet-to-edge drill with the mask built general; the
+  group names above are the extension point.
+- **The "Drill these" button:** needs B1's leak-report seam; a postcheck asserts the string is absent, and
+  it is (verified above).
+- **The drill screen's named `Layout overlap` case:** drawn-rect assertions need geometry accessors, which
+  need `include/StrategyTrainer.hpp` in scope — owed to the round that widens it.
+- **`AppMode` stays at 15 enumerators** — the counting branch is a state inside the tool (A9 #10).
 
-| check | result |
-| --- | --- |
-| `grep -rn "Practice Basic Strategy" src include tools` | **0 lines** |
-| `grep -rn "Practice Tool" src/GameRenderer.cpp` | `1673: label = "Practice Tool";` (non-empty) |
-| `./build/Blackjack2 --print-layout=1600x900 \| sed -n '6p'` | `main\t5\tStrategyTrainer\t420.00` — the row did not move; the dump key is the enum |
-| `MenuOption::StrategyTrainer` in src/include | 8 hits (unchanged) |
-| `AppMode::StrategyTrainer` in src/include | 5 hits (unchanged) |
-| AppMode enumerator count | **15** — B5 adds none |
-| `grep -rn "Drill these" src include tools` | **0** — the seam stays unbuilt |
-| profile md5 after the suite | `ac722a6ae5db5ebbde28fac94239fb09` — **unchanged** |
-| `git status --porcelain` | dirty by design (rule 8: the DRIVER commits; a dirty tree is the evidence). My edits: `CMakeLists.txt`, `include/InputHandler.hpp`, `include/StrategyTrainer.hpp`, `src/GameRenderer.cpp`, `src/InputHandler.cpp`, `src/StrategyTrainer.cpp`, new `include/PracticeChooser.hpp` + `tests/test_practice_chooser.cpp`, docs `.summaries/0.4/IDEAS.md` + `.summaries/0.5/NEXT_STEPS.md` + this file. `.summaries/0.5/TASK.md`, `.summaries/0.5/LEDGER.md`, `.summaries/0.5/METRICS.jsonl` were already dirty from the driver — **I did not touch them.** |
+## Still red / notes
 
-## 5. Decisions taken (no question was asked — this run is headless)
+- Nothing is red: the gate command exits 0 at 576/576, and the clean-directory build/test exits 0.
+- The tree is left **dirty** on disk as the round's evidence (the driver commits a round it has measured;
+  this round ran no git mutation). Files this round wrote: `include/HUDState.hpp`, `include/DrillScorer.hpp`,
+  `src/DrillScorer.cpp`, `include/InputHandler.hpp`, `src/InputHandler.cpp`, `tests/test_drill_scorer.cpp`,
+  `tests/test_practice_drill.cpp`, `tests/test_state_resets.cpp`, `.summaries/0.5/NEXT_STEPS.md`,
+  `.summaries/0.4/IDEAS.md`, this file.
+- Pre-existing junk on disk that this round did **not** touch and is not its doing: `r.cpp`, `s.cpp`, `u.cpp`,
+  `v.cpp`, `tests/test_practice_drill.cpp.bak`.
+- Commit message the driver should use: `feat(B5b): Practice Tool counting branch -- HUDState field groups,
+  DrillScorer, practice bankroll, byte-identical profile for both branches`.
+---
 
-1. **The chooser is a state inside `StrategyTrainer`, not an `AppMode`** (A9 #10 answered STATE). Reason: the standing
-   rule is that `AppMode` grows only with a value that owns its own state machine, and a two-row list is not one; the
-   row's identity must stay stable for the rename to be one string. `AppMode` stays at 15 enumerators for all of B5.
-2. **`include/Game.hpp` untouched; the read-outs live on `InputHandler`.** The acceptance demands Game.hpp's AppMode
-   stay at 15 and Game.hpp is in `## Do NOT touch`, so the tool's member cannot grow a Game accessor. `InputHandler`
-   is already a `friend of Game` and already owns the per-mode handlers, so the `practice*ForTest()` read-outs and the
-   `openPracticeToolForTest()` entry door are the smallest honest place for them.
-3. **`StrategyTrainer::Branch` is a `using` of `practice::Branch`, not a second enum.** Two enums would let the screen,
-   the input path and the test disagree silently; one type cannot.
-4. **The chooser's rows do not wrap** (`nextRow` clamps). A wrapping list lets a player walk past the end and reach a
-   row they never chose; clamping keeps "the chooser cannot be skipped" true for the arrows as well as for Enter.
-   From the entry state (no row) either arrow lands on the nearer end, so the first press always leaves the chooser
-   with a selection.
-5. **`startSessionWith()` gained `chooserActive = false`** rather than a guard in `update()`. The guardrail forbids
-   ad-hoc booleans in `update()`; a session is a session, so leaving the chooser is the session entry point's job.
-   `startSession()` / `startSessionWithSeedForTest()` semantics are otherwise unchanged — `tests/test_strategy_trainer.cpp`,
-   `tests/test_session_lifecycle.cpp:39-50` and `tests/test_rendering.cpp:94-111` stayed green untouched.
-6. **The Counting branch starts nothing at all** — no `startCountingSession()`, no shoe, no session. The idea's sketch
-   named one; it would be a second session entry point for a branch that starts no session in B5a. Recorded in the
-   sketch above so B5b does not read it as an oversight.
-7. **Still-open sub-drill question, answered:** ship **one** counting drill at v1 — **bet-to-edge** — with the mask
-   built **general** (coherent field groups, not per-field). Reason: a second menu level is real UI; the mask is B5b's
-   subject so generality costs nothing extra; running-count / true-count are the same mask with different reveals, so
-   they are a data change, not a new mechanism. Deck-count and timer choices **stay defaulted** — the chooser offers
-   two rows, not a settings panel, and `startTrainerSession()`'s defaults are unchanged.
+# B6a — repair chunk at `bd491e9` (the gate failure: `Challenge.hpp:189` duplicate `margin`)
 
-## 6. Still red / still open
+## Opening report (measured, before any edit)
 
-- **Nothing is red.** Suite green at `-j4` and `-j8`, 553/553, at or above the 546 this round started from.
-- **B5b owns, deliberately not built here:** the `HUDState` `visibleFields` mask, `DrillScorer`, the fresh practice
-  bankroll, the count label, `drillBest` outside the career aggregates, and the byte-identical-profile test for both
-  branches. The Counting branch is a **labelled stub** and must not be read as a working drill.
-- **No harness command was run** (rule 9). The operator's proof commands are the ones in §3 above; the DONE_WHEN for
-  this round is the seven named cases in `tests/test_practice_chooser.cpp`, which `ctest -N` lists and the suite runs
-  green.
-- `tools/visual_check/` gained no new script; the chooser screen's on-screen check belongs with B5b's surface round.
-| `git rev-parse --short HEAD` | `8abdc9c` |
-| `ctest --test-dir build -N \| tail -1` | `Total Tests: 546` |
-| `ls -la include/Simulator.hpp src/Simulator.cpp tests/test_simulator.cpp` | **no such files** (command exited 2) |
-| `md5sum ~/.local/share/blackjack/saves/player_profile.json` (before) | `ac722a6ae5db5ebbde28fac94239fb09` |
+- `git rev-parse --short HEAD` -> `bd491e9` (unchanged by this chunk: no git mutation).
+- `ctest --test-dir build -N | tail -1` -> **Total Tests: 561** at the start of this chunk. The
+  block's measured baseline was **553** at `bd491e9`; the postcheck floor is **508**. This chunk
+  neither started at 553 nor finished below its own start: it started at 561 (a prior B6a chunk had
+  already registered the two test TUs) and finished at 561.
+- The developer's real profile md5 before the suite:
+  `efda5539ff4e4a7f3a6dc430c3b84c70  /home/william-ament/Documents/saves/player_profile.json`
+  — identical after the suite. Nothing in this chunk writes a real profile; every schema test uses
+  `test_support::IsolatedHome` / `test_support::temp_path`.
+- The three A9 answers, as given, verbatim, not re-opened:
+  - **#7** challenges do **NOT** pay out; cosmetic-only for v1, so **no economy enters scope and no
+    reward field exists in the challenge module**.
+  - **#8** constraint shoes **DO** feed the career aggregates and the Progress tab, **TAGGED** —
+    hiding them makes career history silently incomplete; the tag keeps the charts honest (the
+    alternative needs a filter on every chart).
+  - **#9** exactly **ONE** challenge active at a time, so there is no choose-of-three screen.
+- The pure module's shape: `Challenge` = a static table of `ChallengeDef` (Kind/Scope/target, no
+  such field for an economy), a `Constraint` that is a `GameRules` **value** plus a `FieldMask` of
+  which existing fields it overlays (`GameRules` is never widened), `completable()` as the
+  (constraint, predicate) pair validator, and a predicate + `margin()` over the same
+  `AchievementManager::HandEvent` the achievements consume. `ChallengeManager` mirrors
+  `AchievementManager` (constructor-style table, per-shoe `ShoeAttempt`, a boundary hook that
+  resolves then resets) and adds the one thing a challenge needs: `rulesForShoe()`, a COPY with
+  only the flagged fields overlaid. The red test this chunk was handed: the gate command, whose
+  extract was `include/Challenge.hpp:189:16: error: 'static int Challenge::margin(int, const
+  ShoeAttempt&, const RecordFacts&, int)' cannot be overloaded with '...'` and five
+  `Error 1` object files.
 
-**The B4b gap is real: `include/Simulator.hpp`, `src/Simulator.cpp` and `tests/test_simulator.cpp`
-do not exist in this tree.** B4b produced no source, and creating those three paths is forbidden by
-`## Do NOT touch`. So the surface is built against the aggregate it owns — `simlab::RunSummary` in
-`include/SimLabSurface.hpp` — filled by `simlab::demoSummary(seed, hands, policyId)`, which is pure,
-deterministic and seeded through `Deck::create` + `Deck::shuffleWithSeed` (rule 3: no second RNG,
-every shuffle goes through that seam). **When the demo path fills the summary, the results header
-reads `SIMULATION LAB - DEMO (run engine B4b pending)` on screen**, so the screen never claims a
-number the app did not compute. No Simulator, no worker-thread run engine, no second RNG was written.
+## What this chunk changed (file:line)
 
-## 1. Scope changes (the two the plan names)
+1. `include/Challenge.hpp:189` — **the gate failure itself.** `margin(...)` was declared twice
+   (line 175 and line 189, the second copy carrying a duplicated doc comment). Deleted the second
+   declaration; one declaration of `margin` remains (`include/Challenge.hpp:175`). Verified with
+   `grep -n 'margin' include/Challenge.hpp` -> one declaration.
+2. `include/Challenge.hpp:27` — added `#include "GameRecord.hpp"` (read-only include) so the
+   boundary can name a booked `ShoeRecord`; `include/Challenge.hpp:190` — declared
+   `static RecordFacts factsFromRecord(const ShoeRecord&)`, the one mapping from a booked record to
+   the facts a predicate reads, so the mapping is not duplicated by callers.
+3. `tests/test_challenge.cpp:155-156` — `const ShoeRecord short = ...` renamed
+   `shortShoe`: `short` is a reserved word, so the TU did not compile
+   (`error: expected unqualified-id before '=' token`).
+4. `tests/test_challenge.cpp:226` — `Challenge::completable(0u, off)` ->
+   `Challenge::completable(FieldMask{}, off)`: `FieldMask` is a scoped enum, so an `unsigned int`
+   is not an implicit conversion (`error: invalid conversion from 'unsigned int' to 'FieldMask'`).
+5. `src/Challenge.cpp` (new, 290 lines) — the table (ids 0-3, append-only, ASCII names/descriptions),
+   `table()`/`find()`, `requiredAffordance()`, both `completable()` overloads, `predicateUnit()`,
+   `recordRequirement()`, `factsFromRecord()` (reads a booked record's hands through `Hand`, the
+   only place a natural/bust is decided), `predicate()`, `margin()`, `feed()`, `resetPerShoe()`.
+   The table deliberately contains two un-completable pairs — id 1 (a predicate that needs
+   surrender under `surrenderType = None`) and id 3 (a second split under `maxSplitHands` 2) — so
+   the validation case has a real pair to reject rather than a hypothetical one.
+6. `src/ChallengeManager.cpp` (new, 200 lines) — `arm()` (refuses an unknown id and a def that
+   fails `completable()`), `disarm()`, `active()`, `rulesForShoe()` (copy + flagged-field overlay
+   only), `recordHand()` x2 (accumulators only), `onShoeBooked()` (the ONLY place a streak moves;
+   `isContinuation` -> `NotShoe`, moves nothing; `byHowMuch` from `Challenge::margin` over
+   `RecordFacts` built from the record, so it survives the `resetPerShoe()` that follows),
+   `met/currentStreak/bestStreak`, `persistProgressTo/loadProgressFrom/markMet/loadMetIds`.
+7. `CMakeLists.txt:121-122` and `CMakeLists.txt:183-184` — `src/Challenge.cpp` and
+   `src/ChallengeManager.cpp` appended to the `Blackjack2` and `Blackjack2Tests` production lists
+   (after `src/DecisionFork.cpp` in each). `CMakeLists.txt:253-254` — the two test TUs were already
+   registered by the prior chunk; verified present, not re-added.
 
-- **Dropped** `include/ChartPrimitives.hpp`, `include/StatsDashboard.hpp`, `src/StatsDashboard.cpp`
-  from the changed set: A9 #5 is answered **mode**, so the Lab is not a dashboard panel, and
-  `ChartPrimitives` is consumed **read-only** (`frame/range/isFlat/scaleY/scaleX/polyline/runningPeak`
-  — note `runningPeak`, not `runningPeaks` — `drawdowns/drawdownBands/bucketExtremes`); `NEXT_STEPS.md`
-  §A7 says do not touch it. A declared literal file that is never changed fails `scope_complete`.
-- **Added** `include/GameRenderer.hpp` (the `mainMenuItems()` table and `ModeEntry` live in the
-  header, not the `.cpp`), `include/InputHandler.hpp` + `src/InputHandler.cpp` (the mode's event
-  handler and the menu row's activation), `include/LayoutDump.hpp` (`menuOptionName()` must gain the
-  key or `--print-layout` prints `Unknown`), `include/SimLabSurface.hpp` + `src/SimLabSurface.cpp`
-  (rule 7: rows, series and geometry are a pure helper, not inline draw code), and
-  `tests/test_menu_navigation.cpp` + `tests/test_layout_dump.cpp` + `tests/test_rendering.cpp`
-  (all three assert the menu table's exact contents/length and the mode-dispatch table, so
-  appending a row and a mode makes them red **by design**; updating them is part of this round).
+Files already in scope that this chunk did NOT need to change (verified present and correct, so
+left untouched): `include/GameRecord.hpp:226-227` (`underConstraint`/`constraintId`, additive
+comment), `include/Serialization.hpp:188-189` write / `:229-230` read with `j.value(..., default)`,
+`include/Serialization.hpp:257-266` (`ChallengeProgress` to/from json), `:423-424` write / `:482-483`
+read with `jsonOrArray`, `include/PlayerProfile.hpp:66-67` (`challengesMetIds`, `challengeProgress`).
 
-## 2. A9 #5 — answered, and closed
+## Measured, before and after
 
-**The Simulation Lab is a MODE, not a dashboard panel.** The operator's reason, verbatim:
+- Test count **before**: 561 registered. **After**: 561 registered.
+- Build: `cmake --build build -j8 > /tmp/b.log 2>&1; grep -E 'error:|Error [0-9]' /tmp/b.log` ->
+  no matches, exit 0.
+- Suite: `ctest --test-dir build -j8 --output-on-failure > /tmp/t.log 2>&1; grep -E 'Failed|tests
+  passed' /tmp/t.log` -> `100% tests passed, 0 tests failed out of 561`, **exit code 0**.
+- The gate command itself, `cmake --build build -j8 && ctest --test-dir build -j8
+  --output-on-failure` -> exit code **0**.
+- Clean configure (an incremental build hides a non-compiling header):
+  `cmake -B /tmp/bj_clean_b6a -S . && cmake --build /tmp/bj_clean_b6a -j8` ->
+  `/tmp/c2.log` has 0 error lines and 4 `Built target` lines.
+- `ctest --test-dir build -R 'Challenge'` -> `100% tests passed, 0 tests failed out of 7` (the four
+  named cases plus the schema/feed/streak-survives-reload cases).
+- Guardrails measured: `grep -in 'payout|reward|currency|coins' include/Challenge.hpp
+  include/ChallengeManager.hpp` -> no matches (so A9 #7 holds in comments too).
+  `git diff --quiet -- include/Achievement.hpp src/Achievement.cpp tests/test_achievements.cpp
+  include/GameRules.hpp` -> clean, so the twelve achievement definitions/ids/feed/persistence are
+  byte-identical and `GameRules` is not widened. `ctest -R 'AchievementManager defines all 12'` ->
+  `100% tests passed, 0 tests failed out of 1`, untouched.
+- `git status --short` shows only the ten scope files (`CMakeLists.txt`,
+  `include/GameRecord.hpp`, `include/PlayerProfile.hpp`, `include/Serialization.hpp`, and the six
+  new `Challenge*` / `test_challenge*` files) plus the `.summaries/0.5/*` bookkeeping files this
+  chunk writes by definition. The tree is left dirty — that is the evidence; no git mutation.
 
-> a thing with its own state machine owns a mode, and the Lab has one (setup, run, progress, results)
+## The four non-vacuity breaks (each red, then restored)
 
-So `AppMode` goes **15 → 16** (`Simulation` appended after `ReplayFork`) and `MenuOption`
-**11 → 12** (`SimulationLab` appended after `LoadShoeCode`).
+Each break was applied to the file, rebuilt, and measured with
+`ctest --test-dir build -R Challenge --output-on-failure`; the file was restored immediately after.
 
-**Menu placement: append the row**, as the last main-menu row (`{MenuOption::SimulationLab, 660.f}`
-after `LoadShoeCode` at 620). `AppMode` and `MenuOption` numeric order drive dispatch and the label
-tables, so insertion is forbidden; `mainMenuRowYAt()` scales the table, so the last row keeps
-clearing the hint line (U3) and the rows stay pairwise disjoint at 900×560 (A5).
+1. **Return the base rules by reference-effect** — `src/ChallengeManager.cpp:58`
+   `const Constraint& c = def->constraint;` -> `const Constraint c;` (the constraint becomes a
+   label that is never applied): `86% tests passed, 1 tests failed out of 7`, red on
+   `ChallengeManager: rulesForShoe returns a COPY with the constraint applied and the base rules
+   unchanged`.
+2. **Advance the streak on a miss** — `++progress->current;` -> `progress->current = 0;` in the
+   Met branch: `57% tests passed, 3 tests failed out of 7`, red on
+   `onShoeBooked returns MET / MISSED(byHowMuch) exactly...`, `Challenge streak: a continuation
+   shoe advances nothing and breaks nothing`, `Challenge streak: a mid-run streak survives a
+   save/reload`.
+3. **Let a continuation advance** — `if (armed_ < 0 || shoe.isContinuation)` -> `if (armed_ < 0)`:  
+   `86% tests passed, 1 tests failed out of 7`, red on
+   `Challenge streak: a continuation shoe advances nothing and breaks nothing`.
+4. **Drop the pair validation** — `arm()`'s `if (!Challenge::completable(*def)) return false;` removed:
+   `86% tests passed, 1 tests failed out of 7`, red on
+   `ChallengeManager: an un-completable (constraint, predicate) pair is rejected at construction`.
+- Restored: `100% tests passed, 0 tests failed out of 7`.
 
-**Not answered: #12** — deferred with the postponed #10. #5 is not re-opened.
+## Red-first evidence (this chunk's red, before the fix)
 
-**Renumber the operator owes B5:** B5's postcheck locks the `AppMode` count at **15**; B4c makes it
-**16**, and B5 runs after B4c, so that postcheck needs the renumber to 16.
+The module was already partly written when this chunk opened, so this chunk's red is a compile
+break rather than missing headers (the missing-header red belongs to the earlier B6a chunk and is
+recorded there). The red this chunk was handed, verbatim from the gate extract:
+
+```
+include/Challenge.hpp:189:16: error: 'static int Challenge::margin(int, const ShoeAttempt&, const RecordFacts&, int)'
+  cannot be overloaded with 'static int Challenge::margin(int, const ShoeAttempt&, const RecordFacts&, int)'
+gmake[2]: *** [.../build.make:202: CMakeFiles/Blackjack2.dir/src/Player.cpp.o] Error 1
+gmake[2]: *** [.../build.make:76: CMakeFiles/Blackjack2.dir/main.cpp.o] Error 1
+... five more object files, then gmake: *** [Makefile:101: all] Error 2
+```
+
+The two further reds found by re-running the build after that fix, in order:
+`tests/test_challenge.cpp:155:28: error: expected unqualified-id before '=' token` (the reserved
+word `short`) and `tests/test_challenge.cpp:226:34: error: invalid conversion from 'unsigned int'
+to 'FieldMask'`; then, once the TUs compiled, a link red —
+`undefined reference to Challenge::table()`, `Challenge::find(int)`,
+`Challenge::completable(...)`, `ChallengeManager::arm(int)`, `ChallengeManager::onShoeBooked(...)`,
+and the rest of the module — because the two `.cpp` files did not exist yet. All green after.
+
+## Decisions taken (no question was asked — this run is headless)
+
+- **How the boundary gets a booked shoe's facts**: `Challenge::factsFromRecord(const ShoeRecord&)`
+  returns a `RecordFacts`, and `onShoeBooked()` is its only caller. Reason: the near-miss must be
+  record-derived (milestone 5 / the B26 shape), so the mapping from a record to the facts a
+  predicate reads belongs beside the predicate rather than being duplicated by every caller —
+  otherwise `predicate()` and `margin()` could be handed facts one caller invented.
+- **A natural / a bust read off a booked record**: `HandOutcome` states `won`/`surrendered` and its
+  cards, but has no `busted`/`natural` flag, so `factsFromRecord()` reconstructs `Hand(hand.cards)`
+  and asks `isBust()`/`isBlackjack()`. Reason: it reuses the project's own value model rather
+  than inventing a second definition of "bust" inside the challenge module (rule 2: do not fork a
+  definition). `Hand.hpp` is a read-only include; it is not edited.
+- **`recordHand` has two overloads** (the one the achievements feed, and one that also takes
+  `handsWonThisRound`): the challenge needs a per-round win count that `HandEvent` does not carry,
+  and the feeder is the only place that knows both, so the count is passed in rather than
+  re-derived from the feed. The one-argument form feeds 0 so an achievement-only feed cannot
+  silently invent wins. B6b's feeder calls the two-argument form.
+- **Streak state is keyed by id in a `std::vector<ChallengeProgress>`** rather than stored per def:
+  only the armed challenge has a live attempt, but a streak a player once reached stays visible,
+  and the same shape is what `persistProgressTo`/`loadProgressFrom` round-trips into
+  `PlayerProfile::challengeProgress` — so a mid-run streak survives a save/reload without a second
+  representation.
+- **The table carries two un-completable pairs (ids 1 and 3)** rather than being all-completable:
+  the named validation case asserts a real pair is rejected, and `arm(1)`/`arm(3)` refuse it, so
+  the validator is exercised against the table instead of only against a hand-built constraint.
+- **`NotShoe` also covers "nothing armed"** (`armed_ < 0`): booking a shoe with no challenge armed
+  resolves nothing and moves nothing, which is the same contract as a continuation and keeps
+  `onShoeBooked()` total rather than throwing or asserting.
+
+## Still red / deliberately not done by this chunk
+
+- B6b owns everything wired: the Achievements-screen second list, the shoe-boundary arming, the
+  feeder that feeds **both** evaluators from the one `HandEvent` stream, the toast queue,
+  `tools/visual_check/check_challenges.py`, the doc strike marking #7 Built, and the UI sentence
+  `Challenges never run inside the Daily`. Nothing in this chunk touches a screen or a feeder, so
+  `rulesForShoe()` is currently reached only by tests — that is B6b's, not a gap here.
+- The `GameRenderer.cpp` `[=]`-implicit-`this` C++20 deprecation **warnings** in the gate extract
+  are warnings, not errors, and `GameRenderer.cpp` is out of scope (Do NOT touch). They are
+  pre-existing and unrelated to this chunk; the gate now exits 0 with them still printed.
+- No harness command was run (`hetero_phase.py` / `hetero_orch.py`), no `TASK.md` was written, and
+  no git mutation was made. The proof the operator should run is the gate command above:
+  `cmake --build build -j8 && ctest --test-dir build -j8 --output-on-failure` -> exit 0, 561/561.
