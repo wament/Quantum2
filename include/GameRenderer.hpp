@@ -35,6 +35,11 @@ inline const std::vector<MainMenuItem> &mainMenuItems()
         // Load a shoe from a pasted code (IDEAS.md #4). Last row, appended: the menu grows downward
         // and mainMenuRowYAt() scales it, so the last row keeps clearing the hint line below it.
         {MenuOption::LoadShoeCode, 620.f},
+        // B4c: the Simulation Lab's row. Appended, never inserted — AppMode and MenuOption
+        // numeric order drive dispatch and the label tables, so the Lab is the LAST row.
+        // mainMenuRowYAt() scales it, so the last row keeps clearing the hint line below it
+        // (U3) and the rows stay pairwise disjoint at 900x560 (A5).
+        {MenuOption::SimulationLab, 660.f},
     };
     return items;
 }
@@ -190,6 +195,14 @@ public:
     // pointing at a rule selects it, exactly like getHoveredMenuItemIndex() does for the main menu.
     int getHoveredGameRulesRowIndex(Game &game) const;
 
+    // The Lab's setup rows under the cursor, or -1 — the same shared-source-of-truth
+    // pattern the main menu and the Daily summary follow: the drawn row, the hover
+    // highlight, the click and the keyboard selection all index simlab::setupRows(),
+    // and --print-layout emits the same y. Public because InputHandler.cpp drives a
+    // click on a setup row from outside the class, exactly as it does for the main
+    // menu's rows.
+    int getHoveredSimulationLabRowIndex(Game &game) const;
+
     // ---- Presentation seam: pure layout + hit-testing (U1, U2, U3, U6, U11) ----
     // Every one of these takes the WORLD rect (Game::gameView size) and a WORLD-space cursor, never a window,
     // so they run headless. The getHovered*Index(Game&) entry points above are thin wrappers that read the world
@@ -203,6 +216,14 @@ public:
     float mainMenuRowYForTest(int index, const sf::Vector2f &worldSize) const;
     float pauseMenuRowYForTest(int index, const sf::Vector2f &worldSize) const;
     float gameRulesRowYForTest(int index, const sf::Vector2f &worldSize) const;
+
+    // The Lab's setup rows: the same pure hit-test/row-centre pair every other screen
+    // exposes, so InputHandler's click path and drawSimulationLab() share one basis
+    // (U11). These live in the public presentation seam because InputHandler.cpp calls
+    // the getHovered*Index(Game&) wrapper from outside the class, exactly as it does
+    // for getHoveredMenuItemIndex / getHoveredDailySummaryIndex.
+    int hoveredSimulationLabRowAt(const sf::Vector2f &worldCursor, const sf::Vector2f &worldSize) const;
+    float simulationLabRowYForTest(int index, const sf::Vector2f &worldSize) const;
 
     // Layout the draw code consumes, exposed so a test can assert the no-overlap invariant on the real values.
     static PresentationLayout::ListLayout achievementListLayoutForTest(int rowCount, const sf::Vector2f &worldSize);
@@ -282,6 +303,10 @@ private:
     // LIVE fork store through the ForkStrip pure layer.
     void drawReplayFork(Game &game);
     void drawPauseMenu(Game &game);
+    // B4c: the Simulation Lab's screen — setup, progress and results, drawn from the
+    // simlab:: surface helper's rows (rule 7: one source of truth for the screen and the
+    // test). Every position is derived from worldSizeOf(game), never window pixels (A3).
+    void drawSimulationLab(Game &game);
     void drawSummaryOverlay(Game &game);
     // browse-only list of every achievement with its unlocked/locked state, and a brief
     // popup for the most recently unlocked one during play. Pure presentation reading game.achievementManager_.

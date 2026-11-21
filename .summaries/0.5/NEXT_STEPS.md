@@ -310,6 +310,11 @@ no-op here.
 
 ## A7 — `ChartPrimitives` is built, tested, and has no live consumer ⚪ do not touch
 
+**Stale as of B4c (2026-11-20): `ChartPrimitives` now HAS a live consumer** — `GameRenderer::drawSimulationLab`
+calls `chart::frame/range/isFlat/scaleX/scaleY/polyline/drawdownBands/bucketExtremes` on the world-units basis
+(and `src/SimLabSurface.cpp` calls `chart::runningPeak` for the band behind the "Max drawdown" row). The file
+is still **do not touch**: B4c consumes it read-only.
+
 `IDEAS.md` #6 was **SHELVED 2026-11-13** — the whole entry, **including the Progress tab that shipped**
 (the charts carry a title and a y-range caption and nothing else: no axis values, ticks, gridlines, base
 line, units or legend). `include/ChartPrimitives.hpp` survives with `drawProgressTab()` as its only caller.
@@ -611,8 +616,24 @@ per-test guard is a defect.
 ---
 
 **What this unlocks:** A2 (#4b, the two-replay comparison) reuses this machinery, and #3's "reference line"
-## B4 — `IDEAS.md` #2: The Simulation Lab, Monte Carlo (L)
+## B4 — `IDEAS.md` #2: The Simulation Lab, Monte Carlo (L) — ~~struck, B4c shipped 2026-11-20~~
 
+**B4c shipped (2026-11-20) — three things, same wording as the B1b precedent.** What shipped: the Lab as a
+**mode** (`AppMode::Simulation` appended 15 -> 16, `MenuOption::SimulationLab` appended 11 -> 12, the menu row
+last), a setup screen (hand count from a fixed list, bet policy from `BetPolicyId`, bankroll), a progress poll
+in `update()` that returns before RoundEngine, and a results screen — convergence plot through `ChartPrimitives`
+on the world-units basis, realised edge, risk of ruin, expected hands to double, the variance band, hands count,
+the real-time estimate and the **seed printed with the result** — every row drawn from the pure `simlab::`
+surface helper, one source of truth for the screen and `tests/test_sim_lab_surface.cpp`. `setPersistsProgress(false)`
+is the whole gate; a full Lab run leaves the saved profile **byte-identical**.
+What was **deliberately not built**: the parallel version, "save this run" (no `simulations` array — results are
+ephemeral), the #5 bet-spread designer. What is **not in the tree**: B4b's run engine (`include/Simulator.hpp`,
+`src/Simulator.cpp`, `tests/test_simulator.cpp` do not exist at `8abdc9c`), so the Lab runs on `simlab::demoSummary`
+and the results header says `DEMO (run engine B4b pending)` on screen; `simlab::fromResult(const SimResult&)` is
+the one seam left for B4b.
+**Side effect: `ChartPrimitives` gains its first live consumer here** — `drawSimulationLab` calls
+`chart::frame/range/isFlat/scaleX/scaleY/polyline/drawdownBands/bucketExtremes` — so A7's "no live consumer"
+row above is stale as of this round (the file is still do-not-touch; B4c consumes it read-only).
 **The pitch.** "Run 50,000 hands with *these* rules and *this* bet spread — what actually happens?"
 Convergence plot, realised house edge, risk of ruin, expected time to double, and the variance band you
 should expect to live inside. It is the only feature in the app that answers a question about the **future**

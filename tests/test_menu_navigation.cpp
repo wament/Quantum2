@@ -1,29 +1,31 @@
 #include <catch2/catch_all.hpp>
-
 #include "Game.hpp"
 #include "InputHandler.hpp"
 #include <array>
 
-// Main-menu arrow-key navigation must reach every option. The menu has ten rows (PlayGame -> Daily
-// Challenge -> PlayerCount -> GameSpeed -> ReviewHistory -> StrategyTrainer -> Tournament ->
-// Achievements -> GameRules -> Statistics). This exercises the pure navigation logic in
-// InputHandler::navigateMenu() headlessly -- no window, deck or deal needed -- and pins the reported
-// fix that Achievements / Custom Game Rules / Statistics were unreachable via Up/Down.
+// Main-menu arrow-key navigation must reach every option. The menu grew row by row as features
+// shipped (PlayGame -> Daily Challenge -> PlayerCount -> GameSpeed -> ReviewHistory ->
+// StrategyTrainer -> Tournament -> Achievements -> GameRules -> Statistics -> Load Shoe Code ->
+// Simulation Lab). This exercises the pure navigation logic in InputHandler::navigateMenu()
+// headlessly -- no window, deck or deal needed -- and pins the reported fix that Achievements /
+// Custom Game Rules / Statistics were unreachable via Up/Down.
 //
-// navigateMenu() is index-driven off mainMenuItems(), so this list must match that table exactly. It
-// is the guard that the old hand-written switch defeated: a new row added to the table without a
-// matching switch entry simply never appeared, which is exactly how three options went unreachable.
+// navigateMenu() is index-driven off mainMenuItems(), so this list must match that table exactly.
+// It is the guard that the old hand-written switch defeated: a new row added to the table without
+// a matching switch entry simply never appeared, which is exactly how three options went
+// unreachable.
 TEST_CASE("Main menu arrow keys reach every option in order", "[MenuNavigation][MainMenu]")
 {
     Game game(true); // headless
     InputHandler input(game);
 
-    const std::array<MenuOption, 11> expected = {
+    // B4c: the Simulation Lab row is APPENDED, so it is the last entry — the array grows,
+    // it is never reordered.
+    const std::array<MenuOption, 12> expected = {
         MenuOption::PlayGame,        MenuOption::DailyChallenge,   MenuOption::PlayerCount,
         MenuOption::GameSpeed,       MenuOption::ReviewHistory,    MenuOption::StrategyTrainer,
         MenuOption::Tournament,      MenuOption::Achievements,     MenuOption::GameRules,
-        MenuOption::Statistics,      MenuOption::LoadShoeCode};
-
+        MenuOption::Statistics,      MenuOption::LoadShoeCode,     MenuOption::SimulationLab};
     // The table and this list must agree, or the test below is asserting a stale order.
     REQUIRE(mainMenuItems().size() == expected.size());
     for (int i = 0; i < static_cast<int>(expected.size()); ++i)
@@ -47,11 +49,11 @@ TEST_CASE("Main menu arrow keys reach every option in order", "[MenuNavigation][
     REQUIRE(game.menuSelectionForTest() == MenuOption::Statistics);
 
     // Backward (Up) from the first option must wrap to the LAST option in the table, then step back
-    // through every row. The last row is Load Shoe Code (appended to mainMenuItems() by IDEAS.md #4) --
+    // through every row. The last row is now the Simulation Lab (appended by B4c) --
     // this assertion is the one that fails when a row is added to the table and the test is not told.
     game.setMenuSelectionForTest(MenuOption::PlayGame);
     input.navigateMenu(false); // Up -> wraps to last
-    REQUIRE(game.menuSelectionForTest() == MenuOption::LoadShoeCode);
+    REQUIRE(game.menuSelectionForTest() == MenuOption::SimulationLab);
 
     for (int step = 1; step <= static_cast<int>(expected.size()); ++step)
     {

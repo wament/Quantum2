@@ -18,6 +18,12 @@
 // headless test reaches the drawn data without a window.
 #include "ReplayLayout.hpp"
 #include "ForkStrip.hpp"
+// B4c: the Simulation Lab draws its rows, its plot series and its row geometry from this
+// pure helper (rule 7) — the same table tests/test_sim_lab_surface.cpp asserts, so the
+// screen and the test cannot disagree — and shades the convergence plot through ChartPrimitives,
+// which gains its first live consumer here (StatsDashboard's is the only other one).
+#include "SimLabSurface.hpp"
+#include "ChartPrimitives.hpp"
 
 #include <algorithm>
 #include <functional>
@@ -130,6 +136,13 @@ const std::map<AppMode, ModeEntry>& GameRenderer::modeTable()
     // pair (default clear + backgroundSprite felt): the fork is the Replay pane plus the strip.
     table[AppMode::ReplayFork] = {std::nullopt, [=](Game& g)
                                    { drawReplayFork(g); }};
+    // B4c: the Simulation Lab (A9 #5 is answered MODE, so it is a screen of its own and not
+    // a StatsDashboard panel). An explicit backdrop distinct from StatsDashboard's (15,22,30)
+    // and Achievements' (18,28,24) — the value is recorded in RESULT.md and asserted by
+    // tests/test_rendering.cpp's expectedBackdrops(), so a mode's clear color and its draw
+    // fn cannot drift apart (one table, one line).
+    table[AppMode::Simulation] = {sf::Color(24, 40, 34), [=](Game& g)
+                                   { drawSimulationLab(g); }};
 
     return table;
 }
@@ -1705,6 +1718,11 @@ void GameRenderer::drawMainMenu(Game& game)
         case MenuOption::LoadShoeCode:
             label = "Load Shoe Code";
             break;
+        case MenuOption::SimulationLab:
+            // B4c: the Lab's row. Appended, never inserted — the label switch mirrors the
+            // enum, and the row's position comes from mainMenuItems().
+            label = "Simulation Lab";
+            break;
         }
 
         bool hovered = (i == hoveredIndex);
@@ -1910,4 +1928,214 @@ void GameRenderer::drawReplayFork(Game& game)
     whatIf.setFillColor(sf::Color(0, 220, 220)); // the fork line's colour, matching the ">>" markers
     whatIf.setPosition({g.stripLeft, g.stripTop + 3.f * g.stripLineH});
     game.window.draw(whatIf);
+}
+
+// ---- B4c: the Simulation Lab (AppMode::Simulation) --------------------------
+// The Lab is a MODE (A9 #5 is answered mode), so it owns a screen of its own rather than
+// a StatsDashboard panel. Everything it draws comes from the pure simlab:: surface helper
+// — the rows, the seed line, the real-time line, the plot series and the row geometry —
+// which is the same table tests/test_sim_lab_surface.cpp asserts (rule 7: one source of
+// truth for the screen and the test). Every position is a fraction of worldSizeOf(game)
+// (A3/U3: never window pixels), and every string is the helper's, which is ASCII (U13).
+float GameRenderer::simulationLabRowYForTest(int index, const sf::Vector2f& worldSize) const
+{
+    const auto& rows = simlab::setupRows();
+    if (index < 0 || index >= static_cast<int>(rows.size()))
+        return -1.f;
+    return simlab::setupRowYAt(rows[static_cast<std::size_t>(index)].key, worldSize.y);
+}
+
+// The Lab's setup rows under the cursor. Same hitTestRowBand path as the main menu, the
+// pause menu and the rules panel (U11), and the band centres come from the helper's own
+// setupRowYAt, so a drawn row and its hover target cannot separate at any window size.
+int GameRenderer::hoveredSimulationLabRowAt(const sf::Vector2f& worldCursor, const sf::Vector2f& worldSize) const
+{
+    const auto& rows = simlab::setupRows();
+    std::vector<RowBand> bands;
+    bands.reserve(rows.size());
+    for (const simlab::SetupRow& row : rows)
+    {
+        const float centreY = simlab::setupRowYAt(row.key, worldSize.y);
+        if (centreY < 0.f)
+            continue;
+        // Half the helper's own row pitch keeps adjacent rows unambiguous, scaled the way
+        // every other row band is.
+        bands.push_back(RowBand{centreY, 13.f * worldSize.y / PresentationLayout::kDesignWorldHeight, 300.f});
+    }
+    return hitTestRowBand(worldCursor, worldSize.x / 2.f, bands);
+}
+
+// The cursor -> row conversion happens exactly once, here, like getHoveredMenuItemIndex.
+int GameRenderer::getHoveredSimulationLabRowIndex(Game& game) const
+{
+    const sf::Vector2f world = worldSizeOf(game);
+    const sf::Vector2f cursor = game.window.mapPixelToCoords(sf::Mouse::getPosition(game.window));
+    return hoveredSimulationLabRowAt(cursor, world);
+}
+
+void GameRenderer::drawSimulationLab(Game& game)
+{
+    const sf::Vector2f world = worldSizeOf(game);
+    const float cx = world.x / 2.0f;
+    const float scale = world.y / PresentationLayout::kDesignWorldHeight;
+
+    auto center = [&](const std::string& text, unsigned int size, const sf::Color& color, float yWorld)
+    {
+        if (yWorld < 0.f)
+            return;
+        sf::Text t(FontManager::get(), text, size);
+        t.setFillColor(color);
+        sf::FloatRect b = t.getLocalBounds();
+        t.setOrigin(sf::Vector2f(b.size.x / 2.0f, b.size.y / 2.0f));
+        t.setPosition(sf::Vector2f(cx, yWorld));
+        game.window.draw(t);
+    };
+
+    // The header always rides at the top slot, and it says DEMO while the run engine is
+    // not in the tree — the screen never claims a number the app did not compute.
+    const simlab::RunSummary& summary = game.simulationLabSummary_;
+    center(summary.demo ? "SIMULATION LAB - DEMO (run engine B4b pending)" : "SIMULATION LAB",
+           30u, sf::Color(255, 215, 0), simlab::slotYAt("header", world.y));
+
+    if (game.simulationLabPhase_ == simlab::Phase::Setup)
+    {
+        // The setup screen: the helper's rows, each with the value the player has chosen.
+        // The row under the cursor and the row keyboard selection points at are visually
+        // distinct (U1) exactly like the main menu's.
+        const int hovered = getHoveredSimulationLabRowIndex(game);
+        const auto& rows = simlab::setupRows();
+        for (std::size_t i = 0; i < rows.size(); ++i)
+        {
+            const std::string key = rows[i].key;
+            std::string value = "0";
+            if (key == "hands")
+                value = std::to_string(game.simulationLabHands_);
+            else if (key == "policy")
+                value = std::string(betPolicyName(game.simulationLabPolicy_));
+            else if (key == "bankroll")
+                value = std::to_string(game.simulationLabBankroll_);
+
+            const float y = simlab::setupRowYAt(key, world.y);
+            const bool selected = (game.simulationLabRow_ == static_cast<int>(i));
+            center(rows[i].label + "   " + value, 20u,
+                   selected ? sf::Color(255, 215, 0) : sf::Color(200, 200, 200), y);
+            // U1: a hovered row gets the same leading marker the menu rows use, so the
+            // row under the cursor and the row Enter will edit are never the same colour.
+            if (static_cast<int>(i) == hovered)
+                center(menuHoverMarker(), 20u, sf::Color(255, 255, 255, 200), y);
+        }
+        center("Up/Down: choose a row   Left/Right: change it   Enter: run it   Esc: main menu",
+               14u, sf::Color(140, 140, 140), 0.92f * world.y);
+        return;
+    }
+
+    if (game.simulationLabPhase_ == simlab::Phase::Running)
+    {
+        // The progress poll: the bar's width is a fraction of the world width, so it reads
+        // the same at 900x560 as at 1600x900.
+        const float done = static_cast<float>(game.simulationLabHandsDone_);
+        const float total = std::max(1.0f, static_cast<float>(game.simulationLabHands_));
+        const float frac = done / total;
+        const float bandY = simlab::slotYAt("progress", world.y);
+        const float barW = 0.6f * world.x;
+
+        sf::RectangleShape track(sf::Vector2f(barW, 10.f * scale));
+        track.setFillColor(sf::Color(255, 255, 255, 22));
+        track.setPosition(sf::Vector2f(cx - barW / 2.0f, bandY));
+        game.window.draw(track);
+
+        sf::RectangleShape fill(sf::Vector2f(barW * frac, 10.f * scale));
+        fill.setFillColor(sf::Color(120, 200, 160));
+        fill.setPosition(sf::Vector2f(cx - barW / 2.0f, bandY));
+        game.window.draw(fill);
+
+        center("running   " + std::to_string(game.simulationLabHandsDone_) + " of " +
+                   std::to_string(game.simulationLabHands_) + " hands",
+               20u, sf::Color(220, 220, 220), bandY - 24.f * scale);
+        return;
+    }
+
+    // Results. The rows are the helper's, drawn at the helper's slots, in the helper's
+    // order — the harness resolves each one BY NAME from --print-layout, so a row cannot
+    // move without the check following it.
+    // The seed rides WITH the result: a run can be re-run or argued about (rule 1/3).
+    // It is drawn at the helper's own `seed` slot, so the on-screen check resolves it
+    // by name rather than by a remembered y.
+    const std::string seed = simlab::seedLine(summary);
+    center(seed, 22u, sf::Color(255, 215, 0), simlab::slotYAt("seed", world.y));
+
+    for (const simlab::Row& row : simlab::resultRows(summary))
+    {
+        const float y = simlab::slotYAt(row.key, world.y);
+        if (y < 0.f)
+            continue;
+        // The font is the helper's size SCALED by the world height, the same basis the
+        // row pitch uses — so the pitch the test asserts and the glyph box the screen
+        // draws cannot separate at 900x560 (the A5 overlap seam).
+        const auto pt = static_cast<unsigned>(simlab::kResultRowFontPt * scale);
+        center(row.label + "   " + row.value, pt, sf::Color(220, 220, 220), y);
+    }
+
+    // The convergence plot, on the world-units basis: chart::frame takes fractions of the
+    // DRAW SIZE, so the plot reflows with the view rather than overlapping at small sizes
+    // (U3). chart::isFlat guards a flat series, and the shading is chart::drawdownBands —
+    // the same running-peak base the "Max drawdown" row reports, so the two cannot
+    // disagree on screen.
+    const simlab::PlotFrame pf = simlab::plotFrame();
+    const chart::Frame f = chart::frame(world, pf.leftFrac, pf.rightFrac, pf.topFrac, pf.bottomFrac);
+    const std::vector<double> series = simlab::convergenceSeries(summary);
+    const chart::Range r = chart::range(series);
+
+    // The frame itself carries ink, so the check can assert the plot is on screen even
+    // when the series is flat.
+    sf::RectangleShape frameShape(sf::Vector2f(f.right - f.left, f.bottom - f.top));
+    frameShape.setPosition(sf::Vector2f(f.left, f.top));
+    frameShape.setFillColor(sf::Color(255, 255, 255, 10));
+    frameShape.setOutlineColor(sf::Color(120, 140, 130));
+    frameShape.setOutlineThickness(1.f);
+    game.window.draw(frameShape);
+
+    if (!chart::isFlat(r))
+    {
+        const std::vector<sf::Vertex> bands = chart::drawdownBands(series, f, sf::Color(200, 90, 90, 60));
+        if (!bands.empty())
+        {
+            sf::VertexArray shading(sf::PrimitiveType::Triangles);
+            for (const sf::Vertex& v : bands)
+                shading.append(v);
+            game.window.draw(shading);
+        }
+
+        const std::vector<sf::Vertex> line = chart::polyline(series, f, sf::Color(120, 220, 170));
+        if (line.size() >= 2)
+        {
+            sf::VertexArray curve(sf::PrimitiveType::Lines);
+            for (const sf::Vertex& v : line)
+                curve.append(v);
+            game.window.draw(curve);
+        }
+
+        // The zero line: where the bankroll neither gained nor lost, so the player can
+        // read the swing against a real reference rather than the frame's edge.
+        const float zeroY = chart::scaleY(0.0, r, f);
+        sf::VertexArray zeroLine(sf::PrimitiveType::Lines, 2);
+        zeroLine[0].position = sf::Vector2f(f.left, zeroY);
+        zeroLine[0].color = sf::Color(160, 160, 160, 120);
+        zeroLine[1].position = sf::Vector2f(f.right, zeroY);
+        zeroLine[1].color = sf::Color(160, 160, 160, 120);
+        game.window.draw(zeroLine);
+
+        // The axis labels come from chart::bucketExtremes, so the labels name the true
+        // max AND the true min of each bucket rather than a sampled point (IDEAS #6).
+        const std::vector<chart::Extreme> extremes = chart::bucketExtremes(series, 8u);
+        for (const chart::Extreme& e : extremes)
+        {
+            const float x = chart::scaleX(e.firstIndex, series.size(), f);
+            center(std::to_string(static_cast<long long>(e.max)), 12u, sf::Color(150, 150, 150),
+                   chart::scaleY(e.max, r, f) - 10.f * scale);
+        }
+    }
+
+    center("Enter: run it again   Esc: main menu   results are not saved",
+           14u, sf::Color(140, 140, 140), 0.92f * world.y);
 }

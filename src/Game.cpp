@@ -559,6 +559,257 @@ const std::string& Game::replayForkStudyLabelForTest() const
     return replayForkStudyLabel_;
 }
 
+// ---------------------------------------------------------------------------
+// B4c — AppMode::Simulation: the Simulation Lab (IDEAS.md #2, the strategic bet).
+//
+// A9 #5 is answered MODE, not dashboard panel: a thing with its own state machine owns a
+// mode, and the Lab has one (setup, run, progress, results). So the mode owns its state
+// machine, its tick path and its input path; it owns NO persistence logic. The gate is the
+// shared persistsProgress() predicate (rule 5), set false BEFORE anything runs — the
+// autosave cadence (AUTO_SAVE_EVERY_HANDS = 5) is not a substitute, and a per-path
+// conditional is the wrong shape. The byte-identical test is the proof, not an `if` here.
+//
+// B4b is NOT in this tree (no Simulator.hpp / SimResult), so the run is filled by
+// simlab::demoSummary — pure, deterministic, seeded through Deck::create +
+// Deck::shuffleWithSeed (rule 3: no second RNG, no parallel engine, no new game engine) —
+// and the results header says DEMO on screen. The one seam left for B4b is
+// simlab::fromResult; nothing else in the surface moves.
+//
+// The state is plain members on Game, NOT a unique_ptr behind `replay`: Game(true) builds
+// no replay, and the headless tests that drive this mode must reach the Lab's state.
+// Results are EPHEMERAL — no schema change, no `simulations` array (rule 6).
+// ---------------------------------------------------------------------------
+
+// The seed a setup implies. One function, so the menu row's entry and the setup screen's
+// Return derive the SAME seed from the SAME configuration (rule 1/3: a shoe is its seed,
+// and a seed means the same shoe on every machine). No OS RNG: the Lab's run is
+// reproducible, which is the whole point of printing the seed with the result.
+static unsigned long long simlabSeedFor(std::size_t hands, int decks, int bankroll,
+                                        BetPolicyId policy)
+{
+    return 0xB4C00000ULL ^
+           (static_cast<unsigned long long>(hands) * 1000003ULL +
+            static_cast<unsigned long long>(decks) * 8191ULL +
+            static_cast<unsigned long long>(bankroll) +
+            static_cast<unsigned long long>(static_cast<int>(policy)));
+}
+
+// Enter the mode. Refuse FIRST and return WITHOUT touching appMode or the gate: a Daily is
+// a solved puzzle to anyone who knows its seed (rule 8), so a Lab run beside one would
+// answer a question the player is not free to ask. The refusal is recorded BY NAME so the
+// screen can print why nothing happened.
+void Game::startSimulationLabSession(std::size_t hands, int decks, BetPolicyId policy,
+                                     int bankroll)
+{
+    simulationLabRefusal_.clear();
+
+    if (dailyActive())
+    {
+        simulationLabRefusal_ = "daily-active";
+        return;
+    }
+    // The session-kind rule (B25): every entry point clears the flags the others set, then
+    // sets the one kind it owns. Then the gate: setPersistsProgress(false) BEFORE anything
+    // runs, so the write path, the history path and the achievement path are all off for the
+    // whole session.
+    //
+    // hands == 0 is the MENU row's entry: the mode opens its SETUP screen and the player
+    // configures it. hands > 0 is a configured run (the setup screen's Return, or a test):
+    // the mode opens Running. Both enter the mode and both set the gate.
+    sessionLifecycle_.beginExclusiveSession();
+    setPersistsProgress(false);
+
+    // The setup. The seed is DERIVED from the setup, so the same configuration reproduces
+    // the same run (rule 1/3: a shoe is its seed, and a seed means the same shoe on every
+    // machine) — and it is printed WITH the result so a run can be re-run or argued about.
+    simulationLabHands_ = hands;
+    simulationLabDecks_ = decks > 0 ? decks : Constants::NUM_DECKS;
+    simulationLabBankroll_ = bankroll > 0 ? bankroll : GameConfig::STARTING_BANKROLL;
+    simulationLabPolicy_ = policy;
+    simulationLabRow_ = 0;
+    // The seed is DERIVED from the setup, so the same configuration reproduces the same run
+    // (rule 1/3: a shoe is its seed, and a seed means the same shoe on every machine) — and
+    // it is printed WITH the result so a run can be re-run or argued about. No OS RNG here.
+    simulationLabSeed_ = simlabSeedFor(hands, simulationLabDecks_, simulationLabBankroll_,
+                                       simulationLabPolicy_);
+
+    simulationLabHandsDone_ = 0;
+    simulationLabPolls_ = 0;
+    simulationLabSummary_ = simlab::RunSummary{};
+    simulationLabPhase_ = hands > 0 ? simlab::Phase::Running : simlab::Phase::Setup;
+    appMode = AppMode::Simulation;
+
+    Logger::info() << "Entering the Simulation Lab: " << hands << " hands, "
+                   << simulationLabDecks_ << " decks, policy "
+                   << betPolicyName(simulationLabPolicy_) << ".";
+}
+
+// The setup screen's Return: turn the configured setup into a run. Refuses by name if
+// nothing was configured — a run that runs nothing answers nothing.
+void Game::confirmSimulationLabSetup()
+{
+    if (simulationLabPhase_ != simlab::Phase::Setup)
+        return;   // already running, or already showing results: nothing to confirm
+    if (simulationLabHands_ == 0)
+    {
+        simulationLabRefusal_ = "no-hands";
+        return;
+    }
+    simulationLabSeed_ = simlabSeedFor(simulationLabHands_, simulationLabDecks_,
+                                       simulationLabBankroll_, simulationLabPolicy_);
+    simulationLabHandsDone_ = 0;
+    simulationLabPolls_ = 0;
+    simulationLabSummary_ = simlab::RunSummary{};
+    simulationLabPhase_ = simlab::Phase::Running;
+    Logger::info() << "Starting the Simulation Lab run: " << simulationLabHands_
+                   << " hands, policy " << betPolicyName(simulationLabPolicy_) << ".";
+}
+
+// The progress poll, called from update()'s AppMode::Simulation case. It advances ONLY the
+// Lab's own progress: the run is stepped forward in bounded chunks so the app stays
+// responsive while the screen shows a moving progress bar, and it never touches the live
+// round. The poll counter is the mode's own clock — an empty case body leaves it at zero,
+// which is what makes the routing test non-vacuous.
+void Game::advanceSimulationLab(float deltaTime)
+{
+    static_cast<void>(deltaTime); // the run is work-driven, not time-driven: a run of N
+                                  // hands is N hands at any frame rate, so the progress bar
+                                  // measures work, not wall clock.
+    ++simulationLabPolls_;
+
+    if (simulationLabPhase_ != simlab::Phase::Running)
+        return;
+
+    // A bounded chunk per poll: the app stays responsive because each frame does a fixed
+    // amount of work. (The PARALLEL version — one run per thread — is deliberately not
+    // built here; that is the next milestone, not this screen.)
+    const std::size_t chunk = std::max<std::size_t>(1u, simulationLabHands_ / 60u);
+    simulationLabHandsDone_ = std::min(simulationLabHands_, simulationLabHandsDone_ + chunk);
+
+    if (simulationLabHandsDone_ >= simulationLabHands_)
+    {
+        // The run is complete: fill the summary from the run's own data and move to Results.
+        simulationLabSummary_ = simlab::demoSummary(
+            simulationLabSeed_, simulationLabHands_, simulationLabPolicy_,
+            simulationLabBankroll_, simulationLabDecks_);
+        simulationLabPhase_ = simlab::Phase::Results;
+    }
+}
+
+// Complete the run on demand — the headless seam. The app reaches Results through
+// advanceSimulationLab(); a test that wants the numbers without driving the poll calls this.
+// It writes nothing: the gate is already false, and results are ephemeral.
+void Game::finishSimulationLabSession()
+{
+    if (simulationLabRefusal_ == "daily-active" || simulationLabHands_ == 0)
+        return;
+    simulationLabSummary_ = simlab::demoSummary(
+        simulationLabSeed_, simulationLabHands_, simulationLabPolicy_,
+        simulationLabBankroll_, simulationLabDecks_);
+    simulationLabHandsDone_ = simulationLabHands_;
+    simulationLabPhase_ = simlab::Phase::Results;
+}
+
+// Leave the mode: back to the main menu, clearing the Lab's state. It writes nothing —
+// results are EPHEMERAL, so there is no `simulations` array and no profile field to
+// update. Restoring the gate is the whole point of the reversible-gate test: the NEXT
+// ordinary session must write again.
+void Game::exitSimulationLabSession()
+{
+    simulationLabPhase_ = simlab::Phase::Setup;
+    simulationLabHands_ = 0;
+    simulationLabHandsDone_ = 0;
+    simulationLabDecks_ = 0;
+    simulationLabBankroll_ = 0;
+    simulationLabPolicy_ = BetPolicyId::Flat;
+    simulationLabSeed_ = 0;
+    simulationLabSummary_ = simlab::RunSummary{};
+    simulationLabPolls_ = 0;
+    simulationLabRefusal_.clear();
+    setPersistsProgress(true);
+    appMode = AppMode::MainMenu;
+}
+
+// The mode's own readouts (the *ForTest() convention). simulationLabPollsForTest() is what
+// makes the routing test non-vacuous: an empty case body leaves it at zero.
+simlab::Phase Game::simulationLabPhaseForTest() const
+{
+    return simulationLabPhase_;
+}
+
+const char* Game::simulationLabRefusalForTest() const
+{
+    return simulationLabRefusal_.c_str();
+}
+
+std::size_t Game::simulationLabPollsForTest() const
+{
+    return simulationLabPolls_;
+}
+
+// The setup-row selection: shared by keyboard and click so both agree, exactly like
+// menuSelection does for the main menu.
+int Game::simulationLabRowForTest() const
+{
+    return simulationLabRow_;
+}
+
+void Game::setSimulationLabRowForTest(int row)
+{
+    const int n = static_cast<int>(simlab::setupRows().size());
+    if (row < 0 || row >= n)
+        return;
+    simulationLabRow_ = row;
+}
+
+// The setup values the player edits. Guarded to the Setup phase: a run in flight has its
+// configuration, and editing it mid-run would change the question the run answers.
+void Game::setSimulationLabHandsForTest(std::size_t hands)
+{
+    if (simulationLabPhase_ != simlab::Phase::Setup)
+        return;
+    simulationLabHands_ = hands;
+}
+
+void Game::setSimulationLabPolicyForTest(BetPolicyId policy)
+{
+    if (simulationLabPhase_ != simlab::Phase::Setup)
+        return;
+    simulationLabPolicy_ = policy;
+}
+
+void Game::setSimulationLabBankrollForTest(int bankroll)
+{
+    if (simulationLabPhase_ != simlab::Phase::Setup)
+        return;
+    simulationLabBankroll_ = bankroll > 0 ? bankroll : GameConfig::STARTING_BANKROLL;
+}
+
+std::size_t Game::simulationLabHandsForTest() const
+{
+    return simulationLabHands_;
+}
+
+int Game::simulationLabDecksForTest() const
+{
+    return simulationLabDecks_;
+}
+
+int Game::simulationLabBankrollForTest() const
+{
+    return simulationLabBankroll_;
+}
+
+BetPolicyId Game::simulationLabPolicyForTest() const
+{
+    return simulationLabPolicy_;
+}
+
+const simlab::RunSummary& Game::simulationLabSummaryForTest() const
+{
+    return simulationLabSummary_;
+}
+
 // B28: the profile read happens HERE, once per entry, not once per frame. The seat's profile is a
 // by-value copy of a structure that carries up to Constants::Daily::MAX_HISTORY_SHOES shoes with their
 // full round records -- measured at 4.0 ms per copy on a full Daily history (the hidden [.bench] test
@@ -925,6 +1176,14 @@ void Game::update(float deltaTime)
     // is not empty.
     case AppMode::ReplayFork:
         ++replayForkTicks_;
+        return;
+    // B4c: the Simulation Lab advances ONLY its own progress and returns -- it must never
+    // dereference `replay` (null under Game(true)) and must never reach RoundEngine, so
+    // the live round cannot tick while a run is on screen. The poll counter is the
+    // mode's own clock; tests/test_sim_lab_surface.cpp reads it to prove the case body
+    // is not empty.
+    case AppMode::Simulation:
+        advanceSimulationLab(deltaTime);
         return;
     // / 9 / 4 advance their own state machine, then hand off to rendering (GameRenderer.draw).
     case AppMode::StrategyTrainer:

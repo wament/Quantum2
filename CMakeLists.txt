@@ -87,6 +87,10 @@ target_sources(Blackjack2 PRIVATE
     # Pure module -- no SFML, no Game&, no RNG -- so it links into both targets unchanged.
     src/BetPolicy.cpp
     src/BasicStrategy.cpp
+    # B4c: the Simulation Lab's pure surface helper (rows, series, geometry — no window, no Game&).
+    # Rule 7: the screen and the test read the same rows, so the helper is a link unit, not inline
+    # draw code. Registered in BOTH source lists: an unregistered TU looks like coverage and is nothing.
+    src/SimLabSurface.cpp
     src/Graphics.cpp
     src/Hand.cpp
     src/Player.cpp
@@ -148,6 +152,9 @@ add_executable(Blackjack2Tests
     src/BettingHandler.cpp
     src/BetPolicy.cpp
     src/BasicStrategy.cpp
+    # B4c: the Simulation Lab's pure surface helper — the test TU asserts its rows, so it must
+    # link into Blackjack2Tests exactly like Blackjack2.
+    src/SimLabSurface.cpp
     src/Graphics.cpp
     src/Hand.cpp
     src/Player.cpp
@@ -251,6 +258,9 @@ add_executable(Blackjack2Tests
     # chooser as a state inside StrategyTrainer's machine). The suite is an EXPLICIT source list, not a
     # glob -- an unregistered TU looks like coverage and is nothing.
     tests/test_practice_chooser.cpp
+    # B4c: the Simulation Lab surface's own TU (IDEAS.md #2). The suite is an EXPLICIT source list, not a
+    # glob -- an unregistered TU looks like coverage and is nothing.
+    tests/test_sim_lab_surface.cpp
 )
 
 target_include_directories(Blackjack2Tests PRIVATE include)

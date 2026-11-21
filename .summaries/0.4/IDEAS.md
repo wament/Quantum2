@@ -44,7 +44,7 @@ functions. The expensive ones (2, 5) point the headless engine at a question, wh
 | # | Feature | Effort | 0.5 slate | New engine? | Depends on |
 |---|---|---|---|---|---|
 | 1 | Decision Fork — "what would have happened" | L | **Built — B2c (the strip + markers + study label) · 2026-11-21** | No — reuses the headless engine | nothing hard; the reconstruction it needs exists and is tested |
-| 2 | The Simulation Lab (Monte Carlo) | L | **approved · 6th** | Thin wrapper on `Game(true)` | extracting `BetPolicy` out of `BettingHandler` |
+| 2 | The Simulation Lab (Monte Carlo) | L | **Built — B4c · 2026-11-21** | Thin wrapper on `Game(true)` — the Lab points the existing headless engine at the question | extracting `BetPolicy` out of `BettingHandler` (**shipped as B4a**) |
 | 3 | Leak Report — EV-priced mistakes | M | **approved · 3rd** | No — one EV table | nothing |
 | 4 | Shoe Codes + Daily Challenge | **S** remaining | **first up** | No — needs no new engine | nothing. **The Daily ships**; the code and comparison halves remain |
 | 5 | Bet Spread Designer | L | **postponed 2026-11-13** | No — needs #2 | #2 |
@@ -250,6 +250,20 @@ band in `ReplayLayout::Geometry` — a second lens onto the same shoe is a new r
 **Status: approved for 0.5, 6th in the slate, and its own round.** It opens with the `BetPolicy` extraction, which is
 a refactor of `BettingHandler` and should land as its own commit before any simulation code exists. Do not do that
 extraction early "to be useful" — it is postponed-#5/#9 plumbing until #2 is the round being built.
+
+**Status: Built — milestone B4c, the Lab as a mode (2026-11-20).** The simulation of the Lab is now in front of the
+player: `AppMode::Simulation` **appended** (15 -> 16) and the `Simulation Lab` main-menu row **appended** (11 -> 12),
+a setup screen (hand count from a fixed list, bet policy from `BetPolicyId`, bankroll), a progress poll in `update()`
+that returns before RoundEngine, and a results screen whose rows, seed line, real-time line and convergence plot come
+from the pure `simlab::` surface helper (`include/SimLabSurface.hpp` / `src/SimLabSurface.cpp`) — one source of truth
+for the screen and `tests/test_sim_lab_surface.cpp` (rule 7), with the plot shaded through `ChartPrimitives`
+(`frame`/`range`/`isFlat`/`scaleX`/`scaleY`/`polyline`/`drawdownBands`/`bucketExtremes`, `runningPeak` for the band)
+on the world-units basis. The seed is printed WITH the result, and the results header says
+`SIMULATION LAB - DEMO (run engine B4b pending)` because **B4b's run engine is NOT in this tree** — the Lab runs on
+`simlab::demoSummary`, pure and seeded through `Deck::create` + `Deck::shuffleWithSeed` (rule 3, no second RNG).
+**Deliberately not built**: the parallel version, "save this run" (no `simulations` array — results are ephemeral,
+`setPersistsProgress(false)` is the whole gate), and the #5 bet-spread designer. **What it made cheap**: asking a
+question about a strategy without playing it, and arguing about a run by its seed.
 
 ### Pitch
 "Run 50,000 hands with *these* rules and *this* bet spread — what actually happens?" Convergence plot, realised

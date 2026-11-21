@@ -97,12 +97,15 @@ TEST_CASE("the layout dump covers every MenuOption exactly once, so a new row ca
           "[layout][dump][menu]")
 {
     const std::vector<Row> rows = section("main", 1600.f, 900.f);
+    // B4c: the Simulation Lab row is APPENDED, so it joins the end of this list — the
+    // list must cover every MenuOption exactly once, which is what makes a new row
+    // impossible to skip.
     const MenuOption all[] = {MenuOption::PlayGame,        MenuOption::PlayerCount,
                               MenuOption::GameSpeed,       MenuOption::ReviewHistory,
                               MenuOption::StrategyTrainer, MenuOption::Tournament,
                               MenuOption::Achievements,    MenuOption::GameRules,
                               MenuOption::Statistics,      MenuOption::DailyChallenge,
-                              MenuOption::LoadShoeCode};
+                              MenuOption::LoadShoeCode,    MenuOption::SimulationLab};
 
     std::set<std::string> keys;
     for (const MenuOption o : all)

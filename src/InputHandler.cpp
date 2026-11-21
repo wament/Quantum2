@@ -20,6 +20,12 @@
 // The shoe-code entry screen decodes through the pure import layer, and the pause panel's copy key
 // writes the clipboard. Both are the only places a code enters or leaves this machine.
 #include "ShoeImport.hpp"
+// B4c: the Simulation Lab's setup screen edits a bet POLICY, so it needs the policy identity
+// list and its display names — the same seam the Lab's run prices bets with (B4a).
+#include "BetPolicy.hpp"
+// The Lab's rows, series and geometry — the pure surface helper (rule 7), so the screen,
+// the input path and the test all index the same setup rows.
+#include "SimLabSurface.hpp"
 // The Daily summary's Copy-shoe row writes a shoe RECORD (not a code) through the same guarded
 // format the Replay paste reads. IDEAS.md #4 milestone 4a.
 #include "ShoeShare.hpp"
@@ -200,6 +206,156 @@ void InputHandler::activateMainMenuOption(Game &game, MenuOption option)
         game.appMode = AppMode::ShoeCodeEntry;
         break;
     }
+    case MenuOption::SimulationLab:
+    {
+        // The Lab's own entry: the mode owns its state machine, so the row's Enter/click
+        // opens the SETUP screen (Phase::Setup) rather than starting a run. startSimulationLabSession
+        // refuses FIRST (a Daily is a solved puzzle, rule 8) and sets persistsProgress(false)
+        // before anything runs (rule 5), so nothing here is conditional.
+        Logger::info() << "Entering the Simulation Lab.";
+        game.startSimulationLabSession(0, 0, BetPolicyId::Flat, 0);
+        break;
+    }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// B4c — the Simulation Lab's input path (AppMode::Simulation).
+//
+// A9 #5 is answered MODE, so the mode owns its input path exactly as it owns its state
+// machine and its tick path: this handler is reached from its OWN case in processEvents(),
+// and it consumes the choosing event rather than forwarding it. Setup editing: Up/Down
+// choose the row, Left/Right adjust the selected value, Return starts the run, Escape
+// returns to the menu. The rows are simlab::setupRows() — the same table the renderer
+// draws and --print-layout emits (rule 7), so keyboard and click agree.
+// ---------------------------------------------------------------------------
+
+void InputHandler::processSimulationEvents(const sf::Event& event)
+{
+    if (auto clicked = event.getIf<sf::Event::MouseButtonPressed>())
+    {
+        if (clicked->button == sf::Mouse::Button::Left)
+        {
+            const int hovered = game.renderer.getHoveredSimulationLabRowIndex(game);
+            if (hovered >= 0)
+            {
+                game.setSimulationLabRowForTest(hovered);
+                activateSimulationLabOption(hovered);
+            }
+        }
+        return;
+    }
+
+    const auto pressed = event.getIf<sf::Event::KeyPressed>();
+    if (!pressed)
+        return;
+
+    if (pressed->code == sf::Keyboard::Key::Escape)
+    {
+        // The Lab's own exit: it writes nothing, so this is the one Escape path that must
+        // NOT route through returnToMainMenu() (that path persists, and a Lab run has
+        // nothing to persist — results are ephemeral).
+        game.exitSimulationLabSession();
+        return;
+    }
+
+    if (game.simulationLabPhaseForTest() != simlab::Phase::Setup)
+    {
+        // A run in flight or a results screen: only Escape does anything, so the app stays
+        // responsive while the run advances and the player can read the numbers.
+        return;
+    }
+
+    const int n = static_cast<int>(simlab::setupRows().size());
+    switch (pressed->code)
+    {
+    case sf::Keyboard::Key::Up:
+    case sf::Keyboard::Key::W:
+        game.setSimulationLabRowForTest((game.simulationLabRowForTest() - 1 + n) % n);
+        break;
+    case sf::Keyboard::Key::Down:
+    case sf::Keyboard::Key::S:
+        game.setSimulationLabRowForTest((game.simulationLabRowForTest() + 1) % n);
+        break;
+    case sf::Keyboard::Key::Left:
+    case sf::Keyboard::Key::Right:
+    {
+        const int dir = pressed->code == sf::Keyboard::Key::Right ? 1 : -1;
+        activateSimulationLabOption(game.simulationLabRowForTest(), dir);
+        break;
+    }
+    case sf::Keyboard::Key::Enter:
+    case sf::Keyboard::Key::Space:
+        // Return starts the run. The mode owns the transition, so the handler only asks
+        // for it — and the mode refuses by name rather than starting an empty run.
+        game.confirmSimulationLabSetup();
+        break;
+    default:
+        break;
+    }
+}
+
+// The Lab's setup rows, shared by keyboard and click so both agree, exactly like
+// activateMainMenuOption() does for the main menu. `direction` is the Left/Right step;
+// 0 means "select this row" (click/Enter on a row), which is what the click path wants.
+void InputHandler::activateSimulationLabOption(int index, int direction)
+{
+    const auto& rows = simlab::setupRows();
+    if (index < 0 || static_cast<std::size_t>(index) >= rows.size())
+        return;
+    const std::string key = rows[static_cast<std::size_t>(index)].key;
+
+    if (key == "hands")
+    {
+        const auto& options = simlab::handsOptions();
+        const int count = static_cast<int>(options.size());
+        int at = 0;
+        for (int i = 0; i < count; ++i)
+            if (options[static_cast<std::size_t>(i)] == game.simulationLabHandsForTest())
+            {
+                at = i;
+                break;
+            }
+        if (direction != 0)
+            at = (at + direction + count) % count;
+        game.setSimulationLabHandsForTest(options[static_cast<std::size_t>(at)]);
+        return;
+    }
+    if (key == "policy")
+    {
+        // The four B4a policies, cycled in the identity list's order — appended, never
+        // inserted, so the Lab's list and BetPolicy.hpp's list cannot drift apart.
+        // StrategyPolicy::CountAwareDeviations is a label with no deviation tables (B4a
+        // §7), so it may be shown but cannot change a bet: it is not offered here.
+        static const BetPolicyId cycle[] = {BetPolicyId::Flat, BetPolicyId::Kelly,
+                                            BetPolicyId::RekoRamp, BetPolicyId::BasicStrategyNoCount};
+        const int count = static_cast<int>(sizeof(cycle) / sizeof(cycle[0]));
+        int at = 0;
+        for (int i = 0; i < count; ++i)
+            if (cycle[i] == game.simulationLabPolicyForTest())
+            {
+                at = i;
+                break;
+            }
+        if (direction != 0)
+            at = (at + direction + count) % count;
+        game.setSimulationLabPolicyForTest(cycle[static_cast<std::size_t>(at)]);
+        return;
+    }
+    if (key == "bankroll")
+    {
+        const auto& options = simlab::bankrollOptions();
+        const int count = static_cast<int>(options.size());
+        int at = 0;
+        for (int i = 0; i < count; ++i)
+            if (options[static_cast<std::size_t>(i)] == game.simulationLabBankrollForTest())
+            {
+                at = i;
+                break;
+            }
+        if (direction != 0)
+            at = (at + direction + count) % count;
+        game.setSimulationLabBankrollForTest(options[static_cast<std::size_t>(at)]);
     }
 }
 
@@ -397,6 +553,13 @@ void InputHandler::processEvents()
         // consumes the choosing event and returns.
         case AppMode::ReplayFork:
             processReplayForkEvents(event.value());
+            break;
+        // B4c: the Simulation Lab's OWN case and OWN handler -- the mode owns its input
+        // path exactly like it owns its state machine and its tick path (A9 #5 is answered
+        // MODE). Consuming the event here is what keeps the Enter that starts a run from
+        // also acting inside the run.
+        case AppMode::Simulation:
+            processSimulationEvents(event.value());
             break;
         case AppMode::ReplayHistory:
         case AppMode::ReplayPlaying:

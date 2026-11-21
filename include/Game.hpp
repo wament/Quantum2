@@ -31,7 +31,12 @@ enum class AppMode
     // B2b: the Decision Fork study lens (IDEAS.md #1). A fork is a cheating lens -- it reveals the
     // dealer's hole card -- so it is labelled study and never reachable inside a Daily (rule 8).
     // Appended, never inserted: numeric order drives the mode dispatch and the renderer's label table.
-    ReplayFork
+    ReplayFork,
+    // B4c: the Simulation Lab (IDEAS.md #2). A9 #5 is answered MODE, not dashboard panel:
+    // a thing with its own state machine owns a mode, and the Lab has one (setup, run,
+    // progress, results). Appended, never inserted -- AppMode and MenuOption numeric order
+    // drive the mode dispatch and the label tables, so inserting would renumber everything.
+    Simulation
 };
 enum class MenuOption
 {
@@ -51,7 +56,12 @@ enum class MenuOption
     DailyChallenge,
     // Load a shoe from a copy-pasted shoe code (IDEAS.md #4). Appended for the same reason as
     // DailyChallenge; its row position comes from mainMenuItems().
-    LoadShoeCode
+    LoadShoeCode,
+    // B4c: the Simulation Lab's main-menu row. Appended for the same reason as every row
+    // above it -- the enum's numeric order is used by navigateMenu()'s step-back fallback, so
+    // inserting here would silently renumber every option. DISPLAY order comes from
+    // mainMenuItems(), which is the source of truth for rows, hover bands and clicks.
+    SimulationLab
 };
 enum class PauseOption
 {
@@ -103,6 +113,12 @@ class BettingHandler;
 // the per-table rules struct is pure logic and lightweight; included fully here because
 // Game owns a value member and exposes it through *ForTest() accessors. It pulls in Constants only, no new cycle.
 #include "GameRules.hpp"
+
+// B4c: the Simulation Lab's pure surface helper (IDEAS.md #2). Included fully because Game owns
+// the Lab's state machine — a Phase, a RunSummary and the setup values — and exposes them through
+// *ForTest() accessors. It pulls in BetPolicy only: no window type, no Game&, no RNG (rule 7),
+// so it adds no cycle (BetPolicy.hpp pulls nothing).
+#include "SimLabSurface.hpp"
 
 enum class RoundState
 {
@@ -270,6 +286,54 @@ class Game
     // The strip's study label (rule 8: a fork reveals the hole card, so it says STUDY). B2c
     // draws it; this round only exposes the data.
     const std::string& replayForkStudyLabelForTest() const;
+
+    // ---- B4c: the Simulation Lab (AppMode::Simulation) ---------------------------------
+    // A9 #5 is answered MODE: a thing with its own state machine owns a mode, and the Lab
+    // has one (setup, run, progress, results). The mode owns its state machine, its tick
+    // path and its input path; it owns NO persistence logic — the gate is the shared
+    // persistsProgress() predicate (rule 5), set false BEFORE anything runs, so the byte-
+    // identical test is the proof and nothing here is conditional. The autosave cadence
+    // (AUTO_SAVE_EVERY_HANDS = 5) is not a substitute: a per-path conditional is the wrong
+    // shape.
+    //
+    // Refuses FIRST and returns WITHOUT touching appMode: a Daily is a solved puzzle to
+    // anyone who knows the seed (rule 8), so a Lab run beside one would answer a question
+    // the player is not free to ask. The refusal is recorded BY NAME.
+    void startSimulationLabSession(std::size_t hands, int decks, BetPolicyId policy,
+                                   int bankroll);
+    // The progress poll, called from update()'s AppMode::Simulation case. It advances ONLY
+    // the Lab's own progress and returns before RoundEngine, so the live round cannot tick.
+    void advanceSimulationLab(float deltaTime);
+    // Leave the mode: back to the main menu, clearing the Lab's state. It writes nothing —
+    // results are EPHEMERAL, there is no `simulations` array on the profile.
+    void exitSimulationLabSession();
+    // Complete the run on demand (the headless seam; the app reaches Results through
+    // advanceSimulationLab). Fills the summary from the run's own data.
+    void finishSimulationLabSession();
+    // The setup screen's Return: turn the configured setup into a run. Refuses by name if
+    // nothing was configured (a run that runs nothing answers nothing).
+    void confirmSimulationLabSetup();
+
+    // The mode's own readouts (the *ForTest() convention): the phase, the last refusal name
+    // ("" when the last start succeeded), the poll counter — the counter is what makes the
+    // routing test non-vacuous — the setup values, and the summary the screen draws.
+    simlab::Phase simulationLabPhaseForTest() const;
+    // The Lab's setup-row selection (which setup row the player is editing). Shared by
+    // keyboard and click so both agree, exactly like menuSelection does for the main menu.
+    int simulationLabRowForTest() const;
+    void setSimulationLabRowForTest(int row);
+    const char* simulationLabRefusalForTest() const;
+    std::size_t simulationLabPollsForTest() const;
+    std::size_t simulationLabHandsForTest() const;
+    int simulationLabDecksForTest() const;
+    int simulationLabBankrollForTest() const;
+    BetPolicyId simulationLabPolicyForTest() const;
+    const simlab::RunSummary& simulationLabSummaryForTest() const;
+    // The setup values the player edits. Shared by keyboard and click so both agree,
+    // exactly like setMenuSelectionForTest() does for the main menu.
+    void setSimulationLabHandsForTest(std::size_t hands);
+    void setSimulationLabPolicyForTest(BetPolicyId policy);
+    void setSimulationLabBankrollForTest(int bankroll);
 
     // B6 headless seam for the rules-panel keyboard edit edge detection: inject held-key state so update() can be driven with a
     // key logically down (held for N frames) without real SFML hardware keys. When override is off (default) update() reads
@@ -529,6 +593,25 @@ class Game
     // The fixture/recorded-shoe list the store indexes. In the app this is filled from the
     // seat's recorded history; setRecordedShoesForTest() is the headless seam.
     std::vector<ShoeRecord> recordedShoesForForks_;
+    // ---- B4c: the Simulation Lab's state (see the public contract above) -------------
+    // Plain members, NOT a unique_ptr behind `replay`: Game(true) builds no replay, and the
+    // headless tests that drive this mode must reach the Lab's state. Same shape as the
+    // ReplayFork store above -- built in BOTH ctors, no SFML dependency.
+    //
+    // In memory only: results are EPHEMERAL, so there is no schema change, no `simulations`
+    // array, no ShoeRecord field, no JSON reader/writer (rule 6: the schema is not widened
+    // for a run that is not stored).
+    simlab::Phase simulationLabPhase_ = simlab::Phase::Setup;
+    std::size_t simulationLabPolls_ = 0;
+    int simulationLabRow_ = 0;
+    std::size_t simulationLabHands_ = 0;
+    std::size_t simulationLabHandsDone_ = 0;
+    int simulationLabDecks_ = 0;
+    int simulationLabBankroll_ = 0;
+    BetPolicyId simulationLabPolicy_ = BetPolicyId::Flat;
+    unsigned long long simulationLabSeed_ = 0;
+    simlab::RunSummary simulationLabSummary_;
+    std::string simulationLabRefusal_;
     // Text currently being typed on the NameEntry screen (U7). Appended/backspaced by InputHandler via nameEntryAppendChar/
     // nameEntryBackspace and read by GameRenderer via nameEntryText(); clamped to Constants::MAX_PLAYER_NAME_LENGTH.
     std::string m_nameBuffer_;

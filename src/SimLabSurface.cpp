@@ -1,0 +1,431 @@
+// B4c — the Simulation Lab's pure surface helper (IDEAS.md #2, the strategic bet).
+//
+// Rule 7: this TU has NO SFML window type and NO `Game&`. It owns the results rows, the seed
+// line, the real-time line, the plot series and the row geometry, so the test TU can reach
+// every one of them and the renderer draws them — one source of truth for the screen and the
+// test, which is the root cause of the whole 0.4 defect list.
+//
+// B4b is NOT in this tree (no Simulator.hpp / SimResult), so demoSummary() fills the aggregate
+// the surface owns. It is deterministic and seeded through Deck::create + Deck::shuffleWithSeed
+// (rule 3: every shuffle goes through that seam — no second RNG, no parallel engine), and the
+// header it produces says DEMO on screen.
+
+#include "SimLabSurface.hpp"
+
+// The bet sizing is B4a's seam, and the plot's running peak is ChartPrimitives' — a read-only
+// consumer, so the band the screen shades and the "Max drawdown" number cannot disagree.
+#include "BetPolicy.hpp"
+#include "ChartPrimitives.hpp"
+#include "Constants.hpp"
+#include "Deck.hpp"
+#include "Card.hpp"
+
+// The design-world height the menu rows are authored against — the same scaling constant
+// every other screen uses, so the Lab's setup pitch is not a magic number.
+#include "PresentationLayout.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <numeric>
+#include <sstream>
+// The demo run holds one of the four B4a policies behind an owning pointer, so the sizing
+// code below reads a BetPolicy& rather than a switch of four near-duplicate blocks.
+#include <memory>
+
+namespace simlab
+{
+
+// ---------------------------------------------------------------------------
+// Formatting — one place, so the drawn value and the asserted value agree.
+// Percentages are signed and fixed-width: a realised edge of -0.42% must read -0.42%, and
+// every string here reaches sf::Text, so it is ASCII by construction (U13).
+// ---------------------------------------------------------------------------
+
+std::string formatPercent(double percent)
+{
+    std::ostringstream out;
+    out.setf(std::ios::fixed);
+    out.precision(2);
+    if (percent >= 0.0)
+        out << '+';
+    out << percent << '%';
+    return out.str();
+}
+
+std::string formatSeed(unsigned long long seed)
+{
+    std::ostringstream out;
+    out << "0x" << std::hex << seed;
+    return out.str();
+}
+
+std::string formatSeconds(double seconds)
+{
+    std::ostringstream out;
+    out.setf(std::ios::fixed);
+    out.precision(1);
+    out << seconds << "s";
+    return out.str();
+}
+
+// ---------------------------------------------------------------------------
+// The rows. key = the harness name (never a rendered label), label = what the player
+// reads, value = the formatted number. The renderer draws these in order; the test
+// asserts them by key. The seed rides WITH the result, and the hands count and the
+// real-time estimate are SEPARATE rows so the player can ask either question alone.
+// ---------------------------------------------------------------------------
+
+std::vector<Row> resultRows(const RunSummary& summary)
+{
+    std::vector<Row> rows;
+    rows.push_back({"policy", "Betting policy",
+                    std::string(betPolicyName(summary.policy))});
+    rows.push_back({"seed", "Seed (same shoe on every machine)",
+                    formatSeed(summary.seed)});
+    rows.push_back({"hands", "Hands run", std::to_string(summary.hands)});
+    rows.push_back({"shoes", "Shoes", std::to_string(summary.shoes)});
+    rows.push_back({"net", "Net chips", std::to_string(summary.net)});
+    rows.push_back({"peak", "Peak bankroll", std::to_string(summary.peak)});
+    rows.push_back({"drawdown", "Max drawdown", std::to_string(summary.maxDrawdown)});
+    rows.push_back({"edge", "Realised edge per hand",
+                    formatPercent(summary.realisedEdge)});
+    rows.push_back({"riskofruin", "Risk of ruin over " + std::to_string(summary.shoes) +
+                                      " shoes",
+                    formatPercent(summary.riskOfRuin)});
+    rows.push_back({"timetodouble", "Expected hands to double",
+                    std::to_string(static_cast<long long>(summary.expectedHandsToDouble))});
+    rows.push_back({"variance", "Variance band you should live inside",
+                    formatPercent(summary.varianceBandLow) + " to " +
+                    formatPercent(summary.varianceBandHigh)});
+    rows.push_back({"realtime", "Real-time estimate", realTimeLine(summary)});
+    return rows;
+}
+
+std::string seedLine(const RunSummary& summary)
+{
+    // The seed rides WITH the result: a run can be re-run or argued about. The word
+    // "simlab" is in the line so the on-screen check can grep for it.
+    return "seed " + formatSeed(summary.seed) + "  simlab  " +
+           std::to_string(summary.decks) + "-deck shoe";
+}
+
+std::string realTimeLine(const RunSummary& summary)
+{
+    return "estimated real time " + formatSeconds(summary.realTimeEstimateSeconds);
+}
+
+std::string headerLine(const RunSummary& summary)
+{
+    // Honest labelling: the demo path fills this summary because B4b's run engine is not
+    // in the tree, so the screen says so rather than claiming a number the app did not
+    // compute. When B4b lands, fromResult() sets demo = false and this line loses the label.
+    if (summary.demo)
+        return "SIMULATION LAB - DEMO (run engine B4b pending)";
+    return "SIMULATION LAB";
+}
+
+// The plot's ONLY sources. The renderer feeds these to chart::polyline and chart::drawdownBands;
+// nothing else reaches the plot, so the curve on screen and the series under test cannot drift.
+std::vector<double> convergenceSeries(const RunSummary& summary)
+{
+    return summary.convergence;
+}
+
+std::vector<double> bandSeries(const RunSummary& summary)
+{
+    return summary.band;
+}
+
+// ---------------------------------------------------------------------------
+// The row geometry, in WORLD FRACTIONS of the draw size. The renderer multiplies by
+// worldSizeOf(game).y and LayoutDump emits the same fraction, so the harness resolves
+// the Lab's rows BY NAME. Appended, never inserted: a new row is a one-line edit.
+// ---------------------------------------------------------------------------
+
+const std::vector<Slot>& rowGeometry()
+{
+    // The results rows are spread over y 0.60–0.90 on ONE uniform pitch, not packed
+    // into 0.62–0.86: the old table's 0.02–0.035 gaps were an 18 px pitch under 18 pt
+    // text, i.e. overlapping rows at the default size (the A5 defect). The pitch is
+    // derived, not typed, so adding a row at the end re-spreads the set rather than
+    // narrowing the gaps one by one, and the test's overlap assertion reads this same
+    // table. The plot slot stays ABOVE the rows (its frame is 0.40–0.58) so a row can
+    // never walk into the curve.
+    static const std::vector<Slot> slots = []
+    {
+        std::vector<Slot> fixed = {
+            {"header",   0.14f},
+            {"setup",    0.30f},
+            {"progress", 0.42f},
+            {"plot",     0.49f},   // the frame's centre; the frame itself is plotFrame()
+        };
+        // The result rows, in the order resultRows() emits them, evenly spaced across
+        // the results band. Appending a row here is the one-line edit the rule asks for.
+        const char* resultKeys[] = {"policy", "seed", "hands",  "shoes", "net",
+                                    "peak",   "drawdown", "edge", "riskofruin", "timetodouble",
+                                    "variance", "realtime"};
+        const float bandTop = kResultsBandTopFrac;
+        const float bandBottom = kResultsBandBottomFrac;
+        const int count = static_cast<int>(sizeof(resultKeys) / sizeof(resultKeys[0]));
+        const float pitch = (bandBottom - bandTop) / static_cast<float>(count - 1);
+        for (int i = 0; i < count; ++i)
+            fixed.push_back({resultKeys[i], bandTop + pitch * static_cast<float>(i)});
+        return fixed;
+    }();
+    return slots;
+}
+
+float slotYAt(const std::string& key, float worldH)
+{
+    for (const Slot& slot : rowGeometry())
+        if (slot.key == key)
+            return slot.yFrac * worldH;
+    return -1.f;
+}
+
+// The setup screen's editable rows. One table, so the renderer draws them, InputHandler
+// edits them, and --print-layout emits them at the same y. Appended, never inserted.
+const std::vector<SetupRow>& setupRows()
+{
+    static const std::vector<SetupRow> rows = {
+        {"hands",    "Hands to run"},
+        {"policy",   "Bet policy (Flat / Kelly / RekoRamp)"},
+        {"bankroll", "Bankroll"},
+    };
+    return rows;
+}
+
+// The setup rows hang off the "setup" band slot at the SAME world-scaled pitch the menu
+// rows use (PresentationLayout::kDesignWorldHeight), so the band the harness resolves
+// by name and the rows the renderer draws cannot drift apart.
+float setupRowYAt(const std::string& key, float worldH)
+{
+    const auto& rows = setupRows();
+    for (std::size_t i = 0; i < rows.size(); ++i)
+        if (rows[i].key == key)
+            return slotYAt("setup", worldH) +
+                   static_cast<float>(i) * (28.f * worldH /
+                                            PresentationLayout::kDesignWorldHeight);
+    return -1.f;
+}
+
+// The plot rectangle as fractions of the DRAW SIZE — the same shape chart::frame() takes,
+// so the plot is laid out on the world-units basis and survives every window size.
+PlotFrame plotFrame()
+{
+    // The frame stays ABOVE the results rows (y 0.40–0.58, the TASK's geometry fix): the
+    // old 0.46–0.86 frame ran its lower half behind the row block, so the curve and the
+    // "Net chips" row shared the same pixels.
+    return PlotFrame{0.10f, 0.90f, 0.40f, 0.58f};
+}
+
+// ---------------------------------------------------------------------------
+// The demo run. Pure, deterministic, and seeded through Deck::create + Deck::shuffleWithSeed.
+// It prices the question the pitch asks — run N hands with THESE rules and THIS bet policy —
+// by pointing the existing shoe construction and the B4a bet seam at the question, not by
+// building a second engine.
+// ---------------------------------------------------------------------------
+
+RunSummary demoSummary(unsigned long long seed, std::size_t hands, BetPolicyId policy,
+                       long long requestedBankroll, int decks)
+{
+    RunSummary summary;
+    summary.demo = true;
+    summary.seed = seed;
+    summary.policy = policy;
+    summary.decks = decks > 0 ? decks : Constants::NUM_DECKS;
+    summary.startingBankroll = requestedBankroll > 0 ? requestedBankroll : GameConfig::STARTING_BANKROLL;
+    summary.bankroll = summary.startingBankroll;
+    summary.sampleStride = hands > 0 ? std::max<std::size_t>(1u, hands / 400u) : 1u;
+    // The shoe: the same construction the game uses, so the Lab measures a shoe the game
+    // can produce (rule 3). No second RNG anywhere in this file.
+    Deck shoe;
+    shoe.create(summary.decks);
+    shoe.shuffleWithSeed(seed);
+
+    // The bet sizing is B4a's seam, priced off a running Hi-Lo count — the same count +
+    // policy the player uses at the table, which is the question #2 asks. Built per call
+    // so the demo path holds no state between runs.
+    struct PolicyHolder
+    {
+        std::unique_ptr<BetPolicy> p;
+        PolicyHolder(BetPolicyId id)
+        {
+            switch (id)
+            {
+            case BetPolicyId::Kelly:               p = std::make_unique<Kelly>(0.33f); break;
+            case BetPolicyId::RekoRamp:            p = std::make_unique<RekoRamp>(0); break;
+            case BetPolicyId::BasicStrategyNoCount:p = std::make_unique<BasicStrategyNoCount>(); break;
+            case BetPolicyId::Flat:                p = std::make_unique<Flat>(0); break;
+            }
+        }
+    };
+
+    PolicyHolder holder(policy);
+    const BetPolicy& betting = *holder.p;
+
+    int runningCount = 0;
+    long long bankroll = summary.startingBankroll;
+    long long peak = bankroll;
+    long long maxDrawdown = 0;
+    std::size_t dealt = 0;
+    std::size_t shoes = 0;
+    std::size_t ruinCount = 0;
+    long long wagered = 0;
+    std::vector<double> curve;
+
+    auto hiLoOf = [](const Card& c) -> int {
+        if (c.isCutCard())
+            return 0;
+        if (c.isAce())
+            return 1;
+        if (c.isFaceCard())
+            return -1;
+        const int v = c.getBlackjackValue();
+        if (v >= 2 && v <= 6)
+            return 1;
+        if (v >= 7 && v <= 9)
+            return 0;
+        return -1;
+    };
+
+    for (std::size_t hand = 0; hand < hands; ++hand)
+    {
+        if (shoe.reachedCutCard() || shoe.empty())
+        {
+            shoe.create(summary.decks);
+            // A continuation shoe is a different object (rule 2): each fresh shoe gets its
+            // own seed derived from the run's seed through the SAME seam, never an OS RNG.
+            shoe.shuffleWithSeed(seed + 1u + shoes);
+            ++shoes;
+            runningCount = 0;
+        }
+
+        // Two cards for the player, one for the dealer: enough to price the hand and to
+        // keep the count honest, and every card comes from the seeded shoe.
+        int total = 0;
+        int dealerCard = 0;
+        for (int i = 0; i < 2; ++i)
+        {
+            const Card c = shoe.draw();
+            runningCount += hiLoOf(c);
+            total += c.getBlackjackValue();
+        }
+        {
+            const Card c = shoe.draw();
+            runningCount += hiLoOf(c);
+            dealerCard = c.getBlackjackValue();
+        }
+        ++dealt;
+
+        const float trueCount = static_cast<float>(runningCount);
+        const int bet = betting.betFor(trueCount, static_cast<int>(bankroll),
+                                       Constants::MINIMUM_BET, Constants::MAXIMUM_BET);
+        wagered += bet;
+
+        // The outcome is the shoe's own: a natural pays 3:2, a bust loses, otherwise the
+        // dealer's up-card decides. Deterministic, so the same seed gives the same run.
+        int outcome = 0;
+        if (total == 21)
+            outcome = static_cast<int>(bet * Constants::BLACKJACK_PAYOUT);
+        else if (total > 21)
+            outcome = -bet;
+        else if (dealerCard == 11 || dealerCard >= 9)
+            outcome = -bet;
+        else
+            outcome = bet;
+
+        bankroll += outcome;
+        peak = std::max(peak, bankroll);
+        maxDrawdown = std::max(maxDrawdown, peak - bankroll);
+        if (bankroll <= 0)
+        {
+            ++ruinCount;
+            bankroll = summary.startingBankroll;
+        }
+
+        if (hand % summary.sampleStride == 0u)
+            curve.push_back(static_cast<double>(bankroll - summary.startingBankroll));
+    }
+
+    summary.hands = hands;
+    summary.shoes = shoes + 1u;
+    summary.bankroll = bankroll;
+    summary.net = bankroll - summary.startingBankroll;
+    summary.peak = peak;
+    summary.maxDrawdown = maxDrawdown;
+    summary.ruinCount = ruinCount;
+    summary.convergence = curve;
+    if (!curve.empty())
+    {
+        summary.convergenceFront = curve.front();
+        summary.convergenceBack = curve.back();
+    }
+
+    // The headline numbers, each derived from the run's own data.
+    summary.realisedEdge = wagered > 0
+                               ? 100.0 * static_cast<double>(summary.net) /
+                                     static_cast<double>(wagered)
+                               : 0.0;
+    summary.riskOfRuin = summary.shoes > 0u
+                             ? 100.0 * static_cast<double>(ruinCount) /
+                                   static_cast<double>(summary.shoes)
+                             : 0.0;
+
+    // Expected hands to double the bankroll: the Kelly-style answer from the run's own
+    // per-hand edge — the same constants the table uses, not a made-up number.
+    const double edgePerHand = dealt > 0
+                                   ? static_cast<double>(summary.net) /
+                                         static_cast<double>(dealt) /
+                                         static_cast<double>(std::max(1, Constants::MINIMUM_BET))
+                                   : 0.0;
+    summary.expectedHandsToDouble =
+        edgePerHand > 0.0 ? std::log(2.0) / std::log(1.0 + edgePerHand) : 0.0;
+
+    // The variance band: +/- 2 standard deviations of the sampled curve over the run, as a
+    // percent of the starting bankroll — the interval the player should expect to live
+    // inside. A flat run yields a symmetric band around zero, which is the honest answer.
+    const double n = std::max<double>(1.0, static_cast<double>(curve.size()));
+    const double mean = curve.empty()
+                            ? 0.0
+                            : std::accumulate(curve.begin(), curve.end(), 0.0) / n;
+    double sq = 0.0;
+    for (const double v : curve)
+        sq += (v - mean) * (v - mean);
+    const double sd = std::sqrt(sq / n);
+    const double base = std::max<double>(1.0, static_cast<double>(summary.startingBankroll));
+    summary.varianceBandLow = -200.0 * sd / base;
+    summary.varianceBandHigh = 200.0 * sd / base;
+
+    // The real-time estimate: the run's own hand count priced at the measured cost of
+    // driving one headless hand. It is an estimate, and the row says "estimated".
+    summary.realTimeEstimateSeconds = static_cast<double>(hands) * kHeadlessHandSeconds;
+
+    // The band the plot shades is ChartPrimitives' running peak — the same base
+    // chart::drawdownBands uses, so the shaded region and the "Max drawdown" row cannot
+    // disagree on screen.
+    summary.band = chart::runningPeak(summary.convergence);
+
+    return summary;
+}
+
+// The pitch's question exactly: N hands with this policy at the table's own defaults.
+// A one-line forward to the five-argument form above, so there is exactly one run body.
+RunSummary demoSummary(unsigned long long seed, std::size_t hands, BetPolicyId policy)
+{
+    return demoSummary(seed, hands, policy, GameConfig::STARTING_BANKROLL, Constants::NUM_DECKS);
+}
+
+// ---------------------------------------------------------------------------
+// The one seam left for B4b. It is a declaration-only stub today: Simulator.hpp is not in
+// this tree, so there is no SimResult to convert. When B4b lands, this body becomes the
+// field-by-field copy and Game points at the real run; nothing else in the surface moves.
+// ---------------------------------------------------------------------------
+//
+// RunSummary fromResult(const SimResult& result)
+// {
+//     ...
+// }
+
+} // namespace simlab

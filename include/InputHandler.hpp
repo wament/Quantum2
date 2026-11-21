@@ -50,6 +50,16 @@ public:
     // forwards every event into replay->processEvents() and would double-fire the branch
     // choice. Public so a headless test can deliver one synthetic event to it.
     void processReplayForkEvents(const sf::Event& event);
+    // B4c: the Simulation Lab (AppMode::Simulation). Its own handler -- the mode owns its
+    // input path exactly like it owns its state machine and its tick path (A9 #5 is answered
+    // MODE). Setup editing: Up/Down choose the row, Left/Right adjust the selected value,
+    // Return starts the run, Escape returns to the menu. Public so a headless test can
+    // deliver one synthetic event to it.
+    void processSimulationEvents(const sf::Event& event);
+    // The Lab's setup rows, shared by keyboard and click so both agree, exactly like
+    // activateMainMenuOption() does for the main menu. `direction` is the Left/Right step;
+    // 0 means "select this row" (the click path), which lands on the row's first option.
+    void activateSimulationLabOption(int index, int direction = 0);
     // The summary screen's rows and the past-runs list's actions, shared by keyboard and click so both
     // agree, exactly like activateMainMenuOption() does for the main menu.
     void activateDailySummaryOption(int index);

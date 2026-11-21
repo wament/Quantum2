@@ -1,0 +1,188 @@
+#pragma once
+
+// B4c — the Simulation Lab's pure surface helper (IDEAS.md #2, the strategic bet).
+//
+// Rule 7: this header has NO SFML window type and NO `Game&`. It owns the results rows, the
+// seed line, the real-time line, the plot series and the row geometry, so the test TU can
+// reach every one of them and the renderer draws them — one source of truth for the screen
+// and the test, which is the root cause of the whole 0.4 defect list.
+//
+// B4b is NOT in this tree (no Simulator.hpp / SimResult), so the surface owns the aggregate
+// it draws from — RunSummary — and demoSummary() fills it. When B4b lands, the ONE seam that
+// changes is simlab::fromResult(const SimResult&) in src/SimLabSurface.cpp; nothing else in
+// this surface moves.
+//
+// The row geometry is in WORLD FRACTIONS of the draw size, and the same numbers are what
+// LayoutDump.hpp emits, so the harness resolves the Lab's rows BY NAME rather than by a
+// pixel in the script.
+
+#include <string>
+#include <vector>
+#include <cstddef>
+
+#include "BetPolicy.hpp"
+
+namespace simlab
+{
+
+// The Lab's own state machine. The mode owns it; the surface only reports it.
+enum class Phase
+{
+    Setup,     // configuring: hand count, bet policy, bankroll — nothing has run
+    Running,   // the run is advancing; update() polls it and the progress bar moves
+    Results    // the run is over; the rows below are what the screen draws
+};
+
+// ---------------------------------------------------------------------------
+// The run's data. This is the ONE thing the renderer and the test read.
+// ---------------------------------------------------------------------------
+struct RunSummary
+{
+    // Identity: a run is its seed (rule 1/3 — a shoe is its seed, and a seed means the
+    // same shoe on every machine). The seed is printed WITH the result.
+    unsigned long long seed = 0;
+    int decks = 0;
+    BetPolicyId policy = BetPolicyId::Flat;
+
+    // What ran.
+    std::size_t hands = 0;
+    std::size_t shoes = 0;
+    long long startingBankroll = 0;
+    long long bankroll = 0;
+    long long net = 0;
+    long long peak = 0;
+    long long maxDrawdown = 0;
+    std::size_t ruinCount = 0;
+
+    // The four headline numbers the pitch asks for, each derived from the run above.
+    double realisedEdge = 0.0;         // percent per hand, signed
+    double riskOfRuin = 0.0;          // percent over the run's shoes
+    double expectedHandsToDouble = 0.0;
+    double varianceBandLow = 0.0;     // percent of the starting bankroll
+    double varianceBandHigh = 0.0;
+
+    // The plot's series. convergence is sampled every sampleStride hands; band is the
+    // running peak of the same series, which is the base chart::drawdownBands uses.
+    std::vector<double> convergence;
+    std::vector<double> band;
+    std::size_t sampleStride = 1;
+    // The curve's endpoints, so a test can name the plot's first and last point.
+    double convergenceFront = 0.0;
+    double convergenceBack = 0.0;
+
+    // The real-time estimate: how long this run would take at the table. It is an
+    // estimate, and the row says "estimated".
+    double realTimeEstimateSeconds = 0.0;
+
+    // Honest labelling: the demo path fills this summary because B4b's run engine is not
+    // in the tree; the results header says DEMO on screen rather than claiming otherwise.
+    bool demo = true;
+};
+
+// One results row: a stable key (the harness resolves a row BY NAME, never by a rendered
+// label), the label the player reads, and the formatted value. All three are ASCII (U13).
+struct Row
+{
+    std::string key;
+    std::string label;
+    std::string value;
+};
+
+// One screen slot: key + y as a fraction of the world height. The renderer multiplies by
+// worldSizeOf(game).y; LayoutDump emits the same fraction, so the harness resolves it.
+struct Slot
+{
+    std::string key;
+    float yFrac = 0.f;
+};
+
+// The plot rectangle as fractions of the draw size — the same shape chart::frame() takes,
+// so the plot is laid out on the world-units basis and survives every window size.
+struct PlotFrame
+{
+    float leftFrac = 0.f;
+    float rightFrac = 0.f;
+    float topFrac = 0.f;
+    float bottomFrac = 0.f;
+};
+
+// ---------------------------------------------------------------------------
+// The surface. Every string here can reach sf::Text, so every string is ASCII.
+// ---------------------------------------------------------------------------
+std::vector<Row> resultRows(const RunSummary& summary);
+std::string seedLine(const RunSummary& summary);
+std::string realTimeLine(const RunSummary& summary);
+std::string headerLine(const RunSummary& summary);
+
+// The plot's ONLY sources: the renderer feeds these to chart::polyline / chart::drawdownBands.
+std::vector<double> convergenceSeries(const RunSummary& summary);
+std::vector<double> bandSeries(const RunSummary& summary);
+
+// The row geometry — one table, so drawing, hit-testing and --print-layout index the same
+// slots. Appended, never inserted: a new row is a one-line edit at the end.
+const std::vector<Slot>& rowGeometry();
+float slotYAt(const std::string& key, float worldH);
+PlotFrame plotFrame();
+
+// The setup screen's editable rows — the same table pattern, so the renderer draws them,
+// InputHandler edits them, and --print-layout emits them at the same y. Appended, never
+// inserted: a new setup row is a one-line edit at the end.
+struct SetupRow
+{
+    std::string key;    // what InputHandler adjusts: "hands", "policy", "bankroll"
+    std::string label;  // what the player reads
+};
+
+const std::vector<SetupRow>& setupRows();
+float setupRowYAt(const std::string& key, float worldH);
+
+// The hand counts the setup screen offers — a FIXED list, so the player asks a bounded
+// question ("100 / 1,000 / 10,000 / 50,000 hands") rather than typing any number and
+// waiting for a run that never finishes. The row selection indexes this list.
+inline const std::vector<std::size_t>& handsOptions()
+{
+    static const std::vector<std::size_t> options = {100u, 1000u, 10000u, 50000u};
+    return options;
+}
+
+// The bankroll the setup screen offers — a fixed list, same reason.
+inline const std::vector<int>& bankrollOptions()
+{
+    static const std::vector<int> options = {500, 1000, 10000, 100000};
+    return options;
+}
+
+// The formatters, exposed so the test can name a value's exact rendering.
+std::string formatPercent(double percent);
+std::string formatSeed(unsigned long long seed);
+std::string formatSeconds(double seconds);
+
+// The demo run: pure, deterministic, and seeded through Deck::create + Deck::shuffleWithSeed
+// (rule 3 — no second RNG, no parallel engine). Fills RunSummary with demo = true.
+// The three-argument form is the pitch's question ("run N hands with THIS policy"); the
+// five-argument form is what the Lab's setup screen offers (bankroll and shoe size too).
+RunSummary demoSummary(unsigned long long seed, std::size_t hands, BetPolicyId policy);
+RunSummary demoSummary(unsigned long long seed, std::size_t hands, BetPolicyId policy,
+                      long long bankroll, int decks);
+
+// The cost of driving one headless hand, measured once, so the real-time row is an
+// estimate of a real thing rather than a made-up number.
+inline constexpr double kHeadlessHandSeconds = 0.0004;
+
+// The results rows' font size and the height that glyph box occupies, both in DESIGN
+// units (the 900-height basis every other screen scales from). The point size is a
+// lower bound on the drawn height, so asserting a row pitch against it is the
+// headless-safe form of the A5 overlap check: a pitch that clears font + 2 clears
+// the real glyph box too. The renderer draws at this size SCALED by worldH /
+// kDesignWorldHeight — the same basis the row pitch uses — so the test and the
+// screen cannot disagree about what "no overlapping rows" means at any world size.
+inline constexpr unsigned kResultRowFontPt = 14u;
+inline constexpr float kResultRowFontHeight = 14.f;
+inline constexpr float kResultRowClearance = 2.f;
+
+// The results band the rows are spread across, and the font the rows are drawn at, in
+// one place so rowGeometry() and the test's overlap assertion read the same numbers.
+inline constexpr float kResultsBandTopFrac = 0.60f;
+inline constexpr float kResultsBandBottomFrac = 0.90f;
+
+} // namespace simlab

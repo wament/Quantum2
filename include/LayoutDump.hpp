@@ -26,6 +26,9 @@
 #include "GameRules.hpp"
 #include "Achievement.hpp"
 #include "PresentationLayout.hpp"
+// B4c: the Lab's own row geometry — the same table drawSimulationLab and the Lab's test
+// read, so --print-layout emits the Lab's rows at the y the renderer draws them at.
+#include "SimLabSurface.hpp"
 
 namespace layoutdump
 {
@@ -46,6 +49,9 @@ inline const char *menuOptionName(MenuOption option)
     case MenuOption::Statistics:      return "Statistics";
     case MenuOption::DailyChallenge:  return "DailyChallenge";
     case MenuOption::LoadShoeCode:    return "LoadShoeCode";
+    // B4c: the Lab's row. Appended, never inserted — every MenuOption needs a key or
+    // --print-layout prints "Unknown" and the harness cannot resolve the row by name.
+    case MenuOption::SimulationLab:   return "SimulationLab";
     }
     return "Unknown";
 }
@@ -136,6 +142,18 @@ inline std::string dump(float worldW, float worldH)
             << A.startRowY + static_cast<float>(i) * A.rowHeight << '\n';
     out << "ach\t-1\ttitle\t" << A.titleY << '\n';
     out << "ach\t-1\tfooter\t" << A.footerY << '\n';
+
+    // B4c: the Simulation Lab's rows. The geometry is the simlab:: helper's own — the same
+    // table drawSimulationLab draws at and tests/test_sim_lab_surface.cpp asserts — so the
+    // harness resolves the Lab's rows BY NAME and a row cannot move without the check
+    // following it (rule 7). The main-menu row itself already appears above via
+    // menuOptionName(SimulationLab); this section is the Lab's OWN screen.
+    // Every slot of the helper's own table (header/setup/progress/plot and the result rows)
+    // plus the setup rows, each keyed by the helper's key — no duplicates, one table.
+    for (const simlab::Slot& slot : simlab::rowGeometry())
+        out << "simlab\t-1\t" << slot.key << "\t" << simlab::slotYAt(slot.key, worldH) << '\n';
+    for (const simlab::SetupRow& row : simlab::setupRows())
+        out << "simlab\t-1\tsetup_" << row.key << "\t" << simlab::setupRowYAt(row.key, worldH) << '\n';
 
     return out.str();
 }

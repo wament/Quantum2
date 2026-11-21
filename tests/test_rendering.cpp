@@ -34,6 +34,11 @@ std::vector<std::pair<AppMode, std::optional<sf::Color>>> expectedBackdrops()
         {AppMode::StatsDashboard,   sf::Color(15, 22, 30)}, // deep-teal dashboard (own paint)
         {AppMode::ReplayHistory,    std::nullopt},   // felt behind replay
         {AppMode::ReplayPlaying,    std::nullopt},   // felt behind replay
+        // B4c: the Lab is a MODE (A9 #5), so it owns a backdrop like every other themed mode.
+        // The value is the one modeTable() sets — distinct from StatsDashboard's (15,22,30)
+        // and Achievements' (18,28,24) — recorded here so a mode's clear colour and its draw
+        // fn cannot drift apart (one table, one line).
+        {AppMode::Simulation,       sf::Color(24, 40, 34)},   // deep-lab green (own paint)
     };
 }
 
@@ -93,6 +98,11 @@ TEST_CASE("Game::update routes every non-Playing mode without advancing the play
 
     game.startTrainerSession();
     driveInMode(AppMode::StrategyTrainer);
+
+    // B4c: the Lab is a mode of its own. Its progress poll runs and returns before RoundEngine,
+    // so the live round cannot tick — the same shape every other sub-system mode asserts.
+    game.startSimulationLabSession(100, 4, BetPolicyId::Flat, 500);
+    driveInMode(AppMode::Simulation);
 }
 
 // Strong routing proof for the StrategyTrainer mode: its updater advances session time on update(), which an empty/omitted case
