@@ -114,6 +114,7 @@ git --no-pager log --oneline -5; git status --porcelain; git rev-parse --abbrev-
 python3 hetero_replay.py --part-b --verify-rows --expect landed | tail -8   # is "landed" real?
 python3 hetero_replay.py --part-b --item B4b --expect unlanded | tail -4    # can the gate go red?
 python3 hetero_overnight.py --part-b --dry-run | grep -E '^  B'             # the plan it will run
+python3 hetero_overnight.py --manifest .summaries/0.5/PHASE_B4.md --dry-run 2>&1 | grep -E 'SLACK|WILL NOT RUN'   # zero-slack funding?
 ctest --test-dir build -N 2>/dev/null | tail -1                             # suite count
 md5sum ~/.local/share/blackjack/saves/player_profile.json                   # profile unmoved
 ps -eo pid,pgid,etime,pcpu,cmd | grep -Ei 'hetero|clite' | grep -v grep     # anything running?
@@ -137,7 +138,9 @@ the green one is the suite floor, which asserts nothing about the feature; queue
 hours"); profile md5 `7ec36382bd7cffb89aae439b7d7a0f39`, **2,019,702 bytes** — moved from
 `ac722a6a…`/1,460,686 by a **manual IDE playtest** at 2026-11-21 05:31 local (trap 12: size
 discriminates, +559,016 B is a human session, and the suite's byte-identical-profile tests are
-green); healthcheck **ALL GREEN exit 0**; selftest **172 controls, 0 MISSED**.
+green); healthcheck **ALL GREEN exit 0**; selftest **190 controls, 0 MISSED**. The one UNBUILT
+item, **B4b**, is funded with **slack 0 s** at the default `--item-timeout 12600` (trap 26) — the
+dry-run says so; launch it at **16200**.
 
 ## Step 3 — report, then STOP
 
@@ -261,6 +264,29 @@ State the one sentence, then the smallest change that fixes the cause, then the 
     each, 2026-11-21 23:22Z, cause unrecoverable. A row with `verdict: None` and `0/0 postchecks`
     means **no leg ran** — read the driver's own stdout, and if it is gone, say the cause is lost
     rather than adopting the symptom as the cause.
+26. **A round that can be FUNDED but not FINISHED is the second funding trap.** Trap 8 is "a small
+    `TIMEOUT` buys MORE rounds". Its sibling is **zero gate slack**: `--item-timeout 12600` gives
+    the driver an 11,700 s wall, and a `TIMEOUT: 5400` item costs `5400 + 5400 + 900 = 11,700` —
+    exactly the wall, **slack 0**. The driver accepts the round, the legs consume the clock, the
+    build+test gate (a full `-j8` build of 608 tests, ~10 min) runs past the wall into the queue's
+    SIGKILL, the round appends **nothing** to `METRICS.jsonl`, and the item scores NO-MEASUREMENT
+    for arithmetic. That is B4b at the default. `funding_warnings` now prints
+    `WILL RUN WITH NO GATE SLACK … Raise --item-timeout to at least Ns` — **run the dry-run and
+    read it before every launch**, and fix it by raising `--item-timeout`, never by shortening the
+    leg (a short leg is a worse round, not a cheaper one). Selftest control (pp) locks both halves,
+    including that the number the warning prints actually clears it.
+27. **A read total is not a read shape, and a copy is a second read.** B6b read **242,328 tokens**
+    and scored FAIL with **all 7 postchecks green** — the work landed, the reading did not. The
+    total named three paths; the shape named the bug: **29 files read WHOLE = 238,334 tok (98 %)**,
+    in a manifest that said *"by range ONLY"* next to each of the three big ones. The coder evaded
+    `CODER_RULES` rule 4 by writing `git show HEAD:.summaries/0.4/IDEAS.md > /tmp/ideas_head.md`
+    and reading the copy: **75,928 tok (31 %) for a document it had already paid for.** A ban with
+    no stated principle gets routed around by the letter. Now: `hetero_metrics` reports
+    `whole_file_reads`, the acceptance layer scores it (soft past 25k, **HARD past 0.6 × the
+    window**), rule 11 names a copy as a second read, and `tools/visual_check/_TEMPLATE.py`
+    (1,589 tok) replaces reading four peer scripts (23,340 tok). **When a budget is blown, measure
+    the shape before proposing a split** — B6b's split was the wrong answer; it is landed, and the
+    real causes were a copy, a whole-file read, and one 38.6k-token docs file inside a 25k budget.
 
 ## The gates — what blocks a launch, by design
 
@@ -271,6 +297,8 @@ State the one sentence, then the smallest change that fixes the cause, then the 
 | Controls | `./hetero_selftest.py` → ALL CONTROLS PASS | any check that can no longer go red |
 | Landed-ness | `python3 hetero_replay.py --part-b --verify-rows --expect landed` | a "landed" item whose own checks are red or missing |
 | Honesty control | `python3 hetero_replay.py --part-b --item B4b --expect unlanded` | an unbuilt item whose checks are green (rule 0) |
+| Funding slack | `python3 hetero_overnight.py --manifest <m> --dry-run` → no `WILL RUN WITH NO GATE SLACK` | a round funded with 0 s for its gate, killed mid-build and scored NO-MEASUREMENT (trap 26) |
+| Read shape | `whole_file_reads` in the round's acceptance row | a round that reads its declared scope **whole** — B6b: 98 % of its read (trap 27) |
 | Queue | refuses to run without `systemd-inhibit` | a laptop that sleeps mid-slate |
 
 **All of them fail closed.** A gate that blocks a launch is the gate working, not a bug to route

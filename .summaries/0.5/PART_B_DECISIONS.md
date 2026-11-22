@@ -145,6 +145,14 @@ which is fine. **Two are worth pre-seeding** because they set numbers that end u
 | **#1 #2 #3 #4 #13** | **ANSWERED** — slate order, shoe codes leave by copy-paste, the code format, the Daily comparison as two replays, and the friend's line as the `ShoeRecord` on the clipboard. | `_open-decisions.md:14-39, 68-104` |
 | **#4b / A7** the Progress tab | **Settled.** The tab stays exactly as it is; **shelving is not licence to delete shipped UI.** | `NEXT_STEPS.md` §A7 |
 
+**Closed by the operator on 2026-11-22 (harness window), with the command that shows the evidence:**
+
+| Decision | ANSWERED | The command that shows it |
+|---|---|---|
+| **B4b relaunch funding** | **ANSWERED: launch with gate slack, do not shorten the leg.** The default `--item-timeout 12600` funds B4b's round with **slack 0 s** (`5400+5400+900 = 11,700` = the whole wall), so the gate runs into the queue's kill and the round scores NO-MEASUREMENT. Launch at **16,200** (3,600 s slack). Lowering `TIMEOUT` to buy slack is **rejected**: a 5,400 s leg is what an L module round needs. | `python3 hetero_overnight.py --manifest .summaries/0.5/PHASE_B4.md --dry-run` prints `WILL RUN WITH NO GATE SLACK … Raise --item-timeout to at least 13,500s`; the same command at `--item-timeout 16200` prints no such line. Selftest control (pp) locks both halves. |
+| **Split B6b into two parts?** | **NO — B6b is LANDED** (7/7 postchecks green, rescued at `7b32cd7`); splitting landed work would create verify rows for a done item. The **shape** is the thing worth splitting, and it is now a rule: **one item = one module**, and the B6b shape is *module → wiring → surface+docs*, each with its own red-first test. Recorded as `PHASE_A.md` **Round size rule 15**, binding on every future item. | `python3 hetero_replay.py --part-b --item B6b --expect landed` → LANDED. `grep -n 'Round size rule' -A 4 .summaries/0.5/PHASE_A.md` and rule 15. |
+| **What caused B6b's 242,328-token read?** | **Measured, not guessed:** 29 files read **whole** = 238,334 tok (98 % of the read); the `/tmp` copy of `IDEAS.md` = 75,928 tok (31 %) on a document already read; four `visual_check` peers read whole = 23,340 tok (10 %). Three fixes shipped: the **`whole_file_reads`** acceptance check, **`CODER_RULES` rule 11** (a copy is a second read), and **`tools/visual_check/_TEMPLATE.py`** (1,589 tok, replacing 23,340). | `python3 -` over the stored `METRICS.jsonl` record for the 18:39Z round: `reads.opened` per file vs each file's char count. |
+
 ## 5. How to read the evidence — one command each
 
 `IDEAS.md` is **33.7k tokens whole and must never be opened whole** (`PHASE_B.md`'s file table).

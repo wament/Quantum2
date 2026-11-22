@@ -328,6 +328,94 @@ bad.append(("audit catches CONTEXT.md", r8["forbidden_hard"] == 1,
 bad.append(("audit catches shell grep", any(f["file"] == "NEXT_STEPS.md" for f in r8["forbidden"]),
             str([f["file"] for f in r8["forbidden"]])))
 
+# (gg) WHOLE-FILE READS -- the SHAPE of the read, not just its total. B6b read 242,328
+#     tokens and 238,334 of them (98%) came from 29 files read WHOLE, three of them files the
+#     manifest named with a size and the words "by range ONLY" (GameRenderer.cpp 110,374 of
+#     110,396 chars; Game.cpp 107,441 of 107,486; Game.hpp 66,790 of 66,810). `read_budget`
+#     named three paths and said nothing about the pattern CODER_RULES rule 3 already bans,
+#     so the number was unactionable.
+#     HALF ONE: the audit must SEE a whole read and the check must fire on the ones outside
+#     scope. HALF TWO: a ranged read must not count, an in-scope whole read must not count
+#     (the manifests say "include/Constants.hpp whole (small)"), and a round that reads
+#     nothing whole must never be failed by this check.
+_whole_src = "src/GameRenderer.cpp"                 # 110,396 bytes: unaffordable whole
+# The audit bills CHARACTERS, not bytes: it reads with errors="replace" and takes len(text).
+# GameRenderer.cpp carries 33 non-ASCII bytes, so 110,396 bytes = 110,374 chars -- which is
+# exactly the number B6b's record shows for it. Asserting against st_size here would be a
+# control that fails for a reason that has nothing to do with what it controls.
+_whole_chars = len((Path(REPO) / _whole_src).read_text(encoding="utf-8", errors="replace"))
+_fake2 = Path("/tmp/fake_coder_role/state/sessions/probe_whole")
+_fake2.mkdir(parents=True, exist_ok=True)
+_fake_tx = _fake2 / "probe_whole.messages.json"
+_fake_tx.write_text(_json.dumps({"messages": [{"role": "assistant", "content": [
+    {"type": "tool_use", "name": "read_files",
+     "input": {"files": [{"path": f"{REPO}/{_whole_src}"}]}}]}]}), encoding="utf-8")
+_r_whole = M.audit_reads("/tmp/fake_coder_role", 0.0)
+bad.append(("audit names a whole-file read",
+            _whole_src in [w["path"] for w in _r_whole["whole_file_reads"]],
+            str([w["path"] for w in _r_whole["whole_file_reads"]][:3])))
+bad.append(("a whole read's chars are the whole file",
+            any(w["chars"] == _whole_chars for w in _r_whole["whole_file_reads"]),
+            str([w["chars"] for w in _r_whole["whole_file_reads"]][:3])))
+# HALF TWO: the SAME file at a range must not appear. Without this half the detector is
+# "everything is a whole read", which goes green over a disciplined round and red over a
+# healthy one -- the false-FAIL direction this module has been burned by twice.
+_fake_tx.write_text(_json.dumps({"messages": [{"role": "assistant", "content": [
+    {"type": "tool_use", "name": "read_files",
+     "input": {"files": [{"path": f"{REPO}/{_whole_src}", "start_line": 10,
+                          "end_line": 40}]}}]}]}), encoding="utf-8")
+_r_range = M.audit_reads("/tmp/fake_coder_role", 0.0)
+bad.append(("a ranged read is NOT a whole read",
+            _whole_src not in [w["path"] for w in _r_range["whole_file_reads"]],
+            str([w["path"] for w in _r_range["whole_file_reads"]][:3])))
+# The acceptance layer: out-of-scope whole reads past target FAIL, and HARD past the same
+# fraction of the window read_budget uses (GameRenderer + Game + IDEAS = 93k tok > 75,744).
+_w_over = [{"path": "src/GameRenderer.cpp", "chars": _whole_chars},
+           {"path": "src/Game.cpp",
+            "chars": len((Path(REPO) / "src/Game.cpp").read_text(encoding="utf-8",
+                                                                  errors="replace"))},
+           {"path": ".summaries/0.4/IDEAS.md",
+            "chars": len((Path(REPO) / ".summaries/0.4/IDEAS.md").read_text(
+                encoding="utf-8", errors="replace"))}]
+_cw = lambda a: next((c for c in a["checks"] if c["name"] == "whole_file_reads"), None)
+_a_w = M.acceptance(REPO, base, tmd, "build", gate, dict(reads, whole_file_reads=_w_over))
+_c_w = _cw(_a_w)
+# A control must go RED, not CRASH. The first version indexed _cw(_a_w)[0] unconditionally, so
+# relaxation A (the check deleted from the acceptance layer) raised IndexError and the selftest
+# died with exit 1 and ZERO MISSED lines -- a crash reports nothing, and a control that cannot
+# report is a control nobody can read. Every access below goes through the None guard.
+bad.append(("the whole_file_reads check is EMITTED", _c_w is not None,
+            "the check is not in the acceptance layer -- a control over a check that never "
+            "runs is a control over nothing"))
+bad.append(("whole reads outside scope FAIL the check",
+            _c_w is not None and not _c_w["ok"],
+            _c_w["detail"][:90] if _c_w else "check not emitted"))
+bad.append(("a whole-read overspend past the line is HARD",
+            _c_w is not None and _c_w["hard"],
+            _c_w["detail"][:90] if _c_w else "check not emitted"))
+# HALF TWO: whole reads INSIDE the declared scope are ALLOWED. The manifests authorize them
+# in so many words ("include/Constants.hpp whole (small)"), and a test file the round is
+# writing is not a defect. The fixture declares the three big files IN scope and feeds those
+# same three whole reads: with the scope filter working, out_whole is empty and the check
+# passes; with the filter deleted (relaxation B) all three count -- 371,165 chars = 92,791 tok,
+# past the HARD line -- and it fails.
+# The FIRST version of this control fed a 10k-char in-scope file, so deleting the filter
+# changed nothing and relaxation B ESCAPED (measured: selftest exit 0, 0 MISSED). A half-two
+# control must be built so the relaxation it guards CANNOT pass it: size the fixture so the
+# relaxation crosses the line the control is watching.
+_w_task = ("# TASK: whole-read scope probe\n\n## Files in scope\n"
+           "- `src/GameRenderer.cpp`\n- `src/Game.cpp`\n- `.summaries/0.4/IDEAS.md`\n\n"
+           "## Do exactly\n1. probe only; the acceptance layer is read, the tree is not.\n")
+_c_in = _cw(M.acceptance(REPO, base, _w_task, "build", gate,
+                         dict(reads, whole_file_reads=_w_over)))
+bad.append(("whole reads INSIDE declared scope are ALLOWED",
+            _c_in is not None and _c_in["ok"],
+            _c_in["detail"][:120] if _c_in else "check not emitted"))
+_c_none = _cw(M.acceptance(REPO, base, tmd, "build", gate, dict(reads, whole_file_reads=[])))
+bad.append(("no whole reads at all is clean", _c_none is not None and _c_none["ok"],
+            _c_none["detail"][:90] if _c_none else "check not emitted"))
+shutil.rmtree(_fake2, ignore_errors=True)
+
 # (i) the check this repo was missing: a coder that DIED at the context wall (finish=error)
 #     must never be reported as PASS. The gate is blind to it on a docs round, because a
 #     markdown edit leaves the suite untouched -- so green + unfinished is the failure mode.
@@ -925,8 +1013,21 @@ _fh = M.file_hash(str(Path(REPO) / "tools/visual_check"))
 bad.append(("file_hash returns DIR sentinel for a directory (no IsADirectoryError)",
             _fh == "DIR", repr(_fh)))
 _cc = M.clean_check(REPO, ["tools/visual_check"], {"tools/visual_check": "DIR"})
-bad.append(("clean_check: a directory do-not-touch entry is clean when nothing under it moved",
-            bool(_cc) and _cc[0]["clean"] and _cc[0]["state"] == "clean", _cc))
+# The premise of this control is "nothing under the directory moved", and the first version
+# asserted the clean half UNCONDITIONALLY -- so it went red the day a legitimate change
+# landed under tools/visual_check (adding _TEMPLATE.py, the on-screen-check template, did
+# exactly that). Same rule as the test-count control above: derive the premise from the live
+# tree in the session that runs it, and assert the direction the tree actually sets up.
+# Both halves are asserted, never both at once.
+_moved = subprocess.run(["git", "status", "--porcelain", "--", "tools/visual_check"],
+                        cwd=REPO, text=True, capture_output=True).stdout.strip()
+if _moved:
+    bad.append(("clean_check: a MOVED directory DNT entry is reported changed",
+                bool(_cc) and not _cc[0]["clean"] and _cc[0]["state"] == "changed",
+                f"dirt: {_moved.splitlines()[:2]} :: {_cc}"))
+else:
+    bad.append(("clean_check: a directory do-not-touch entry is clean when nothing under it moved",
+                bool(_cc) and _cc[0]["clean"] and _cc[0]["state"] == "clean", _cc))
 
 # (bb) the Part B manifest plumbing. Two silent-failure classes in one control:
 #     _is_phase_own is a PATTERN, and a pattern that is too broad makes the driver tolerate
@@ -1146,6 +1247,81 @@ bad.append(("PLANNER_RULES quotes the live window",
 bad.append(("PLANNER read cap is derived, not a constant",
             "12,000 tokens" not in _pr and "{read_budget_tokens}" in _pr,
             "the read cap is a hard-coded literal again -- it must come from the live room"))
+
+# (oo) THE /tmp-COPY LOOPHOLE. CODER_RULES rule 11 bans copying a document out of the repo in
+#     order to read it. B6b is the invoice: `git show HEAD:.summaries/0.4/IDEAS.md >
+#     /tmp/ideas_head.md`, read whole, billed 150,363 chars ON TOP OF the 153,350 already
+#     spent on the file itself -- 75,928 tokens, 31% of the round's entire read, on one
+#     document rule 4 had already banned at any size. It obeyed the letter of rule 4 ("do not
+#     open IDEAS.md") and spent the window anyway. That is Goodhart with a name on it, and the
+#     round scored FAIL on read_budget with all 7 postchecks green.
+#     HALF ONE: the rule exists in the RENDERED prompt. HALF TWO: the rule is ENFORCEABLE --
+#     the audit bills the copy, so the number exists and the rule is not a dead string.
+_fmt_rules = O.CODER_RULES.format(task_rel="T.md", result_rel="R.md",
+                                  coder_window="131,072", coder_room="126,241")
+bad.append(("CODER_RULES bans copying a doc out to read it",
+            "NEVER copy a document out of the repo" in _fmt_rules,
+            "rule 11 is gone -- the /tmp loophole is open again"))
+bad.append(("the rule names a copy as a SECOND read", "SECOND READ" in _fmt_rules,
+            "the rule bans one syntax without naming the principle: a copy is a second read"))
+bad.append(("the rule gives the bounded alternative", "grep -n '<the exact line you must edit>'"
+            in _fmt_rules, "a ban with no replacement sends the coder back to the whole file"))
+_copy = Path("/tmp/hetero_ctl_copy/ideas_head.md")
+_copy.parent.mkdir(parents=True, exist_ok=True)
+shutil.copyfile(Path(REPO) / ".summaries/0.4/IDEAS.md", _copy)
+_fake3 = Path("/tmp/fake_coder_role/state/sessions/probe_copy")
+_fake3.mkdir(parents=True, exist_ok=True)
+(_fake3 / "probe_copy.messages.json").write_text(_json.dumps({"messages": [
+    {"role": "assistant", "content": [{"type": "tool_use", "name": "run_commands",
+      "input": {"commands": ["git show HEAD:.summaries/0.4/IDEAS.md "
+                             "> /tmp/hetero_ctl_copy/ideas_head.md"]}}]},
+    {"role": "assistant", "content": [{"type": "tool_use", "name": "read_files",
+      "input": {"files": [{"path": str(_copy)}]}}]},
+]}), encoding="utf-8")
+_r_copy = M.audit_reads("/tmp/fake_coder_role", 0.0)
+bad.append(("the audit BILLS a /tmp copy of a doc",
+            any(k.endswith("ideas_head.md") and v > 100_000
+                for k, v in _r_copy["opened"].items()),
+            str({k: v for k, v in list(_r_copy["opened"].items())[:4]})))
+bad.append(("a /tmp copy counts as a WHOLE read too",
+            any("ideas_head.md" in w["path"] for w in _r_copy["whole_file_reads"]),
+            str([w["path"] for w in _r_copy["whole_file_reads"]][:3])))
+shutil.rmtree(_fake3, ignore_errors=True)
+shutil.rmtree("/tmp/hetero_ctl_copy", ignore_errors=True)
+
+# (pp) THE ZERO-SLACK FUNDING WARNING. funding_warnings covered two cases: "cannot fund a
+#     round" (fatal) and "funds fewer rounds than the ceiling" (a note). It said NOTHING about
+#     the third, which is the one B4b lived in: the wall funds the legs EXACTLY and leaves
+#     NOTHING for the gate. B4b at the default --item-timeout 12,600 gives an 11,700s wall;
+#     1 round at TIMEOUT 5,400 costs 5,400 + 5,400 + 900 = 11,700, slack 0s. The driver
+#     accepts the round, the legs consume the whole clock, the build+test gate (a full -j8
+#     build of 608 tests, ~10 min) runs past the wall into the queue's SIGKILL, the round
+#     appends nothing to METRICS.jsonl, and the item scores NO-MEASUREMENT for arithmetic.
+#     B2b could not fund a round; B4b could fund a round it could not FINISH.
+#     HALF ONE: the warning fires at the default, names the item, and quotes the slack.
+#     HALF TWO: it is SILENT once the slack exists -- a warning that fires at every setting
+#     is noise the operator learns to ignore, and the relaxation "warn always" must be caught.
+from types import SimpleNamespace as _NS
+_b4 = Path(REPO) / ".summaries/0.5/PHASE_B4.md"
+_slack_lo = Q.funding_warnings([_b4], _NS(item_timeout=12600, max_rounds=3))
+_slack_hi = Q.funding_warnings([_b4], _NS(item_timeout=16200, max_rounds=3))
+_slack = [w for w in _slack_lo if "NO GATE SLACK" in w]
+bad.append(("zero slack is WARNED at the default", any("B4b" in w for w in _slack),
+            str(_slack_lo)[:160]))
+bad.append(("the warning quotes the slack in seconds",
+            any("leaving 0s" in w for w in _slack), str(_slack)[:200]))
+bad.append(("the warning is a NOTE, not fatal (a runnable launch is not blocked)",
+            all("WILL NOT RUN" not in w for w in _slack), str(_slack)[:200]))
+# HALF TWO: silent at a funded setting, and the number the warning itself prints must clear it.
+bad.append(("a funded wall clock is SILENT on slack",
+            not [w for w in _slack_hi if "NO GATE SLACK" in w],
+            str([w for w in _slack_hi if "SLACK" in w])[:200]))
+_fix = int([w for w in _slack if "at least" in w][0].split("at least")[1]
+           .replace("s.", "").replace(",", "").strip()) if _slack else 0
+_after = Q.funding_warnings([_b4], _NS(item_timeout=_fix, max_rounds=3))
+bad.append(("the number the warning prints CLEARS the warning",
+            _fix > 12600 and not [w for w in _after if "NO GATE SLACK" in w],
+            f"raised to {_fix:,}s :: {str([w for w in _after if 'SLACK' in w])[:160]}"))
 
 # (kk) decide_action must cite the CAUSE. rescue_rule's "no postchecks ran -- nothing
 #     measures this item's own goal" is true of PREFLIGHT / DEADLINE / TIMEOUT and explains

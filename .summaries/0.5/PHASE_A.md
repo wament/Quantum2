@@ -253,6 +253,35 @@ instead of 24 minutes. Keep the ≤25k scope rule at any n_ctx.
     unsafe line and none of the safe ones.
     **Write the scanner where it survives.** The AST check that would have caught this was a `/tmp`
     script, and `/tmp` gets cleaned up — it was gone when it was needed.
+15. **The SHAPE of the read is the part you can act on, and it is now measured.** B6b
+    (2026-11-21) read **242,328 tokens** and scored FAIL on `read_budget` with **all 7 postchecks
+    green** — the work landed, the reading did not. The total named three paths and said nothing
+    about what to change. The shape: **238,334 of those tokens (98 %) came from 29 files read
+    WHOLE**, in a manifest that named each of the three big ones with a size and the words
+    *"by range ONLY"* (`src/GameRenderer.cpp` 110,374 of 110,396 chars; `src/Game.cpp` 107,441 of
+    107,486; `include/Game.hpp` 66,790 of 66,810). Three causes, in order of cost:
+    **(a) the `/tmp` copy** — the coder wrote `git show HEAD:.summaries/0.4/IDEAS.md >
+    /tmp/ideas_head.md` to get around rule 3's ban, read the copy whole, and paid **75,928 tokens
+    (31 % of the round) for a document it had already paid 38,338 for**. A copy is not a loophole,
+    it is a second read of the same bytes, and the audit bills it.
+    **(b) docs bookkeeping in scope** — "Mark IDEAS.md #7 Built in place" put a 38,588-token file
+    inside a 25,000-token budget: one in-scope file at **154 % of the whole budget**. The mark
+    stays in the 0.4 archive (the `ideas/` split is a *generated mirror* — its own header says do
+    not edit it, and `hetero_ideas_split.py --check` proves it), so the fix is the **range**, not
+    the target: `grep -n '^### 7' IDEAS.md` then ±25 lines is ~1k tokens, not 38.6k.
+    **(c) breadth** — B6b was four features in one item (toast queue + feeder wiring + screen +
+    docs). One item is one module; the B6b shape splits as *module → wiring → surface+docs*, each
+    with its own red-first test and its own postchecks.
+    **What enforces it now:** `hetero_metrics` reports `whole_file_reads` (the files read with no
+    range, sized), and the acceptance layer scores **`whole_file_reads`** — whole reads *outside
+    the declared scope*, soft past the 25k target, **HARD past 0.6 × the window (75,744 tok)**.
+    Whole reads *inside* scope are allowed: the manifests authorize them in so many words
+    (`include/Constants.hpp whole (small)`). On B6b's own record the check reads
+    **16 whole reads outside scope = 86,706 tokens = 36 % of the round → HARD FAIL**.
+    **Read the template, not the peers:** an on-screen check ships from
+    `tools/visual_check/_TEMPLATE.py` (**1,589 tokens**) plus at most one peer. B6b read the README
+    and **four** peer scripts whole — 23,340 tokens, 10 % of its read — to learn a pattern that
+    fits in one file.
 
 ## Decisions recorded once
 

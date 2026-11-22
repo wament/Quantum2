@@ -5,6 +5,15 @@ code reading: reading `drawMenuItem` shows a gold row; only a **screenshot** sho
 is not the row Enter will fire. These scripts close that gap. They run the **real binary** under `Xvfb`, drive it with
 synthetic X11 input, and capture PNGs.
 
+## Writing a new one
+
+**Copy `_TEMPLATE.py` and fill in the checks.** It carries the eight rules every script obeys (no pixel literals,
+world units, a size other than 1600×900, assert-don't-photograph, every probe paired with a control that must read
+the opposite value, one script at a time, the real profile byte-identical, exit non-zero on any failure) in
+**1,589 tokens**. Read the template plus **at most one** peer. A round that read this README and four peer scripts
+whole spent **23,340 tokens — 10 % of its entire read — learning the pattern** (B6b, 2026-11-21, scored FAIL on
+`read_budget` with every postcheck green). The template is the answer to that.
+
 ## Requirements
 
 `Xvfb`, python-**xlib** (`python3 -c "import Xlib"`), ImageMagick `import`. `xdotool`/`scrot` are **not** installed on

@@ -834,6 +834,27 @@ def funding_warnings(manifests: list[Path], args) -> list[str]:
                     f"{m.name} {it['ITEM']}: self-limits to {rounds} verify round(s) of the "
                     f"{args.max_rounds} ceiling (TIMEOUT {leg:,}s in a {wall:,}s wall clock). "
                     f"The driver stops itself; the queue never has to kill it.")
+            # ZERO-SLACK. The two branches above cover "cannot fund a round" and "funds fewer
+            # rounds than the ceiling". Neither names the third case, which is the one B4b
+            # lived in: the wall funds EXACTLY the legs and NOTHING for the gate. B4b at the
+            # default --item-timeout 12,600 gives a 11,700s wall, and 1 round at TIMEOUT 5,400
+            # costs 5,400 + 5,400 + 900 = 11,700 -- slack 0s. The driver accepts the round,
+            # the two legs consume the whole clock, and the build+test gate (a full -j8 build
+            # of 608 tests is ~10 min) then runs past the wall into the queue's SIGKILL: the
+            # round is killed mid-gate, appends nothing to METRICS.jsonl, and the item is
+            # scored NO-MEASUREMENT for a reason that is arithmetic, not the model. That is
+            # the B2b failure mode wearing a second face -- B2b could not fund a round at all;
+            # B4b can fund a round it cannot FINISH. LOUD, with the number to raise it to.
+            slack = wall - (H.legs_for_item(rounds) * leg + H.GATE_RESERVE_SECONDS)
+            if rounds >= 1 and slack < H.GATE_RESERVE_SECONDS:
+                need = H.legs_for_item(rounds) * leg + 2 * H.GATE_RESERVE_SECONDS
+                out.append(
+                    f"{m.name} {it['ITEM']}: WILL RUN WITH NO GATE SLACK -- TIMEOUT {leg:,}s "
+                    f"costs {H.legs_for_item(rounds) * leg + H.GATE_RESERVE_SECONDS:,}s of the "
+                    f"{wall:,}s wall, leaving {slack:,}s for a build+test gate that needs "
+                    f"~{H.GATE_RESERVE_SECONDS:,}s. The legs can consume the whole clock and "
+                    f"the queue kills the round mid-gate (scored NO-MEASUREMENT). Raise "
+                    f"--item-timeout to at least {need + QUEUE_KILL_MARGIN:,}s.")
     return out
 
 

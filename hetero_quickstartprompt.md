@@ -425,6 +425,8 @@ CHECK_CMD VISION COMMIT FIRST_RED_TEST OPEN_DECISIONS DONE_WHEN READ_BUDGET DRIV
 | Controls | `./hetero_selftest.py` → ALL CONTROLS PASS | any check that can no longer go red |
 | Landed-ness | `python3 hetero_replay.py --part-b --verify-rows --expect landed` | a "landed" item whose own checks are red/missing |
 | Honesty control | `python3 hetero_replay.py --part-b --item B4b --expect unlanded` | an unbuilt item whose checks are green (rule 0) |
+| Funding slack | `python3 hetero_overnight.py --manifest <m> --dry-run` → no `WILL RUN WITH NO GATE SLACK` | a round funded with 0 s for its gate (killed mid-build → NO-MEASUREMENT) |
+| Read shape | `whole_file_reads` in the acceptance row | a round that reads its declared scope **whole** (B6b: 98 % of its read) |
 | Queue | refuses to run without `systemd-inhibit` | a laptop that sleeps mid-slate |
 
 A gate that blocks a launch is the gate **working**. Fix the state, never the gate.
@@ -438,7 +440,19 @@ A gate that blocks a launch is the gate **working**. Fix the state, never the ga
   usable, text-only) · coder read budget **~25,000** tokens
 - `GATE_RESERVE_SECONDS = 900` (env `HETERO_GATE_RESERVE`) · `--item-timeout` default **12600**
   → `--wall-seconds 11700` → funds **1** round at `TIMEOUT 4200`, **3** at `TIMEOUT 2400`
-- Selftest **172 controls** · healthcheck lints **12 modules**
+- **Zero gate slack is a real failure mode.** `TIMEOUT 5400` (B4b) costs `5400+5400+900 = 11700` =
+  the whole default wall → **slack 0 s** → the gate runs into the queue's kill and the round scores
+  NO-MEASUREMENT. Launch B4b at `--item-timeout 16200 --total-budget 16200` (**3,600 s slack**);
+  `funding_warnings` prints `WILL RUN WITH NO GATE SLACK … Raise --item-timeout to at least 13500s`
+  at the default. Read the dry-run before every launch.
+- **Reads are measured by shape, not only by total:** `audit_reads` reports `whole_file_reads`
+  (files admitted with no range) and the acceptance layer scores `whole_file_reads` — soft past the
+  25k target, **HARD past 0.6 × the window = 75,744 tok**. Whole reads *inside* declared scope are
+  allowed. B6b's record: 29 whole reads = 238,334 tok (98 % of its read); 16 of them outside scope
+  = 86,706 tok (36 %) → HARD FAIL. `CODER_RULES` rule 11 bans copying a doc to `/tmp` (a copy is a
+  **second read** of the same bytes and the audit bills it). New on-screen checks start from
+  `tools/visual_check/_TEMPLATE.py` (**1,589 tok**) + at most one peer, not four peers (23,340 tok).
+- Selftest **190 controls** · healthcheck lints **12 modules**
 - Doc sizes: `NEXT_STEPS.md` ~17.7k tok · `IDEAS.md` ~35.7k · `CONTEXT.md` ~75.5k ·
   `context_concise.md` ~12.9k
 

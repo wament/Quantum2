@@ -759,11 +759,23 @@ def audit_reads(coder_config: str, since_ts: float, max_sessions: int = 20,
     opened = {rel: _covered(rel, acc) for rel, acc in spans.items() if _covered(rel, acc)}
     chars = sum(opened.values())
     biggest = sorted(opened.items(), key=lambda kv: -kv[1])[:5]
+    # Which of that spend was a WHOLE-FILE read -- the SHAPE, not just the total. The audit
+    # already knows: spans[rel]["full"] is set when a call admitted a file with no range (a
+    # read_files with no start_line/end_line, a bare cat, an unparseable bound). The total
+    # alone cannot tell a planner what to change. B6b read 242,328 tokens, and 238,334 of
+    # them -- 98% -- came from 29 files read whole, while the total-only check named three
+    # paths and said nothing about the pattern CODER_RULES rule 3 already bans.
+    whole = sorted(({"path": rel, "chars": opened[rel]} for rel in spans
+                    if spans[rel].get("full") and opened.get(rel)),
+                   key=lambda w: -w["chars"])
     return {"sessions": [s.name for s in sessions], "tool_calls": calls,
             "files_opened": len(files), "forbidden": forbidden,
             "forbidden_hard": hard, "forbidden_soft": len(forbidden) - hard,
             "opened": opened, "opened_files": len(opened), "read_chars": chars,
             "read_tokens": chars // 4,
+            "whole_file_reads": whole,
+            "whole_read_chars": sum(w["chars"] for w in whole),
+            "whole_read_tokens": sum(w["chars"] for w in whole) // 4,
             "biggest_reads": [{"path": p, "chars": n} for p, n in biggest]}
 
 
@@ -893,6 +905,30 @@ def acceptance(repo: str, base: dict, task_md: str, build_dir: str,
         f"{CODER_ROOM:,}-token coder window (target {READ_BUDGET_TOKENS:,} tok"
         + (f"; biggest: {big}" if big else "") + ")",
         hard=rtok > READ_BUDGET_HARD_FRAC * CODER_ROOM)
+    # WHOLE-FILE READS -- the SHAPE of the spend, which is the part a planner can act on.
+    # `read_budget` says how much; it cannot say what to change. B6b: 242,328 tokens read,
+    # 238,334 of them (98%) from 29 files read WHOLE, including three the manifest named with
+    # a size and the words "by range ONLY" (GameRenderer.cpp 110,374 of 110,396 chars;
+    # Game.cpp 107,441 of 107,486; Game.hpp 66,790 of 66,810) and the two docs CODER_RULES
+    # rule 4 bans at any size (IDEAS.md whole, plus a copy of it written to /tmp and read
+    # again -- 150,363 chars that obey the letter of the rule and spend the whole window).
+    # Only whole reads OUTSIDE the declared scope count: the manifests authorize whole reads
+    # of small in-scope files in so many words ("include/Constants.hpp whole (small)"), and a
+    # test file the round is writing is not a defect. Soft below the same fraction of the
+    # window read_budget uses -- a wide read is a warning, not a failed round.
+    whole = reads.get("whole_file_reads") or []
+    out_whole = [w for w in whole if isinstance(w, dict) and w.get("path")
+                 and not _matches(w["path"], allowed)
+                 and not _matches(w["path"], list(ALWAYS_ALLOWED))]
+    wtok = sum(int(w.get("chars") or 0) for w in out_whole) // 4
+    wbig = "; ".join(f"{w['path']} {int(w['chars']):,}" for w in out_whole[:3])
+    add("whole_file_reads", wtok <= READ_BUDGET_TOKENS,
+        f"{len(out_whole)}/{len(whole)} whole-file read(s) are OUTSIDE the declared scope "
+        f"= {wtok:,} tok of the {rtok:,} this round read"
+        + (f"; {len(whole) - len(out_whole)} whole read(s) inside scope, allowed"
+           if len(whole) > len(out_whole) else "")
+        + (f"; biggest: {wbig}" if wbig else ""),
+        hard=wtok > READ_BUDGET_HARD_FRAC * CODER_ROOM)
     read_list = read_list_from_task(task_md)
     if read_list:
         allow = set(read_list) | set(allowed) | {Path(p).name for p in ALWAYS_ALLOWED}

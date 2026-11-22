@@ -207,6 +207,27 @@ each and **died on B4b twice in 0.8 s** — see `PHASE_LEDGER.md` and trap 25 of
 `hetero_maintainer_prompt.md`; the cause was not carried to the report, and the fix for that is
 what this window shipped.
 
+**B4b's funding is exactly zero-slack, and that is why it is the one item that can fail.** The
+default `--item-timeout 12600` gives the driver an **11,700 s** wall; B4b's `TIMEOUT: 5400` makes
+one round cost `5400 + 5400 + 900 = 11,700` — **slack 0 s**. The driver accepts the round, the two
+legs can consume the whole clock, and the build+test gate (a full `-j8` build of the 608-test
+suite, ~10 min) then runs past the wall into the queue's SIGKILL: the round appends nothing to
+`METRICS.jsonl` and scores **NO-MEASUREMENT** for arithmetic, not for the model. `funding_warnings`
+now says so at launch — `WILL RUN WITH NO GATE SLACK … Raise --item-timeout to at least 13,500s`.
+Launch B4b with slack:
+
+```bash
+systemd-inhibit --what=idle:sleep --who=hetero-overnight --why="B4b simulator round" \
+  python3 hetero_overnight.py --manifest .summaries/0.5/PHASE_B4.md --only B4b \
+    --xvfb --item-timeout 16200 --total-budget 16200 --yes
+```
+
+That funds 1 round in a 15,300 s wall with **3,600 s of gate slack**, and the dry-run reports no
+slack warning at it. `--only` with one manifest is legal; `--only` across several manifests is
+rejected (exit 1) — trap 14. Do **not** lower B4b's `TIMEOUT` to buy slack: a 5,400 s leg is what
+an L-sized module round needs, and shortening the leg to fix the clock trades a real leg for
+arithmetic (trap 8).
+
 Preflight (all four must be green; the queue's own preflight demands a clean tree):
 
 ```bash
