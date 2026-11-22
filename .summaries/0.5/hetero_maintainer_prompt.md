@@ -132,29 +132,34 @@ and rule 0 is violated. `hetero_overnight.py`'s launch gate already asks the aud
 class UNBUILT; a brief that hard-codes one rots the day it lands.
 
 **Snapshot to compare against (2026-11-22, late — re-measure, this one is only hours old):** suite
-**612** (floor 508; the +4 are B4b's `Simulator` TU, registered in the **uncommitted** tree);
-**all 12 verify rows green** — B1a 4/4, B1b 5/5, B2a 6/6, B2b 4/4, B2c 6/6, B3 5/5, B4a 4/4,
-B4c 6/6, B5a 6/6, B5b 5/5, B6a 7/7, B6b 7/7. **No item is class UNBUILT any more**, so the rule-0
-honesty control has nothing to control with: the derived control item is empty, `hetero_launch.sh`
-gate 3/4 prints "NO unbuilt item in the slate", and the old hard-coded `--item B4b --expect
-unlanded` returns **CONTROL FAILED** because **B4b now reads 5/5 green** — the module, the test TU
-and both CMake registrations exist in the dirty tree. **The build is RED** (`settled` undeclared at
-`Simulator.cpp:245`/`:271`; `std::sort` over a **const** vector at `:149`) and the `[Simulator]`
-run scored **2 of 4 test cases FAILED**, so the audit classes B4b **VACUOUS-GREEN**: `METRICS.jsonl`
-carries no B4b record, so those greens are not a finished round. Queue plans **12 verify + 1
-round** (B4b, 3.0 h, REDO 0.0 h). Profile md5 `c164cf1498292913162af8e56eacf591`, **2,060,404
-bytes** — moved from `7ec36382…`/2,019,702 by a **manual Tournament-mode playtest** at 2026-11-22
-08:31–08:34 local: every new round timestamp sits in `.tournamentShoes`, and the operator's own
-`.summaries/0.6/critiques.MD` complains about tournament stage progression in that window (trap 12's
-false-positive direction — a human session, not a harness leak). Healthcheck **ALL GREEN exit 0**;
-selftest **202 assertions, 1 MISSED** — and the one MISSED is `sync_build passes on the real build
-dir`, red because **the tree does not compile**, not because a check lost its teeth: a selftest is
-only a gate when you can name which red is whose. The coder's cap is now
-**`reasoning_budget_tokens: 2048`** (was 1024) on `:8989`, `n_ctx` unchanged at **131,072**
+**608** (floor 508); **all 12 verify rows green** — B1a 4/4, B1b 5/5, B2a 6/6, B2b 4/4, B2c 6/6,
+B3 5/5, B4a 4/4, B4c 6/6, B5a 6/6, B5b 5/5, B6a 7/7, B6b 7/7. **B4b is the only dispatch left** and
+the audit classes it **PARTIAL at 1/5** (the green one is the suite floor, which asserts nothing
+about the feature), so the queue **seeds** the round — "these 1 are green, do not rebuild them;
+make exactly these 4 red checks green" — at a relaunch cost of **3.0 h**. The 2026-11-22
+in-flight B4b attempt (`Simulator.hpp` 187 / `Simulator.cpp` 427 / `test_simulator.cpp` 343 lines,
+build RED: `settled` undeclared at `Simulator.cpp:245`/`:271`, `std::sort` over a **const** vector
+at `:149`, `[Simulator]` **2 of 4 test cases FAILED**, patches landing at fuzz factor 1000) was
+**discarded by operator choice** and preserved at
+`~/.cache/hetero_phase/halted/B4b-discarded-20261122-160057/`. Its presence had made **B4a read
+3/4 MIXED → NOT LANDED → `hetero_launch.sh` exit 1 at gate 2/4**, because B4a's postcheck asserts
+B4b's files do not exist — trap **31**; it returns the moment B4b lands. The rule-0 honesty
+control: **no item is class UNBUILT** (B4b is PARTIAL), so the derived control item is empty and
+`hetero_launch.sh` gate 3/4 prints "NO unbuilt item in the slate"; the derived form of the control
+is in Step 2, and `--item B4b --expect unlanded` **PASSES** at 1/5 green, 4 red. Profile md5
+`c164cf1498292913162af8e56eacf591`, **2,060,404 bytes** — moved from `7ec36382…`/2,019,702 by a
+**manual Tournament-mode playtest** at 2026-11-22 08:31–08:34 local: every new round timestamp sits
+in `.tournamentShoes`, and the operator's own `.summaries/0.6/critiques.MD` complains about
+tournament stage progression in that window (trap 12's false-positive direction — a human session,
+not a harness leak). Healthcheck **ALL GREEN exit 0**; selftest **202 assertions, 0 MISSED** (the
+one that was red, `sync_build passes on the real build dir`, was red because the discarded tree
+did not compile — name which red is whose before you call a selftest a gate). The coder's cap is
+now **`reasoning_budget_tokens: 2048`** (was 1024) on `:8989`, `n_ctx` unchanged at **131,072**
 (126,241 headroom) — the key is read at **server start**, so it is live only after a restart, and
 the server was restarted at 13:25Z. **B4b is funded with slack 0 s at the default
-`--item-timeout 12600`** (trap 26) — the dry-run says so; launch it at **16200**, and the tree must
-be clean first (a dirty tree at an item's start is a HALT condition).
+`--item-timeout 12600`** (trap 26) — and `hetero_launch.sh` hard-codes 12600, so the launcher's
+own slate launch is zero-slack for B4b; launch B4b at **16200** with the targeted command in
+`PART_B_PLAN.md` §5. The tree must be clean (a dirty tree at an item's start is a HALT condition).
 
 ## Step 3 — report, then STOP
 
@@ -339,6 +344,16 @@ State the one sentence, then the smallest change that fixes the cause, then the 
     red run proved nothing about the real v2. The baseline for a before/after control is
     `git show HEAD:<file>` — never a working-copy snapshot of a file this window is rewriting.
     (Same family as trap 27: a copy is a second read, and a copy taken mid-write is a lie.)
+
+31. **A verify row that asserts the ABSENCE of a later item's deliverable goes red when that
+    item lands — and blocks the next launch.** `PHASE_B4.md:64` is B4a's postcheck
+    `! test -f include/Simulator.hpp && ! test -f src/Simulator.cpp` — "no simulation code in the
+    extraction commit". B4a is a `DRIVER: verify` row, so that assertion is re-measured against
+    the **current tree** on every launch. It is green only while B4b is unbuilt. Measured
+    2026-11-22: with B4b's in-flight files present, B4a read **3/4, MIXED, NOT LANDED** and
+    `hetero_launch.sh` **exited 1 at gate 2/4** — a slate that cannot launch once its last item
+    succeeds. A point-in-time claim about a commit must not be written as a tree assertion.
+    (Discarding B4b's work clears it today; it returns the moment B4b lands.)
 
 ## The gates — what blocks a launch, by design
 

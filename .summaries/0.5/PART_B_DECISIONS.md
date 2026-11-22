@@ -14,8 +14,7 @@ read the evidence in one command (§5).
 
 ## 1. Status of the Part B slate — measured today, not inherited
 
-Suite **612** (floor 508) — the 4 new tests are B4b's `Simulator` TU, registered in the **dirty**
-tree. Branch `3.1`, HEAD `7179fb1`. Healthcheck ALL GREEN. Profile md5
+Suite **608** (floor 508), clean tree. Branch `3.1`. Healthcheck ALL GREEN. Profile md5
 `c164cf1498292913162af8e56eacf591`, **2,060,404 bytes** — moved from `7ec36382…`/2,019,702 by a
 **manual Tournament-mode playtest** at 2026-11-22 08:31–08:34 local: every new round timestamp
 sits in `.tournamentShoes`, and the operator's own `.summaries/0.6/critiques.MD` complains about
@@ -32,7 +31,7 @@ session, not a harness leak. The Simulator gates its writes with the one predica
 | **B2c** | Two-line strip, markers, study label | **LANDED** | **6/6 green** — it BUILT after this file was written, so the rule-0 control item is now **B4b** |
 | **B3** | Determinism harness | **LANDED** | **5/5 green** |
 | **B4a** | `BetPolicy` extraction | **LANDED** | **4/4 green** |
-| **B4b** | `Simulator` module | **IN FLIGHT, NOT BUILT** | its own postchecks now read **5/5 green** — the module, the test TU and both CMake registrations exist in the **uncommitted** tree — but the **build is RED**: `settled` undeclared at `Simulator.cpp:245`/`:271`, and `std::sort` over a **const** vector at `:149`. The `[Simulator]` run at 08:51:46 local scored **2 of 4 test cases FAILED** (41/43 assertions), and the coder's last patches landed at **fuzz factor 1000**. The audit classes it **VACUOUS-GREEN**, not LANDED: `METRICS.jsonl` carries no B4b record, so those greens cannot be credited as a finished round |
+| **B4b** | `Simulator` module | **NOT BUILT — dispatched from scratch** | the 2026-11-22 in-flight attempt (187+427+343 lines) **did not compile** (`settled` undeclared at `Simulator.cpp:245`/`:271`; `std::sort` over a **const** vector at `:149`; `[Simulator]` **2 of 4 test cases FAILED**; patches at fuzz factor 1000) and was **discarded by operator choice**, preserved at `~/.cache/hetero_phase/halted/B4b-discarded-20261122-160057/`. Its own postchecks are back to **1/5 green, 4 red** (the green one is the suite floor) and the rule-0 control **PASSES**; the audit classes it **PARTIAL**, so the round is **seeded**, not blind |
 | **B4c** | Simulation Lab surface | **LANDED** | **6/6 green** (A9 #5 honoured: a MODE) |
 | **B5a** | Rename to Practice Tool + chooser | **LANDED** | **6/6 green** |
 | **B5b** | `HUDState` mask + `DrillScorer` | **LANDED** | **5/5 green** |

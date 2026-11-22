@@ -201,20 +201,19 @@ Size the budget to clear the last item, and remember the budget is a **dispatch 
 **Measured state of the plan (2026-11-22, re-measure before launching).** The table in §5 is the
 plan of record from 2026-11-20 and is **not** what a launch does today. `--part-b --dry-run` plans
 **12 verify rows + 1 round**: every item is landed and marked `DRIVER: verify` except **B4b**
-(`Simulator`), which is now class **VACUOUS-GREEN at 5/5** — the module, the test TU and both
-CMake registrations exist **in the uncommitted tree**, and the build is **RED**
-(`settled` undeclared at `Simulator.cpp:245`/`:271`; `std::sort` over a const vector at `:149`).
-Landed work a naive relaunch would redo: **0.0 h**. Last night's run (23:22Z) verified all 12 in
-0.1 s each and **died on B4b twice in 0.8 s** — see `PHASE_LEDGER.md` and trap 25 of
+(`Simulator`), class **PARTIAL at 1/5** — seeded, not blind — relaunch cost **3.0 h**. Landed work
+a naive relaunch would redo: **0.0 h**. Last night's run (23:22Z) verified all 12 in 0.1 s each and
+**died on B4b twice in 0.8 s** — see `PHASE_LEDGER.md` and trap 25 of
 `hetero_maintainer_prompt.md`.
 
-**The tree is dirty, so a launch HALTS before B4b.** `git status --porcelain` reports
-`include/Simulator.hpp`, `src/Simulator.cpp`, `tests/test_simulator.cpp` (untracked),
-`CMakeLists.txt`, `.summaries/0.5/TASK.md`, `.summaries/0.5/LEDGER.md`, plus the operator's own
-`.summaries/0.6/critiques.MD`. A dirty tree at an item's start is a HALT condition **by design** —
-decide deliberately: **commit the in-flight B4b work** (the recommended move: it is 957 lines of
-real module and the next round is seeded to finish it), stash it, or discard it. Do not launch
-over it.
+**The tree is clean as of 2026-11-22 16:00Z.** The in-flight B4b attempt was **discarded by
+operator choice** (it did not compile) and preserved at
+`~/.cache/hetero_phase/halted/B4b-discarded-20261122-160057/`. **Trap 31 is latent, not resolved:**
+B4a's postcheck at `PHASE_B4.md:64` asserts `! test -f include/Simulator.hpp && ! test -f
+src/Simulator.cpp`. Measured: with B4b's files present, B4a read **3/4 MIXED → NOT LANDED** and
+`hetero_launch.sh` **exited 1 at gate 2/4**. So the moment a B4b round lands the module, B4a goes
+red and the next launch is blocked. That is a manifest defect to answer (mode D), not a state to
+fix — and it is on the open list.
 
 **B4b's funding is exactly zero-slack, and that is why it is the one item that can fail.** The
 default `--item-timeout 12600` gives the driver an **11,700 s** wall; B4b's `TIMEOUT: 5400` makes
