@@ -288,6 +288,18 @@ State the one sentence, then the smallest change that fixes the cause, then the 
     the shape before proposing a split** — B6b's split was the wrong answer; it is landed, and the
     real causes were a copy, a whole-file read, and one 38.6k-token docs file inside a 25k budget.
 
+28. **Do not poll a live queue, and do not run gates beside one.** The operator watches; the
+    maintainer does not. Every heavy command run while a round is dispatching — `hetero_selftest.py`,
+    `ctest`, `hetero_replay.py`, `hetero_trace.py`, even a busy `tail -f` loop — competes for the
+    CPU/RAM the two **local** model servers need, and that is what evicts a 240k-token prefill: the
+    round pays for the maintainer's curiosity in re-prefills, and the item gets slower the more
+    often it is watched. **Launch only for a short diagnostic (under 5 min).** A full slate is the
+    operator's to start, and the operator's to watch: `tail -f /tmp/overnight.out`,
+    `python3 hetero_overnight.py --status`,
+    `ls -la --time-style=+%H:%M:%S ~/.cache/hetero_phase/<ts>/`. Run the gates **after** the queue
+    exits, never beside it — a selftest taken next to a live round is slow, and measures a machine
+    under load.
+
 ## The gates — what blocks a launch, by design
 
 | Gate | Command | What it stops |

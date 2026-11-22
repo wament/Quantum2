@@ -431,6 +431,15 @@ CHECK_CMD VISION COMMIT FIRST_RED_TEST OPEN_DECISIONS DONE_WHEN READ_BUDGET DRIV
 
 A gate that blocks a launch is the gate **working**. Fix the state, never the gate.
 
+**While a queue runs, the operator watches and the maintainer does not.** `tail -f /tmp/overnight.out`,
+`python3 hetero_overnight.py --status`, `ls -la --time-style=+%H:%M:%S ~/.cache/hetero_phase/<ts>/`.
+Do **not** run `hetero_selftest.py` / `ctest` / `hetero_replay.py` / `hetero_trace.py` beside a live
+round: they contend with the two local model servers for CPU/RAM, which evicts a 240k-token prefill
+and makes the round pay for the watching. A maintainer launches only for a diagnostic under 5 min;
+a full slate is the operator's to start. Run the gates after the queue exits.
+
+
+
 ## 6. Numbers worth knowing (snapshot 2026-11-20 — re-measure)
 
 - Suite **608** (floor 508) · queue plans **12 verify + 1 round** (only `B4b` is UNBUILT, 3.0 h) ·
