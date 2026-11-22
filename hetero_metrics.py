@@ -121,6 +121,28 @@ PROFILE = Path("~/.local/share/blackjack/saves/player_profile.json").expanduser(
 # basename -> severity. See the module docstring for why CONTEXT.md is hard and the others soft.
 FORBIDDEN_READS = {"CONTEXT.md": "hard", "NEXT_STEPS.md": "soft", "IDEAS.md": "soft"}
 
+# Generated build output is not source and never belongs in a round's read. One round opened
+# ctest's discovered test list -- build/<target>-<hash>_tests.cmake -- WHOLE for 233,389 chars
+# = ~58,347 tokens, 13% of that round's entire read, and it is a machine artifact no coder can
+# act on. Suffix/dir matched rather than basename-exact because the hash in the name changes on
+# every CMake reconfigure, so an exact name would rot the first time the build dir moves.
+FORBIDDEN_SUFFIXES = {"_tests.cmake": "soft"}
+FORBIDDEN_DIR_COMPONENTS = {"build"}
+
+
+def forbidden_severity(path_str: str) -> str | None:
+    """How badly a read of `path_str` counts against the round, or None if it is fine."""
+    p = Path(path_str)
+    sev = FORBIDDEN_READS.get(p.name)
+    if sev:
+        return sev
+    for suf, s in FORBIDDEN_SUFFIXES.items():
+        if p.name.endswith(suf):
+            return s
+    if FORBIDDEN_DIR_COMPONENTS & set(p.parts):
+        return "soft"
+    return None
+
 # The coder's reading budget, in tokens (PHASE_A.md's Round size rule). `read_budget` scores
 # a round against it and goes HARD at 2x -- the first A1 round read ~60k tokens against a
 # 60.7k window and wrote nothing, which is 2.4x this budget.
@@ -728,8 +750,9 @@ def audit_reads(coder_config: str, since_ts: float, max_sessions: int = 20,
             for t, spec in targets:
                 files.add(t)
                 base = Path(t).name
-                if base in FORBIDDEN_READS:
-                    forbidden.append({"file": base, "severity": FORBIDDEN_READS[base],
+                sev = forbidden_severity(t)
+                if sev:
+                    forbidden.append({"file": base, "severity": sev,
                                       "session": s.name, "evidence": t[:200]})
                 cmd = spec if isinstance(spec, str) else None
                 rd = spec if isinstance(spec, dict) else None

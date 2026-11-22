@@ -143,7 +143,12 @@ at `:149`, `[Simulator]` **2 of 4 test cases FAILED**, patches landing at fuzz f
 **discarded by operator choice** and preserved at
 `~/.cache/hetero_phase/halted/B4b-discarded-20261122-160057/`. Its presence had made **B4a read
 3/4 MIXED → NOT LANDED → `hetero_launch.sh` exit 1 at gate 2/4**, because B4a's postcheck asserts
-B4b's files do not exist — trap **31**; it returns the moment B4b lands. The rule-0 honesty
+B4b's files do not exist — trap **31**. **That is now fixed**: the check asserts at the commit it
+names (`git cat-file -e b524124:...`) and B4a measures **4/4 ALL GREEN with B4b's files in the
+tree**. B4b's repaired work is on branch **`wip/B4b-simulator`** (not the mainline) and reads
+**5/6, NOT LANDED** — its new 6th postcheck *runs* the cases and test **#555 is red** (trap **32**);
+the open finding is that the chart-driven player realises **+4.5%** against a band of ±0.6 around
+`BASE_PLAYER_EDGE_PERCENT` (−0.5). The rule-0 honesty
 control: **no item is class UNBUILT** (B4b is PARTIAL), so the derived control item is empty and
 `hetero_launch.sh` gate 3/4 prints "NO unbuilt item in the slate"; the derived form of the control
 is in Step 2, and `--item B4b --expect unlanded` **PASSES** at 1/5 green, 4 red. Profile md5
@@ -354,6 +359,47 @@ State the one sentence, then the smallest change that fixes the cause, then the 
     `hetero_launch.sh` **exited 1 at gate 2/4** — a slate that cannot launch once its last item
     succeeds. A point-in-time claim about a commit must not be written as a tree assertion.
     (Discarding B4b's work clears it today; it returns the moment B4b lands.)
+    **RESOLVED 2026-11-22 17:30Z**, and the fix is the rule: assert it at the commit it names —
+    `git cat-file -e b524124:include/Simulator.hpp`. That is non-vacuous (it goes red if that
+    commit ever contained the file) and stable forever. B4a measured **4/4 ALL GREEN** with B4b's
+    files present in the tree. Write every future "X does not exist in commit Y" this way.
+32. **A POSTCHECK that COUNTS tests never RUNS them, and a green gate over a red suite is the
+    inverse of rule 0.** B4b's fifth check is `test "$n" -ge 508` — it counts the suite. With the
+    module registered, the count read **612**, the check went **green**, and the replay printed
+    **5/5 ALL GREEN → LANDED** while test **#555 was RED**. The item's own `DONE_WHEN` names four
+    test cases; nothing in `POSTCHECK` ran one. Any item whose `DONE_WHEN` names cases needs a
+    check that runs them: `ctest --test-dir build -R "<tag>" 2>&1 | tail -4 | grep -q "100% tests
+    passed"`. Added to B4b and **watched going red at once** (5/6, NOT LANDED) — which is the
+    truth. A suite-count floor is a floor on the *number of tests*, never on their verdict.
+33. **A gate that greps a file for a token goes red on a COMMENT that names that token** — trap
+    18's family, in a source file. B4b's check is `! grep -rnE "std::mt19937|std::random_device|
+    std::shuffle" src/Simulator.cpp`. The fix for the non-determinism had to *explain* the OS
+    reseeding, and the explanatory comment named the engine: the gate went red on the record of
+    its own fix, with the code clean. Prose in that file says "the operating-system RNG". If a
+    check greps a file, say so in the item's `MILESTONES` so the coder does not name the token in
+    a comment there — and prefer a check that greps for a *call site* over one that greps a name.
+34. **An append-only document that nobody can afford to open kills law 1.** "Never trust a claim,
+    re-measure" is worthless if the record of the claim costs 44k tokens to read. Measured from the
+    rounds' own `METRICS.jsonl`: `LEDGER.md` reached **175,748 B (~44k tok)** and was opened
+    **148,679 B across 2 rounds**; `NEXT_STEPS.md` is **79,128 B** and was opened in **18 of 27
+    rounds — 530,815 B**; `include/Game.hpp` 824,313 B across 17. Append-only is about the
+    *history*, not about one file: `hetero_compact.py` **moves** the oldest entries to
+    `<name>.archive.md` and leaves one index line per archived run. It is a move, not a trim — the
+    archive is written and verified before the live file is shortened, the newest `--keep` entries
+    stay verbatim, and under `--budget` it is a **no-op** (a compactor that always rewrites churns
+    the file the queue is appending to). Applied: `LEDGER.md` 175,748 → **31,278 B**,
+    `PHASE_LEDGER.md` 50,318 → **19,571 B**. Control **(cc)** locks both halves. It refuses a file
+    that is not a ledger (`NEXT_STEPS.md` has 0 timestamped entries) and says why — a document with
+    no entry structure needs a *split*, not a compaction. `mkstemp` makes 0600: the first run
+    shipped archives unreadable, so carry the source mode over.
+35. **Generated build output is a read, and it is billed.** One round opened
+    `build/Blackjack2Tests-b12d07c_tests.cmake` — ctest's discovered test list — **whole, for
+    233,389 chars ≈ 58,347 tokens, 13% of that round's entire read**, for an artifact no coder can
+    act on. `FORBIDDEN_READS` was keyed by exact basename, so it was invisible; the CMake hash
+    changes on every reconfigure, so an exact name would rot. `hetero_metrics.forbidden_severity`
+    now matches by suffix (`_tests.cmake`) and by path component (`build/`), keeps the `CONTEXT.md`
+    **hard** tier at hard, and leaves `src/`, `include/`, `tests/` and the manifests alone — control
+    **(dd)** locks all of that, because a rule that flags the tree is a rule that gets switched off.
 
 ## The gates — what blocks a launch, by design
 
@@ -366,6 +412,9 @@ State the one sentence, then the smallest change that fixes the cause, then the 
 | Honesty control | **derive the item**: `U=$(python3 hetero_replay.py --part-b --audit \| awk '$2=="UNBUILT"{print $1;exit}')` then `python3 hetero_replay.py --part-b --item "$U" --expect unlanded` | an unbuilt item whose checks are green (rule 0). **A slate with no UNBUILT item has nothing to control with**: as of 2026-11-22 B4b reads 5/5 green, so the brief's old hard-coded `--item B4b` returns CONTROL FAILED for the right reason and proves nothing about the gate. `hetero_launch.sh` gate 3/4 says "NO unbuilt item in the slate" out loud rather than passing silently |
 | Funding slack | `python3 hetero_overnight.py --manifest <m> --dry-run` → no `WILL RUN WITH NO GATE SLACK` | a round funded with 0 s for its gate, killed mid-build and scored NO-MEASUREMENT (trap 26) |
 | Read shape | `whole_file_reads` in the round's acceptance row | a round that reads its declared scope **whole** — B6b: 98 % of its read (trap 27) |
+| Forbidden read | `forbidden_reads` in the round's acceptance row | a read of `CONTEXT.md` (hard) or of **generated build output** — `build/**`, `*_tests.cmake` (trap 35: one round paid 58,347 tok for ctest's test list) |
+| Ledger size | `python3 hetero_compact.py --check` | a record that has outgrown its readers: `LEDGER.md` at 175,748 B was ~44k tok, so law 1 became unaffordable (trap 34). `--check` reports; the tool **moves** to `<name>.archive.md`, verifies, then shortens, and is a **no-op under budget** |
+| 0.6 launch | `./hetero_launch06.sh --check` | a 0.6 slate launched with 0.5's clock (12600 = B4b's zero-slack value), on a red 0.5 verify row, or with no gate slack. `--go` runs the same four gates then launches under `systemd-inhibit` |
 | Queue | refuses to run without `systemd-inhibit` | a laptop that sleeps mid-slate |
 
 **All of them fail closed.** A gate that blocks a launch is the gate working, not a bug to route

@@ -2023,6 +2023,35 @@ bad.append(("hetero_compact.py touches a ledger that is UNDER budget (no-op half
             "queue is appending to and cannot be watched going red"))
 shutil.rmtree(_zd, ignore_errors=True)
 
+# ---------------------------------------------------------------------------
+# (dd) hetero_metrics.forbidden_severity -- generated build output is a forbidden read.
+# Measured 2026-11-22: one round opened build/Blackjack2Tests-b12d07c_tests.cmake WHOLE for
+# 233,389 chars = ~58,347 tokens, 13% of that round's entire read, for a machine artifact no
+# coder can act on. It was invisible to the audit because FORBIDDEN_READS is keyed by exact
+# basename and the CMake hash changes on every reconfigure. Both halves locked: the artifact
+# must be caught, and ORDINARY source must not be -- a rule that flags src/ would be relaxed
+# away within a round and would train the operator to ignore the counter.
+bad.append(("forbidden_severity catches ctest's generated test list",
+            M.forbidden_severity("build/Blackjack2Tests-b12d07c_tests.cmake") == "soft",
+            "the 58,347-tok read that the basename-exact table could never name"))
+bad.append(("forbidden_severity catches ANY path under a build/ component",
+            M.forbidden_severity("/home/x/repo/build/Blackjack2Tests-abc123_tests.cmake") == "soft"
+            and M.forbidden_severity("build/generated/payload.hpp") == "soft",
+            "the hash in the name is not stable, so the rule must not depend on it"))
+bad.append(("forbidden_severity keeps the CONTEXT.md hard rule",
+            M.forbidden_severity(".summaries/0.4/CONTEXT.md") == "hard",
+            "the hard tier is the one that fails a round; widening the soft tier must not "
+            "demote it"))
+for _zn, _zp in (("a real source file", "src/Game.cpp"),
+                 ("a real header", "include/Game.hpp"),
+                 ("a manifest", ".summaries/0.5/PHASE_B4.md"),
+                 ("a test TU", "tests/test_simulator.cpp"),
+                 ("a harness module", "hetero_metrics.py")):
+    bad.append((f"forbidden_severity leaves {_zn} alone",
+                M.forbidden_severity(_zp) is None,
+                f"{_zp} is a legitimate read; a rule that flags the tree is a rule that "
+                "gets switched off"))
+
 _ctl_mf.unlink(missing_ok=True)
 
 _leaked = _deleted_tracked() - _START_DELETED
