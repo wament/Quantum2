@@ -870,15 +870,48 @@ def commit_item(item: dict, repo: str) -> dict:
 import hetero_metrics as M  # noqa: E402 -- the measurement layer, reused not re-derived
 
 
+_PHASE_DIR_REL = ".summaries/0.5"     # main() rebinds this from the manifest's own directory
+
+
+def set_phase_dir(rel: str) -> None:
+    """Point the phase ledger/metrics at a manifest's directory (".summaries/0.6")."""
+    global _PHASE_DIR_REL
+    rel = (rel or "").strip().rstrip("/")
+    if rel:
+        _PHASE_DIR_REL = rel
+
+
 def phase_dir(repo: str) -> Path:
-    return Path(repo) / ".summaries" / "0.5"
+    """Where a round's PHASE_LEDGER / PHASE_METRICS land.
+
+    Defaults to `.summaries/0.5` byte-identically, and `main()` rebinds it from the
+    manifest's own directory -- the same derivation as `configure()` and
+    `resolve_handoff_dir()`. Leaving this hard-coded re-created, on the first 0.6 round,
+    the exact defect the 2026-11-22 compaction fixed: that round appended its
+    NO-MEASUREMENT record to `.summaries/0.5/PHASE_METRICS.jsonl` while its own record
+    said `"handoff": ".summaries/0.6"`. One record growing across two phases is a record
+    that becomes unaffordable to read, which is how law 1 dies.
+    """
+    return Path(repo) / _PHASE_DIR_REL
 
 
 def ledger_append(repo: str, line: str) -> None:
     path = phase_dir(repo) / PHASE_LEDGER_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%MZ")
+    # APPEND-ONLY INTEGRITY: if the file's last byte is not a newline, a plain append
+    # CONCATENATES onto the previous entry. Two ledger entries then share one line, which
+    # is how a record stops being line-addressable and how `tail -1` shows a round buried
+    # inside a harness note. Measured 2026-11-22: the first 0.6 round's row landed glued to
+    # the end of a 3,886-byte harness entry, and the queue's ledger line for C1a was
+    # unreadable as a row. A ledger is a table of lines; the writer must guarantee the line.
+    try:
+        needs_nl = path.stat().st_size > 0 and path.read_bytes()[-1:] != b"\n"
+    except OSError:
+        needs_nl = False
     with path.open("a", encoding="utf-8") as fh:
+        if needs_nl:
+            fh.write("\n")
         fh.write(f"- {stamp} {line}\n")
 
 
@@ -1148,6 +1181,7 @@ def main() -> int:
     # Where this manifest's records land -- derived, so a 0.6 slate writes its TASK.md,
     # RESULT.md, round metrics and ledger into .summaries/0.6 and not into 0.5.
     mdir = manifest_dir_rel(manifest, repo)
+    set_phase_dir(mdir)
     items = select(parse_manifest(manifest), args.only, args.frm, args.max_items)
     if not items:
         print("[phase] nothing selected")

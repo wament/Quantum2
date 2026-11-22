@@ -2206,6 +2206,63 @@ finally:
     (_OV.MANIFEST, _OV.REPORT, _OV.REL_REPORT, _OV.PHASE_LEDGER, _OV.PHASE_METRICS,
      _OV.HARNESS_ALLOW) = _saved_ov
 
+# ---------------------------------------------------------------------------
+# (hh) phase_dir derivation + the ledger's newline guard. Two defects the FIRST 0.6 ROUND
+# found in production, which no amount of reading the code found:
+#   * hetero_phase.phase_dir() hard-coded .summaries/0.5, so the round appended its
+#     NO-MEASUREMENT record to .summaries/0.5/PHASE_METRICS.jsonl while its own record
+#     said "handoff": ".summaries/0.6" -- control (gg) covered configure() and
+#     resolve_handoff_dir() and MISSED this one. A gate that covers two of three sites is
+#     a gate that says "derived" while one hard-code survives.
+#   * ledger_append appended with no newline guard. When the ledger's last line has no
+#     trailing newline, the append CONCATENATES: the C1a row landed inside the end of a
+#     3,886-byte harness entry, so `tail -1` showed a round buried in prose and the
+#     ledger stopped being a table of lines.
+_saved_pdir = _PH._PHASE_DIR_REL
+try:
+    bad.append(("phase_dir defaults to .summaries/0.5 (no regression)",
+                str(_PH.phase_dir(REPO)) == str(Path(REPO) / ".summaries/0.5"),
+                f"got {_PH.phase_dir(REPO)}"))
+    _PH.set_phase_dir(".summaries/0.6")
+    bad.append(("set_phase_dir moves the ledger/metrics to 0.6",
+                str(_PH.phase_dir(REPO)) == str(Path(REPO) / ".summaries/0.6"),
+                f"got {_PH.phase_dir(REPO)} -- a 0.6 record in 0.5 is one record growing "
+                "across two phases, the defect the 2026-11-22 compaction fixed"))
+    _PH.set_phase_dir("")
+    bad.append(("set_phase_dir('') does not blank the path",
+                str(_PH.phase_dir(REPO)) == str(Path(REPO) / ".summaries/0.6"),
+                "an empty rebind must not resolve the ledger to the repo root"))
+finally:
+    _PH.set_phase_dir(_saved_pdir)
+
+_zd2 = Path(tempfile.mkdtemp(prefix="hetero_ctl_ledger_"))
+try:
+    _lp = _zd2 / ".summaries" / "0.5" / "PHASE_LEDGER.md"
+    _lp.parent.mkdir(parents=True, exist_ok=True)
+    _lp.write_text("- 2026-01-01 00:00Z FIRST ENTRY, no newline at EOF")
+    _PH.ledger_append(str(_zd2), "SECOND ROUND")
+    _ls = _lp.read_text().splitlines()
+    bad.append(("ledger_append starts a NEW line when the file lacks a trailing newline",
+                len(_ls) == 2 and "FIRST ENTRY" in _ls[0] and _ls[1].startswith("- 20"),
+                f"{len(_ls)} line(s): {[_l[:48] for _l in _ls]} -- the C1a row landed "
+                "glued inside a 3,886-byte harness entry; a ledger is a table of lines"))
+    _lp.write_text("- entry one ends with a newline\n")
+    _PH.ledger_append(str(_zd2), "SECOND")
+    _ls2 = _lp.read_text().splitlines()
+    bad.append(("ledger_append adds no blank line when the file is well-formed (opposite half)",
+                len(_ls2) == 2 and "" not in _ls2,
+                f"{_ls2!r} -- a guard that always writes a newline turns the ledger into "
+                "double-spaced prose and breaks every `tail -1` reader"))
+    _lp.write_text("")
+    _PH.ledger_append(str(_zd2), "FIRST INTO EMPTY")
+    bad.append(("ledger_append works on an empty file",
+                len(_lp.read_text().splitlines()) == 1,
+                "a guard that reads the last byte of an empty file must not crash"))
+except Exception as _le:
+    bad.append(("ledger_append's newline guard behaves", False, f"{type(_le).__name__}: {_le}"))
+finally:
+    shutil.rmtree(_zd2, ignore_errors=True)
+
 _ctl_mf.unlink(missing_ok=True)
 
 _leaked = _deleted_tracked() - _START_DELETED

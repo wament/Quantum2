@@ -68,8 +68,9 @@ echo "[launch06] gate 4/4  funding slack (read this, do not skip it)"
 # dry-run at the default reports "WILL RUN WITH NO GATE SLACK" for a slate that launches fine
 # at 16200 -- a gate that cries wolf at the moment of launch is a gate an operator routes
 # around. Pass the real number.
-python3 hetero_overnight.py "${MANIFESTS[@]}" --item-timeout "$ITEM_TIMEOUT" \
-    --total-budget "$TOTAL_BUDGET" --dry-run > /tmp/launch06_dry.txt 2>&1
+python3 hetero_overnight.py "${MANIFESTS[@]}" --cascade --retry-passes 1 \
+    --item-timeout "$ITEM_TIMEOUT" --total-budget "$TOTAL_BUDGET" \
+    --dry-run > /tmp/launch06_dry.txt 2>&1
 grep -E 'WILL RUN WITH NO GATE SLACK|SLACK|WILL NOT RUN' /tmp/launch06_dry.txt || echo "           no slack warning"
 grep -E '^  [A-Z]' /tmp/launch06_dry.txt | head -30
 if grep -q 'WILL RUN WITH NO GATE SLACK' /tmp/launch06_dry.txt; then
@@ -84,9 +85,17 @@ if [ "$MODE" != "--go" ]; then
 fi
 
 echo "[launch06] LAUNCHING under systemd-inhibit (this box suspends on idle AC)"
+# --cascade: a halt does not stop the queue. It preserves the round's work, cleans the
+# tree, and runs the remaining items. Without it the queue STOPS at the first FAIL -- which
+# is what happened on the first 0.6 launch: C1a scored NO-MEASUREMENT in 25.9 s and the
+# queue wrote "stopped -- not starting the next manifest (no --cascade)", leaving 10 items
+# and a 42 h budget idle. For an unattended 11-item slate that is the whole point of the
+# flag. --retry-passes 1 re-dispatches a halted item once with a FRESH planner+coder
+# context, which is the cure for a round that burned its own context on a dead end.
 setsid nohup systemd-inhibit --what=idle:sleep --who=hetero-overnight \
     --why="phase 0.6 rounds" \
   python3 hetero_overnight.py "${MANIFESTS[@]}" \
+    --cascade --retry-passes 1 \
     --xvfb --item-timeout "$ITEM_TIMEOUT" --total-budget "$TOTAL_BUDGET" --yes \
   > /tmp/overnight_06.out 2>&1 < /dev/null &
 disown
