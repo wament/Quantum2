@@ -199,13 +199,22 @@ Size the budget to clear the last item, and remember the budget is a **dispatch 
 ## 7. Launch
 
 **Measured state of the plan (2026-11-22, re-measure before launching).** The table in §5 is the
-plan of record from 2026-11-20 and is **not** what a launch does today. `--part-b --dry-run` now
-plans **12 verify rows + 1 round**: every item is landed and marked `DRIVER: verify` except
-**B4b** (`Simulator`), class **UNBUILT**, 1/5 postchecks green, relaunch cost **3.0 h**. Landed
-work a naive relaunch would redo: **0.0 h**. Last night's run (23:22Z) verified all 12 in 0.1 s
-each and **died on B4b twice in 0.8 s** — see `PHASE_LEDGER.md` and trap 25 of
-`hetero_maintainer_prompt.md`; the cause was not carried to the report, and the fix for that is
-what this window shipped.
+plan of record from 2026-11-20 and is **not** what a launch does today. `--part-b --dry-run` plans
+**12 verify rows + 1 round**: every item is landed and marked `DRIVER: verify` except **B4b**
+(`Simulator`), which is now class **VACUOUS-GREEN at 5/5** — the module, the test TU and both
+CMake registrations exist **in the uncommitted tree**, and the build is **RED**
+(`settled` undeclared at `Simulator.cpp:245`/`:271`; `std::sort` over a const vector at `:149`).
+Landed work a naive relaunch would redo: **0.0 h**. Last night's run (23:22Z) verified all 12 in
+0.1 s each and **died on B4b twice in 0.8 s** — see `PHASE_LEDGER.md` and trap 25 of
+`hetero_maintainer_prompt.md`.
+
+**The tree is dirty, so a launch HALTS before B4b.** `git status --porcelain` reports
+`include/Simulator.hpp`, `src/Simulator.cpp`, `tests/test_simulator.cpp` (untracked),
+`CMakeLists.txt`, `.summaries/0.5/TASK.md`, `.summaries/0.5/LEDGER.md`, plus the operator's own
+`.summaries/0.6/critiques.MD`. A dirty tree at an item's start is a HALT condition **by design** —
+decide deliberately: **commit the in-flight B4b work** (the recommended move: it is 957 lines of
+real module and the next round is seeded to finish it), stash it, or discard it. Do not launch
+over it.
 
 **B4b's funding is exactly zero-slack, and that is why it is the one item that can fail.** The
 default `--item-timeout 12600` gives the driver an **11,700 s** wall; B4b's `TIMEOUT: 5400` makes

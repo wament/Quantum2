@@ -112,6 +112,7 @@ set -a; source .hetero.env; set +a
 git --no-pager log --oneline -5; git status --porcelain; git rev-parse --abbrev-ref HEAD
 ./hetero_healthcheck.py; echo "healthcheck exit=$?"
 python3 hetero_replay.py --part-b --verify-rows --expect landed | tail -8   # is "landed" real?
+python3 hetero_replay.py --part-b --audit | awk '$2=="UNBUILT"{print $1;exit}'   # the control item, DERIVED
 python3 hetero_replay.py --part-b --item B4b --expect unlanded | tail -4    # can the gate go red?
 python3 hetero_overnight.py --part-b --dry-run | grep -E '^  B'             # the plan it will run
 python3 hetero_overnight.py --manifest .summaries/0.5/PHASE_B4.md --dry-run 2>&1 | grep -E 'SLACK|WILL NOT RUN'   # zero-slack funding?
@@ -130,17 +131,30 @@ nothing). The unbuilt item **must** have red checks — if it goes all green, th
 and rule 0 is violated. `hetero_overnight.py`'s launch gate already asks the audit for an item in
 class UNBUILT; a brief that hard-codes one rots the day it lands.
 
-**Snapshot to compare against (2026-11-22):** suite **608** (floor 508); **all 12 verify rows
-green** — B1a 4/4, B1b 5/5, B2a 6/6, B2b 4/4, B2c 6/6, B3 5/5, B4a 4/4, B4c 6/6, B5a 6/6, B5b 5/5,
-B6a 7/7, B6b 7/7; the rule-0 control item is now **B4b** (class UNBUILT) at **1/5 green, 4 red** —
-the green one is the suite floor, which asserts nothing about the feature; queue plans **12 verify
-+ 1 round** (B4b, relaunch cost 3.0 h, "landed-but-unmarked work a naive relaunch would REDO: 0.0
-hours"); profile md5 `7ec36382bd7cffb89aae439b7d7a0f39`, **2,019,702 bytes** — moved from
-`ac722a6a…`/1,460,686 by a **manual IDE playtest** at 2026-11-21 05:31 local (trap 12: size
-discriminates, +559,016 B is a human session, and the suite's byte-identical-profile tests are
-green); healthcheck **ALL GREEN exit 0**; selftest **190 controls, 0 MISSED**. The one UNBUILT
-item, **B4b**, is funded with **slack 0 s** at the default `--item-timeout 12600` (trap 26) — the
-dry-run says so; launch it at **16200**.
+**Snapshot to compare against (2026-11-22, late — re-measure, this one is only hours old):** suite
+**612** (floor 508; the +4 are B4b's `Simulator` TU, registered in the **uncommitted** tree);
+**all 12 verify rows green** — B1a 4/4, B1b 5/5, B2a 6/6, B2b 4/4, B2c 6/6, B3 5/5, B4a 4/4,
+B4c 6/6, B5a 6/6, B5b 5/5, B6a 7/7, B6b 7/7. **No item is class UNBUILT any more**, so the rule-0
+honesty control has nothing to control with: the derived control item is empty, `hetero_launch.sh`
+gate 3/4 prints "NO unbuilt item in the slate", and the old hard-coded `--item B4b --expect
+unlanded` returns **CONTROL FAILED** because **B4b now reads 5/5 green** — the module, the test TU
+and both CMake registrations exist in the dirty tree. **The build is RED** (`settled` undeclared at
+`Simulator.cpp:245`/`:271`; `std::sort` over a **const** vector at `:149`) and the `[Simulator]`
+run scored **2 of 4 test cases FAILED**, so the audit classes B4b **VACUOUS-GREEN**: `METRICS.jsonl`
+carries no B4b record, so those greens are not a finished round. Queue plans **12 verify + 1
+round** (B4b, 3.0 h, REDO 0.0 h). Profile md5 `c164cf1498292913162af8e56eacf591`, **2,060,404
+bytes** — moved from `7ec36382…`/2,019,702 by a **manual Tournament-mode playtest** at 2026-11-22
+08:31–08:34 local: every new round timestamp sits in `.tournamentShoes`, and the operator's own
+`.summaries/0.6/critiques.MD` complains about tournament stage progression in that window (trap 12's
+false-positive direction — a human session, not a harness leak). Healthcheck **ALL GREEN exit 0**;
+selftest **202 assertions, 1 MISSED** — and the one MISSED is `sync_build passes on the real build
+dir`, red because **the tree does not compile**, not because a check lost its teeth: a selftest is
+only a gate when you can name which red is whose. The coder's cap is now
+**`reasoning_budget_tokens: 2048`** (was 1024) on `:8989`, `n_ctx` unchanged at **131,072**
+(126,241 headroom) — the key is read at **server start**, so it is live only after a restart, and
+the server was restarted at 13:25Z. **B4b is funded with slack 0 s at the default
+`--item-timeout 12600`** (trap 26) — the dry-run says so; launch it at **16200**, and the tree must
+be clean first (a dirty tree at an item's start is a HALT condition).
 
 ## Step 3 — report, then STOP
 
@@ -300,6 +314,32 @@ State the one sentence, then the smallest change that fixes the cause, then the 
     exits, never beside it — a selftest taken next to a live round is slow, and measures a machine
     under load.
 
+29. **A stop that verifies the parent is a stop that lies — and a stop that exits 0 over a live
+    leg is the worst kind.** `hetero_stop.sh` v2 built its kill set from exactly one source: the
+    descendant tree of a **live** `python3 hetero_overnight.py`. Kill the queue parent first —
+    which is what a stop does, and what a crash does — and that pattern matches nothing: v2
+    printed `no queue running.` and **exited 0**, with the leg reparented to init, a session
+    leader in its own group, still streaming tokens. Measured on this box on 2026-11-22, and it
+    is the second time the same script reported a clean halt over a running coder. Its `--hard`
+    path never verified at all — the wait/escalate loop sat inside `if [ "$HARD" = 0 ]` — so
+    `--hard` fired KILL, printed a survivor list nobody acts on, and exited 0. **The exit code is
+    the contract**: an operator who cannot tell from `$?` whether the GPU is busy will believe a
+    paragraph. v3 sweeps the harness **by name** (the three drivers by argv; a leg by the role
+    config dir it is pinned to, `--config …/.cline-worker` / `.cline-planner`), never early-exits,
+    re-sweeps while verifying, signals every group **and every recorded pid**, and exits non-zero
+    naming every survivor. The sweep is anchored on the role config dirs, **not** on the bare word
+    `clite` — an IDE session on `~/.cline` is the operator, never a leg. Control **(z)**, 9
+    assertions, both halves: an orphaned leg must die, and the servers / a `--status` probe / an
+    interactive `clite` must survive.
+
+30. **A baseline copied from a file you are editing is not a baseline.** The "v2" that control
+    (z) was first watched red against came from `cp hetero_stop.sh /tmp/…v2` — taken *after* an
+    editor call in this same window had replaced the script's pid block with a marker. That
+    "v2" populated no pids and signalled nothing, so control **(y) went red on it** and the whole
+    red run proved nothing about the real v2. The baseline for a before/after control is
+    `git show HEAD:<file>` — never a working-copy snapshot of a file this window is rewriting.
+    (Same family as trap 27: a copy is a second read, and a copy taken mid-write is a lie.)
+
 ## The gates — what blocks a launch, by design
 
 | Gate | Command | What it stops |
@@ -308,7 +348,7 @@ State the one sentence, then the smallest change that fixes the cause, then the 
 | Round preflight | the same, run by `hetero_phase.py` **per item** | a round starting broken |
 | Controls | `./hetero_selftest.py` → ALL CONTROLS PASS | any check that can no longer go red |
 | Landed-ness | `python3 hetero_replay.py --part-b --verify-rows --expect landed` | a "landed" item whose own checks are red or missing |
-| Honesty control | `python3 hetero_replay.py --part-b --item B4b --expect unlanded` | an unbuilt item whose checks are green (rule 0) |
+| Honesty control | **derive the item**: `U=$(python3 hetero_replay.py --part-b --audit \| awk '$2=="UNBUILT"{print $1;exit}')` then `python3 hetero_replay.py --part-b --item "$U" --expect unlanded` | an unbuilt item whose checks are green (rule 0). **A slate with no UNBUILT item has nothing to control with**: as of 2026-11-22 B4b reads 5/5 green, so the brief's old hard-coded `--item B4b` returns CONTROL FAILED for the right reason and proves nothing about the gate. `hetero_launch.sh` gate 3/4 says "NO unbuilt item in the slate" out loud rather than passing silently |
 | Funding slack | `python3 hetero_overnight.py --manifest <m> --dry-run` → no `WILL RUN WITH NO GATE SLACK` | a round funded with 0 s for its gate, killed mid-build and scored NO-MEASUREMENT (trap 26) |
 | Read shape | `whole_file_reads` in the round's acceptance row | a round that reads its declared scope **whole** — B6b: 98 % of its read (trap 27) |
 | Queue | refuses to run without `systemd-inhibit` | a laptop that sleeps mid-slate |

@@ -154,10 +154,14 @@ Four fixes, all measured:
    each idea 1.4k–6.5k tokens, plus `_rules.md`. The 0.4 archive stays byte-identical;
    `--check` re-derives and compares.
 3. **The coder thinks little.** `--thinking-coder low` (default) plus
-   `reasoning_budget_tokens: 1024`, `fit_max_tokens`, `reasoning_close_retry` in
+   `reasoning_budget_tokens: 2048` (raised from 1024 on 2026-11-22: at 1024 the cap cut a
+   B4b coder mid-plan and the leg shipped two compile errors), `fit_max_tokens`,
+   `reasoning_close_retry` in
    `strata-coder-iq1_m.json` — applied by `hetero_coder_ctx.py`, which now **keeps** the
    config's `--max-context`/`--kv` unless you pass them, so it can no longer silently lower a
-   server raised on purpose. Reasoning belongs on the 262k planner.
+   server raised on purpose. Reasoning belongs on the 262k planner. **The key is read at server
+   start: applying it prints a restart command, and the value is not live until the server
+   restarts.**
 4. **`TASK.md` carries the reading list.** The planner's template has `## Read first`: every
    file, with line ranges, budgeted under 12k tokens. `CODER_RULES` bans the seven large
    documents by name and token count, and bans `grep -n '' FILE | sed -n 'A,Bp'` — the

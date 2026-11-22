@@ -162,10 +162,19 @@ call count, the newest ledger line, and the report path.
 ./hetero_stop.sh
 ```
 
-It walks the queue's **whole descendant tree** and TERMs **every group in it**, then verifies the
-**legs** are gone, shows the tree, lists what `--cascade` preserved under
-`~/.cache/hetero_phase/halted/`, and **prints the resume recipe**. `./hetero_stop.sh --hard`
-skips straight to KILL.
+It walks the queue's **whole descendant tree** *and* sweeps every harness process **by its own
+name**, signals **every group and every recorded pid**, then verifies the **legs** are gone,
+shows the tree, lists what `--cascade` preserved under `~/.cache/hetero_phase/halted/`, and
+**prints the resume recipe**. `./hetero_stop.sh --hard` skips the TERM grace — it does **not**
+skip the verification, and it exits **non-zero** naming every survivor. Read the `VERDICT:` line.
+
+**Why a sweep and not only the tree (v3, 2026-11-22):** the tree walk needs a **live** queue.
+Kill the queue parent and `pgrep -f 'python3 hetero_overnight.py'` matches nothing, so v2 printed
+*"no queue running."* and **exited 0** — with the leg, reparented to init and a session leader in
+its own group, still generating tokens. The sweep matches the three drivers by argv and a **leg by
+the role config dir it is pinned to** (`--config …/.cline-worker` / `.cline-planner`), so an
+orphan is in the kill set by its own name. It is anchored on those dirs, **not** on the bare word
+`clite`: your own IDE Cline session runs on `~/.cline` and is never a target.
 
 **Why the tree and not one group:** `hetero_phase.py:758` spawns every `clite` leg with
 `start_new_session=True`, so each leg is a **session leader in its own process group** — a group

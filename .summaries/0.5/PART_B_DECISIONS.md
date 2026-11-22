@@ -14,10 +14,14 @@ read the evidence in one command (§5).
 
 ## 1. Status of the Part B slate — measured today, not inherited
 
-Suite **608/608** (floor 508). Branch `3.1`, HEAD `df8527e`. Healthcheck ALL GREEN, selftest ALL
-CONTROLS PASS. Profile md5 `7ec36382bd7cffb89aae439b7d7a0f39`, **2,019,702 bytes** — moved from
-`ac722a6a…`/1,460,686 by a **manual IDE playtest** at 2026-11-21 05:31 local (trap 12: a manual
-run legitimately writes it; size discriminates, +559,016 B is a human session, not a harness leak).
+Suite **612** (floor 508) — the 4 new tests are B4b's `Simulator` TU, registered in the **dirty**
+tree. Branch `3.1`, HEAD `7179fb1`. Healthcheck ALL GREEN. Profile md5
+`c164cf1498292913162af8e56eacf591`, **2,060,404 bytes** — moved from `7ec36382…`/2,019,702 by a
+**manual Tournament-mode playtest** at 2026-11-22 08:31–08:34 local: every new round timestamp
+sits in `.tournamentShoes`, and the operator's own `.summaries/0.6/critiques.MD` complains about
+tournament stage progression in that same window. Trap 12's false-positive direction — a human
+session, not a harness leak. The Simulator gates its writes with the one predicate
+`Game::setPersistsProgress(false)` and ships a byte-identical-profile test.
 
 | Item | Feature | Status | Evidence — its **own** postchecks replayed against the working tree, 2026-11-22 |
 |---|---|---|---|
@@ -28,15 +32,22 @@ run legitimately writes it; size discriminates, +559,016 B is a human session, n
 | **B2c** | Two-line strip, markers, study label | **LANDED** | **6/6 green** — it BUILT after this file was written, so the rule-0 control item is now **B4b** |
 | **B3** | Determinism harness | **LANDED** | **5/5 green** |
 | **B4a** | `BetPolicy` extraction | **LANDED** | **4/4 green** |
-| **B4b** | `Simulator` module | **NOT BUILT** | control replay **1/5**: the 4 feature-asserting checks are RED (the green one is the suite floor, which asserts nothing about the feature) |
+| **B4b** | `Simulator` module | **IN FLIGHT, NOT BUILT** | its own postchecks now read **5/5 green** — the module, the test TU and both CMake registrations exist in the **uncommitted** tree — but the **build is RED**: `settled` undeclared at `Simulator.cpp:245`/`:271`, and `std::sort` over a **const** vector at `:149`. The `[Simulator]` run at 08:51:46 local scored **2 of 4 test cases FAILED** (41/43 assertions), and the coder's last patches landed at **fuzz factor 1000**. The audit classes it **VACUOUS-GREEN**, not LANDED: `METRICS.jsonl` carries no B4b record, so those greens cannot be credited as a finished round |
 | **B4c** | Simulation Lab surface | **LANDED** | **6/6 green** (A9 #5 honoured: a MODE) |
 | **B5a** | Rename to Practice Tool + chooser | **LANDED** | **6/6 green** |
 | **B5b** | `HUDState` mask + `DrillScorer` | **LANDED** | **5/5 green** |
 | **B6a** | `Challenge` + manager | **LANDED** | **7/7 green** |
 | **B6b** | Challenge screen, feeder, toast | **LANDED** | **7/7 green** — its round scored **FAIL on `read_budget`** at 18:39Z (242,328 tok = **192 %** of the coder window; the coder `git show`'d `IDEAS.md` into `/tmp/ideas_head.md` to read it) while all 7 postchecks were green and 16 files landed |
 
-**12 of 13 landed, 1 to go.** Every landed item carries `DRIVER: verify`, so a full run from B1
-measures them in ~0.1 s each; the only dispatch left on the slate is **B4b** (3.0 h).
+**12 of 13 landed; B4b is in flight and unfinished.** Every landed item carries `DRIVER: verify`,
+so a full run from B1 measures them in ~0.1 s each. B4b is the only dispatch left on the slate
+(3.0 h) — and **no item in the slate is class UNBUILT any more**, which has a consequence the
+brief must state: the rule-0 honesty control has nothing to control with. `hetero_launch.sh` gate
+3/4 derives its control item from the audit and prints **"NO unbuilt item in the slate"** rather
+than passing silently; a hard-coded `--item B4b --expect unlanded` now returns **CONTROL FAILED**,
+because B4b is 5/5 green. That is the gate working, not a defect — a control aimed at an item that
+has moved goes red for the **wrong reason** and proves nothing (this exact failure happened to the
+brief's own `--item B2c` control when B2c landed).
 
 **Two things to know about the landed four.** B1a and B1b are **NEEDS-REVIEW rescues** — the round
 scored FAIL while every postcheck was green (the checker, not the work; see `PHASE_LEDGER.md`

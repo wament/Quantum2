@@ -18,9 +18,48 @@
 # the parent chain is gone -- you cannot find them afterwards, which is why a stop that signals
 # first and looks second always misses them.
 #
-# The GPU servers (localhost:8080 / :8989) are NEVER in this set: they are not descendants of
-# the queue, they are shared, and hetero_healthcheck.py probes them. Killing the CLIENT stops
-# the in-flight request; killing the server costs a restart and breaks the next launch.
+# ============================================================================================
+# v3 (2026-11-22) -- the operator's "it failed to stop all of the agents AGAIN" report,
+# reproduced on this box against the real topology (queue -> driver -> leg, leg spawned with
+# start_new_session=True). v2 derived its kill set from exactly ONE source: the descendant tree
+# of a LIVE `python3 hetero_overnight.py`. Two holes, both fatal, both measured here:
+#
+#   1. THE EARLY EXIT. With no live queue matched, v2 printed "no queue running." and `exit 0`
+#      -- WITHOUT ever looking for a leg. That is precisely the state in which a leg is
+#      guaranteed to be standing alone: the queue parent is dead, so the leg is reparented to
+#      init and is a session leader in its own group, invisible to the queue pattern. The
+#      reproduction on this box: kill the queue parent, run `./hetero_stop.sh --hard`, and it
+#      printed "no queue running." and exited 0 while the leg kept streaming tokens. The header
+#      of this file warns that after the queue dies the legs are reparented to init and the
+#      parent chain is gone -- and the early-exit path then did exactly the thing the header
+#      forbids. A stop that reports success over a live leg is the original bug wearing this
+#      script's own clothes.
+#   2. `--hard` NEVER VERIFIES. The wait/escalate loop sits inside `if [ "$HARD" = 0 ]`, so
+#      --hard fires KILL at the groups it found, prints a survivor list, and exits 0. Nothing
+#      acts on that list, and the exit code never says no. "I thought everything was
+#      terminated" is exactly the shape of that exit code.
+#
+# v3:
+#   * builds the kill set from TWO sources -- the live queue's tree AND an independent SWEEP of
+#     the harness's own process signatures, so an orphan is in the set by its OWN name, not by
+#     its dead parent;
+#   * never early-exits: "no queue running" is now the moment the sweep matters MOST;
+#   * re-sweeps during verification, so a leg that spawns mid-stop is still caught;
+#   * verifies in BOTH modes, escalates, and exits NON-ZERO naming every survivor. The VERDICT
+#     line is the contract: an operator must never read a paragraph to learn if the GPU is busy.
+# ============================================================================================
+#
+# What is NEVER in the kill set:
+#   * the GPU servers (serve/server.py @ :8080 / :8989): not descendants of the queue, shared,
+#     and probed by hetero_healthcheck.py. Killing the CLIENT stops the in-flight request;
+#     killing the server costs a restart and breaks the next launch.
+#   * an interactive Cline session (the operator's own, in the IDE): the sweep anchors on the
+#     ROLE CONFIG DIRS -- `--config .../.cline-worker` / `.cline-planner` -- which only a
+#     harness leg carries. Matching the bare word `clite` would reach into the operator's own
+#     editor session, which is exactly what the operator is typing in while they read this.
+#   * the operator's shell: a `--status` / `--dry-run` invocation matches the queue pattern and
+#     runs in the operator's INTERACTIVE group (v1 would have TERMed the terminal).
+#   * this script's own group, and any group led by a shell.
 #
 # The lock at /tmp/hetero_overnight.lock is fcntl.flock: the kernel released it when the holder
 # died. Deleting it is never the fix.
@@ -31,7 +70,28 @@ cd "$REPO"
 HARD=0
 [ "${1:-}" = "--hard" ] && HARD=1
 
-mapfile -t PIDS < <(pgrep -f 'python3 hetero_overnight\.py' 2>/dev/null | while read -r p; do
+# ---- the signatures -----------------------------------------------------------------------
+# A harness process, by its OWN name. The three drivers by argv; a leg by the role config dir
+# it is pinned to (hetero_orch.py:117 passes --config/--data-dir, and the node wrapper's
+# spawnSync child inherits the same argv, so the real Bun binary that holds the GPU is matched
+# by the same pattern as its wrapper).
+SWEEP='python3? (hetero_overnight|hetero_phase|hetero_orch)\.py|--config [^ ]*\.cline-(worker|planner)'
+
+# The sweep, as pids. `pgrep -f` self-excludes, so the pattern cannot match its own search --
+# the ledger's other self-match (a hand-written `pkill -f 'python3 hetero_overnight.py
+# --status'` killed the shell that ran it) is why this is a function and not an inline pkill.
+sweep() {
+  pgrep -f "$SWEEP" 2>/dev/null | while read -r p; do
+    case "$p" in ''|*[!0-9]*) continue ;; esac
+    c=$(ps -o cmd= -p "$p" 2>/dev/null) || continue
+    # The shared servers, the operator's probes, and this script are never targets.
+    case "$c" in *serve/server.py*|*--status*|*--dry-run*|*hetero_stop.sh*) continue ;; esac
+    echo "$p"
+  done
+}
+
+# ---- the live queue, as the roots of a tree ------------------------------------------------
+mapfile -t QROOTS < <(pgrep -f 'python3 hetero_overnight\.py' 2>/dev/null | while read -r p; do
   c=$(ps -o cmd= -p "$p" 2>/dev/null)
   # A `--status` / `--dry-run` invocation matches the same pattern, and its process group is the
   # operator's INTERACTIVE SHELL. Terminating that group kills their terminal, not the queue.
@@ -39,13 +99,14 @@ mapfile -t PIDS < <(pgrep -f 'python3 hetero_overnight\.py' 2>/dev/null | while 
   case "$c" in bash*|*/bin/bash*|*sh\ -c*) continue ;; esac   # shell wrappers, not the queue
   echo "$p"
 done)
-if [ "${#PIDS[@]}" -eq 0 ]; then
-  echo "no queue running."
-  python3 hetero_overnight.py --status 2>/dev/null | head -6 || true
-  exit 0
+if [ "${#QROOTS[@]}" -eq 0 ]; then
+  echo "no live queue. That is the state in which an ORPHANED leg lives: the parent is gone, the"
+  echo "leg is a session leader in its own group, and the queue pattern cannot see it. The SWEEP"
+  echo "is what stops it. v2 printed 'no queue running.' and exited 0 right here, with a leg"
+  echo "generating tokens -- that is the report this version exists to answer."
 fi
 
-# ---- snapshot the descendant tree BEFORE signalling: the whole point of this script ----
+# ---- snapshot the descendant tree BEFORE signalling: the whole point of this script ----------
 # TWO traps this block had to learn the hard way:
 #  1. `GROUPS` is a BASH BUILT-IN (the array of the current user's group ids). Assigning to it
 #     is SILENTLY IGNORED, so the first version of this signalled group "1000" -- the operator's
@@ -61,11 +122,19 @@ while read -r _pid _ppid _pgid; do
   KIDS["$_ppid"]="${KIDS[$_ppid]:-} $_pid"
 done < <(ps -eo pid=,ppid=,pgid= 2>/dev/null)
 
+# ---- the kill set: the queue's tree AND every harness process by its own name --------------
 declare -A SEEN=()
-for p in "${PIDS[@]}"; do
+# `$(sweep)` is deliberately UNQUOTED: sweep emits one pid per line, and word splitting is what
+# turns that into N words. `for p in "$(sweep)"` passes the whole list as ONE word, the digit
+# guard rejects it (a space is not a digit), and the sweep contributes NOTHING -- measured on
+# bash 5.2, where the orphan then survived the first signal and died only on the 15s escalation.
+# sweep() prints digits only, so unquoted splitting cannot glob or split on IFS tricks.
+for p in "${QROOTS[@]}" $(sweep); do
   case "$p" in ''|*[!0-9]*) continue ;; esac
   SEEN["$p"]=1
 done
+# Walk the descendants of everything found above. The sweep already names an orphan; the walk
+# adds the node wrapper's children and any Xvfb / build child the queue hung below itself.
 while :; do
   NEW=0
   for p in "${!SEEN[@]}"; do
@@ -89,7 +158,7 @@ for p in "${!SEEN[@]}"; do
 done
 TGIDS=$(printf '%s\n' $TGIDS | sort -un | tr '\n' ' ')
 
-echo "queue pid(s): ${PIDS[*]}"
+echo "queue pid(s): ${QROOTS[*]:-none}"
 echo "the tree it will stop: ${#SEEN[@]} process(es) in $(echo $TGIDS | wc -w) group(s)"
 for p in "${!SEEN[@]}"; do
   ps -o pid=,pgid=,etime=,cmd= -p "$p" 2>/dev/null | cut -c1-112
@@ -118,9 +187,10 @@ alive() {
 
 SIG=TERM
 [ "$HARD" = 1 ] && SIG=KILL
-echo "sending $SIG to every group in the tree. TERM is the default because the driver reports"
-echo "and the queue commits; KILL mid-write leaves the tree exactly as the coder left it, which"
-echo "is how the 2026-11-20 night began and why --cascade had to preserve 11 attempts."
+echo "sending $SIG to every group AND every recorded pid in the tree. TERM is the default"
+echo "because the driver reports and the queue commits; KILL mid-write leaves the tree exactly"
+echo "as the coder left it, which is how the 2026-11-20 night began and why --cascade had to"
+echo "preserve 11 attempts."
 for g in $TGIDS; do
   LEADER=$(ps -o cmd= -p "$g" 2>/dev/null)
   case "$LEADER" in
@@ -129,35 +199,66 @@ for g in $TGIDS; do
       continue ;;
   esac
   kill -"$SIG" "-$g" 2>/dev/null && echo "  $SIG -> group $g" \
-    || echo "  $SIG -> group $g FAILED (no such group?)"
+    || echo "  $SIG -> group $g did not take (no such group?)"
+done
+# The pid pass is not redundant with the group pass: a group whose leader is a shell is REFUSED
+# above, and a leg reparented to init can sit in a group this script cannot name. The pid is the
+# only handle that survives the parent's death, so every recorded pid is signalled directly too.
+for p in "${!SEEN[@]}"; do
+  kill -"$SIG" "$p" 2>/dev/null || true
 done
 
-if [ "$HARD" = 0 ]; then
-  for i in $(seq 1 12); do
-    sleep 5
-    N=$(alive)
-    [ "$N" -eq 0 ] && { echo "the whole tree is gone after $(( i * 5 ))s"; break; }
-    if [ "$i" -eq 12 ]; then
-      echo "$N process(es) survived 60s of TERM -- escalating to KILL on the RECORDED pids only"
+# ---- verify. BOTH modes, including --hard -------------------------------------------------
+# v2 ran this loop only when HARD=0, so `--hard` never checked that anything died. The sweep is
+# re-run on every poll: a leg that spawns between the first sweep and now is still a target, and
+# a driver mid-dispatch can start one.
+GRACE=60; [ "$HARD" = 1 ] && GRACE=15
+STEPS=$(( GRACE / 5 ))
+N=0
+for i in $(seq 1 $STEPS); do
+  sleep 5
+  for p in $(sweep); do [ -n "${SEEN[$p]:-}" ] || SEEN["$p"]=1; done
+  N=$(alive)
+  [ "$N" -eq 0 ] && { echo "the whole tree is gone after $(( i * 5 ))s"; break; }
+  if [ "$i" -eq "$STEPS" ]; then
+    if [ "$SIG" = TERM ]; then
+      echo "$N process(es) survived ${GRACE}s of TERM -- escalating to KILL on the RECORDED pids only"
       for p in "${!SEEN[@]}"; do kill -KILL "$p" 2>/dev/null || true; done
       sleep 3
+    else
+      echo "$N process(es) survived ${GRACE}s of KILL -- re-sweeping by name, not by parent"
+      for p in $(sweep); do kill -KILL "$p" 2>/dev/null || true; done
+      sleep 3
     fi
-  done
-fi
+  fi
+done
 
 echo
 echo "=== survivors. CHECK THE LEGS, NOT THE PARENT ==="
 # The first version of this script checked only `pgrep -f python3 hetero_overnight.py`. The
 # parent died in 5s, the script printed "queue gone after 5s", and the leg ran on generating
 # tokens. A stop that verifies the parent is a stop that reports a clean halt while inference
-# is still burning GPU -- so the check has to name the legs.
+# is still burning GPU -- so the check has to name the legs, and has to name them by their OWN
+# signature, because after the parent dies that is all there is.
 ps -eo pid,pgid,etime,pcpu,cmd | grep -E 'hetero_phase\.py|hetero_orch\.py|bin/clite' \
   | grep -v grep || echo "  none"
+SURV=()
+for p in $(sweep); do SURV+=("$p"); done
 
 echo
 echo "=== GPU servers, left ALONE on purpose (the client dying stops the request) ==="
 pgrep -af 'serve/server\.py' 2>/dev/null | cut -c1-112 | head -4 || echo "  none"
 
+echo
+if [ "${#SURV[@]}" -gt 0 ]; then
+  echo "VERDICT: NOT STOPPED -- ${#SURV[@]} harness process(es) still alive:"
+  for p in "${SURV[@]}"; do ps -o pid=,pgid=,etime=,pcpu=,cmd= -p "$p" 2>/dev/null | cut -c1-112; done
+  echo "  The GPU may still be generating tokens. This exit is NON-ZERO on purpose: a stop that"
+  echo "  exits 0 over a live leg is how an operator ends up believing a run is over. Read the"
+  echo "  pids above, then kill them by pid -- NOT with a pkill -f that matches your own shell."
+  exit 1
+fi
+echo "VERDICT: all clear -- no queue, no driver, no orchestrator, no clite leg."
 
 echo
 echo "=== the tree, exactly as the stop left it ==="

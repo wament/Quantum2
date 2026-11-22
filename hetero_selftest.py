@@ -1836,6 +1836,139 @@ else:
         subprocess.run(["kill", "-KILL", _p], stderr=subprocess.DEVNULL)
     shutil.rmtree(_y, ignore_errors=True)
 
+# ---- control (z): hetero_stop.sh must stop an ORPHANED LEG, and must not stop the world ----
+# The 2026-11-22 report: "hetero_stop.sh --hard failed to stop all of the agents again. There
+# was a coding prompt still running after I thought everything was terminated." Reproduced on
+# this box against the real topology. v2 built its kill set from ONE source: the descendant
+# tree of a LIVE `python3 hetero_overnight.py`. Kill the queue parent and that pattern matches
+# nothing, so v2 printed "no queue running." and `exit 0` -- with the leg, a session leader in
+# its own group and reparented to init, still generating tokens. And `--hard` never verifies:
+# the wait/escalate loop sits inside `if [ "$HARD" = 0 ]`, so --hard fires KILL, prints a
+# survivor list nobody acts on, and exits 0. Both halves are locked below: the orphan MUST die,
+# and the shared servers / an operator probe / an INTERACTIVE clite MUST survive.
+for _zn, _zk, _zw in [
+    ("sweeps harness processes BY NAME, not only by a live parent",
+     "SWEEP" in _ssrc and ".cline-(worker|planner)" in _ssrc,
+     "an orphaned leg is a session leader in its own group with ppid 1: the queue pattern "
+     "cannot see it, so a stop that only walks a live tree cannot reach it"),
+    ("has NO early exit over an empty queue set",
+     not re.search(r"no queue running\.[^\n]*\n[^\n]*exit 0", _ssrc),
+     "the no-queue branch is exactly where an orphan lives; exiting there IS the reported bug"),
+    ('VERIFIES under --hard (no `if [ "$HARD" = 0 ]` gate on the loop)',
+     not re.search(r'(?m)^\s*if \[ "\$HARD" = 0 \]', _ssrc) and "alive()" in _ssrc,
+     "--hard that fires KILL and exits 0 without checking leaves the operator believing a run "
+     "is over while the GPU is still streaming tokens. Matched on CODE lines only: this very "
+     "control quotes the old gate in prose, and a static check that greps comments goes red on "
+     "the fix that documents the bug (trap 18)"),
+    ("exits NON-ZERO and names every survivor",
+     "VERDICT: NOT STOPPED" in _ssrc and "exit 1" in _ssrc,
+     "the exit code is the contract: 0 over a live leg is the lie that ended the last run"),
+    ("seeds the kill set from an UNQUOTED sweep (word splitting, not one word)",
+     re.search(r'for p in "\$\{QROOTS\[@\]\}" \$\(sweep\)', _ssrc) is not None,
+     'a quoted "$(sweep)" hands the whole pid list over as ONE word, the digit guard rejects it '
+     '(a space is not a digit) and the sweep contributes NOTHING: measured on bash 5.2, the '
+     'orphan then survives the first signal and dies only on the escalation timeout'),
+]:
+    bad.append((f"hetero_stop.sh {_zn}", _zk, _zw))
+
+if _running:
+    print("  SKIP  control (z) dynamic: a real queue is running -- a stop test would kill it")
+else:
+    _z = Path(tempfile.mkdtemp(prefix="hetero_ctl_z_"))
+    # The --status fixture must NOT spawn a leg, and must not exit when its child dies: v1 of
+    # this fixture ran the driver for every argv, so the "must survive" probe died of a NORMAL
+    # exit the moment its child was killed, and the control went red for the wrong reason.
+    (_z / "hetero_overnight.py").write_text(
+        "import subprocess, sys, time\n"
+        'if "--status" in sys.argv:\n'
+        "    while True:\n        time.sleep(2)\n"
+        "subprocess.run([sys.executable, 'hetero_phase.py']).wait()\n", encoding="utf-8")
+    (_z / "hetero_phase.py").write_text(
+        "import subprocess, sys\n"
+        "subprocess.run([sys.executable, 'hetero_orch.py'], start_new_session=True).wait()\n",
+        encoding="utf-8")
+    (_z / "hetero_orch.py").write_text(
+        "import time\nwhile True:\n    print('leg generating tokens', flush=True)\n    time.sleep(2)\n",
+        encoding="utf-8")
+    (_z / "serve").mkdir()
+    (_z / "serve" / "server.py").write_text("import time\nwhile True:\n    time.sleep(2)\n",
+                                            encoding="utf-8")
+
+    def _zlegs():
+        return subprocess.run(["pgrep", "-f", r"python3 hetero_orch[.]py"],
+                              text=True, capture_output=True).stdout.split()
+
+    # HALF 1 -- the reported failure, exactly: the queue parent dies, the leg is orphaned, --hard.
+    _zq = subprocess.Popen([sys.executable, "hetero_overnight.py"], cwd=str(_z),
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           start_new_session=True)
+    time.sleep(4)
+    _zleg = _zlegs()
+    # Kill the queue's GROUP, not just its pid. That is what a stop does and what a crash does:
+    # v1 of this fixture killed only the parent pid, which left the DRIVER alive as the leg's
+    # parent, so the leg was never reparented to init and the control measured a state the
+    # report never described. 9 == SIGKILL; this file does not import signal.
+    os.killpg(os.getpgid(_zq.pid), 9)
+    time.sleep(2)
+    _zorph = _zlegs()
+    _zppid = "?"
+    if _zorph:
+        try:
+            _zppid = Path(f"/proc/{_zorph[0]}/stat").read_text().split()[3]
+        except (OSError, IndexError):
+            pass
+    bad.append(("the fixture ORPHANED the leg the report describes (ppid 1, own session)",
+                len(_zorph) == 1 and bool(_zleg) and _zorph[0] == _zleg[0] and _zppid == "1",
+                f"leg before={_zleg} after={_zorph} ppid={_zppid} -- a leg that still has a "
+                "live parent makes the sweep control vacuous, like control (y)'s fixture did"))
+    _zout = subprocess.run(["bash", str(_stop), "--hard"], text=True, capture_output=True,
+                           timeout=200)
+    time.sleep(2)
+    _zafter = _zlegs()
+    bad.append(("hetero_stop.sh --hard KILLS AN ORPHANED LEG (the reported failure)",
+                not _zafter,
+                f"leg {_zafter} survived a --hard stop -- the operator must kill the LLM by hand"))
+    bad.append(("hetero_stop.sh --hard does not claim success over a live leg",
+                _zout.returncode == 0 and "VERDICT: all clear" in _zout.stdout,
+                f"rc={_zout.returncode} "
+                f"{[l for l in _zout.stdout.splitlines() if 'VERDICT' in l][:1]}"))
+    # HALF 2 -- the opposite, so widening the sweep is never free. Each stand-in runs in its OWN
+    # session: the SELF_PGID rule cannot protect it, so only the pattern and the SAFE filter can.
+    _zsrv = subprocess.Popen([sys.executable, "serve/server.py", "--port", "8989"], cwd=str(_z),
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True)
+    _zstat = subprocess.Popen([sys.executable, "hetero_overnight.py", "--status"], cwd=str(_z),
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              start_new_session=True)
+    _zcl = subprocess.Popen(["bash", "-c",
+                             f'exec -a "clite --config {Path.home()}/.cline -m x" sleep 120'],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            start_new_session=True)
+    _zq2 = subprocess.Popen([sys.executable, "hetero_overnight.py"], cwd=str(_z),
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            start_new_session=True)
+    time.sleep(4)
+    subprocess.run(["bash", str(_stop), "--hard"], text=True, capture_output=True, timeout=200)
+    time.sleep(1)
+    for _zn2, _zp, _zwhy in [
+        ("leaves the GPU SERVERS alone", _zsrv,
+         "killing :8080/:8989 costs a 15 GB model restart and breaks the next launch"),
+        ("leaves an operator's --status probe alone", _zstat,
+         "it matches the queue pattern and runs in the operator's own group"),
+        ("leaves an INTERACTIVE clite alone", _zcl,
+         "the sweep anchors on the ROLE CONFIG DIRS; a session on ~/.cline is the operator's "
+         "editor, not a harness leg -- widening the sweep to the bare word `clite` kills it"),
+    ]:
+        bad.append((f"hetero_stop.sh {_zn2}", _zp.poll() is None, _zwhy))
+    bad.append(("hetero_stop.sh --hard kills a LIVE queue's leg in the same breath",
+                not _zlegs(),
+                f"legs={_zlegs()} -- the sweep must WIDEN the kill set, never replace the tree walk"))
+    for _zp in (_zsrv, _zstat, _zcl, _zq2):
+        subprocess.run(["kill", "-KILL", str(_zp.pid)], stderr=subprocess.DEVNULL)
+    for _p in _zlegs():
+        subprocess.run(["kill", "-KILL", _p], stderr=subprocess.DEVNULL)
+    shutil.rmtree(_z, ignore_errors=True)
+
 _ctl_mf.unlink(missing_ok=True)
 
 _leaked = _deleted_tracked() - _START_DELETED

@@ -81,8 +81,14 @@ def set_keys(data: dict, reasoning_budget: int, fit_max: bool, close_retry: bool
       reasoning_close_retry    recovers a reply that ends inside its thinking with no answer
                                and no tool call: closes the thinking once and continues.
 
-    A cap of 1024 leaves a coder leg ~1.5k tokens of answer at the wall -- enough to write a
-    file, and if it is not, enough to say so, which is the visible failure we want.
+    A cap of 1024 was the first fix, and it is tight. The 2026-11-22 B4b round: the coder's
+    last patches landed at fuzz factor 1000 and left two compile errors -- `settled` undeclared
+    at Simulator.cpp:245/271, and a std::sort over a const vector at :149 -- a leg that runs
+    out of thinking mid-plan answers from the truncation. The operator's rule, recorded here so
+    the next window does not re-litigate it: the coder should NOT think long, because TASK.md
+    already carries the goal, the scope, the milestones and the acceptance -- but a cap that
+    cuts the thinking short is worse than one a little longer. 2048 doubles the room and is
+    still 1.6% of the 131,072-token window. Reasoning stays on the 262k planner.
     """
     applied: list[str] = []
     if reasoning_budget > 0:
@@ -113,10 +119,12 @@ def main() -> int:
                          "DEFAULT: keep the config's current mode")
     ap.add_argument("--kv-resident", type=int, default=None,
                     help="cells kept in VRAM; strata requires >= 20480. DEFAULT: keep current")
-    ap.add_argument("--reasoning-budget", type=int, default=1024,
+    ap.add_argument("--reasoning-budget", type=int, default=2048,
                     help="cap the coder's thinking per request (0 = no cap). The first A1 round "
                          "spent its last 2,564 tokens thinking and answered nothing; strata ends "
-                         "the thinking at the cap and makes the model answer")
+                         "the thinking at the cap and makes the model answer. Raised 1024 -> 2048 "
+                         "on 2026-11-22: at 1024 the cap cut a B4b coder mid-plan and the leg "
+                         "shipped two compile errors")
     ap.add_argument("--fit-max-tokens", dest="fit_max_tokens", action="store_true", default=True,
                     help="shorten max_tokens to the room left instead of refusing 400 at the wall")
     ap.add_argument("--no-fit-max-tokens", dest="fit_max_tokens", action="store_false")
