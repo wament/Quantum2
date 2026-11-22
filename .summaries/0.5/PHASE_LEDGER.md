@@ -138,3 +138,4 @@ ALL GREEN; replay LANDED (7 items) + CONTROL PASSED (B2c).
 - 2026-11-21 23:22Z B5a VERIFY: 6/6 postchecks green in 0.1s -- the shipped work holds, no round dispatched
 - 2026-11-21 23:22Z B5b VERIFY: 5/5 postchecks green in 0.1s -- the shipped work holds, no round dispatched
 - 2026-11-21 23:22Z B6a VERIFY: 7/7 postchecks green in 0.1s -- the shipped work holds, no round dispatched
+- 2026-11-21 23:22Z B6b VERIFY: 7/7 postchecks green in 0.1s -- the shipped work holds, no round dispatched
