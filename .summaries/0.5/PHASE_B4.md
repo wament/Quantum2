@@ -61,7 +61,7 @@ OPEN_DECISIONS: Record in RESULT.md: the policy identity list (so #5 and #9 can 
 POSTCHECK:
   - bash -c 'test -f include/BetPolicy.hpp && test -f src/BetPolicy.cpp && grep -q BetPolicy CMakeLists.txt && grep -q test_bet_policy CMakeLists.txt && echo "policy module and test registered"'
   - bash -c 'grep -q tests/test_bet_policy CMakeLists.txt && echo "the policy test is registered in CMakeLists.txt"'
-  - bash -c '! test -f include/Simulator.hpp && ! test -f src/Simulator.cpp && echo "no simulation code in the extraction commit (the source demands this)"'
+  - bash -c '! git cat-file -e b524124:include/Simulator.hpp 2>/dev/null && ! git cat-file -e b524124:src/Simulator.cpp 2>/dev/null && echo "no simulation code in the extraction commit b524124 (the source demands this)"'
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 508 at df2959d)"; test "$n" -ge 508'
 DONE_WHEN: The test went red first and is green; all four policies price exactly; the three boundary rules are asserted; strategy policy is a separate axis; the old call sites route through the seam with no duplicated logic left; the extraction reproduces the pre-extraction numbers; NO simulation code exists in the commit; the suite is green at or above 508. Record the proof in RESULT.md -- run no harness command.
 COMMIT: refactor(B4a): BetPolicy seam -- Flat/Kelly/RekoRamp/BasicStrategyNoCount extracted, separate strategy axis, no simulation code
@@ -108,6 +108,7 @@ POSTCHECK:
   - bash -c 'grep -q tests/test_simulator CMakeLists.txt && echo "the sim test is registered in CMakeLists.txt"'
   - bash -c 'test -f include/Simulator.hpp && ! grep -rn "SFML" include/Simulator.hpp && echo "no SFML types in the header"'
   - bash -c 'test -f src/Simulator.cpp && ! grep -rnE "std::mt19937|std::random_device|std::shuffle" src/Simulator.cpp && echo "no second RNG engine: every shuffle goes through the app seam"'
+  - bash -c 'ctest --test-dir build -R "Simulator:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the four named Simulator cases are GREEN, not merely registered"'
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 508 at df2959d)"; test "$n" -ge 508'
 DONE_WHEN: The four named cases went red first and are green; the seed is printed and the result is bit-for-bit reproducible; the convergence band is stated and passes with a fixed seed; ruin, stop conditions and the three policy boundaries are asserted; the profile is byte-identical after a run; setPersistsProgress(false) is the only gate; a shoe end is a stop condition; no SFML in the header and no second RNG engine; the suite is green at or above 508. Record the proof in RESULT.md -- run no harness command.
 COMMIT: feat(B4b): Simulator module -- N headless Games behind the BetPolicy seam, seeded and printed, byte-identical profile

@@ -1969,6 +1969,60 @@ else:
         subprocess.run(["kill", "-KILL", _p], stderr=subprocess.DEVNULL)
     shutil.rmtree(_z, ignore_errors=True)
 
+# ---------------------------------------------------------------------------
+# (cc) hetero_compact.py -- the ledger compactor MOVES history, it never trims it.
+# Measured 2026-11-22: LEDGER.md is 171,657 B (~42.9k tok) and the rounds' own read-shape
+# shows it opened 148,679 B across 2 rounds; PHASE_LEDGER.md is 50,059 B. A record nobody
+# can afford to open is how law 1 dies -- the evidence exists and reading it costs a third
+# of the coder's window. Both halves are locked: the move must be a MOVE (nothing lost,
+# newest kept verbatim, an index line left behind), AND under budget the tool must touch
+# NOTHING, so the gate cannot relax into "always rewrite the ledger".
+import importlib.util as _ilu
+_zspec = _ilu.spec_from_file_location("hetero_compact",
+                                      str(Path(__file__).with_name("hetero_compact.py")))
+_hc = _ilu.module_from_spec(_zspec)
+_zspec.loader.exec_module(_hc)
+_zd = Path(tempfile.mkdtemp(prefix="selftest_compact_"))
+_zlive = _zd / "LEDGER.md"
+_zent = [f"- 2026-11-{d:02d} 09:00Z ITEM{d:02d} DONE: " + ("x" * 900)
+         for d in range(1, 31)]
+_zlive.write_text("\n".join(_zent) + "\n")
+_zorig = _zlive.read_text()
+_zrep = _hc.compact_file(_zlive, keep=12, budget=20_000)
+_znew = _zlive.read_text()
+_zarch = _zd / "LEDGER.archive.md"
+_zatxt = _zarch.read_text() if _zarch.exists() else ""
+bad.append(("hetero_compact.py shrinks a ledger that is OVER budget",
+            _zrep["acted"] and len(_znew.encode()) <= 20_000
+            and len(_znew.encode()) < len(_zorig.encode()),
+            f"{_zrep['bytes_before']:,} -> {_zrep['bytes_after']:,} B against a 20,000 B budget"))
+bad.append(("hetero_compact.py keeps the newest entries VERBATIM in the live file",
+            all(e in _znew for e in _zent[-12:]),
+            "the recent history the operator steers by must stay readable in place"))
+bad.append(("hetero_compact.py moves the oldest entries VERBATIM into the archive",
+            all(e in _zatxt for e in _zent[:18]),
+            "append-only is about HISTORY, not about one file: a trim that drops lines "
+            "destroys the record law 1 depends on"))
+bad.append(("hetero_compact.py leaves an index line naming the archive",
+            "[archived: LEDGER.archive.md]" in _znew and "2026-11-01" in _znew,
+            "an archived entry must stay findable FROM the live file, not only by grepping "
+            "a file nobody knows exists"))
+bad.append(("hetero_compact.py loses NOTHING: every entry is in live OR archive",
+            all((e in _znew) or (e in _zatxt) for e in _zent),
+            "a compactor that can drop a line is worse than a long ledger"))
+# HALF 2 -- the opposite, so the tool can never quietly become "rewrite the ledger every
+# run". Under budget it must be a NO-OP: no archive, no new bytes.
+_zsmall = _zd / "SMALL.md"
+_zsmall.write_text("\n".join(_zent[-3:]) + "\n")
+_zbefore = _zsmall.read_text()
+_zr2 = _hc.compact_file(_zsmall, keep=12, budget=20_000)
+bad.append(("hetero_compact.py touches a ledger that is UNDER budget (no-op half)",
+            not _zr2["acted"] and _zsmall.read_text() == _zbefore
+            and not (_zd / "SMALL.archive.md").exists(),
+            f"acted={_zr2['acted']} -- a compactor that always rewrites churns the file the "
+            "queue is appending to and cannot be watched going red"))
+shutil.rmtree(_zd, ignore_errors=True)
+
 _ctl_mf.unlink(missing_ok=True)
 
 _leaked = _deleted_tracked() - _START_DELETED
