@@ -130,8 +130,16 @@ FORBIDDEN_SUFFIXES = {"_tests.cmake": "soft"}
 FORBIDDEN_DIR_COMPONENTS = {"build"}
 
 
-def forbidden_severity(path_str: str) -> str | None:
-    """How badly a read of `path_str` counts against the round, or None if it is fine."""
+def forbidden_severity(path_str: str, repo=None) -> str | None:
+    """How badly a read of `path_str` counts against the round, or None if it is fine.
+
+    The tiers are ROLE-based, not size-based: CONTEXT.md is hard (it exceeds the coder's
+    window, the request dies with HTTP 400), IDEAS.md and NEXT_STEPS.md are soft (a coder
+    reading them has skipped the planner's selection). A document's SIZE is gated where it
+    belongs -- `hetero_healthcheck.py`'s document-budget probe -- because "this read is
+    expensive" and "this file has outgrown its readers" are different facts with different
+    owners.
+    """
     p = Path(path_str)
     sev = FORBIDDEN_READS.get(p.name)
     if sev:

@@ -408,6 +408,44 @@ def _probe_lint() -> bool:
     return True
 
 
+# name -> byte budget. A harness document that outgrows its readers kills law 1: "never
+# trust a claim, re-measure" is worthless when the record of the claim costs 44k tokens to
+# open. Measured 2026-11-22 from the rounds' own METRICS.jsonl: LEDGER.md 175,748 B opened
+# 148,679 B across 2 rounds; NEXT_STEPS.md 79,128 B opened in 18 of 27 rounds = 530,815 B.
+# The budgets below are the ceilings set by the 2026-11-22 compaction and split. This probe
+# is what stops them regrowing -- a budget with no probe is a comment.
+DOC_BUDGETS = {
+    ".summaries/0.5/LEDGER.md": 40_000,
+    ".summaries/0.5/PHASE_LEDGER.md": 40_000,
+    ".summaries/0.5/NEXT_STEPS.md": 32_000,
+}
+
+
+def _probe_doc_budget() -> bool:
+    """No harness record may outgrow the readers who have to open it."""
+    over = []
+    for rel, budget in sorted(DOC_BUDGETS.items()):
+        p = HERE / rel
+        if not p.is_file():
+            continue
+        size = p.stat().st_size
+        if size > budget:
+            over.append((rel, size, budget))
+    if over:
+        print(f"[ !! ] doc budget      {len(over)} record(s) over budget -- a claim nobody "
+              f"can afford to re-measure is a claim nobody can trust:")
+        for rel, size, budget in over:
+            tool = ("python3 hetero_compact.py " + rel) if rel.endswith("LEDGER.md") \
+                else "split it: move completed sections to <name>.archive.md, leave an index line"
+            print(f"       {rel}  {size:,} B > {budget:,} B  ({size//4:,} tok est)")
+            print(f"           fix: {tool}")
+        return False
+    tot = sum((HERE / r).stat().st_size for r in DOC_BUDGETS if (HERE / r).is_file())
+    print(f"[ OK ] doc budget      {len(DOC_BUDGETS)} records within budget "
+          f"({tot:,} B total, ~{tot//4:,} tok)")
+    return True
+
+
 def main() -> int:
     cline = H.bootstrap_path()
     if cline is None:
@@ -447,7 +485,11 @@ def main() -> int:
     lint_ok = _probe_lint()
 
     print()
-    if all([cli_ok, p_ok, c_ok, r_ok, cr_ok, pc_ok, cc_ok, ig_ok, m_ok, h_ok, ph_ok, lint_ok]):
+    doc_ok = _probe_doc_budget()
+
+    print()
+    if all([cli_ok, p_ok, c_ok, r_ok, cr_ok, pc_ok, cc_ok, ig_ok, m_ok, h_ok, ph_ok,
+            lint_ok, doc_ok]):
         print("[healthcheck] ALL GREEN — safe to launch the orchestrator.")
         return 0
     print("[healthcheck] BLOCKED — fix the items above before running hetero_orch.py.")

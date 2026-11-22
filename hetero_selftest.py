@@ -2052,6 +2052,45 @@ for _zn, _zp in (("a real source file", "src/Game.cpp"),
                 f"{_zp} is a legitimate read; a rule that flags the tree is a rule that "
                 "gets switched off"))
 
+# ---------------------------------------------------------------------------
+# (ee) the healthcheck's document-budget probe. A budget with no probe is a comment.
+# Measured 2026-11-22: LEDGER.md 175,748 B (~44k tok) opened 148,679 B across 2 rounds;
+# NEXT_STEPS.md 79,128 B opened in 18 of 27 rounds = 530,815 B. Both were compacted /
+# split. This probe is what stops them regrowing, so it must be watched going RED.
+# Both halves: over-budget -> red (with the fix named), within-budget -> green.
+import contextlib as _cl, io as _io
+_saved_budgets = dict(HC.DOC_BUDGETS)
+try:
+    HC.DOC_BUDGETS = {".summaries/0.5/PHASE_LEDGER.md": 1}
+    _red = _io.StringIO()
+    with _cl.redirect_stdout(_red):
+        _rv = HC._probe_doc_budget()
+    bad.append(("the doc-budget probe goes RED when a record is over budget",
+                _rv is False,
+                "a budget nobody has seen fail is not a budget -- law 1 dies the day a "
+                "ledger outgrows its readers and nothing says so"))
+    _txt = _red.getvalue()
+    bad.append(("the doc-budget probe NAMES the fix, not just the failure",
+                "hetero_compact.py" in _txt and "archive" in _txt,
+                "an operator told 'over budget' with no command routes around the gate"))
+    HC.DOC_BUDGETS = _saved_budgets
+    _grn = _io.StringIO()
+    with _cl.redirect_stdout(_grn):
+        _gv = HC._probe_doc_budget()
+    bad.append(("the doc-budget probe is GREEN at the measured state",
+                _gv is True,
+                "the compacted LEDGER.md 31,278 B / PHASE_LEDGER.md 19,571 B / split "
+                "NEXT_STEPS.md 30,750 B must all clear their ceilings"))
+    for _rel, _b in HC.DOC_BUDGETS.items():
+        _p = Path(_rel)
+        if _p.is_file():
+            bad.append((f"{_rel} is within its declared {_b:,} B budget",
+                        _p.stat().st_size <= _b,
+                        f"{_rel} is {_p.stat().st_size:,} B -- the record regrew past the "
+                        "ceiling the 2026-11-22 compaction set"))
+finally:
+    HC.DOC_BUDGETS = _saved_budgets
+
 _ctl_mf.unlink(missing_ok=True)
 
 _leaked = _deleted_tracked() - _START_DELETED

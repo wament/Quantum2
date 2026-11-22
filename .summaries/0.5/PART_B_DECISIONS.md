@@ -273,3 +273,45 @@ Verified: that exact pair dry-runs clean. Adding `--from B4a` to it exits 1 with
 *"--only/--from name an ITEM, which is ambiguous across several manifests. Pass one manifest
 with them, or several manifests without."* Use `--from` only with a **single** manifest.
 
+---
+
+## 6. B4b's remaining question — an operator decision, not a coder's
+
+B4b's repaired module is on branch **`wip/B4b-simulator`** (commit `992ffbf`), **not** on the
+mainline, and reads **5/6 postchecks with the 6th red**. Measured, from that branch:
+
+- Determinism is fixed. The cause was **70 operating-system reseeds inside one 2,000-hand run**:
+  the shoe-end check ran only *after* a hand, so the sim kept dealing into a shoe with 2 cards
+  left, the deck emptied, and `Deck::handleEmptyDeck()` reshuffled the unseen cards reseeded from
+  the OS RNG (`src/Deck.cpp:139`). `GameState::LastHand` cannot be a pre-hand guard — it is set
+  during the deal and cleared at the round reset — so the reserve is read off the deck (25, the
+  cut-card position). After: **0 OS reseeds, two runs of one seed both realise 4.5%, test #554
+  bit-for-bit PASSES**, #556 and #557 PASS, suite 611/612.
+- The driver was **always standing** (`game.stand()`, no chart), which measures **−12.37%**. It now
+  plays the app's own `BasicStrategy` seam (rule 21).
+- **The open question:** the chart-driven player realises **+4.5%**, against the test's band of
+  ±0.6 around `BASE_PLAYER_EDGE_PERCENT` = **−0.5**, documented as "about −0.5% for basic
+  strategy". So either the sim's driver is more favourable than the app's own edge model (a
+  rules-set the app prices at −0.5% should not pay +4.5%), or the app's edge model is wrong and
+  every feature built on it inherits the error. **Widening the band to fit the measurement is the
+  lie.** The decision is which of the two the operator wants investigated first, and it belongs in
+  a manifest, not in a coder's hands mid-round (rule 10, trap 19).
+
+Not merged, deliberately: merging it lands a module whose own gate is red.
+
+## 7. Phase 0.6 — the launch command
+
+0.6's slate is `.summaries/0.6/PHASE_C*.md`, drafted from `.summaries/0.6/critiques.MD`. Launch
+with **`./hetero_launch06.sh`**, not `hetero_launch.sh`: the 0.5 launcher hard-codes the 0.5 slate
+and `--item-timeout 12600`, which is B4b's **zero-slack** value (trap 26).
+
+```bash
+./hetero_launch06.sh --check    # four gates + the funding dry-run; launches nothing
+./hetero_launch06.sh --go       # same gates, then systemd-inhibit + --xvfb at 16200/32400
+```
+
+`--check` must print no `WILL RUN WITH NO GATE SLACK` line. Override the clock with
+`ITEM_TIMEOUT=… TOTAL_BUDGET=…` if the slate's `TIMEOUT`s say so; `--total-budget` is a dispatch
+gate, not a clock (trap 7), so size it to clear the last item.
+
+
