@@ -14,8 +14,15 @@ cd "$(dirname "$0")"
 export PATH="$HOME/.local/bin:$PATH"
 set -a; source .hetero.env; set +a
 
-ITEM_TIMEOUT="${ITEM_TIMEOUT:-16200}"     # funds TIMEOUT 5400 with 3,600 s of gate slack
-TOTAL_BUDGET="${TOTAL_BUDGET:-32400}"     # 9 h: clears a 4-phase slate
+# MEASURED, not guessed. The largest TIMEOUT in the 0.6 slate is 5,400 (C1d, C4b), and a
+# 3-round ceiling costs 3*TIMEOUT + 900; at the 0.5 launcher's 12,600 every 0.6 item is
+# zero-slack, at 16,200 four are, at 18,000 two are. The queue's own funding_warnings says
+# "raise --item-timeout to at least 18,900s" for a TIMEOUT 5,400 item; 19,800 clears that
+# with 900 s to spare, and the dry-run at 19,800 prints NO slack warning at all. The driver
+# self-limits the big items to 2 of the 3 rounds, so it stops itself before the queue's kill.
+# Do NOT shorten a leg to buy slack: a short leg is a worse round, not a cheaper one (trap 8).
+ITEM_TIMEOUT="${ITEM_TIMEOUT:-19800}"     # 5.5 h per item, gate slack included
+TOTAL_BUDGET="${TOTAL_BUDGET:-151200}"    # 42 h: 11 items; a dispatch gate, not a clock (trap 7)
 MODE="${1:---check}"
 
 MANIFESTS=()
