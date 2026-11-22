@@ -1158,6 +1158,154 @@ for _v in ("PREFLIGHT", "DEADLINE", "TIMEOUT"):
                 _act == "preserve" and _v in _why and "no postchecks ran" not in _why,
                 f"{_act}: {_why[:66]}"))
 
+# (nn) THE QUEUE MUST CITE THE DRIVER'S CAUSE, not rescue_rule's SYMPTOM.
+#     B4b, 2026-11-21 23:22Z: the queue killed it twice in 0.8s and the report read "no
+#     postchecks ran -- nothing measures this item's own goal" for a round that was NEVER
+#     STARTED. Measured cause: PREFLIGHT/DEADLINE rows are appended to the driver's summary
+#     table and printed, and appended to NOTHING the queue reads -- metrics_append fires at
+#     1285 (verify) / 1306 (manual) / 1356 (pre-audit DONE) / 1482 (a dispatched round),
+#     NEVER on the halt paths at 1402/1413/1424 -- so newest_record() returned None, rec was
+#     {}, and run_item kept only lines starting with "[postcheck]" out of the driver's
+#     stdout. The sentence the driver printed at 17:22:31 is in no record on disk, so the
+#     next window inherits a mystery where the harness left an answer.
+#     HALF ONE (here): the cause must be CARRIED. HALF TWO (below): it must never be
+#     INVENTED, and must never overwrite a round that ran.
+_HALT_LINE = ("[phase] HALT before B4b: tree is not clean at this item's start: src/Game.cpp "
+              "-- a dirty tree makes the round's scope delta unreadable")
+_hv, _hw = Q.driver_cause(_HALT_LINE, "")
+bad.append(("driver_cause reads a HALT line as PREFLIGHT",
+            _hv == "PREFLIGHT" and any("tree is not clean" in x for x in _hw),
+            f"{_hv}: {(_hw or ['-'])[0][:70]}"))
+bad.append(("a carried cause cites the CAUSE, not rescue_rule's symptom",
+            all("no postchecks ran" not in x for x in _hw), str(_hw)[:70]))
+_DLINE = ("[phase] DEADLINE before B4b: wall clock left 0s cannot fund 1 planner leg + 1 "
+          "coder leg at 5,400s each (+900s gate reserve) -- refusing to start a leg that "
+          "would be killed mid-write")
+_v, _w = Q.driver_cause(_DLINE, "")
+bad.append(("driver_cause reads a DEADLINE line as DEADLINE",
+            _v == "DEADLINE" and any("cannot fund" in x for x in _w),
+            f"{_v}: {(_w or ['-'])[0][:70]}"))
+# --only / --from raise SystemExit, which lands on STDERR. A queue that reads only stdout
+# loses the sentence entirely -- this is the control that proves stderr is read.
+_v, _w = Q.driver_cause("", "[phase] not in the manifest: B4b")
+bad.append(("driver_cause reads stderr, where SystemExit goes",
+            _v == "NO-SELECTION" and any("B4b" in x for x in _w),
+            f"{_v}: {(_w or ['-'])[0][:70]}"))
+_v, _w = Q.driver_cause("[phase] nothing selected", "")
+bad.append(("driver_cause reads 'nothing selected'", _v == "NO-SELECTION", f"{_v}"))
+_v, _w = Q.driver_cause("", "Traceback (most recent call last)\n  File x\nValueError: boom")
+bad.append(("driver_cause names a traceback CRASH",
+            _v == "CRASH" and any("ValueError" in x for x in _w), f"{_v}"))
+# The real B4b stdout was not a bare halt line -- it was funding notes, postcheck lines and
+# a summary table around it. The filter that kept ONLY "[postcheck]" lines is what lost the
+# cause, so the parser must find it amid that exact noise.
+_noisy = ("[phase] repo=/repo\n[phase] wall clock 11,700s\n[postcheck] ok $ bash -c 'x'\n"
+          + _HALT_LINE + "\n=== SUMMARY ===\n")
+bad.append(("driver_cause finds the halt amid postcheck noise",
+            (Q.driver_cause(_noisy, "") or [""])[0] == "PREFLIGHT",
+            "the parser must not need the line to arrive alone"))
+# END TO END: the rec run_item builds for a halted driver ({} + the queue's own keys) must
+# reach decide_action, the report, and the NOT FINISHED table citing the driver's sentence.
+bad.append(("cause_applies is True for the empty rec run_item hands back",
+            Q.cause_applies({"item": "B4b", "queue_exit": 1, "queue_secs": 0.8,
+                             "queue_stdout_tail": []}),
+            "a rec carrying only the queue's own keys says NOTHING and must be eligible"))
+_hrec = {"item": "B4b", "pass": 0, "verdict": _hv, "reasons": list(_hw),
+         "driver_cause": _hw[0], "postchecks": [], "tests": "-", "gate": None,
+         "commit_sha": None, "secs": 0.8, "queue_exit": 1, "queue_secs": 0.8,
+         "halt_reason": _hw[0]}
+_act, _why = Q.decide_action(_hrec, True)
+bad.append(("decide_action cites the driver's PREFLIGHT cause (cascade)",
+            _act == "preserve" and "tree is not clean" in _why
+            and "no postchecks ran" not in _why, f"{_act}: {_why[:70]}"))
+_act, _why = Q.decide_action(_hrec, False)
+bad.append(("decide_action cites the driver's PREFLIGHT cause (no cascade)",
+            _act == "stop" and "tree is not clean" in _why, f"{_act}: {_why[:70]}"))
+for _nv in Q.DRIVER_NAMED_VERDICTS:
+    _a, _r = Q.decide_action({"verdict": _nv, "reasons": [f"{_nv}: the real cause"],
+                              "postchecks": [], "gate": None, "tests": "-",
+                              "touched": []}, True)
+    bad.append((f"DRIVER_NAMED_VERDICTS covers {_nv}",
+                _a == "preserve" and _nv in _r and "no postchecks ran" not in _r,
+                f"{_a}: {_r[:70]}"))
+# THE REPORT prints the driver's sentence, not only the rule that fired on its absence.
+# Q.REPORT is REDIRECTED, so no tracked report is touched at all (the write_master control
+# above deletes and restores the real one; a redirect cannot lose a file).
+_rp = Q.REPORT
+_rdir = Path(tempfile.mkdtemp(prefix="hetero_ctl_report_"))
+_tmp = _rdir / "NIGHT_REPORT_B4.md"
+Q.REPORT = _tmp
+try:
+    Q.write_report([_hrec], None, _started_str)
+    _txt = _tmp.read_text(encoding="utf-8")
+except Exception as exc:
+    _txt = repr(exc)
+finally:
+    Q.REPORT = _rp
+    shutil.rmtree(_rdir, ignore_errors=True)
+bad.append(("the report prints the driver's own line",
+            "the driver's own line" in _txt and "tree is not clean" in _txt, _txt[:70]))
+bad.append(("the NOT FINISHED table cites the cause",
+            "tree is not clean" in _txt.split("## NOT FINISHED")[-1], _txt[-120:]))
+
+# HALF TWO -- the fix must not become a blanket claim. A queue that GUESSES turns a crash
+# into a PREFLIGHT, and the operator spends the night fixing a tree that was never the
+# problem. Every control below is the relaxation that would silently delete the gate.
+bad.append(("driver_cause invents NOTHING when the driver named nothing",
+            Q.driver_cause("", "") is None,
+            "no cause line must mean no verdict, not a confident one"))
+bad.append(("driver_cause ignores 'HALT after' (a round that RAN)",
+            Q.driver_cause("[phase] HALT after B6b -- the tree is left exactly as the round "
+                           "left it, for inspection. Resume with --from B6b", "") is None,
+            "HALT after follows a DISPATCHED round; claiming it launders a real FAIL into a "
+            "halt that never happened"))
+_ran = {"verdict": "FAIL", "reasons": ["orchestrator exit 1"], "postchecks": [{"ok": True}],
+        "record_seen": True, "gate": True, "tests": "600->608", "touched": ["src/x.cpp"]}
+bad.append(("cause_applies is False for a round that RAN", not Q.cause_applies(_ran),
+            "a real FAIL must keep its own verdict -- the record is the authority, and "
+            "renaming it PREFLIGHT is how a genuine failure disappears"))
+bad.append(("cause_applies is False for a TIMEOUT the queue named",
+            not Q.cause_applies({"verdict": "TIMEOUT",
+                                 "reasons": ["queue wall clock 12,600s exhausted"]}),
+            "the rc==124 branch owns that verdict; a second owner would fight it"))
+bad.append(("cause_applies is False for a verify row with its own reason",
+            not Q.cause_applies({"verdict": "FAIL", "postchecks": [], "record_seen": False,
+                                 "reasons": ["DRIVER: verify -- the item declares "
+                                             "NO postchecks, so there is nothing to "
+                                             "measure"]}),
+            "a verify item that declares no checks already has the honest sentence; "
+            "overwriting it with NO-MEASUREMENT LOSES information, which is the bug class"))
+_ok, _why2 = Q.rescue_rule({"postchecks": [], "gate": True, "tests": "508->508",
+                            "record_seen": True, "touched": ["src/x.cpp"]})
+bad.append(("rescue_rule STILL refuses an item with no postchecks",
+            not _ok and any("no postchecks ran" in x for x in _why2),
+            "the gate this fix must NOT relax: an item nothing measures cannot be rescued "
+            "into a commit (rule 0) -- citing the cause is not a licence to ship it"))
+_a, _r = Q.decide_action({"verdict": "FAIL", "reasons": [], "postchecks": [], "gate": True,
+                          "tests": "508->508", "record_seen": True,
+                          "touched": ["src/x.cpp"]}, False)
+bad.append(("a real FAIL with no postchecks still stops, never commits",
+            _a == "stop", f"{_a}: {_r[:70]}"))
+# THE PARSER'S LITERALS must match what hetero_phase.py ACTUALLY prints. A regex written
+# from memory is how the first re.escape(title) control hid its own bug (spaces escaped into
+# `\ `, a pattern that cannot match a space) -- a control over a literal the source stopped
+# emitting goes green over a parser that can never fire.
+_ps = (Path(REPO) / "hetero_phase.py").read_text(encoding="utf-8")
+for _lit in ("[phase] HALT before ", "[phase] DEADLINE before ", "[phase] nothing selected",
+             "[phase] not in the manifest:", "is not in the manifest"):
+    bad.append((f"the driver still prints {_lit!r}", _lit in _ps,
+                "the parser greps a literal the driver no longer prints"))
+_qs = (Path(REPO) / "hetero_overnight.py").read_text(encoding="utf-8")
+bad.append(("run_item captures the driver's STDERR", "proc.stderr" in _qs,
+            "SystemExit goes to stderr; reading only stdout loses --only/--from forever"))
+bad.append(("run_item consults driver_cause", "driver_cause(out, err)" in _qs,
+            "the parser exists and is never called -- the control would pass on a dead "
+            "function, which is the exact shape of an unbuilt gate"))
+bad.append(("decide_action reads DRIVER_NAMED_VERDICTS, not a private tuple",
+            "verdict in DRIVER_NAMED_VERDICTS" in _qs,
+            "a second hard-coded list is how a new verdict silently falls back to the "
+            "vacuous rescue_rule sentence"))
+
 # (ll) THE LIVENESS WATCHDOG. The B2b coder livelocked client-side for 73 minutes: clite at
 #     57% CPU, the coder server idle, the transcript frozen at 05:14:57. Nothing noticed,
 #     because hetero_orch._run passes NO timeout to subprocess.run and run_stream called

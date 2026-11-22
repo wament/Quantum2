@@ -424,19 +424,21 @@ CHECK_CMD VISION COMMIT FIRST_RED_TEST OPEN_DECISIONS DONE_WHEN READ_BUDGET DRIV
 | Per-item preflight | the same, run by `hetero_phase.py` for **every item** | a round starting broken |
 | Controls | `./hetero_selftest.py` → ALL CONTROLS PASS | any check that can no longer go red |
 | Landed-ness | `python3 hetero_replay.py --part-b --verify-rows --expect landed` | a "landed" item whose own checks are red/missing |
-| Honesty control | `python3 hetero_replay.py --part-b --item B2c --expect unlanded` | an unbuilt item whose checks are green (rule 0) |
+| Honesty control | `python3 hetero_replay.py --part-b --item B4b --expect unlanded` | an unbuilt item whose checks are green (rule 0) |
 | Queue | refuses to run without `systemd-inhibit` | a laptop that sleeps mid-slate |
 
 A gate that blocks a launch is the gate **working**. Fix the state, never the gate.
 
 ## 6. Numbers worth knowing (snapshot 2026-11-20 — re-measure)
 
-- Suite **533** · queue plans **4 verify + 9 round** · profile md5 `ac722a6ae5db5ebbde28fac94239fb09`
+- Suite **608** (floor 508) · queue plans **12 verify + 1 round** (only `B4b` is UNBUILT, 3.0 h) ·
+  profile md5 `7ec36382bd7cffb89aae439b7d7a0f39`, **2,019,702 bytes** (moved from
+  `ac722a6a…`/1,460,686 by a **manual IDE playtest** at 2026-11-21 05:31 local — trap 12)
 - Planner ctx **262,144** (257,313 headroom, text+image) · Coder ctx **131,072** (**126,241**
   usable, text-only) · coder read budget **~25,000** tokens
 - `GATE_RESERVE_SECONDS = 900` (env `HETERO_GATE_RESERVE`) · `--item-timeout` default **12600**
   → `--wall-seconds 11700` → funds **1** round at `TIMEOUT 4200`, **3** at `TIMEOUT 2400`
-- Selftest **107 controls** · healthcheck lints **12 modules**
+- Selftest **172 controls** · healthcheck lints **12 modules**
 - Doc sizes: `NEXT_STEPS.md` ~17.7k tok · `IDEAS.md` ~35.7k · `CONTEXT.md` ~75.5k ·
   `context_concise.md` ~12.9k
 

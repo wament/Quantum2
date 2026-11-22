@@ -19,8 +19,8 @@ B1, and **re-verify the 4 landed items as measured queue items — do not redo t
 | Branch / HEAD | `3.1` @ `8b47fbd` | `git rev-parse --abbrev-ref HEAD` |
 | Tree | clean except `.summaries/0.5/LEDGER.md` (harness bookkeeping) | `git status --porcelain` |
 | Build | exit **0**, 0 errors | `cmake --build build -j8` |
-| Suite | **533 / 533** (floor 508) | `ctest --test-dir build -N \| tail -1` |
-| Profile md5 | `ac722a6ae5db5ebbde28fac94239fb09` | `md5sum ~/.local/share/blackjack/saves/player_profile.json` |
+| Suite | **608 / 608** (floor 508) | `ctest --test-dir build -N \| tail -1` |
+| Profile md5 | `7ec36382bd7cffb89aae439b7d7a0f39`, **2,019,702 bytes** — moved from `ac722a6a…`/1,460,686 by a **manual IDE playtest** at 2026-11-21 05:31 local (trap 12: a manual run legitimately writes it; size discriminates, +559,016 B is a human session, not a harness leak) | `md5sum ~/.local/share/blackjack/saves/player_profile.json` |
 | `hetero_healthcheck.py` | **ALL GREEN** — planner `swift-1.5-iq3_s` @ `:8080` 262,144 ctx + vision; coder `qwen3.8-flash-next-coder-iq1_m` @ `:8989` **131,072 ctx / 126,241 usable**; `clite 0.0.13` | `./hetero_healthcheck.py` |
 | `hetero_selftest.py` | **ALL CONTROLS PASS** | `./hetero_selftest.py` |
 
@@ -197,6 +197,15 @@ Size the budget to clear the last item, and remember the budget is a **dispatch 
 
 
 ## 7. Launch
+
+**Measured state of the plan (2026-11-22, re-measure before launching).** The table in §5 is the
+plan of record from 2026-11-20 and is **not** what a launch does today. `--part-b --dry-run` now
+plans **12 verify rows + 1 round**: every item is landed and marked `DRIVER: verify` except
+**B4b** (`Simulator`), class **UNBUILT**, 1/5 postchecks green, relaunch cost **3.0 h**. Landed
+work a naive relaunch would redo: **0.0 h**. Last night's run (23:22Z) verified all 12 in 0.1 s
+each and **died on B4b twice in 0.8 s** — see `PHASE_LEDGER.md` and trap 25 of
+`hetero_maintainer_prompt.md`; the cause was not carried to the report, and the fix for that is
+what this window shipped.
 
 Preflight (all four must be green; the queue's own preflight demands a clean tree):
 

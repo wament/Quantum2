@@ -159,6 +159,86 @@ def commit_rescue(item: str, rec: dict) -> str | None:
     return sha
 
 
+# ------------------------------------------------------- the driver's OWN named cause
+
+# The verdicts a driver names for an item it NEVER DISPATCHED. Each is a measured fact about
+# why no leg ran, and each is the opposite of rescue_rule's "no postchecks ran -- nothing
+# measures this item's own goal", which is TRUE of every one of them and explains NONE.
+DRIVER_NAMED_VERDICTS = ("PREFLIGHT", "DEADLINE", "TIMEOUT", "NO-SELECTION", "CRASH",
+                         "NO-MEASUREMENT")
+
+# The literals below are copied from hetero_phase.py's own print/raise sites, not invented:
+#   1401/1412  print(f"[phase] HALT before {item['ITEM']}: {reason}")   preflight, stale build dir
+#   1422       print(f"[phase] DEADLINE before {item['ITEM']}: {why}")  rounds_fundable < 1 leg
+#   1125       print("[phase] nothing selected")                        select() matched nothing
+#   964        raise SystemExit(f"[phase] not in the manifest: ...")    --only names a stranger
+#   968        raise SystemExit(f"[phase] --from {frm} is not in the manifest")
+# A SystemExit goes to STDERR, so the queue must read stderr too -- stdout alone loses it.
+# "HALT after" (1494) is deliberately NOT here: it follows a round that ran, and a parser
+# that claims it turns a real FAIL into a halt that never happened.
+_HALT_RE = re.compile(r"^\[phase\] HALT before (\S+): (.+)$")
+_DEADLINE_RE = re.compile(r"^\[phase\] DEADLINE before (\S+): (.+)$")
+_ONLY_RE = re.compile(r"^\[phase\] not in the manifest: (.+)$")
+_FROM_RE = re.compile(r"^\[phase\] --from (\S+) is not in the manifest$")
+
+
+def driver_cause(out: str, err: str) -> tuple[str, list[str]] | None:
+    """The driver's own named reason for an item it never dispatched. (verdict, [reasons]).
+
+    B4b, 2026-11-21 23:22Z: the queue killed it twice in 0.8s and the report read "no
+    postchecks ran -- nothing measures this item's own goal" for a round that was never
+    STARTED. The driver printed why, and nothing carried it: PREFLIGHT/DEADLINE rows are
+    appended to the driver's summary table and to stdout, and to NOTHING the queue reads
+    (metrics_append fires at 1285 verify / 1306 manual / 1356 pre-audit / 1482 dispatched --
+    never on the halt paths at 1402/1413/1424), so newest_record() returned None, rec was
+    {}, and run_item kept only lines starting with "[postcheck]" out of the stdout. The
+    reason printed at 17:22:31 is in no record on disk, and a triage window inherits a
+    mystery where the driver left a sentence.
+
+    NEVER INVENTS: no cause line, no verdict, None. A queue that guesses turns a crash into
+    a PREFLIGHT, and the operator fixes a tree that was never the problem.
+    """
+    for src in (out, err):
+        for line in (src or "").splitlines():
+            line = line.strip()
+            m = _HALT_RE.match(line)
+            if m:
+                return "PREFLIGHT", [f"the driver HALTED before dispatching {m.group(1)}: "
+                                     f"{m.group(2)}"]
+            m = _DEADLINE_RE.match(line)
+            if m:
+                return "DEADLINE", [f"the driver refused to start {m.group(1)}: "
+                                    f"{m.group(2)}"]
+            if line == "[phase] nothing selected":
+                return "NO-SELECTION", ["the driver selected no item -- --only/--from "
+                                        "matched nothing in the manifest, so no round ran"]
+            m = _ONLY_RE.match(line)
+            if m:
+                return "NO-SELECTION", [f"--only names an item the manifest does not "
+                                        f"contain: {m.group(1)}"]
+            m = _FROM_RE.match(line)
+            if m:
+                return "NO-SELECTION", [f"--from {m.group(1)} is not in the manifest"]
+    if "Traceback (most recent call last)" in (err or ""):
+        tail = [l.strip() for l in err.splitlines() if l.strip()]
+        return "CRASH", ["the driver died with a Python traceback: "
+                         + " | ".join(tail[-3:])[:220]]
+    return None
+
+
+def cause_applies(rec: dict) -> bool:
+    """May a driver cause be written onto this rec? Only when the rec says NOTHING.
+
+    THE OPPOSITE HALF of the fix. A round that ran appended a record with postchecks, a
+    verdict and reasons, and THAT is the authority; renaming its FAIL to PREFLIGHT because
+    the driver also printed a HALT-after line would launder a genuine failure into a
+    harness halt. The queue's own keys (item, queue_exit, queue_secs, queue_stdout_tail)
+    are not measurements, so they do not count.
+    """
+    return not (rec.get("verdict") or rec.get("reasons") or rec.get("postchecks")
+                or rec.get("record_seen"))
+
+
 def run_item(item: str, xvfb: bool, timeout: int, max_rounds: int = 3,
              stall_minutes: int = 12) -> dict:
     """One item through the driver. The driver commits a round it scores green."""
@@ -178,9 +258,10 @@ def run_item(item: str, xvfb: bool, timeout: int, max_rounds: int = 3,
     try:
         proc = subprocess.run(cmd, cwd=str(REPO), text=True, capture_output=True,
                               timeout=timeout)
-        rc, out = proc.returncode, proc.stdout
+        rc, out, err = proc.returncode, proc.stdout, proc.stderr
     except subprocess.TimeoutExpired as exc:
         rc, out = 124, (exc.stdout or "") if isinstance(exc.stdout, str) else ""
+        err = (exc.stderr or "") if isinstance(exc.stderr, str) else ""
         log(f"{item}: TIMED OUT after {timeout}s -- the driver did not stop itself in time. "
             f"The SIGKILL left the tree as the round left it; resolving the dirt now.")
     dur = round(time.time() - t0, 1)
@@ -207,6 +288,27 @@ def run_item(item: str, xvfb: bool, timeout: int, max_rounds: int = 3,
         rec["touched"] = rec.get("touched") or []
         dest = preserve_and_clean(item, rec)
         rec["preserved"] = str(dest) if dest else None
+    if cause_applies(rec):
+        # The driver appended NOTHING to PHASE_METRICS.jsonl, so `newest_record` handed back
+        # an empty dict and the item's whole story was the queue's own inference. Ask the
+        # driver's stdout/stderr first -- it prints a sentence at every halt it takes.
+        named = driver_cause(out, err)
+        if named:
+            rec["verdict"], rec["reasons"] = named
+            rec["driver_cause"] = rec["reasons"][0]
+            log(f"{item}: the driver named its own cause -- {rec['verdict']}: "
+                f"{rec['driver_cause'][:110]}")
+        else:
+            # No cause line either. Say the measured thing -- the exit code and the absence
+            # -- instead of rescue_rule's sentence, which describes the symptom of a halt
+            # and names none of its causes. This is the half that keeps driver_cause from
+            # being the only door: a queue that can only report what it parsed would
+            # report nothing about a driver that died printing nothing.
+            rec["verdict"] = "NO-MEASUREMENT"
+            rec["driver_cause"] = (f"the driver exited {rc} in {dur}s, appended no record "
+                                   f"to PHASE_METRICS.jsonl and printed no cause line")
+            rec["reasons"] = [rec["driver_cause"]]
+            log(f"{item}: {rec['verdict']} -- {rec['driver_cause'][:110]}")
     return rec
 
 def inhibited() -> bool:
@@ -276,8 +378,16 @@ def write_report(rows: list[dict], stopped: str | None, started: str) -> None:
         lines.append("")
         lines.append(f"- verdict **{r.get('verdict')}**, queue exit {r.get('queue_exit')}, "
                      f"{r.get('queue_secs')}s")
-        if r.get("reasons"):
-            lines.append(f"- acceptance said: **{'; '.join(r['reasons'])}**")
+        # The driver's sentence, verbatim, ahead of the queue's inference. B4b's two rows
+        # read "no postchecks ran -- nothing measures this item's own goal" for a round that
+        # was never started; the cause the driver printed is worth more on the page than the
+        # rule that fired on the absence of one.
+        if r.get("driver_cause"):
+            lines.append(f"- **the driver's own line** ({r.get('verdict')}): "
+                         f"`{r['driver_cause']}`")
+        _rs = [x for x in (r.get("reasons") or []) if x and x != r.get("driver_cause")]
+        if _rs:
+            lines.append(f"- acceptance said: **{'; '.join(_rs)}**")
         if r.get("halt_reason"):
             lines.append(f"- the queue's own rule said: **{r['halt_reason']}**")
         if r.get("preserved"):
@@ -314,13 +424,16 @@ def decide_action(rec: dict, cascade: bool) -> tuple[str, str]:
     if verdict in ("DONE", "MANUAL"):
         return "ship", ""
     # The driver named the cause itself: PREFLIGHT (a dirty tree at the item's start),
-    # DEADLINE (the wall clock cannot fund a leg), TIMEOUT (the queue's kill fired).
+    # DEADLINE (the wall clock cannot fund a leg), TIMEOUT (the queue's kill fired),
+    # NO-SELECTION (--only/--from matched nothing), CRASH (a Python traceback),
+    # NO-MEASUREMENT (it exited, recorded nothing and printed no cause line).
     # rescue_rule's "no postchecks ran -- nothing measures this item's own goal" is TRUE of
-    # all three and explains NONE of them; it is what made the 2026-11-20 report read as
+    # all of them and explains NONE of them; it is what made the 2026-11-20 report read as
     # though 10 items had been dispatched and failed, when in fact 10 items were never
-    # started. The driver's own reason wins.
+    # started, and the 2026-11-21 report read the same way twice about B4b. The driver's own
+    # reason wins.
     own = [r for r in (rec.get("reasons") or []) if r]
-    if verdict in ("PREFLIGHT", "DEADLINE", "TIMEOUT") and own:
+    if verdict in DRIVER_NAMED_VERDICTS and own:
         reason = "; ".join(own)
         return ("preserve", reason) if cascade else ("stop", reason)
     ok, why = rescue_rule(rec)

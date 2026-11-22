@@ -14,27 +14,29 @@ read the evidence in one command (§5).
 
 ## 1. Status of the Part B slate — measured today, not inherited
 
-Suite **533/533** (floor 508). Branch `3.1`. Tree clean. Healthcheck ALL GREEN, selftest ALL
-CONTROLS PASS (104 controls).
+Suite **608/608** (floor 508). Branch `3.1`, HEAD `df8527e`. Healthcheck ALL GREEN, selftest ALL
+CONTROLS PASS. Profile md5 `7ec36382bd7cffb89aae439b7d7a0f39`, **2,019,702 bytes** — moved from
+`ac722a6a…`/1,460,686 by a **manual IDE playtest** at 2026-11-21 05:31 local (trap 12: a manual
+run legitimately writes it; size discriminates, +559,016 B is a human session, not a harness leak).
 
-| Item | Feature | Status | Evidence |
+| Item | Feature | Status | Evidence — its **own** postchecks replayed against the working tree, 2026-11-22 |
 |---|---|---|---|
-| **B1a** | ActionEV pure pricing module | **LANDED** | `8763a33` (NEEDS-REVIEW rescue); postchecks replayed **4/4 green** today |
-| **B1b** | Leak Report surface | **LANDED** | `c0c57cd` (NEEDS-REVIEW rescue); replayed **5/5 green** |
-| **B2a** | DecisionFork pure module | **LANDED** | `ae176b0`; replayed **6/6 green** |
-| **B2b** | `AppMode::ReplayFork` | **LANDED** | `6283bd9`, by **operator triage** — the coder's work was complete, 3 small build defects fixed by hand; replayed **4/4 green** |
-| **B2c** | Two-line strip, markers, study label | **NOT BUILT** | control replay **3/6**: the 3 feature-asserting checks are RED |
-| **B3** | Determinism harness | **NOT BUILT** | — |
-| **B4a** | `BetPolicy` extraction | **NOT BUILT** | — |
-| **B4b** | `Simulator` module | **NOT BUILT** | — |
-| **B4c** | Simulation Lab surface | **NOT BUILT** | gated by decision **#5** |
-| **B5a** | Rename to Practice Tool + chooser | **NOT BUILT** | gated by decision **#10** |
-| **B5b** | `HUDState` mask + `DrillScorer` | **NOT BUILT** | gated by decision **#10** |
-| **B6a** | `Challenge` + manager | **NOT BUILT** | gated by **#7 #8 #9** |
-| **B6b** | Challenge screen, feeder, toast | **NOT BUILT** | gated by **#9** |
+| **B1a** | ActionEV pure pricing module | **LANDED** | **4/4 green** (was a NEEDS-REVIEW rescue) |
+| **B1b** | Leak Report surface | **LANDED** | **5/5 green** (was a NEEDS-REVIEW rescue) |
+| **B2a** | DecisionFork pure module | **LANDED** | **6/6 green** |
+| **B2b** | `AppMode::ReplayFork` | **LANDED** | **4/4 green** — landed by **operator triage**, not by a round |
+| **B2c** | Two-line strip, markers, study label | **LANDED** | **6/6 green** — it BUILT after this file was written, so the rule-0 control item is now **B4b** |
+| **B3** | Determinism harness | **LANDED** | **5/5 green** |
+| **B4a** | `BetPolicy` extraction | **LANDED** | **4/4 green** |
+| **B4b** | `Simulator` module | **NOT BUILT** | control replay **1/5**: the 4 feature-asserting checks are RED (the green one is the suite floor, which asserts nothing about the feature) |
+| **B4c** | Simulation Lab surface | **LANDED** | **6/6 green** (A9 #5 honoured: a MODE) |
+| **B5a** | Rename to Practice Tool + chooser | **LANDED** | **6/6 green** |
+| **B5b** | `HUDState` mask + `DrillScorer` | **LANDED** | **5/5 green** |
+| **B6a** | `Challenge` + manager | **LANDED** | **7/7 green** |
+| **B6b** | Challenge screen, feeder, toast | **LANDED** | **7/7 green** — its round scored **FAIL on `read_budget`** at 18:39Z (242,328 tok = **192 %** of the coder window; the coder `git show`'d `IDEAS.md` into `/tmp/ideas_head.md` to read it) while all 7 postchecks were green and 16 files landed |
 
-**4 of 13 landed, 9 to go.** The 4 landed items are now `DRIVER: verify` rows, so a full run from
-B1 measures them in seconds instead of re-dispatching them.
+**12 of 13 landed, 1 to go.** Every landed item carries `DRIVER: verify`, so a full run from B1
+measures them in ~0.1 s each; the only dispatch left on the slate is **B4b** (3.0 h).
 
 **Two things to know about the landed four.** B1a and B1b are **NEEDS-REVIEW rescues** — the round
 scored FAIL while every postcheck was green (the checker, not the work; see `PHASE_LEDGER.md`

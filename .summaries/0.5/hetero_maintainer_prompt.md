@@ -112,7 +112,7 @@ set -a; source .hetero.env; set +a
 git --no-pager log --oneline -5; git status --porcelain; git rev-parse --abbrev-ref HEAD
 ./hetero_healthcheck.py; echo "healthcheck exit=$?"
 python3 hetero_replay.py --part-b --verify-rows --expect landed | tail -8   # is "landed" real?
-python3 hetero_replay.py --part-b --item B2c --expect unlanded | tail -4    # can the gate go red?
+python3 hetero_replay.py --part-b --item B4b --expect unlanded | tail -4    # can the gate go red?
 python3 hetero_overnight.py --part-b --dry-run | grep -E '^  B'             # the plan it will run
 ctest --test-dir build -N 2>/dev/null | tail -1                             # suite count
 md5sum ~/.local/share/blackjack/saves/player_profile.json                   # profile unmoved
@@ -123,13 +123,21 @@ setsid nohup ./hetero_selftest.py > /tmp/selftest.txt 2>&1 < /dev/null & disown 
 **`hetero_replay.py` is the point of this step.** It replays each item's **own** POSTCHECK block
 against the working tree and prints green/red. It does not read the ledger, the score, or
 `STATUS:`. Run it in **both** directions: `--expect landed` (the verify rows must be green) and
-`--expect unlanded` (B2c is unbuilt, so it **must** have red checks — if it goes all green, the
-manifest is lying and rule 0 is violated).
+`--expect unlanded` (**pick the item from the UNBUILT class, never from memory** — B2c landed on
+2026-11-21, and the hard-coded control in this brief then went red for the wrong reason and proved
+nothing). The unbuilt item **must** have red checks — if it goes all green, the manifest is lying
+and rule 0 is violated. `hetero_overnight.py`'s launch gate already asks the audit for an item in
+class UNBUILT; a brief that hard-codes one rots the day it lands.
 
-**Snapshot to compare against (2026-11-20):** suite **533**; verify rows **B1a 4/4, B1b 5/5, B2a
-6/6, B2b 4/4**; B2c **3/6** with its 3 feature-asserting checks red; queue plans **4 verify + 9
-round**; profile md5 `ac722a6ae5db5ebbde28fac94239fb09`; healthcheck **ALL GREEN exit 0**;
-selftest **107 controls, 0 MISSED**.
+**Snapshot to compare against (2026-11-22):** suite **608** (floor 508); **all 12 verify rows
+green** — B1a 4/4, B1b 5/5, B2a 6/6, B2b 4/4, B2c 6/6, B3 5/5, B4a 4/4, B4c 6/6, B5a 6/6, B5b 5/5,
+B6a 7/7, B6b 7/7; the rule-0 control item is now **B4b** (class UNBUILT) at **1/5 green, 4 red** —
+the green one is the suite floor, which asserts nothing about the feature; queue plans **12 verify
++ 1 round** (B4b, relaunch cost 3.0 h, "landed-but-unmarked work a naive relaunch would REDO: 0.0
+hours"); profile md5 `7ec36382bd7cffb89aae439b7d7a0f39`, **2,019,702 bytes** — moved from
+`ac722a6a…`/1,460,686 by a **manual IDE playtest** at 2026-11-21 05:31 local (trap 12: size
+discriminates, +559,016 B is a human session, and the suite's byte-identical-profile tests are
+green); healthcheck **ALL GREEN exit 0**; selftest **172 controls, 0 MISSED**.
 
 ## Step 3 — report, then STOP
 
@@ -244,6 +252,15 @@ State the one sentence, then the smallest change that fixes the cause, then the 
     one is how test #99 truncated a 9.3 MB profile.
 24. **Never add a blanket `.summaries/` rule to `.clineignore`** — it blinds both agents to the
     handoff medium, and the healthcheck fails on it.
+25. **A halt the queue cannot read is a halt the operator cannot fix.** The driver prints
+    `HALT before <item>` / `DEADLINE before <item>` / `nothing selected`, appends those rows to its
+    summary table, and appends them to **nothing the queue reads** — `metrics_append` fires for
+    verify, manual, pre-audit and dispatched rounds, never on a halt. So `newest_record()` returns
+    `{}`, `decide_action` falls through to `rescue_rule`, and the report says *"no postchecks ran —
+    nothing measures this item's own goal"* for a round that **never started**: B4b, twice, 0.8 s
+    each, 2026-11-21 23:22Z, cause unrecoverable. A row with `verdict: None` and `0/0 postchecks`
+    means **no leg ran** — read the driver's own stdout, and if it is gone, say the cause is lost
+    rather than adopting the symptom as the cause.
 
 ## The gates — what blocks a launch, by design
 
@@ -253,7 +270,7 @@ State the one sentence, then the smallest change that fixes the cause, then the 
 | Round preflight | the same, run by `hetero_phase.py` **per item** | a round starting broken |
 | Controls | `./hetero_selftest.py` → ALL CONTROLS PASS | any check that can no longer go red |
 | Landed-ness | `python3 hetero_replay.py --part-b --verify-rows --expect landed` | a "landed" item whose own checks are red or missing |
-| Honesty control | `python3 hetero_replay.py --part-b --item B2c --expect unlanded` | an unbuilt item whose checks are green (rule 0) |
+| Honesty control | `python3 hetero_replay.py --part-b --item B4b --expect unlanded` | an unbuilt item whose checks are green (rule 0) |
 | Queue | refuses to run without `systemd-inhibit` | a laptop that sleeps mid-slate |
 
 **All of them fail closed.** A gate that blocks a launch is the gate working, not a bug to route
