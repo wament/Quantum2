@@ -406,7 +406,7 @@ Passing the role root to `--config` loads zero providers and you get
 |---|---|
 | `hetero_lib.py` | provider type/key, settings-dir layout, PATH bootstrap, context headroom |
 | `hetero_setup.py` | resolve live model ids, write both role configs, sync `.hetero.env` |
-| `hetero_healthcheck.py` | preflight; exits non-zero so a round cannot start broken |
+| `hetero_healthcheck.py` | preflight; exits non-zero so a round cannot start broken. Probes: clite, both servers, both configs, live ctx headroom, `.clineignore`, metrics baseline, handoff paths, unfilled operator tokens, lint of every `hetero_*.py`, and the **document budget** — `LEDGER.md` 40k / `PHASE_LEDGER.md` 40k / `NEXT_STEPS.md` 32k, because a record nobody can afford to open kills law 1 (measured: `LEDGER.md` 175,748 B ≈ 44k tok; `NEXT_STEPS.md` opened in 18 of 27 rounds = 530,815 B). The three now total 85,485 B (~21k tok), down from 305,194 B (~76k tok) |
 | `hetero_orch.py` | the loop: vision planner → text coder → gate |
 | `hetero_coder_ctx.py` | raise the coder's context ceiling (`--dry-run` / `--restore`) |
 | `hetero_trace.py` | what an agent actually did, from Cline's session log |
@@ -421,4 +421,5 @@ Passing the role root to `--config` loads zero providers and you get
 | `hetero_EXAMPLES.md` | worked command examples, grounded in this repo |
 | `hetero_quickstartprompt.md` | the copy-paste layer: scripts, the six work modes, **every flag on every tool** and what it bites, the manifest key language, the gate table |
 | `hetero_launch.sh` | the gated launcher: runs healthcheck + `hetero_replay` both directions + the dry-run plan, refuses on a red gate, then launches under `systemd-inhibit`. No `--go` = rehearsal only |
+| `hetero_launch06.sh` | the same gate shape for **phase 0.6**: slate `.summaries/0.6/PHASE_C*.md`, clock `--item-timeout 16200 --total-budget 32400` (the 0.5 launcher hard-codes 12600, which is B4b's **zero-slack** value — trap 26). Four gates: healthcheck, the 0.5 verify rows (a 0.6 round must not un-land a 0.5 item), the rule-0 control with the item **derived** from `--audit` (never hard-coded — a hard-coded control rots the day that item lands), and the funding-slack dry-run. `--check` runs the gates and launches nothing; `--go` launches. Override with `ITEM_TIMEOUT=… TOTAL_BUDGET=…` |
 | `hetero_stop.sh` | the safe early stop: snapshots the queue's **whole descendant tree** and TERMs **every group in it** -- a `clite` leg is a session leader in its **own** group (`hetero_phase.py:760`), so a signal aimed at the queue alone misses it and inference keeps running. Filters out `--status`/`--dry-run`/shell matches, ignores zombies when checking liveness, verifies the **legs** not the parent, leaves the GPU servers alone, shows the tree and the `halted/` copies, prints the resume recipe. `--hard` = KILL at once |

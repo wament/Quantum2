@@ -556,17 +556,42 @@ def orch_supports_handoff_dir(repo: str, cache: dict) -> bool:
     return cache["handoff_flag"]
 
 
-def resolve_handoff_dir(item: dict, repo: str, cache: dict) -> str:
+def manifest_dir_rel(manifest, repo: str = ".") -> str:
+    """The repo-relative DIRECTORY a manifest lives in, e.g. ".summaries/0.5".
+
+    The handoff, the round metrics, the night report and the phase ledger all belong
+    BESIDE the manifest. 0.6 was planned as its own phase with its own memory; a queue that
+    writes 0.6's TASK.md, NIGHT_REPORT and PHASE_LEDGER_C1a into `.summaries/0.5/` re-creates
+    the exact defect the 2026-11-22 compaction fixed -- one record growing for two phases at
+    once, until nobody can afford to open it. Deriving it from the manifest also means a
+    phase-0.7 needs no code change.
+    """
+    m = Path(manifest)
+    if not m.is_absolute():
+        m = Path(repo) / m
+    try:
+        rel = m.resolve().relative_to(Path(repo).resolve())
+    except (ValueError, OSError):
+        return str(m.parent.as_posix())
+    return rel.parent.as_posix()
+
+
+def resolve_handoff_dir(item: dict, repo: str, cache: dict, manifest_dir: str = "") -> str:
     """Where THIS round's TASK / RESULT / LEDGER / METRICS land.
 
     The manifest names the dir each item wants, but the driver asks the orchestrator what it
     actually supports instead of trusting the manifest: A1's own round cannot use the flag it
     is adding, so before A1 lands everything lands in 0.4 -- exactly as NEXT_STEPS.md says,
     and the fix is A1's job, not something to work around by hand-editing 0.4's files.
+
+    With no `HANDOFF_DIR` key the default is the manifest's OWN directory (0.5's manifests
+    have no key and resolve to `.summaries/0.5`, byte-identical to the old hard-code; 0.6's
+    resolve to `.summaries/0.6`), so the default is derived, not inherited.
     """
     want = (item.get("HANDOFF_DIR") or "").strip()
+    default = (manifest_dir or "").strip().rstrip("/") or LEGACY_HANDOFF
     if orch_supports_handoff_dir(repo, cache):
-        return want or ".summaries/0.5"
+        return want or default
     if want and want != LEGACY_HANDOFF:
         print(f"[phase] note: hetero_orch.py has no --handoff-dir yet, so this round's handoff "
               f"lands in {LEGACY_HANDOFF} (A1 is the round that changes that)")
@@ -1120,6 +1145,9 @@ def main() -> int:
     manifest = Path(args.manifest)
     if not manifest.is_absolute():
         manifest = Path(repo) / manifest
+    # Where this manifest's records land -- derived, so a 0.6 slate writes its TASK.md,
+    # RESULT.md, round metrics and ledger into .summaries/0.6 and not into 0.5.
+    mdir = manifest_dir_rel(manifest, repo)
     items = select(parse_manifest(manifest), args.only, args.frm, args.max_items)
     if not items:
         print("[phase] nothing selected")
@@ -1165,7 +1193,7 @@ def main() -> int:
                 for p in item["postchecks"]:
                     print(f"    $ {p}")
                 continue
-            handoff = resolve_handoff_dir(item, repo, cache)
+            handoff = resolve_handoff_dir(item, repo, cache, mdir)
             # The dry-run must print the plan that will ACTUALLY run, so it applies the same
             # funding arithmetic the live loop uses. Printing `--max-rounds 3` for an item
             # whose wall clock funds 1 round advertises legs that will never be started.
@@ -1402,7 +1430,7 @@ def main() -> int:
             results.append({"item": item["ITEM"], "verdict": "PREFLIGHT", "tests": "-",
                             "gate": None, "commit": None, "reasons": [reason], "secs": 0.0})
             break
-        handoff = resolve_handoff_dir(item, repo, cache)
+        handoff = resolve_handoff_dir(item, repo, cache, mdir)
         mpath = metrics_path(repo, handoff)
         before = count_records(mpath)
         bd = M.build_dir_from_cmd(item["CHECK_CMD"] or args.check_cmd)

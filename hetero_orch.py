@@ -48,6 +48,7 @@ import argparse
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -103,10 +104,61 @@ TASK_TOKEN_BUDGET = 6000
 # there was; at 65536 a bigger extract is affordable and far more useful.
 LOG_CHAR_BUDGET = 12000
 
+# The outer wall on ONE leg. clite's `--timeout` bounds a REQUEST, not the run --
+# hetero_phase.py:607 says so out loud -- so a leg whose iterations each finish inside the
+# per-request ceiling has NO ceiling at all. Measured 2026-11-22: a phase-0.6 planning leg
+# ran 3 h 17 m and 130 tool calls and wrote ZERO bytes, context 89k/262k, GPU busy,
+# iterations advancing -- not livelocked, just unbounded. A leg that is not writing is a leg
+# to STOP, not a leg to watch. Override with HETERO_LEG_WALL_SECONDS; 0 disables the wall.
+LEG_WALL_SECONDS = int(os.environ.get("HETERO_LEG_WALL_SECONDS", "2700"))
+
+
+def wall_run(cmd: list, wall: int, cwd: str | None = None) -> subprocess.CompletedProcess:
+    """Run `cmd` under an outer WALL, and RETURN (never raise) when the wall bites.
+
+    rc 124 with the partial stdout preserved. Returning matters: the caller's tree
+    preservation, metrics append and reporting all have to run on a walled leg, and the
+    transcript is the harvest -- the leg's own text is where its plan lives, and re-running
+    the research to get it back costs hours (measured: 3 h 17 m, 130 tool calls, 0 bytes).
+    `wall <= 0` disables the wall (the pre-fix behaviour, kept reachable and tested).
+
+    THE WALL KILLS THE WHOLE GROUP, NOT THE CHILD. `subprocess.run(timeout=)` SIGKILLs the
+    direct child, and a leg's direct child is a launcher whose own children are the ones
+    holding the GPU: control (ff) caught `sleep` surviving the death of the `sh -c` that
+    spawned it, which is trap 29 in new code -- the stop script learned the same lesson the
+    hard way, that a `clite` leg is a session leader in its own group and a signal aimed at
+    the parent misses every tool child under it. So: `start_new_session=True`, then
+    `killpg` on the wall.
+    """
+    if wall <= 0:
+        return subprocess.run(cmd, text=True, capture_output=True, cwd=cwd)
+    # Popen has no capture_output (that is a subprocess.run arg); the two PIPEs are the
+    # equivalent, and communicate() below is what keeps them from deadlocking.
+    proc = subprocess.Popen(cmd, text=True, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, cwd=cwd, start_new_session=True)
+    try:
+        out, err = proc.communicate(timeout=wall)
+        return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+        except (ProcessLookupError, PermissionError, OSError):
+            proc.kill()
+        out, err = proc.communicate()
+        if isinstance(out, bytes):
+            out = out.decode("utf-8", "replace")
+        if isinstance(err, bytes):
+            err = err.decode("utf-8", "replace")
+        print(f"[orchestrator] LEG HIT ITS {wall}s WALL (rc 124, group killed). clite's "
+              f"--timeout bounds a request, not the run, so an unbounded leg can research "
+              f"forever without writing. Harvest this leg's transcript before retrying: "
+              f"{len(out or ''):,} chars captured.")
+        return subprocess.CompletedProcess(cmd, 124, out, err)
+
 
 def _run(role_config: str, model: str, provider: str, prompt: str, cwd: str,
          plan: bool = False, system: str | None = None, thinking: str | None = None,
-         timeout: int = 1800, retries: int = 6) -> subprocess.CompletedProcess:
+         timeout: int = 1800, retries: int = 6, wall: int | None = None):
     """One `clite` run, pinned to a role's own config dir.
 
     `--auto-approve true` is NOT optional: in a non-TTY (piped) session Cline refuses every
@@ -128,7 +180,7 @@ def _run(role_config: str, model: str, provider: str, prompt: str, cwd: str,
     if system:
         cmd += ["-s", system]
     cmd.append(prompt)
-    return subprocess.run(cmd, text=True, capture_output=True)
+    return wall_run(cmd, LEG_WALL_SECONDS if wall is None else wall, cwd=cwd)
 
 
 def parse_run_result(stdout: str) -> str | None:

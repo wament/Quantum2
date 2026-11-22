@@ -400,6 +400,28 @@ State the one sentence, then the smallest change that fixes the cause, then the 
     now matches by suffix (`_tests.cmake`) and by path component (`build/`), keeps the `CONTEXT.md`
     **hard** tier at hard, and leaves `src/`, `include/`, `tests/` and the manifests alone — control
     **(dd)** locks all of that, because a rule that flags the tree is a rule that gets switched off.
+36. **A leg with no outer wall can research forever, and `clite --timeout` is not that wall.**
+    `hetero_orch.py`'s planner leg passes `--timeout N` to `clite`, and `hetero_phase.py:607` says
+    the quiet part out loud: *"clite's own --timeout bounds a REQUEST, not [the run]."* A 2,700 s
+    per-request ceiling therefore bounds nothing across iterations, and a planner leg pointed at a
+    research-flavoured prompt will keep grepping. Measured 2026-11-22: a 0.6 planning leg ran
+    **3 h 17 m, 130 tool calls, 0 bytes written**, context 89k/262k — it was not stuck (GPU 0 at
+    100%, iterations advancing, context growing), it was **unbounded**. Two causes, both mine:
+    **(a)** the prompt asked the planner to *"name which of the two explanations is true"* for the
+    symptom investigations, which invites resolving them before writing — the opposite of the
+    design, where `FIRST_RED_TEST` is the instrument that measures and the round answers;
+    **(b)** no `timeout` around the invocation. The fix is both: quote the completed plan into the
+    next leg, tell it to **write the files first** with a stated tool-call budget, and wrap the
+    leg in `timeout -k 60 <wall>`. Leg 2 wrote `PHASE_C1.md` inside 22 minutes. **A leg that is
+    not writing is a leg to stop, not a leg to watch** — and harvest its transcript before you
+    kill it: the 130 calls produced a complete, good phase plan in the assistant text, and
+    re-running that research would have cost another 3 hours.
+37. **A quote inside a shell heredoc is a shell command.** Two commit messages in this window died
+    on it: `git commit -F - <<'MSGEOF'` with `"over budget"` in the body, and a `wip(...)` message
+    containing `about -0.5% for basic strategy"` — the closing quote ended the string and the rest
+    became argv (`bash: about: command not found`, exit 127). Write long messages with the editor
+    to a file and `git commit -F /tmp/msg.txt`. Same class as the brief's own rule about the ledger:
+    **write ledger/commit prose with the editor, never a heredoc.**
 
 ## The gates — what blocks a launch, by design
 

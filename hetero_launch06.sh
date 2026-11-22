@@ -56,7 +56,13 @@ else
 fi
 
 echo "[launch06] gate 4/4  funding slack (read this, do not skip it)"
-python3 hetero_overnight.py "${MANIFESTS[@]}" --dry-run > /tmp/launch06_dry.txt 2>&1
+# The dry-run MUST be run at the SAME clock as the launch. hetero_overnight's default
+# --item-timeout is 12600, which is zero-slack for a TIMEOUT 3,600/5,400 item (trap 26), so a
+# dry-run at the default reports "WILL RUN WITH NO GATE SLACK" for a slate that launches fine
+# at 16200 -- a gate that cries wolf at the moment of launch is a gate an operator routes
+# around. Pass the real number.
+python3 hetero_overnight.py "${MANIFESTS[@]}" --item-timeout "$ITEM_TIMEOUT" \
+    --total-budget "$TOTAL_BUDGET" --dry-run > /tmp/launch06_dry.txt 2>&1
 grep -E 'WILL RUN WITH NO GATE SLACK|SLACK|WILL NOT RUN' /tmp/launch06_dry.txt || echo "           no slack warning"
 grep -E '^  [A-Z]' /tmp/launch06_dry.txt | head -30
 if grep -q 'WILL RUN WITH NO GATE SLACK' /tmp/launch06_dry.txt; then

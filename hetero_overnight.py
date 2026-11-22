@@ -49,7 +49,11 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent
 MANIFEST = REPO / ".summaries" / "0.5" / "PHASE_A.md"
 MANIFEST_DEFAULT = MANIFEST   # configure() rebinds MANIFEST; the default must not move
-PHASE_METRICS = REPO / ".summaries" / "0.5" / "PHASE_METRICS.jsonl"
+PHASE_METRICS_NAME = "PHASE_METRICS.jsonl"
+# The queue's OWN record. The driver writes ROUND_METRICS_FILE ("METRICS.jsonl") into the
+# round's handoff dir; these are two different files by design -- one per queue, one per
+# round -- and configure() puts both beside the manifest, not in 0.5.
+PHASE_METRICS = REPO / ".summaries" / "0.5" / PHASE_METRICS_NAME
 REPORT = REPO / ".summaries" / "0.5" / "NIGHT_REPORT.md"
 REL_REPORT = ".summaries/0.5/NIGHT_REPORT.md"
 PHASE_LEDGER = REPO / ".summaries" / "0.5" / "PHASE_LEDGER.md"
@@ -513,20 +517,37 @@ def configure(manifest: Path) -> None:
     time. Hard-wiring PHASE_A.md would make the documented Part B command die on an
     unrecognized flag, and sharing one report would let a Part B run overwrite Part A's.
     """
-    global MANIFEST, REPORT, REL_REPORT, PHASE_LEDGER, HARNESS_ALLOW
+    global MANIFEST, REPORT, REL_REPORT, PHASE_LEDGER, PHASE_METRICS, HARNESS_ALLOW
     MANIFEST = manifest
     stem = manifest.stem.replace("PHASE_", "")          # PHASE_A.md -> A, PHASE_B1.md -> B1
     report = "NIGHT_REPORT.md" if stem == "A" else f"NIGHT_REPORT_{stem}.md"
     ledger = "PHASE_LEDGER.md" if stem == "A" else f"PHASE_LEDGER_{stem}.md"
-    REPORT = REPO / ".summaries" / "0.5" / report
-    REL_REPORT = f".summaries/0.5/{report}"
-    PHASE_LEDGER = REPO / ".summaries" / "0.5" / ledger
+    # DERIVED from the manifest, not hard-coded to 0.5. hetero_phase.resolve_handoff_dir now
+    # defaults a round's TASK/RESULT/metrics to the manifest's own directory, so the queue's
+    # report and ledger must follow the same rule or 0.6's records land in 0.5 -- one record
+    # growing across two phases, which is the defect the 2026-11-22 compaction just fixed.
+    sdir = H_path(manifest.parent)                      # ".summaries/0.6"
+    REPORT = Path(sdir).resolve() / report
+    REL_REPORT = sdir + "/" + report
+    PHASE_LEDGER = Path(sdir).resolve() / ledger
+    PHASE_METRICS = Path(sdir).resolve() / PHASE_METRICS_NAME
     # The preserve step refuses to commit files the queue did not author. The active
     # manifest must be allowed, or a round that strikes its own section cannot be rescued.
     HARNESS_ALLOW = ("hetero_*.py", REL_MANIFEST(manifest), REL_REPORT,
-                     ".summaries/0.5/PHASE_LEDGER.md",
-                     f".summaries/0.5/{ledger}",
-                     ".summaries/0.5/PHASE_METRICS.jsonl")
+                     sdir + "/PHASE_LEDGER.md",
+                     sdir + "/" + ledger,
+                     sdir + "/" + PHASE_METRICS_NAME)
+
+
+def H_path(p) -> str:
+    """`p` as a repo-relative posix string (absolute in, repo-relative out when it fits)."""
+    p = Path(p)
+    if not p.is_absolute():
+        return p.as_posix()
+    try:
+        return p.resolve().relative_to(REPO).as_posix()
+    except ValueError:
+        return p.as_posix()
 
 
 def REL_MANIFEST(manifest: Path) -> str:

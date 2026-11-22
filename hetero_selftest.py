@@ -2091,6 +2091,121 @@ try:
 finally:
     HC.DOC_BUDGETS = _saved_budgets
 
+# ---------------------------------------------------------------------------
+# (ff) the leg WALL. clite's --timeout bounds a REQUEST, not the run, so a leg whose
+# iterations each land inside it has NO ceiling: a 0.6 planning leg ran 3h17m / 130 tool
+# calls / 0 bytes written. wall_run is the outer wall, and it must RETURN rc 124 with the
+# partial transcript -- raising would skip the caller's tree preservation and lose the
+# harvest, which is the whole value of a stopped leg.
+import subprocess as _sp
+import hetero_orch as _OR
+_w = wall = None
+try:
+    _w = _OR.wall_run(["sh", "-c", "echo FIRST; echo SECOND; sleep 30"], 1)
+    bad.append(("wall_run returns rc 124 when a leg outlives its wall",
+                _w.returncode == 124,
+                "an unbounded leg is a leg that never ends -- measured 3h17m with 0 output"))
+    bad.append(("wall_run PRESERVES the partial transcript (the harvest)",
+                isinstance(_w.stdout, str) and "FIRST" in _w.stdout,
+                "the stopped leg's own text is where its plan lives; losing it costs the "
+                "3h17m of research a second time"))
+    _w2 = _OR.wall_run(["sh", "-c", "echo quick"], 20)
+    bad.append(("wall_run passes a leg that finishes inside the wall",
+                _w2.returncode == 0 and "quick" in _w2.stdout,
+                "a wall that fires on normal legs kills every round"))
+    _w3 = _OR.wall_run(["sh", "-c", "echo noWall"], 0)
+    bad.append(("wall 0 disables the wall (the pre-fix path stays reachable)",
+                _w3.returncode == 0,
+                "the escape hatch must be tested, not assumed -- HETERO_LEG_WALL_SECONDS=0 "
+                "is how an operator runs a genuinely long leg"))
+    bad.append(("the default wall is a real bound, not 0 and not absurd",
+                300 <= _OR.LEG_WALL_SECONDS <= 14400,
+                f"LEG_WALL_SECONDS={_OR.LEG_WALL_SECONDS} -- 0 means no wall at all, and a "
+                "wall longer than the item timeout is not a wall"))
+    # A pgrep -f pattern can match the TESTER's own command line (the string is in the
+    # python -c source), so liveness is proven by a HEARTBEAT: a child that ticks a file
+    # once a second. If the group died, the last tick stays the last tick.
+    _hb = "/tmp/selftest_wall_heartbeat.txt"
+    try:
+        os.remove(_hb)
+    except OSError:
+        pass
+    _w4 = _OR.wall_run(["sh", "-c",
+                        f"for i in 1 2 3 4 5 6 7 8 9 10 11 12; do echo $i >> {_hb}; sleep 1; done"],
+                       3)
+    _n1 = _n2 = ""
+    try:
+        _n1 = open(_hb).read().split()[-1]
+        time.sleep(4)
+        _n2 = open(_hb).read().split()[-1]
+        bad.append(("a walled leg leaves NO orphan behind (group killed, not just the child)",
+                    _n1 == _n2,
+                    f"heartbeat stopped at tick {_n1} and reached {_n2} four seconds later -- "
+                    "killing the parent and leaving the child is trap 29 in new code, and a "
+                    "leg's children are the ones holding the GPU"))
+    except (OSError, IndexError) as _he:
+        bad.append(("a walled leg leaves NO orphan behind (heartbeat readable)",
+                    False, f"{type(_he).__name__}: {_he}"))
+    finally:
+        try:
+            os.remove(_hb)
+        except OSError:
+            pass
+except Exception as _we:
+    bad.append(("wall_run is callable and behaves", False, f"{type(_we).__name__}: {_we}"))
+
+# ---------------------------------------------------------------------------
+# (gg) a manifest's records land BESIDE the manifest. hetero_overnight.configure() and
+# hetero_phase.resolve_handoff_dir() both hard-coded ".summaries/0.5", so a phase-0.6 slate
+# would have written its TASK.md, RESULT.md, round metrics, night report and phase ledger
+# into 0.5 -- one record growing across two phases, the exact defect the 2026-11-22
+# compaction fixed, re-created on day one of the new phase. Both halves: 0.5 must resolve
+# EXACTLY as before (no regression in the phase that is finishing), and 0.6 must resolve to
+# 0.6 with NO code change (which is the point of deriving rather than adding a case).
+import hetero_phase as _PH
+import hetero_overnight as _OV
+_mdir5 = _PH.manifest_dir_rel(".summaries/0.5/PHASE_B4.md", REPO)
+_mdir6 = _PH.manifest_dir_rel(".summaries/0.6/PHASE_C1a.md", REPO)
+bad.append(("a 0.5 manifest resolves to .summaries/0.5 (no regression)",
+            _mdir5 == ".summaries/0.5", f"got {_mdir5!r}"))
+bad.append(("a 0.6 manifest resolves to .summaries/0.6 with no code change",
+            _mdir6 == ".summaries/0.6", f"got {_mdir6!r}"))
+_c5 = _PH.resolve_handoff_dir({"ITEM": "B4b"}, REPO, {"handoff_flag": True}, _mdir5)
+_c6 = _PH.resolve_handoff_dir({"ITEM": "C1a"}, REPO, {"handoff_flag": True}, _mdir6)
+bad.append(("a round's handoff dir defaults to ITS MANIFEST'S dir, not to 0.5",
+            _c6 == ".summaries/0.6" and _c5 == ".summaries/0.5",
+            f"0.6 -> {_c6!r}, 0.5 -> {_c5!r} -- a 0.6 round writing TASK.md into 0.5 "
+            "shares one handoff medium with a phase that is finished"))
+_bad = _PH.resolve_handoff_dir({"ITEM": "C1a", "HANDOFF_DIR": ".summaries/0.7"},
+                               REPO, {"handoff_flag": True}, _mdir6)
+bad.append(("an explicit HANDOFF_DIR key still beats the derived default",
+            _bad == ".summaries/0.7", f"got {_bad!r} -- the derivation must not become a cage"))
+_saved_ov = (_OV.MANIFEST, _OV.REPORT, _OV.REL_REPORT, _OV.PHASE_LEDGER, _OV.PHASE_METRICS, _OV.HARNESS_ALLOW)
+try:
+    _OV.configure(Path(".summaries/0.6/PHASE_C1a.md"))
+    _in6 = all(str(_OV.REL_REPORT).startswith(".summaries/0.6")
+               and str(_OV.PHASE_LEDGER).startswith(str(Path(REPO) / ".summaries/0.6"))
+               and str(_OV.PHASE_METRICS).startswith(str(Path(REPO) / ".summaries/0.6"))
+               for _ in (0,))
+    bad.append(("configure() puts a 0.6 queue's report, ledger and metrics in 0.6",
+                _in6, f"report={_OV.REL_REPORT} ledger={_OV.PHASE_LEDGER} "
+                      f"metrics={_OV.PHASE_METRICS}"))
+    bad.append(("a 0.6 queue may commit ITS OWN manifest (preserve step must not refuse it)",
+                ".summaries/0.6/PHASE_C1a.md" in _OV.HARNESS_ALLOW
+                and all(not str(a).startswith(".summaries/0.5/") for a in _OV.HARNESS_ALLOW
+                        if a != "hetero_*.py"),
+                f"allow-list: {_OV.HARNESS_ALLOW} -- a 0.5 path in a 0.6 allow-list lets a "
+                "0.6 round rewrite 0.5's ledger"))
+    _OV.configure(Path(".summaries/0.5/PHASE_B4.md"))
+    bad.append(("configure() keeps 0.5's paths byte-identical",
+                _OV.REL_REPORT == ".summaries/0.5/NIGHT_REPORT_B4.md"
+                and str(_OV.PHASE_LEDGER) == str(Path(REPO) / ".summaries/0.5/PHASE_LEDGER_B4.md"),
+                f"report={_OV.REL_REPORT} ledger={_OV.PHASE_LEDGER} -- the 0.5 slate is "
+                "mid-flight; moving its records would orphan the ledger it appends to"))
+finally:
+    (_OV.MANIFEST, _OV.REPORT, _OV.REL_REPORT, _OV.PHASE_LEDGER, _OV.PHASE_METRICS,
+     _OV.HARNESS_ALLOW) = _saved_ov
+
 _ctl_mf.unlink(missing_ok=True)
 
 _leaked = _deleted_tracked() - _START_DELETED

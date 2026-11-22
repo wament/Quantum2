@@ -435,8 +435,15 @@ def _probe_doc_budget() -> bool:
         print(f"[ !! ] doc budget      {len(over)} record(s) over budget -- a claim nobody "
               f"can afford to re-measure is a claim nobody can trust:")
         for rel, size, budget in over:
-            tool = ("python3 hetero_compact.py " + rel) if rel.endswith("LEDGER.md") \
-                else "split it: move completed sections to <name>.archive.md, leave an index line"
+            arch = rel.rsplit(".", 1)[0] + ".archive.md"
+            if rel.endswith("LEDGER.md"):
+                tool = (f"python3 hetero_compact.py {rel}\n"
+                        f"           (MOVES the oldest entries to {arch}, verifies the archive "
+                        f"before shortening, keeps the newest verbatim, leaves one index line "
+                        f"per archived run)")
+            else:
+                tool = (f"split it: move completed sections to {arch}, verify the union is "
+                        f"lossless, leave one index line per section")
             print(f"       {rel}  {size:,} B > {budget:,} B  ({size//4:,} tok est)")
             print(f"           fix: {tool}")
         return False
