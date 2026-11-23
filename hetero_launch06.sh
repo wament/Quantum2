@@ -46,18 +46,26 @@ if [ $? -ne 0 ]; then echo "[launch06] HALT: a 0.5 verify row is red -- fix the 
 echo "           all verify rows green"
 
 echo "[launch06] gate 3/4  rule-0 honesty control (the audit names the UNBUILT item)"
-UNBUILT=$(python3 - <<'PY'
+# Audit THE SLATE BEING LAUNCHED, not --part-b. On a 0.6 launch the unbuilt work is
+# C1b..C4b; every 0.5 row is landed, so auditing 0.5 here printed "no UNBUILT item"
+# and the control ran vacuously -- a rule-0 gate that checks nothing is exactly the
+# defect trap 39 names. The item is DERIVED from the audit, never hard-coded: a brief
+# that names one rots the day it lands.
+UNBUILT=$(python3 - "${MANIFESTS[@]}" <<'PY'
 import re, subprocess, sys
-out = subprocess.run([sys.executable, "hetero_replay.py", "--part-b", "--audit"],
+argv = sys.argv[1:]
+if not argv:
+    argv = ["--part-b"]
+out = subprocess.run([sys.executable, "hetero_replay.py", *argv, "--audit"],
                      capture_output=True, text=True).stdout
 ids = re.findall(r"^\s*([A-Z]\d*[a-z]?)\s+UNBUILT", out, re.M)
 print(ids[0] if ids else "")
 PY
 )
 if [ -n "$UNBUILT" ]; then
-  python3 hetero_replay.py --part-b --item "$UNBUILT" --expect unlanded > /tmp/launch06_ctl.txt 2>&1
+  python3 hetero_replay.py "${MANIFESTS[@]}" --item "$UNBUILT" --expect unlanded > /tmp/launch06_ctl.txt 2>&1
   if [ $? -ne 0 ]; then echo "[launch06] HALT: $UNBUILT reads GREEN -- an unbuilt item whose checks pass is rule 0 broken"; tail -12 /tmp/launch06_ctl.txt; exit 1; fi
-  echo "           $UNBUILT (derived, not hard-coded) reads red as it must"
+  echo "           $UNBUILT (derived from this slate, not hard-coded) reads red as it must"
 else
   echo "           no UNBUILT item in the slate -- the control has nothing to control with"
 fi
