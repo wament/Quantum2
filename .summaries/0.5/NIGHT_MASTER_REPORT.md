@@ -9,10 +9,12 @@ Started 2026-11-22T23:11:37Z   manifests: PHASE_C1a.md, PHASE_C1b.md, PHASE_C1c.
 | 0 | C1c | PREFLIGHT | 0/0 | None | None | None | None |
 | 0 | C1d | PREFLIGHT | 0/0 | None | None | None | None |
 | 0 | C2a | PREFLIGHT | 0/0 | None | None | None | None |
+| 0 | C2b | PREFLIGHT | 0/0 | None | None | None | None |
 | 1 | C1b | PREFLIGHT | 0/0 | None | None | None | None |
 | 1 | C1c | PREFLIGHT | 0/0 | None | None | None | None |
 | 1 | C1d | PREFLIGHT | 0/0 | None | None | None | None |
 | 1 | C2a | PREFLIGHT | 0/0 | None | None | None | None |
+| 1 | C2b | PREFLIGHT | 0/0 | None | None | None | None |
 
 - `PHASE_C1a.md` -> `.summaries/0.5/NIGHT_REPORT_C1a.md`
 - `PHASE_C1b.md` -> `.summaries/0.5/NIGHT_REPORT_C1b.md`
@@ -28,7 +30,7 @@ Started 2026-11-22T23:11:37Z   manifests: PHASE_C1a.md, PHASE_C1b.md, PHASE_C1c.
 
 ## NOT FINISHED
 
-**8 of 9 rows are neither DONE nor committed.**
+**10 of 11 rows are neither DONE nor committed.**
 
 | item | pass | verdict | commit | why |
 |---|---|---|---|---|
@@ -40,5 +42,7 @@ Started 2026-11-22T23:11:37Z   manifests: PHASE_C1a.md, PHASE_C1b.md, PHASE_C1c.
 | C1d | 1 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching C1d: tree is not clean at this item's start: .summaries/0.6/NIGHT_REPORT_ |
 | C2a | 0 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching C2a: tree is not clean at this item's start: .summaries/0.6/NIGHT_REPORT_ |
 | C2a | 1 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching C2a: tree is not clean at this item's start: .summaries/0.6/NIGHT_REPORT_ |
+| C2b | 0 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching C2b: tree is not clean at this item's start: .summaries/0.6/NIGHT_REPORT_ |
+| C2b | 1 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching C2b: tree is not clean at this item's start: .summaries/0.6/NIGHT_REPORT_ |
 
 Resume: `python3 hetero_overnight.py --manifest <the manifests that did not finish> --cascade --retry-passes 1 --yes`
