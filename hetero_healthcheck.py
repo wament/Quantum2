@@ -33,6 +33,7 @@ import ast
 import builtins
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -421,6 +422,52 @@ DOC_BUDGETS = {
 }
 
 
+# A selftest fixture that outlived its run. `hetero_selftest.py` writes a synthetic file
+# into the tree, and `_fixture_undo(PERMANENT)` at the end of a COMPLETED run deletes it.
+# A run that is KILLED never reaches that line, so the synthetic file stays in the tree --
+# measured 2026-11-23: `.summaries/0.4/pre_dirty_probe.md` (56 B, content exactly the
+# marker) sat untracked in the ARCHIVE dir. The driver's preflight then halts every item
+# with `tree is not clean at this item's start: .summaries/0.4/pre_dirty_probe.md`, and the
+# operator is sent to hunt a mystery file that the harness made. It is also trap 17's dir:
+# 0.4 is the archive, kept byte-identical, so a harness artifact has no business there.
+# The marker is duplicated here on purpose (importing hetero_selftest runs it); control (mm)
+# locks the two strings equal, so the probe cannot silently stop matching.
+SELFTEST_MARKER = "synthetic selftest fixture -- not a real round's output\n"
+
+
+def _probe_fixture_leak() -> bool:
+    """A selftest fixture left behind by a killed run is dirt the launch will halt on."""
+    try:
+        out = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"],
+                             cwd=str(HERE), capture_output=True, text=True,
+                             timeout=60).stdout
+    except (OSError, subprocess.SubprocessError):
+        return True                      # cannot enumerate: do not invent a failure
+    leaked = []
+    for line in out.splitlines():
+        if not line.startswith("?? "):
+            continue
+        rel = line[3:].strip().strip('"')
+        p = HERE / rel
+        try:
+            if p.is_file() and p.stat().st_size <= 4096 \
+                    and p.read_text(encoding="utf-8") == SELFTEST_MARKER:
+                leaked.append(rel)
+        except (OSError, UnicodeDecodeError):
+            continue
+    if leaked:
+        print(f"[ !! ] fixture leak     {len(leaked)} selftest fixture(s) left in the tree by "
+              f"a KILLED run -- the driver's clean-tree gate will halt every item on them:")
+        for rel in leaked:
+            print(f"       {rel}")
+        print(f"           fix: rm -f {' '.join(leaked)}")
+        print("           (the content is the selftest's own synthetic marker, so this is not "
+              "work and not the coder's; a COMPLETED selftest deletes these itself)")
+        return False
+    print("[ OK ] fixture leak   no selftest fixture left in the tree")
+    return True
+
+
 def _probe_doc_budget() -> bool:
     """No harness record may outgrow the readers who have to open it."""
     over = []
@@ -649,6 +696,9 @@ def main() -> int:
     lint_ok = _probe_lint()
 
     print()
+    fx_ok = _probe_fixture_leak()
+
+    print()
     doc_ok = _probe_doc_budget()
 
     print()
@@ -656,7 +706,7 @@ def main() -> int:
 
     print()
     if all([cli_ok, p_ok, c_ok, r_ok, cr_ok, pc_ok, cc_ok, ig_ok, m_ok, h_ok, ph_ok,
-            lint_ok, doc_ok, rb_ok]):
+            lint_ok, doc_ok, rb_ok, fx_ok]):
         print("[healthcheck] ALL GREEN — safe to launch the orchestrator.")
         return 0
     print("[healthcheck] BLOCKED — fix the items above before running hetero_orch.py.")

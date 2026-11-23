@@ -327,7 +327,8 @@ rule* above). A1a is the 93,461 chars of Python (~23.4k tokens); A1b is the 133,
 ```step0
 ORDER: 1
 ITEM: A1a
-STATUS: done — shipped at 07cf679 (5 files, +306/−54), all five postchecks green. Verify, do not redo.
+DRIVER: verify
+# landed, history: done — shipped at 07cf679 (5 files, +306/−54), all five postchecks green. Verify, do not redo.
 TITLE: Repoint the harness's handoff dir at .summaries/0.5/ (the code)
 HANDOFF_DIR: .summaries/0.4
 BRIEF: handoff_prompt.md
@@ -381,7 +382,8 @@ DONE_WHEN: hetero_healthcheck.py exits 0; hetero_selftest.py is green at a CLEAN
 ```step0
 ORDER: 2
 ITEM: A1b
-STATUS: done — the four documents are updated and all five postchecks are green (both greps that were RED at 665ea41 now pass, healthcheck ALL GREEN, selftest ALL CONTROLS PASS, suite 461/461). The round scored FAIL only because its DONE_WHEN made it destroy TASK.md; see rule 12. Verify, do not redo.
+DRIVER: verify
+# landed, history: done — the four documents are updated and all five postchecks are green (both greps that were RED at 665ea41 now pass, healthcheck ALL GREEN, selftest ALL CONTROLS PASS, suite 461/461). The round scored FAIL only because its DONE_WHEN made it destroy TASK.md; see rule 12. Verify, do not redo.
 TITLE: Update the harness docs to the .summaries/0.5 handoff
 HANDOFF_DIR: .summaries/0.5
 BRIEF: handoff_prompt.md
@@ -439,8 +441,8 @@ tokens — a coder round that opens it is the A1 failure mode in miniature. So t
 ```step0
 ORDER: 3
 ITEM: A8a
-STATUS: done
-DRIVER: manual
+# landed, history: done
+DRIVER: verify
 TITLE: Audit every row of the IDEAS.md Verified reference table at the current HEAD
 HANDOFF_DIR: .summaries/0.5
 GOAL: For every row of the `## Verified reference table` in .summaries/0.4/IDEAS.md (heading at line 1544, 28 content rows), check the claim against source at the current HEAD, record the verdict TRUE / DRIFTED / FALSE, name the current location BY FUNCTION, and write the exact replacement text A8b is to apply. The table was checked at 8a1ae19 with suite 416; the tree is 9a29148 with suite 461.
@@ -479,7 +481,8 @@ DONE_WHEN: .summaries/0.5/EVIDENCE.md carries a `## A8a` section at the current 
 ```step0
 ORDER: 4
 ITEM: A8b
-STATUS: done
+DRIVER: verify
+# landed, history: done
 TITLE: Apply the audited row corrections to IDEAS.md and repoint the docs that cite it
 HANDOFF_DIR: .summaries/0.5
 BRIEF: handoff_prompt.md
@@ -529,6 +532,7 @@ DONE_WHEN: Every DRIFTED and FALSE row from the A8a audit is corrected in .summa
 ```step0
 ORDER: 5
 ITEM: A3
+DRIVER: verify
 TITLE: Convert the Replay layout reads from window pixels to world units
 HANDOFF_DIR: .summaries/0.5
 BRIEF: handoff_prompt.md
@@ -578,6 +582,7 @@ DONE_WHEN: All nine window-pixel reads are gone from the two files, the Replay s
 ```step0
 ORDER: 6
 ITEM: A5
+DRIVER: verify
 TITLE: Build the layout-overlap seam and the state-field-reset sweep
 HANDOFF_DIR: .summaries/0.5
 BRIEF: handoff_prompt.md

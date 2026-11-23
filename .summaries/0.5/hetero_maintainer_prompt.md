@@ -142,6 +142,23 @@ DONE). B4b's 6th postcheck **runs** the cases (`ctest -R "^Simulator:" -E "Bench
 makes 6/6 mean something (trap **32**). Trap **31** is resolved: B4a's check asserts at the commit
 it names (`git cat-file -e b524124:...`) and reads **4/4 ALL GREEN with B4b's files in the tree**.
 
+**Part A is landed and now MEASURED, and it was the largest 0.5 loose end.** `PHASE_A.md`'s six
+items (A1a, A1b, A8a, A8b, A3, A5) all replay **ALL GREEN under their own postchecks** — A1a 5/5,
+A1b 5/5, A8a 3/3, A8b 4/4, A3 3/3, A5 4/4 — and none of them was being measured: four carried
+`STATUS: done` (trap **36**: `STATUS` is tested *before* `DRIVER`, so they scored an unmeasured
+DONE and printed postchecks they never ran) and two carried neither key, so a
+`--manifest .summaries/0.5/PHASE_A.md` launch would have **dispatched six rounds of finished
+work** — trap 1's exact waste, ~6 h. All six now carry `DRIVER: verify` and no `STATUS` key; the
+`STATUS` prose is preserved verbatim as a `# landed, history:` comment (the parser ignores `#`
+lines inside a `step0` block). `hetero_replay.py --manifest .summaries/0.5/PHASE_A.md
+--verify-rows --expect landed` is the control, and it reads **6/6 ALL GREEN**.
+
+**The Simulator gate costs 128 s and runs its cases**: `-R "^Simulator:" -E "Bench"` →
+**4/4 passed, RC 0, 128 s** measured 2026-11-23. The 1,000,000-hand case is `[Bench][!mayfail]`
+and **out of the gate by operator call** — it is the observation instrument for watching the Lab
+work, sized so the edge is resolvable (SE 0.115 %), and `BENCH_HANDS` sets its hand count without
+a rebuild.
+
 **The rule-0 honesty control has nothing left to control with on this slate.** No item is class
 UNBUILT, so the derived control item is empty and `hetero_launch.sh` gate 3/4 prints **"NO unbuilt
 item in the slate"** rather than passing silently. Do not "restore" the control by pointing it at a
@@ -500,6 +517,36 @@ State the one sentence, then the smallest change that fixes the cause, then the 
     and names the window when a billed file exceeds it. Control **(kk)** locks both halves; the
     pre-fix manifests from `git show HEAD:` read **18 findings / RED**, the fixed slate reads
     **ALL GREEN**. When an item grows a file, re-quote it in **every** manifest that names it.
+41. **A control over a predicate cannot see the gate that ignores it.** Trap 38's fix landed in
+    `preflight()`, and control (ii) — which tests `is_phase_bookkeeping` / `_is_phase_own` on
+    paths — went **green**. The `--continue-on-fail` gate at the bottom of `main()` kept its own
+    one-line `dirty = [p for p in porcelain(repo) if p not in IGNORABLE_DIRT]` and was never
+    tested, because no control ran a multi-item manifest under that flag. `PHASE_B4.md` carries
+    B4a, B4b, B4c: a FAIL on B4a writes `NIGHT_REPORT_B4.md` + `PHASE_LEDGER.md`, and that gate
+    then refuses B4b for dirt the queue made. The fix is **one function both gates call**
+    (`unexplained_dirt`), and the control asserts the **call sites** — an `ast` scan requiring
+    that `unexplained_dirt` is the only function consulting `porcelain()` for a clean-tree
+    decision. When a rule exists in two places, lock the places, not the rule. Control **(qq)**.
+    (My first draft of that control grepped one line, found 0 matches against a multi-line
+    function, and went red on the **fix** rather than on the bug — parse, don't grep.)
+42. **A killed selftest leaks its fixture into the tree and blocks the next launch.**
+    `_fixture_undo(PERMANENT)` runs at the **end** of a completed `hetero_selftest.py`; a run that
+    is killed never reaches it. Measured 2026-11-23: `.summaries/0.4/pre_dirty_probe.md` (56 B,
+    content exactly the synthetic marker) sat untracked in the **archive** dir — trap 17's
+    byte-identical directory — and the driver's clean-tree gate halted every item on it, so the
+    operator hunts a mystery file the harness made. `_probe_fixture_leak` now names it and prints
+    the `rm -f`; control **(mm)** locks the marker equality (a drifted marker matches nothing,
+    which is a permanent green), the red half, the green half, and that **real** untracked content
+    is never called a fixture. If you kill a selftest, run the healthcheck before launching.
+43. **`STATUS: done` is a short-circuit, not a label — and an item with no key is a round.**
+    `hetero_phase.py:1298` tests `STATUS` before `DRIVER` and fires on any value starting
+    `done`/`shipped`/`landed`. All of 0.5's **Part A** was landed and unmeasured: A1a, A1b, A8a,
+    A8b carried `STATUS: done` (scored DONE, printed postchecks never run — trap 5), and A3, A5
+    carried **neither** key, so a launch would have dispatched six rounds of finished work (~6 h,
+    trap 1). The honest form for landed work is `DRIVER: verify` with **no `STATUS` key**; keep the
+    prose history as a `#` comment, which the parser ignores inside a `step0` block. Audit every
+    manifest with `grep -c '^STATUS: ' <manifest>` — a non-zero count on landed work is an
+    unmeasured slate. Control: `--verify-rows --expect landed` over that manifest.
 
 
 ## The gates — what blocks a launch, by design
@@ -518,7 +565,9 @@ State the one sentence, then the smallest change that fixes the cause, then the 
 | 0.6 launch | `./hetero_launch06.sh --check` | a 0.6 slate launched with 0.5's clock (12600 = B4b's zero-slack value), on a red 0.5 verify row, or with no gate slack. `--go` runs the same four gates then launches under `systemd-inhibit` |
 | Scope denominator | `scope_declared` / `dnt_declared` / `scope_parsable` in the acceptance row | a scope gate watching **nothing** — a section that declares bullets and parses to 0 paths, which is how `do_not_touch_clean 0/0 … ok` passed over ten declared files (trap 39) |
 | Read-budget honesty | the `read budget` probe in `./hetero_healthcheck.py` | a `READ_BUDGET` number that no longer matches the tree — the coder plans its read from it. **Under-billed blocks** (B6b read 242,328 tok that way); **over-billed only reports**. Skips `DRIVER: verify` rows; red-flags a quoted path that is not in the tree (trap 40) |
-| Clean tree | `preflight()` per item, exempting a phase's bookkeeping by **pattern** (`is_phase_bookkeeping`) | a round starting on a dirty tree — and, since trap 38, the queue halting on the report file **it wrote itself** |
+| Clean tree | `unexplained_dirt()` — **one function, called by both gates** (the per-item `preflight()` and the `--continue-on-fail` check), exempting a phase's bookkeeping by **pattern** (`is_phase_bookkeeping`) | a round starting on a dirty tree — and, since trap 38, the queue halting on the report file **it wrote itself**. Trap 41: the second gate kept its own filter and control (ii) stayed green, because it tested the predicate and the gate never called it |
+| Fixture leak | the `fixture leak` probe in `./hetero_healthcheck.py` | a `hetero_selftest.py` run that was **killed** and left its synthetic fixture in the tree (the undo is at the end of a completed run) — the clean-tree gate then halts every item on a file the harness made (trap 42) |
+| STATUS audit | `grep -c '^STATUS: ' <manifest>` on any slate you believe is landed | landed work that is **never measured** because `STATUS` is tested before `DRIVER` (trap 43) — all of 0.5 Part A was in this state, and two of its items had no key at all, so a launch would have redone them |
 | Queue | refuses to run without `systemd-inhibit` | a laptop that sleeps mid-slate |
 
 **All of them fail closed.** A gate that blocks a launch is the gate working, not a bug to route

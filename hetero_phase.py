@@ -1010,15 +1010,33 @@ def ensure_xvfb(display: str) -> None:
     print(f"[phase] WARNING: Xvfb {display} did not come up -- on-screen checks will fail")
 
 
+def unexplained_dirt(repo: str) -> list[str]:
+    """`porcelain(repo)` minus everything the harness writes itself.
+
+    BOTH clean-tree gates must call this, and only this. The preflight learned the lesson in
+    the 2026-11-22 23:11Z run (see the HANDOFF_ARTIFACTS comment above); the `--continue-on-fail`
+    gate kept its own one-line `p not in IGNORABLE_DIRT` filter and stayed green in every
+    control, because no control ever ran a multi-item manifest under `--continue-on-fail`.
+    Two gates that each decide "is this dirt?" is two chances to disagree, and the disagreement
+    is silent: the queue halts the next item and cites the harness's own report as the reason.
+    Measured 2026-11-23: `PHASE_B4.md` carries 3 items, so a B4a FAIL under
+    `--continue-on-fail` writes NIGHT_REPORT_B4.md + PHASE_LEDGER.md, and that gate then
+    refuses B4b for the dirt the queue made.
+
+    The rule is one sentence: a coder's work is dirt, the harness's own bookkeeping is not.
+    """
+    return [p for p in porcelain(repo)
+            if not _is_phase_own(p) and not _is_harness(p)
+            and not is_phase_bookkeeping(p)
+            and p not in IGNORABLE_DIRT | HANDOFF_ARTIFACTS]
+
+
 def preflight(repo: str) -> str | None:
     """Return a halt reason, or None when it is safe to launch a round."""
     rc = subprocess.run([sys.executable, "hetero_healthcheck.py"], cwd=repo).returncode
     if rc != 0:
         return f"hetero_healthcheck.py exited {rc} -- a round cannot start broken"
-    dirty = [p for p in porcelain(repo)
-             if not _is_phase_own(p) and not _is_harness(p)
-             and not is_phase_bookkeeping(p)
-             and p not in IGNORABLE_DIRT | HANDOFF_ARTIFACTS]
+    dirty = unexplained_dirt(repo)
     if dirty:
         return ("tree is not clean at this item's start: " + ", ".join(dirty[:8])
                 + (" ..." if len(dirty) > 8 else "")
@@ -1618,10 +1636,12 @@ def main() -> int:
                 print(f"[phase] HALT after {item['ITEM']} -- the tree is left exactly as the "
                       f"round left it, for inspection. Resume with --from {item['ITEM']}")
                 break
-            dirty = [p for p in porcelain(repo) if p not in IGNORABLE_DIRT]
+            dirty = unexplained_dirt(repo)
             if dirty:
                 print("[phase] HALT: --continue-on-fail will not start the next item with a "
                       "dirty tree -- commit, revert, or inspect first")
+                print(f"[phase]        unexplained dirt: {', '.join(dirty[:8])}"
+                      + (" ..." if len(dirty) > 8 else ""))
                 break
 
     print("\n" + summary_table(results))

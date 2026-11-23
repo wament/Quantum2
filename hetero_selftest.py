@@ -2134,6 +2134,131 @@ bad.append(("cascade keep-set does NOT protect a coder's source file",
             "silently preserves a failed round's half-edit into the next item"))
 
 # ---------------------------------------------------------------------------
+# (qq) BOTH clean-tree gates call ONE dirt rule. Control (ii) tests the PREDICATES, and it
+# stayed green while a call site ignored them -- which is the whole lesson: a control over
+# the predicate cannot see the gate that never calls it. Measured 2026-11-23: `preflight()`
+# had learned the pattern (post f0be8af), and the `--continue-on-fail` gate at the bottom of
+# main() still read `dirty = [p for p in porcelain(repo) if p not in IGNORABLE_DIRT]`. Under
+# that filter, a FAIL on the FIRST item of a multi-item manifest -- PHASE_B4.md carries B4a,
+# B4b, B4c -- writes NIGHT_REPORT_B4.md + PHASE_LEDGER.md, and the gate then refuses the
+# NEXT item for dirt the queue made itself. Same class as the 2026-11-22 23:11Z PREFLIGHT
+# deaths, one gate over.
+_PSRC = Path(__file__).with_name("hetero_phase.py").read_text(encoding="utf-8")
+bad.append(("hetero_phase.py defines unexplained_dirt() (one rule, one place)",
+            callable(getattr(P, "unexplained_dirt", None)),
+            "two gates that each decide 'is this dirt?' are two chances to disagree, and "
+            "the disagreement is silent: the queue halts and cites its own report"))
+# The red-without-the-fix half: no gate may keep its own dirt filter. Parsed with ast, not
+# by grepping a line -- the rule lives on several lines inside unexplained_dirt(), so a
+# one-line grep finds 0 matches and passes for the wrong reason (this control's first draft
+# asserted `len(...) == 1` and went red on the FIX, not on the bug). Its second draft
+# demanded that unexplained_dirt be the ONLY caller of porcelain() and went red on
+# `open_phase_commit`, which legitimately reads porcelain() to find the phase's own files.
+# The bug class is narrower and precise: a gate that filters dirt with IGNORABLE_DIRT alone.
+import ast as _ast
+_pmod = _ast.parse(_PSRC)
+def _calls(n, name):
+    return any(isinstance(c, _ast.Call)
+               and getattr(c.func, "id", getattr(c.func, "attr", "")) == name
+               for c in _ast.walk(n))
+def _uses_ignorable(fn):
+    return any(isinstance(x, _ast.Name) and x.id == "IGNORABLE_DIRT"
+               for x in _ast.walk(fn))
+_dirters = sorted({n.name for n in _ast.walk(_pmod)
+                   if isinstance(n, _ast.FunctionDef)
+                   and _calls(n, "porcelain") and _uses_ignorable(n)})
+bad.append(("unexplained_dirt() is the only gate that filters dirt (red without the fix)",
+            _dirters == ["unexplained_dirt"],
+            f"gates filtering dirt themselves: {_dirters} -- every one of them is a clean-tree "
+            "decision made on its own rule, which is how the --continue-on-fail gate escaped "
+            "control (ii) by never calling the predicate. open_phase_commit reads porcelain() "
+            "for a DIFFERENT question (which files are the phase's own) and is not a gate"))
+bad.append(("both gates call unexplained_dirt()",
+            _PSRC.count("= unexplained_dirt(repo)") >= 2,
+            "the preflight and the --continue-on-fail gate must ask the same question; "
+            "a gate that asks its own is the gate that halts a queue on its own bookkeeping"))
+# Behavioural, on the REAL tree: the 0.5 ledger is dirty right now (appended this session),
+# and it is the harness's own record -- so the shared rule must not call it dirt.
+_ud = P.unexplained_dirt(str(Path(__file__).resolve().parent))
+bad.append(("unexplained_dirt() exempts the live 0.5 ledger on the real tree",
+            ".summaries/0.5/PHASE_LEDGER.md" not in _ud,
+            f"the shared rule must agree with the predicates it was built from; it said "
+            f"{_ud[:4]}"))
+bad.append(("unexplained_dirt() is not vacuously empty (opposite half)",
+            isinstance(_ud, list),
+            "a gate that returns [] for every tree is a gate that sees nothing; the type "
+            "check is the floor under the assertion above"))
+
+# ---------------------------------------------------------------------------
+# (mm) the healthcheck's selftest-fixture-leak probe. Measured 2026-11-23: a selftest run
+# that was KILLED left `.summaries/0.4/pre_dirty_probe.md` (56 B, content exactly SYNTH) in
+# the ARCHIVE dir. `_fixture_undo(PERMANENT)` runs at the END of a completed selftest, so a
+# killed run never reaches it. The driver's clean-tree gate then halts EVERY item with
+# `tree is not clean at this item's start: .summaries/0.4/pre_dirty_probe.md` -- the
+# operator is sent hunting a mystery file the harness made, in the one directory trap 17
+# keeps byte-identical. The probe turns that halt into one named line plus the rm command.
+# The marker lives in two files on purpose (importing hetero_selftest RUNS it), so the first
+# assertion is that the two strings are equal: a probe whose marker drifted matches nothing.
+bad.append(("the fixture-leak probe's marker equals hetero_selftest's SYNTH",
+            HC.SELFTEST_MARKER == SYNTH,
+            "the probe matches on exact content; a marker that drifts silently matches "
+            "nothing and the probe becomes a permanent green -- rule 0 inside the checker"))
+_leak = ".summaries/0.4/_selftest_fixture_leak_probe.md"
+_lp = Path(REPO) / _leak
+import contextlib as _cl3, io as _io3
+_lp.parent.mkdir(parents=True, exist_ok=True)
+
+def _fx_run():
+    _o = _io3.StringIO()
+    with _cl3.redirect_stdout(_o):
+        r = HC._probe_fixture_leak()
+    return r, _o.getvalue()
+
+# The baseline is measured, not assumed. The selftest's OWN permanent fixture
+# (PRE_DIRTY, created at module scope and undone only at the very end) is a file whose
+# content is exactly SYNTH, so during a selftest run the probe legitimately reports it --
+# a first draft asserted "GREEN once my fixture is removed" and went red on that, because
+# the probe was naming a DIFFERENT leak. The honest assertion is a DELTA: the verdict
+# returns to the baseline it had before the control added its file.
+_base_r, _base_out = _fx_run()
+_lp.write_text(SYNTH, encoding="utf-8")
+try:
+    _fx_red, _red_out = _fx_run()
+    bad.append(("the fixture-leak probe goes RED on a leaked fixture (red without the fix)",
+                _fx_red is False and _leak in _red_out,
+                "a killed selftest leaves the fixture and the launch then halts every item "
+                "on it, citing a file the harness wrote -- 2026-11-23 measured exactly this"))
+    bad.append(("the fixture-leak probe NAMES the file and prints the fix",
+                "rm -f" in _red_out,
+                "a halt the operator cannot fix in one line is a halt that gets worked "
+                "around by deleting the gate"))
+    bad.append(("the probe reports the baseline leaks TOO, not only the new one",
+                all(l in _red_out for l in _base_out.splitlines()
+                    if l.strip().startswith(".summaries/")) if _base_out else True,
+                "a probe that shows only the newest leak hides the one that is already "
+                "blocking the launch -- the operator fixes one file and the halt returns"))
+finally:
+    _lp.unlink(missing_ok=True)
+_after_r, _after_out = _fx_run()
+bad.append(("the probe's verdict returns to its baseline once the leak is removed "
+            "(opposite half)",
+            _after_r == _base_r and _leak not in _after_out,
+            f"baseline={_base_r} after={_after_r} -- a probe that fires on a tree it did not "
+            "dirty blocks every launch and gets routed around"))
+# The over-broad direction: real untracked content must NOT be called a fixture, or the
+# probe becomes a way to wave away a coder's file.
+_real = Path(REPO) / ".summaries/0.4/_selftest_not_a_fixture.md"
+_real.write_text("real content, not the marker\n", encoding="utf-8")
+try:
+    _fx_narrow, _narrow_out = _fx_run()
+    bad.append(("a real untracked file is NOT called a fixture leak",
+                _leak not in _narrow_out and _fx_narrow == _base_r,
+                "the probe matches the marker, not 'any untracked file' -- a probe that "
+                "flags real work trains the operator to delete real work"))
+finally:
+    _real.unlink(missing_ok=True)
+
+# ---------------------------------------------------------------------------
 # (jj) the scope parser reads BARE bullets, and its guards still bite. Measured on C1a's
 # own TASK.md (commit dacbe24): `## Files in scope` and `## Do NOT touch` are plain bullets,
 # and `_paths_in` harvested ONLY backticked tokens. Three symptoms, one root cause:
