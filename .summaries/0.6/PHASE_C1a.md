@@ -58,4 +58,15 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 608 at af48711)"; test "$n" -ge 608'
 DONE_WHEN: The tagged cases went red first and are green; leakLayout bands never overlap at 1280x720 and 1024x640; the panel draws from it; the on-screen check runs on :97 at a non-1600x900 size; suite >= baseline. Proof in RESULT.md -- run no harness command.
 COMMIT: fix(C1a): Leaks tab world-unit layout -- measured row pitch, no overlapping text
+DRIVER: verify
+# VERIFIED LANDED 2026-11-23, not hand-marked: the round ran 4,883 s, tests 608->614, and its
+# own POSTCHECK block replays 4/4 ALL GREEN against the current tree (hetero_replay.py --item
+# C1a --expect landed), including the `-R "Leaks:legibility:"` check that RUNS the cases. It
+# scored FAIL on acceptance reasons `scope_respected` + `coder_finished_clean`; the first is
+# trap 39 (the parser read 0 scope patterns from bare bullets, so it called all five in-scope
+# files out of scope) -- the checker was wrong, not the work, which is B1a/B1b's mode. The
+# second is real and is the reason this row is `verify` and not `STATUS: landed`: the coder
+# leg died mid-round (no_run_result), so the gate is green on a leg that did not finish.
+# `DRIVER: verify` re-measures it every launch; `STATUS: landed` would print postchecks it
+# never runs (trap 5) and short-circuit on precedence (trap 4).
 ```

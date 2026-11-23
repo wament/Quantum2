@@ -87,9 +87,18 @@ def _is_phase_own(p: str) -> bool:
     treat a round's manifest edit as unexplained dirt. The comment below this block already
     records the lesson -- a fixed set is how PHASE_OWN missed hetero_selftest.py -- so the
     fix is the pattern, not a longer list.
+
+    The `0\\.5` in this regex was the same bug one level up. It is now a pattern over LIVE
+    phase dirs -- `0\\.\\d+`, minus the archive. See `is_phase_bookkeeping` and
+    `ARCHIVE_PHASE_DIRS` for what each edge cost.
     """
-    return p in PHASE_OWN or bool(re.fullmatch(
-        r"\.summaries/0\.5/(PHASE|NIGHT_)[A-Za-z0-9_]*\.(md|jsonl)", p))
+    if p in PHASE_OWN:
+        return True
+    d = live_phase_dir(p)
+    if d is None:
+        return False
+    rest = p[len(d) + 1:]
+    return bool(re.fullmatch(r"(PHASE|NIGHT_)[A-Za-z0-9_]*\.(md|jsonl)", rest))
 
 # The harness's own modules. A3's round scored `scope_respected FAIL: 2 out of scope` and
 # named `hetero_overnight.py` and `hetero_selftest.py` -- files the operator edited DURING
@@ -119,8 +128,60 @@ IGNORABLE_DIRT = {"Testing/Temporary/LastTest.log", "Testing/Temporary/LastTests
 # clean-tree gate that the harness's own bookkeeping trips is a gate that halts every phase
 # -- the same trap as the ctest log above. These are not work and not the coder's doing;
 # hetero_metrics already exempts them via ALWAYS_ALLOWED, and `touched` measures the delta.
-HANDOFF_ARTIFACTS = {f".summaries/0.5/{n}" for n in
-                     ("TASK.md", "RESULT.md", "LEDGER.md", "METRICS.jsonl", "EVIDENCE.md")}
+#
+# `0.5` was hard-coded here, and that is what killed the 0.6 slate. The queue writes its own
+# NIGHT_REPORT_<stem>.md into the manifest's directory; under a 0.5-only exemption that file
+# is "unexplained dirt", so every item after the first dispatch died at its own preflight.
+# Measured 2026-11-23 00:33Z: C1a ran 4,883 s and landed, then 10 items x 2 passes died in
+# 12 seconds, each with `tree is not clean at this item's start:
+# .summaries/0.6/NIGHT_REPORT_...`. The queue dirties the tree with its own bookkeeping and
+# then refuses to run because of it -- trap 18's family, one level up: a gate firing on the
+# record of its own operation. The control that existed for this class listed 0.5 paths and
+# stayed green, because 0.6 is the first phase to dispatch more than one item: a control
+# written about the directory you are in is not a control over the class.
+#
+# The fix is a pattern over LIVE phase dirs, and the archive is NOT one of them. Widening
+# `0\.5` to `0\.\d+` also exempts `.summaries/0.4`, and 0.4 is the archive: trap 17 says its
+# CONTEXT.md / first_handoff.md / LEDGER.md stay byte-identical, so an edit there is real
+# damage the gate must see. Control (bb) caught that over-broad widening; control (ii) keeps
+# both edges sharp -- 0.6 exempt, 0.4 never, `src/…` never.
+ARCHIVE_PHASE_DIRS = {".summaries/0.4"}
+HANDOFF_NAMES = ("TASK.md", "RESULT.md", "LEDGER.md", "METRICS.jsonl", "EVIDENCE.md",
+                 PHASE_METRICS_FILE, PHASE_LEDGER_FILE)
+HANDOFF_ARTIFACTS = {f".summaries/0.5/{n}" for n in HANDOFF_NAMES}
+
+
+def live_phase_dir(p: str) -> str | None:
+    """The `.summaries/0.N` directory owning `p`, or None if it owns nothing exempt.
+
+    None for anything outside a phase dir, and None for an ARCHIVE dir -- the archive is
+    history, not bookkeeping, and a coder that edits it must be measured.
+    """
+    m = re.match(r"^(\.summaries/0\.\d+)/", str(p).replace("\\", "/"))
+    if not m:
+        return None
+    d = m.group(1)
+    return None if d in ARCHIVE_PHASE_DIRS else d
+
+
+def is_phase_bookkeeping(p: str) -> bool:
+    """Is `p` a live phase's own bookkeeping?
+
+    Narrow on purpose, in the same shape as `hetero_metrics.is_handoff_medium`: exactly three
+    components, a live `0.N` directory, and one of the names the harness writes itself (or a
+    PHASE_*/NIGHT_* report). `src/Game.cpp`, `include/Game.hpp`, `CMakeLists.txt`,
+    `.summaries/0.6/notes.md` and anything under `.summaries/0.4/` are NOT bookkeeping and
+    stay dirt. A coder's work must never be exempted by the rule that exempts the harness's
+    own -- selftest control (ii) locks that boundary in both directions.
+    """
+    if live_phase_dir(p) is None:
+        return False
+    parts = str(p).replace("\\", "/").split("/")
+    if len(parts) != 3:
+        return False
+    name = parts[2]
+    return name in HANDOFF_NAMES or bool(re.fullmatch(
+        r"(PHASE|NIGHT_)[A-Za-z0-9_]*\.(md|jsonl)", name))
 
 SCALAR_KEYS = ("ORDER", "ITEM", "TITLE", "HANDOFF_DIR", "BRIEF", "GOAL", "CHECK_CMD",
                "VISION", "COMMIT", "FIRST_RED_TEST", "OPEN_DECISIONS", "DONE_WHEN",
@@ -948,6 +1009,7 @@ def preflight(repo: str) -> str | None:
         return f"hetero_healthcheck.py exited {rc} -- a round cannot start broken"
     dirty = [p for p in porcelain(repo)
              if not _is_phase_own(p) and not _is_harness(p)
+             and not is_phase_bookkeeping(p)
              and p not in IGNORABLE_DIRT | HANDOFF_ARTIFACTS]
     if dirty:
         return ("tree is not clean at this item's start: " + ", ".join(dirty[:8])

@@ -625,7 +625,11 @@ def _keep_paths(porcelain_lines: list[str]) -> set[str]:
     keep = set(harness_paths(porcelain_lines))
     keep |= set(P.HANDOFF_ARTIFACTS) | set(P.IGNORABLE_DIRT) | set(P.PHASE_OWN)
     keep.add(REL_REPORT)
-    return {_strip(l) for l in porcelain_lines if _strip(l) in keep}
+    # `is_phase_bookkeeping` is the pattern half: `P.HANDOFF_ARTIFACTS` is a 0.5 literal set,
+    # so a blanket membership test would let cascade `git clean` away 0.6's TASK.md, ledger and
+    # reports -- deleting the queue's own record of the round it is preserving.
+    return {p for p in (_strip(l) for l in porcelain_lines)
+            if p in keep or P.is_phase_bookkeeping(p)}
 
 
 def preserve_and_clean(item: str, rec: dict,

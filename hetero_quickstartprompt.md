@@ -56,6 +56,32 @@ The script runs the gates **in front of** the launch and refuses on a red one: h
 `WILL NOT RUN`), and "is a queue already running". It backgrounds under `systemd-inhibit` so it
 survives the terminal closing, and prints the log path, the watch commands, and the stop command.
 
+### 1c. Launch phase 0.6 (the `PHASE_C*` slate)
+
+```bash
+./hetero_launch06.sh --check   # REHEARSE: four gates + the plan, launches NOTHING
+./hetero_launch06.sh --go      # LAUNCH the 11-item 0.6 slate (42 h budget, 5.5 h per item)
+```
+
+`hetero_launch.sh` is **0.5's** slate and 0.5's clock; `hetero_launch06.sh` is 0.6's. The clock
+matters: 0.5's default `--item-timeout 12600` is B4b's **zero-slack** value, and at 12600 every
+0.6 item is zero-slack — the round gets funded, runs, and is killed mid-build for arithmetic
+(trap 26). 19800 funds the slate's largest `TIMEOUT` (5400) with real gate slack, and the
+launcher **halts** on any `WILL RUN WITH NO GATE SLACK` line rather than launching it.
+
+Its four gates: healthcheck; the **0.5** verify rows (a 0.6 round must not un-land a 0.5 item —
+that is exactly how trap 31 blocked a launch); the rule-0 control with the UNBUILT item
+**derived** from `--audit`, never hard-coded; and the funding-slack dry-run.
+
+Watch it (the operator's job, not the maintainer's — trap 28):
+
+```bash
+tail -f /tmp/overnight_06.out
+python3 hetero_overnight.py --status
+ls -la --time-style=+%H:%M:%S ~/.cache/hetero_phase/<ts>/
+./hetero_stop.sh                    # safe stop; --hard sweeps every process group
+```
+
 What it runs, if you want to run it by hand:
 
 ```bash

@@ -378,6 +378,7 @@ State the one sentence, then the smallest change that fixes the cause, then the 
     its own fix, with the code clean. Prose in that file says "the operating-system RNG". If a
     check greps a file, say so in the item's `MILESTONES` so the coder does not name the token in
     a comment there — and prefer a check that greps for a *call site* over one that greps a name.
+
 34. **An append-only document that nobody can afford to open kills law 1.** "Never trust a claim,
     re-measure" is worthless if the record of the claim costs 44k tokens to read. Measured from the
     rounds' own `METRICS.jsonl`: `LEDGER.md` reached **175,748 B (~44k tok)** and was opened
@@ -422,6 +423,41 @@ State the one sentence, then the smallest change that fixes the cause, then the 
     became argv (`bash: about: command not found`, exit 127). Write long messages with the editor
     to a file and `git commit -F /tmp/msg.txt`. Same class as the brief's own rule about the ledger:
     **write ledger/commit prose with the editor, never a heredoc.**
+38. **The queue dirties the tree with its own bookkeeping, then refuses to run because of it.**
+    Trap 18's family one level up. `hetero_overnight.py` writes `NIGHT_REPORT_<stem>.md` and
+    `NIGHT_MASTER_REPORT.md` into the **manifest's directory**, which is inside the repo; the
+    per-item preflight demands a clean tree. Under the 0.5-literal exemption (`.summaries/0.5/…`
+    hard-coded in `_is_phase_own` and `HANDOFF_ARTIFACTS`) a 0.6 report is "unexplained dirt", so
+    **every item after the first dispatch dies at its own preflight.** Measured 2026-11-23 00:33Z:
+    C1a ran 4,883 s and landed, then **10 items × 2 passes died in 12 seconds**, each with
+    `tree is not clean at this item's start: .summaries/0.6/NIGHT_REPORT_…` — 40.6 h of funded
+    slate left idle behind a one-line exemption. The fix is the **pattern** (`0\.\d+`, and
+    `is_phase_bookkeeping`), never a longer list — the lesson the code already carries about
+    `PHASE_OWN`. **The control that existed for this class listed 0.5 paths and stayed green**,
+    because 0.5 is the only phase that ever dispatched more than one item: *a control written about
+    the directory you are in is not a control over the class.* Control (ii) locks 0.6 exempt, 0.5
+    **still** exempt, and `src/…` **never** exempt — the exemption that covers the harness's own
+    record must not be the one that covers the tree.
+39. **A checker whose verdict depends on markdown punctuation is a checker that fails on it.**
+    `hetero_metrics._paths_in` harvested only **backticked** tokens. 0.6's planner wrote
+    `## Files in scope` and `## Do NOT touch` as **plain bullets**, so both parsed to **zero**, and
+    one root cause produced three symptoms — two of them in the expensive direction:
+    `scope_respected` called all five of C1a's in-scope files out of scope (**false FAIL on work
+    whose 4/4 postchecks were green**), while `do_not_touch_clean` printed
+    `0/0 unchanged since baseline … ok` over **ten declared do-not-touch files** and
+    `scope_complete` printed `0/0 delivered … ok` — **rule 0 inside the checker**: a gate that
+    reports "nothing declared, nothing violated" passes every round. `scope_declared` *did* print
+    its vacuity, **soft**, so nothing stopped. Now bare bullets parse and `dnt_declared` +
+    `scope_parsable` print the **denominator** of every scope gate. Two rules to keep: **print what
+    a gate watches**, because the count is the only way to see that it watches nothing; and when a
+    parser is widened, **keep the guards that made the narrow version safe** — they are structural
+    (spaces, parens, `::`, PATHISH, extension-or-slash), the backtick was only the delimiter.
+    Control (jj) locks the junk tokens (`TEST_CASE`, `Logger::log`, `HEAD`, `d6d6436`,
+    `~/.local/…`) as rejected, the off-limits bullet as unharvested, and backticked bullets as
+    **still** parsing. Watch the fix for its own new bug: the first version stripped leading dots
+    and turned `.summaries/0.4/CONTEXT.md` into the phantom `summaries/0.4/CONTEXT.md` — a guard
+    that reads as declared-and-clean while watching a path that does not exist.
+
 
 ## The gates — what blocks a launch, by design
 
@@ -437,6 +473,8 @@ State the one sentence, then the smallest change that fixes the cause, then the 
 | Forbidden read | `forbidden_reads` in the round's acceptance row | a read of `CONTEXT.md` (hard) or of **generated build output** — `build/**`, `*_tests.cmake` (trap 35: one round paid 58,347 tok for ctest's test list) |
 | Ledger size | `python3 hetero_compact.py --check` | a record that has outgrown its readers: `LEDGER.md` at 175,748 B was ~44k tok, so law 1 became unaffordable (trap 34). `--check` reports; the tool **moves** to `<name>.archive.md`, verifies, then shortens, and is a **no-op under budget** |
 | 0.6 launch | `./hetero_launch06.sh --check` | a 0.6 slate launched with 0.5's clock (12600 = B4b's zero-slack value), on a red 0.5 verify row, or with no gate slack. `--go` runs the same four gates then launches under `systemd-inhibit` |
+| Scope denominator | `scope_declared` / `dnt_declared` / `scope_parsable` in the acceptance row | a scope gate watching **nothing** — a section that declares bullets and parses to 0 paths, which is how `do_not_touch_clean 0/0 … ok` passed over ten declared files (trap 39) |
+| Clean tree | `preflight()` per item, exempting a phase's bookkeeping by **pattern** (`is_phase_bookkeeping`) | a round starting on a dirty tree — and, since trap 38, the queue halting on the report file **it wrote itself** |
 | Queue | refuses to run without `systemd-inhibit` | a laptop that sleeps mid-slate |
 
 **All of them fail closed.** A gate that blocks a launch is the gate working, not a bug to route

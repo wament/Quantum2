@@ -326,27 +326,83 @@ def _section(md: str, title: str) -> str:
     return m.group(1) if m else ""
 
 
-def _paths_in(text: str) -> list[tuple[str, bool]]:
-    """Backticked tokens in one line -> (normalized repo path, had a :line range).
+def _norm_path(tok: str) -> tuple[str, bool] | None:
+    """One token -> (normalized repo path, had a :line range), or None if it is not a path.
 
-    Deliberately strict. It must not harvest `TEST_CASE`, `Logger::log`, `flush()`, `HEAD`,
-    `std::endl`, `d6d6436`, `git diff --quiet` or `~/.local/share/...` as repo paths -- a
-    phantom path in the allowed set silently widens what counts as in scope.
+    The guards ARE the discrimination, and they are structural: `TEST_CASE`, `Logger::log`,
+    `flush()`, `HEAD`, `std::endl`, `d6d6436`, `git diff --quiet` and `~/.local/share/...`
+    are rejected by shape (spaces, parens, `::`, quotes, PATHISH, and the
+    extension-or-slash rule), NOT by the backtick that used to be the only way in. A phantom
+    path in the allowed set silently widens what counts as in scope, so these guards must
+    never be relaxed to make bare parsing easier -- they are what makes bare parsing safe.
+    """
+    t = tok.strip().rstrip(".,;:!?)]}'\"`")
+    ranged = bool(RANGE_SUFFIX.search(t))
+    t = RANGE_SUFFIX.sub("", t)
+    t = re.sub(r"^\./", "", t).strip().rstrip("/")
+    if not t or re.search(r"[()\s]|::|[\"']", t):
+        return None
+    if not PATHISH.match(t):
+        return None
+    if not (t.endswith(EXTS) or t.endswith("/") or t.endswith("**") or "/" in t):
+        return None
+    return t, ranged
+
+
+def _paths_in(text: str, bare: bool = False) -> list[tuple[str, bool]]:
+    """Paths named on one line -> (normalized repo path, had a :line range).
+
+    Backticked tokens always count. `bare=True` additionally counts tokens written WITHOUT
+    backticks. It is opt-in per section, never global: a false path in a `Do NOT touch` list
+    fails a good round and a false path in a scope list widens scope, and both are the
+    expensive direction -- so the structural guards above do the filtering and the caller
+    decides where bare tokens are dense enough to trust (a bullet that is one path per line).
+
+    Why bare parsing is not optional. 0.6's TASK.md writes `## Files in scope` and
+    `## Do NOT touch` as PLAIN bullets. Backtick-only parsing returned an EMPTY allowed set,
+    so `scope_respected` called all five of C1a's in-scope files out of scope -- a false FAIL
+    on green work, B1a/B1b's mode -- and `not_touch_from_task` returned an EMPTY hard set, so
+    `do_not_touch_clean` printed `0/0 unchanged since baseline` and said **ok** over TEN
+    declared do-not-touch files. That second one is the expensive half: a checker that
+    reports "nothing declared, nothing violated" passes every round, which is rule 0 inside
+    the checker itself.
     """
     out: list[tuple[str, bool]] = []
-    for tok in re.findall(r"`([^`\n]+)`", text):
-        t = tok.strip()
-        ranged = bool(RANGE_SUFFIX.search(t))
-        t = RANGE_SUFFIX.sub("", t)
-        t = re.sub(r"^\./", "", t).strip().rstrip("/")
-        if not t or re.search(r"[()\s]|::|[\"']", t):
-            continue
-        if not PATHISH.match(t):
-            continue
-        if not (t.endswith(EXTS) or t.endswith("/") or t.endswith("**") or "/" in t):
-            continue
-        out.append((t, ranged))
+    seen: set[str] = set()
+    toks = list(re.findall(r"`([^`\n]+)`", text))
+    if bare:
+        stripped = re.sub(r"^\s*(?:[-*]|\d+\.)\s+", "", text)
+        toks += [t for t in re.split(r"[\s,;|]+", stripped) if t]
+    for tok in toks:
+        n = _norm_path(tok)
+        if n and n[0] not in seen:
+            seen.add(n[0])
+            out.append(n)
     return out
+
+
+def _bullets(section: str) -> int:
+    """How many bullet lines a parsed section declares -- the vacuity denominator."""
+    return sum(1 for l in section.splitlines() if re.match(r"\s*(?:[-*]|\d+\.)\s", l))
+
+
+def scope_parse_gaps(task_md: str) -> list[str]:
+    """Sections that declare bullets but yield ZERO paths -- the vacuity signal.
+
+    A section that parses to nothing is not "no constraints", it is a gate watching nothing.
+    `do_not_touch_clean 0/0 ... ok` over ten declared files is exactly that, and it printed
+    ok. This turns it into a loud, countable thing.
+    """
+    gaps: list[str] = []
+    for title in ("Files in scope", "Do NOT touch"):
+        sec = _section(task_md, title)
+        if not sec:
+            continue
+        n_b = _bullets(sec)
+        n_p = len({p for line in sec.splitlines() for p, _ in _paths_in(line, bare=True)})
+        if n_b and not n_p:
+            gaps.append(f"`## {title}` declares {n_b} bullet line(s) and parses to 0 paths")
+    return gaps
 
 
 def scope_from_task(task_md: str) -> list[str]:
@@ -357,7 +413,7 @@ def scope_from_task(task_md: str) -> list[str]:
             continue
         if NEGATIVE.search(line):
             continue
-        allowed.extend(p for p, _ in _paths_in(line))
+        allowed.extend(p for p, _ in _paths_in(line, bare=True))
     return sorted(set(allowed))
 
 
@@ -366,7 +422,7 @@ def not_touch_from_task(task_md: str) -> tuple[list[str], list[str]]:
     hard: list[str] = []
     partial: list[str] = []
     for line in _section(task_md, "Do NOT touch").splitlines():
-        for p, ranged in _paths_in(line):
+        for p, ranged in _paths_in(line, bare=True):
             (partial if ranged else hard).append(p)
     return sorted(set(hard)), sorted(set(partial))
 
@@ -897,6 +953,21 @@ def acceptance(repo: str, base: dict, task_md: str, build_dir: str,
         + (f"; {len(unobs_dnt)} UNOBSERVABLE (path exists nowhere, guard is vacuous): {unobs_dnt}"
            if unobs_dnt else "")
         + (f"; {len(partial_dnt)} ranged entries not machine-checkable" if partial_dnt else ""))
+    # The twin of `scope_declared`, and the one that was missing. C1a's TASK.md declares TEN
+    # do-not-touch files; the backtick-only parser returned an empty set, and the row above
+    # printed `0/0 unchanged since baseline` and said **ok**. `scope_declared` existed and
+    # printed its vacuity SOFT, so the round still scored. A guard that points at nothing
+    # watches nothing, and the count of what it watches is the only way to see that.
+    add("dnt_declared", bool(hard_dnt) or bool(partial_dnt),
+        f"{len(hard_dnt)} hard + {len(partial_dnt)} ranged do-not-touch pattern(s) parsed"
+        + ("" if (hard_dnt or partial_dnt) else
+           " -- the do-not-touch gate above is VACUOUS: it reports 0/0 and passes every round"),
+        hard=False)
+    gaps = scope_parse_gaps(task_md)
+    add("scope_parsable", not gaps,
+        ("; ".join(gaps) + " -- the parser and this TASK.md disagree, so BOTH scope gates "
+         "watch nothing; the format uses bullets the parser cannot read")
+        if gaps else "both scope sections parse to paths", hard=False)
     # A guard that points at nothing watches nothing. Not hard: a plan is allowed a typo in a
     # path that never mattered, and failing a good round for that is the false-FAIL direction
     # this module has already been burned by. But it must be LOUD -- an all-green

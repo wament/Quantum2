@@ -2053,6 +2053,156 @@ for _zn, _zp in (("a real source file", "src/Game.cpp"),
                 "gets switched off"))
 
 # ---------------------------------------------------------------------------
+# (ii) the clean-tree preflight exempts a phase's bookkeeping by PATTERN, not by a
+# `.summaries/0.5` literal. Measured 2026-11-23 00:33Z: C1a ran 4,883 s and landed, then
+# 10 items x 2 passes died in 12 seconds, each with `tree is not clean at this item's
+# start: .summaries/0.6/NIGHT_REPORT_...`. The queue writes its own NIGHT_REPORT_<stem>.md
+# into the manifest's directory; under a 0.5-only exemption that is "unexplained dirt", so
+# the queue dirties the tree with its own bookkeeping and then refuses to run. The control
+# that existed for this class listed 0.5 paths and stayed GREEN -- a control written about
+# the directory you are in is not a control over the class.
+# Both halves: 0.6 bookkeeping is exempt (red before the fix), 0.5 bookkeeping is STILL
+# exempt (the fix cannot relax the dir it was written for), and a coder's work is NEVER
+# exempt -- the exemption that covers the harness must not be the one that covers the tree.
+_bk6 = [".summaries/0.6/NIGHT_REPORT_C1b.md", ".summaries/0.6/NIGHT_MASTER_REPORT.md",
+        ".summaries/0.6/PHASE_LEDGER.md", ".summaries/0.6/PHASE_METRICS.jsonl",
+        ".summaries/0.6/TASK.md", ".summaries/0.6/RESULT.md", ".summaries/0.6/LEDGER.md",
+        ".summaries/0.6/METRICS.jsonl", ".summaries/0.6/EVIDENCE.md"]
+for _p in _bk6:
+    bad.append((f"preflight exempts the queue's own 0.6 bookkeeping: {_p}",
+                P.is_phase_bookkeeping(_p) or P._is_phase_own(_p),
+                "the queue wrote this file itself and then HALTED the next item for it -- "
+                "10 items x 2 passes died in 12 s on 2026-11-23"))
+bad.append(("preflight STILL exempts 0.5 bookkeeping (opposite half)",
+            all(P.is_phase_bookkeeping(p) for p in
+                (".summaries/0.5/NIGHT_REPORT_B4.md", ".summaries/0.5/TASK.md",
+                 ".summaries/0.5/PHASE_LEDGER.md", ".summaries/0.5/METRICS.jsonl")),
+            "a fix that moves the exemption to the new dir breaks the phase that is running"))
+for _p in ("src/Game.cpp", "include/Game.hpp", "CMakeLists.txt", "tests/test_simulator.cpp",
+           "hetero_metrics.py", "src/StatsDashboard.cpp"):
+    bad.append((f"a coder's work is NEVER phase bookkeeping: {_p}",
+                not P.is_phase_bookkeeping(_p),
+                "the exemption that covers the harness's own record must never cover the "
+                "tree -- a coder edit made invisible to the clean-tree gate is unmeasured"))
+for _p in (".summaries/0.6/notes.md", ".summaries/0.6/critiques.MD",
+           ".summaries/0.4/CONTEXT.md", ".summaries/0.6/TASK.md.bak",
+           ".summaries/0.6/NEXT_STEPS_06.md"):
+    bad.append((f"a non-bookkeeping file under a phase dir stays dirt: {_p}",
+                not P.is_phase_bookkeeping(_p) and not P._is_phase_own(_p),
+                "the exemption is the harness's own filenames, not 'everything in the "
+                "phase dir' -- a directory-wide exemption exempts a coder's docs edit"))
+# A manifest IS the driver's own file, by design: `_is_phase_own`'s docstring records that a
+# manifest left out of the exemption made "a round's manifest edit ... unexplained dirt".
+# Stated as a control so the next reader does not "fix" it the way this window nearly did.
+bad.append(("a phase manifest is exempt as the driver's own file (by design)",
+            P._is_phase_own(".summaries/0.6/PHASE_C1a.md")
+            and P._is_phase_own(".summaries/0.5/PHASE_B4.md"),
+            "a manifest that counts as unexplained dirt halts the item that edits it"))
+# The archive is NOT a live phase dir. Widening `0\.5` to `0\.\d+` swept `.summaries/0.4` in,
+# and control (bb) went red on exactly that -- 0.4 is the archive trap 17 keeps byte-identical,
+# so exempting it hides a coder's edit of history from the clean-tree gate.
+for _p in (".summaries/0.4/PHASE_A.md", ".summaries/0.4/CONTEXT.md",
+           ".summaries/0.4/LEDGER.md", ".summaries/0.4/IDEAS.md",
+           ".summaries/0.4/NIGHT_REPORT.md"):
+    bad.append((f"the 0.4 ARCHIVE is never exempt: {_p}",
+                not P.is_phase_bookkeeping(_p) and not P._is_phase_own(_p),
+                "trap 17 keeps 0.4 byte-identical; a gate blind to it hides an edit of "
+                "history -- a pattern over phase dirs must exclude the archive dir"))
+bad.append(("live_phase_dir names the live dirs and refuses the archive",
+            P.live_phase_dir(".summaries/0.6/TASK.md") == ".summaries/0.6"
+            and P.live_phase_dir(".summaries/0.5/TASK.md") == ".summaries/0.5"
+            and P.live_phase_dir(".summaries/0.4/CONTEXT.md") is None
+            and P.live_phase_dir("src/Game.cpp") is None,
+            "the archive exclusion is one function, so the next phase cannot forget it"))
+bad.append(("cascade keep-set protects 0.6 bookkeeping from git clean",
+            ".summaries/0.6/TASK.md" in Q._keep_paths(
+                ["?? .summaries/0.6/TASK.md", "?? src/RealWork.cpp"]),
+            "cascade cleans the tree to continue; a 0.5-literal keep-set deletes the "
+            "queue's own record of the round it is preserving"))
+bad.append(("cascade keep-set does NOT protect a coder's source file",
+            "src/RealWork.cpp" not in Q._keep_paths(
+                ["?? .summaries/0.6/TASK.md", "?? src/RealWork.cpp"]),
+            "the keep-set is what cascade refuses to delete; widening it to source "
+            "silently preserves a failed round's half-edit into the next item"))
+
+# ---------------------------------------------------------------------------
+# (jj) the scope parser reads BARE bullets, and its guards still bite. Measured on C1a's
+# own TASK.md (commit dacbe24): `## Files in scope` and `## Do NOT touch` are plain bullets,
+# and `_paths_in` harvested ONLY backticked tokens. Three symptoms, one root cause:
+#   * scope_from_task -> 0 patterns, so `scope_respected` called all FIVE of C1a's in-scope
+#     files out of scope -- a false FAIL on work whose 4/4 postchecks were green;
+#   * not_touch_from_task -> 0 patterns, so `do_not_touch_clean` printed
+#     `0/0 unchanged since baseline` and said **ok** over TEN declared do-not-touch files;
+#   * `scope_complete` printed `0/0 declared file(s) delivered ... ok` for the same reason.
+# The second and third are the expensive half: a gate that reports "nothing declared,
+# nothing violated" passes every round, which is rule 0 inside the checker. `scope_declared`
+# DID print its vacuity -- SOFT -- so nothing stopped. Hence `dnt_declared` + `scope_parsable`.
+_BARE_TASK = """# TASK: C9z -- fixture
+## Files in scope
+- include/Foo.hpp
+- src/Foo.cpp
+- tests/test_foo.cpp
+- .summaries/0.6/RESULT.md  (the handoff artifact; write your evidence there)
+- Everything else is off-limits: include/Bar.hpp, CMakeLists.txt
+## Do exactly
+1. do the thing
+## Do NOT touch
+- include/Bar.hpp
+- src/Bar.cpp
+- .summaries/0.4/CONTEXT.md
+- tests/test_logger.cpp:23-71
+"""
+_bt = M.scope_from_task(_BARE_TASK)
+bad.append(("bare scope bullets PARSE (red before the fix)",
+            len(_bt) >= 4 and "include/Foo.hpp" in _bt and "src/Foo.cpp" in _bt,
+            f"parsed {len(_bt)}: {sorted(_bt)} -- C1a's five in-scope files scored as "
+            "out-of-scope and a green round was FAILed on the checker's own blindness"))
+bad.append(("the NEGATIVE hazard still holds: an off-limits bullet is NOT harvested",
+            "include/Bar.hpp" not in _bt and "CMakeLists.txt" not in _bt,
+            "hazard 1 in the module docstring: harvesting the off-limits bullet marks the "
+            "forbidden files ALLOWED -- a false PASS, the worst failure a checker can have"))
+_bh, _bp = M.not_touch_from_task(_BARE_TASK)
+bad.append(("bare do-not-touch bullets PARSE (the vacuous 0/0 gate)",
+            len(_bh) >= 3 and "include/Bar.hpp" in _bh
+            and ".summaries/0.4/CONTEXT.md" in _bh,
+            f"parsed {len(_bh)} hard -- C1a declared TEN and the gate checked ZERO, "
+            "printing ok over all ten"))
+bad.append(("a ranged do-not-touch entry is still PARTIAL, not hard (hazard 2)",
+            "tests/test_logger.cpp" in _bp and "tests/test_logger.cpp" not in _bh,
+            "a ranged entry on a file that is legitimately in scope is red by design; "
+            "hardening it fails a good round"))
+bad.append(("a dotfile directory keeps its leading dot",
+            ".summaries/0.4/CONTEXT.md" in _bh and "summaries/0.4/CONTEXT.md" not in _bh,
+            "stripping the leading dot yields a phantom path that matches nothing, so the "
+            "guard reads declared-and-clean while watching a path that does not exist -- "
+            "this window introduced that bug and this control is why it is gone"))
+_BACKTICK_TASK = _BARE_TASK.replace("- include/Foo.hpp", "- `include/Foo.hpp`")
+bad.append(("backticked scope bullets STILL parse (opposite half)",
+            "include/Foo.hpp" in M.scope_from_task(_BACKTICK_TASK),
+            "the fix ADDS bare tokens; a parser that now requires bare bullets breaks "
+            "every 0.5 TASK.md, which is written with backticks"))
+for _junk in ("TEST_CASE", "Logger::log", "flush()", "HEAD", "std::endl", "d6d6436",
+              "git diff --quiet", "~/.local/share/blackjack/saves/player_profile.json"):
+    bad.append((f"the guards still reject the junk token {_junk!r}",
+                not [p for p, _ in M._paths_in(f"- {_junk} and `x`", bare=True)],
+                "the guards are the whole discrimination now that the backtick is not the "
+                "gate; a phantom path in the allowed set silently widens scope"))
+bad.append(("scope_parse_gaps goes RED on a section that declares bullets and parses to 0",
+            bool(M.scope_parse_gaps(
+                "## Files in scope\n- alpha\n- beta\n## Do exactly\n1. x\n")),
+            "a section that parses to nothing is not 'no constraints', it is a gate "
+            "watching nothing -- this is the signal that was missing for do-not-touch"))
+bad.append(("scope_parse_gaps stays GREEN on a parseable TASK.md",
+            not M.scope_parse_gaps(_BARE_TASK),
+            "a probe that fires on every round is a probe that gets ignored"))
+bad.append(("the acceptance row declares the do-not-touch guard's DENOMINATOR",
+            'add("dnt_declared"' in Path(__file__).with_name("hetero_metrics.py").read_text(
+                encoding="utf-8"),
+            "the twin of scope_declared: the count of what a guard watches is the only "
+            "way to see that it watches nothing, and it must be printed, not implied"))
+
+
+# ---------------------------------------------------------------------------
 # (ee) the healthcheck's document-budget probe. A budget with no probe is a comment.
 # Measured 2026-11-22: LEDGER.md 175,748 B (~44k tok) opened 148,679 B across 2 rounds;
 # NEXT_STEPS.md 79,128 B opened in 18 of 27 rounds = 530,815 B. Both were compacted /
