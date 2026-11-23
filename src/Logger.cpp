@@ -4,9 +4,15 @@ LogLevel Logger::currentLevel = LogLevel::DEBUG;
 std::mutex Logger::logMutex;
 
 StreamLog::~StreamLog() {
-    if (Logger::getLevel() <= level_) {
-        Logger::log(level_, stream_.str());
+    if (enabled_ && stream_) {
+        Logger::log(level_, stream_->str());
     }
+}
+
+// Free function so StreamLog's inline constructor can read the level without including
+// the Logger class, which is declared after it and returns StreamLog by value.
+bool logLevelEnabled(LogLevel level) {
+    return Logger::getLevel() <= level;
 }
 
 void Logger::setLevel(LogLevel level) {
