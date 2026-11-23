@@ -71,7 +71,15 @@ ROUND_METRICS_FILE = "METRICS.jsonl"
 LEGACY_HANDOFF = ".summaries/0.4"
 
 # The gate that counts: the full suite, in the tree the gate gates on.
-DEFAULT_CHECK_CMD = "cmake --build build -j8 && ctest --test-dir build -j8 --output-on-failure"
+# The gate. `-E "Bench"` is load-bearing, not cosmetic: a `[Bench]` case is an OBSERVATION
+# instrument, sized to resolve a measurement, and it is registered as an ordinary ctest test, so
+# an unfiltered `ctest -j8` runs it. Measured 2026-11-23: B4b's 1,000,000-hand case reached 5:50
+# and climbing as the LAST test of the suite, at ~10% CPU under -j8 contention — ~20-27 min added
+# to every verify round, which is the runtime the operator explicitly ruled out of the gate. The
+# exclusion is by TAG, so the next long observation case is excluded by writing `[Bench]`, not by
+# editing this line.
+DEFAULT_CHECK_CMD = ('cmake --build build -j8 && ctest --test-dir build -j8 --output-on-failure '
+                     '-E "Bench"')
 
 # The driver's own files. Untracked at start, they get one opening commit so round 1 begins
 # from a clean tree (a dirty tree at an item's start is a halt condition).

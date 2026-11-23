@@ -2290,6 +2290,31 @@ bad.append(("the SHIPPED 0.6 slate's READ_BUDGET numbers match the tree",
             "the coder plans its read from these"))
 shutil.rmtree(_rbd, ignore_errors=True)
 
+# ---------------------------------------------------------------------------
+# (ll) the suite gate excludes [Bench] by TAG. Measured 2026-11-23: B4b's 1,000,000-hand
+# observation case is registered as an ordinary ctest test, so the harness's default gate
+# (`ctest --test-dir build -j8`) ran it as the LAST test of the suite -- 5:50 and climbing at
+# ~10% CPU under -j8 contention, i.e. ~20-27 min added to EVERY verify round. The operator had
+# explicitly ruled that runtime out of the gate; the Simulator postcheck excluded Bench, and
+# that was not enough, because the postcheck is not the gate. Both halves locked: the gate
+# must exclude the tag, and must not exclude the suite.
+_PHASE_SRC = Path(__file__).with_name("hetero_phase.py").read_text(encoding="utf-8")
+_m = re.search(r'DEFAULT_CHECK_CMD\s*=\s*(?:\([^)]*\)|"[^"]*")', _PHASE_SRC, re.S)
+_gate = _m.group(0) if _m else ""
+bad.append(("the suite gate excludes [Bench]",
+            '-E "Bench"' in _gate,
+            "a [Bench] case is an observation instrument, not a gate; unfiltered it costs "
+            "20+ min of every verify round and the suite becomes the thing nobody runs"))
+bad.append(("the suite gate still BUILDS and still RUNS the suite (opposite half)",
+            "cmake --build" in _gate and "ctest --test-dir" in _gate and "-j8" in _gate,
+            "an exclusion that also drops the build, the suite, or the parallelism turns "
+            "the gate into a no-op that passes every round -- the relaxation half of this "
+            "gate is the one that silently deletes the check"))
+bad.append(("the exclusion is by TAG, not by a hard-coded test name",
+            "Bench" in _gate and "Simulator" not in _gate,
+            "naming the test pins it to B4b; the next long observation case is excluded "
+            "by writing [Bench], which is why the tag is the contract"))
+
 
 # ---------------------------------------------------------------------------
 # (ee) the healthcheck's document-budget probe. A budget with no probe is a comment.
