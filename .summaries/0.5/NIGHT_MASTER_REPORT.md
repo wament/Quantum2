@@ -7,8 +7,10 @@ Started 2026-11-23T13:51:49Z   manifests: PHASE_C1a.md, PHASE_C1b.md, PHASE_C1c.
 | 0 | C1a | DONE | 4/4 | - | True | None | 0.1 |
 | 0 | C1b | FAIL | 3/4 | 619->623 | True | None | 4540.6 |
 | 0 | C1c | PREFLIGHT | 0/0 | None | None | None | None |
+| 0 | C1d | PREFLIGHT | 0/0 | None | None | None | None |
 | 1 | C1b | DONE | 4/4 | 619->623 | True | 055c3cd | 2071.8 |
 | 1 | C1c | PREFLIGHT | 0/0 | None | None | None | None |
+| 1 | C1d | PREFLIGHT | 0/0 | None | None | None | None |
 
 - `PHASE_C1a.md` -> `.summaries/0.5/NIGHT_REPORT_C1a.md`
 - `PHASE_C1b.md` -> `.summaries/0.5/NIGHT_REPORT_C1b.md`
@@ -24,12 +26,14 @@ Started 2026-11-23T13:51:49Z   manifests: PHASE_C1a.md, PHASE_C1b.md, PHASE_C1c.
 
 ## NOT FINISHED
 
-**3 of 5 rows are neither DONE nor committed.**
+**5 of 7 rows are neither DONE nor committed.**
 
 | item | pass | verdict | commit | why |
 |---|---|---|---|---|
 | C1b | 0 | FAIL | PRESERVED | postcheck RED: bash -c 'grep -q "^VERDICT:" RESULT.md && echo "verdict (record-wrong  |
 | C1c | 0 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching C1c: hetero_healthcheck.py exited 1 -- a round cannot start broken |
 | C1c | 1 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching C1c: hetero_healthcheck.py exited 1 -- a round cannot start broken |
+| C1d | 0 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching C1d: hetero_healthcheck.py exited 1 -- a round cannot start broken |
+| C1d | 1 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching C1d: hetero_healthcheck.py exited 1 -- a round cannot start broken |
 
 Resume: `python3 hetero_overnight.py --manifest <the manifests that did not finish> --cascade --retry-passes 1 --yes`
