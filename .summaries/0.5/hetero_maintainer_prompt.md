@@ -131,41 +131,52 @@ nothing). The unbuilt item **must** have red checks — if it goes all green, th
 and rule 0 is violated. `hetero_overnight.py`'s launch gate already asks the audit for an item in
 class UNBUILT; a brief that hard-codes one rots the day it lands.
 
-**Snapshot to compare against (2026-11-23 — re-measure every one):** suite
-**614** (floor 508; 608 before C1a landed in 0.6); **all 12 verify rows green** — B1a 4/4, B1b 5/5,
-B2a 6/6, B2b 4/4, B2c 6/6,
-B3 5/5, B4a 4/4, B4c 6/6, B5a 6/6, B5b 5/5, B6a 7/7, B6b 7/7. **B4b is the only dispatch left** and
-the audit classes it **PARTIAL at 1/6** (the green one is the suite floor, which asserts nothing
-about the feature), so the queue **seeds** the round — "these 1 are green, do not rebuild them;
-make exactly these 4 red checks green" — at a relaunch cost of **3.0 h**. The 2026-11-22
-in-flight B4b attempt (`Simulator.hpp` 187 / `Simulator.cpp` 427 / `test_simulator.cpp` 343 lines,
-build RED: `settled` undeclared at `Simulator.cpp:245`/`:271`, `std::sort` over a **const** vector
-at `:149`, `[Simulator]` **2 of 4 test cases FAILED**, patches landing at fuzz factor 1000) was
-**discarded by operator choice** and preserved at
-`~/.cache/hetero_phase/halted/B4b-discarded-20261122-160057/`. Its presence had made **B4a read
-3/4 MIXED → NOT LANDED → `hetero_launch.sh` exit 1 at gate 2/4**, because B4a's postcheck asserts
-B4b's files do not exist — trap **31**. **That is now fixed**: the check asserts at the commit it
-names (`git cat-file -e b524124:...`) and B4a measures **4/4 ALL GREEN with B4b's files in the
-tree**. B4b's repaired work is on branch **`wip/B4b-simulator`** (not the mainline) and reads
-**5/6, NOT LANDED** — its new 6th postcheck *runs* the cases and test **#555 is red** (trap **32**);
-the open finding is that the chart-driven player realises **+4.5%** against a band of ±0.6 around
-`BASE_PLAYER_EDGE_PERCENT` (−0.5). The rule-0 honesty
-control: **no item is class UNBUILT** (B4b is PARTIAL), so the derived control item is empty and
-`hetero_launch.sh` gate 3/4 prints "NO unbuilt item in the slate"; the derived form of the control
-is in Step 2, and `--item B4b --expect unlanded` **PASSES** at 1/6 green, 5 red. Profile md5
-`c164cf1498292913162af8e56eacf591`, **2,060,404 bytes** — moved from `7ec36382…`/2,019,702 by a
-**manual Tournament-mode playtest** at 2026-11-22 08:31–08:34 local: every new round timestamp sits
-in `.tournamentShoes`, and the operator's own `.summaries/0.6/critiques.MD` complains about
+**Snapshot to compare against (2026-11-23 07:05Z — re-measure every one):** suite
+**619** (floor 508; 608 before C1a landed in 0.6, 614 before B4b landed); **the Part B slate is
+CLOSED — 13 verify rows, 0 rounds, all green under their own postchecks**: B1a 4/4, B1b 5/5,
+B2a 6/6, B2b 4/4, B2c 6/6, B3 5/5, B4a 4/4, **B4b 6/6**, B4c 6/6, B5a 6/6, B5b 5/5, B6a 7/7,
+B6b 7/7. `--part-b --dry-run` plans **13 verify rows and 0 rounds**, and reports
+**"landed-but-unmarked work a naive relaunch would REDO: 0.0 hours"** — B4b is marked
+`DRIVER: verify` (it is *not* `STATUS: landed`: trap 4 — `STATUS` short-circuits to an unmeasured
+DONE). B4b's 6th postcheck **runs** the cases (`ctest -R "^Simulator:" -E "Bench"`), which is what
+makes 6/6 mean something (trap **32**). Trap **31** is resolved: B4a's check asserts at the commit
+it names (`git cat-file -e b524124:...`) and reads **4/4 ALL GREEN with B4b's files in the tree**.
+
+**The rule-0 honesty control has nothing left to control with on this slate.** No item is class
+UNBUILT, so the derived control item is empty and `hetero_launch.sh` gate 3/4 prints **"NO unbuilt
+item in the slate"** rather than passing silently. Do not "restore" the control by pointing it at a
+landed item — `--item B4b --expect unlanded` now **PASSES for the wrong reason** (B4b is 6/6
+green). The control lives on the 0.6 slate, which supplies a fresh UNBUILT item.
+
+**The edge question is D7, an OPEN operator decision, not a harness defect.** Measured at 100,000
+seeded hands: **+1.36971 %** of action staked, σ **1.104 units/hand** (textbook ~1.15), SE
+**0.349 %**, so the run sits **5.4 σ above** the documented `BASE_PLAYER_EDGE_PERCENT` (−0.5). The
+old ±0.6 band at 20,000 hands was **narrower than the 0.81 % standard error** — a coin flip. The
+band is now *derived* from the run's own convergence increments at k = 3 σ. Ruled out by
+measurement: the accounting (bankroll delta vs the app's settlement agree to **diff = 0 on all
+3,888 shoes**), the chart, `doubleDown`'s `setBet(2x)`, split bet inheritance; every bucket EV is
+textbook, so the edge lives in the **shares**. My earlier "+4.5 %, the driver is too favourable"
+claim was **wrong** — an artifact of `wagered` counting only the initial stake. See
+`PART_B_DECISIONS.md` §2 D7.
+
+**Gate cost is measured and CPU-dependent.** The suite's wall is **151 s** (618 gate tests; the
+`[Bench]` 1,000,000-hand case is excluded by tag in `DEFAULT_CHECK_CMD`, by operator call —
+unfiltered it ran as the suite's last test at 5:50 and climbing). B4b's convergence case is the
+long pole at 151 s solo, and measured at **15 % of one core** while the two resident
+`strata --serve` engines sat at **311 % / 46 % CPU** (load 7.16) — the same gate then needs
+~1,000 s, **past trap 26's 900 s reserve**. Trap 28 is symmetric: read the servers' CPU before
+trusting a gate-time number. The `--part-b --dry-run` audit is now **minutes**, not seconds, because
+it replays B4b's ctest-running postcheck — and landing B4b made it outrun two selftest control
+timeouts (one was 180 s, one had **none**), crashing the selftest.
+
+Profile md5 `c164cf1498292913162af8e56eacf591`, **2,060,404 bytes** — moved from `7ec36382…`/2,019,702
+by a **manual Tournament-mode playtest** at 2026-11-22 08:31–08:34 local: every new round timestamp
+sits in `.tournamentShoes`, and the operator's own `.summaries/0.6/critiques.MD` complains about
 tournament stage progression in that window (trap 12's false-positive direction — a human session,
-not a harness leak). Healthcheck **ALL GREEN exit 0**; selftest **244 assertions, 0 MISSED** (the
-one that was red, `sync_build passes on the real build dir`, was red because the discarded tree
-did not compile — name which red is whose before you call a selftest a gate). The coder's cap is
-now **`reasoning_budget_tokens: 2048`** (was 1024) on `:8989`, `n_ctx` unchanged at **131,072**
-(126,241 headroom) — the key is read at **server start**, so it is live only after a restart, and
-the server was restarted at 13:25Z. **B4b is funded with slack 0 s at the default
-`--item-timeout 12600`** (trap 26) — and `hetero_launch.sh` hard-codes 12600, so the launcher's
-own slate launch is zero-slack for B4b; launch B4b at **16200** with the targeted command in
-`PART_B_PLAN.md` §5. The tree must be clean (a dirty tree at an item's start is a HALT condition).
+not a harness leak). Healthcheck **ALL GREEN exit 0**. The coder's cap is
+**`reasoning_budget_tokens: 2048`** (was 1024) on `:8989`, `n_ctx` unchanged at **131,072**
+(126,241 headroom) — the key is read at **server start**, so it is live only after a restart.
+The tree must be clean (a dirty tree at an item's start is a HALT condition).
 
 **The 0.5 loose end that reaches into 0.6.** B4c's Simulation Lab surface is landed and green, and
 honest: `simlab::demoSummary()` fills the aggregate and **the results header says DEMO on screen**
