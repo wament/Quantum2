@@ -13,6 +13,7 @@ Started 2026-11-23T13:51:49Z   manifests: PHASE_C1a.md, PHASE_C1b.md, PHASE_C1c.
 | 0 | C2c | PREFLIGHT | 0/0 | None | None | None | None |
 | 0 | C3a | PREFLIGHT | 0/0 | None | None | None | None |
 | 0 | C3b | PREFLIGHT | 0/0 | None | None | None | None |
+| 0 | C4a | PREFLIGHT | 0/0 | None | None | None | None |
 | 1 | C1b | DONE | 4/4 | 619->623 | True | 055c3cd | 2071.8 |
 | 1 | C1c | PREFLIGHT | 0/0 | None | None | None | None |
 | 1 | C1d | PREFLIGHT | 0/0 | None | None | None | None |
@@ -21,6 +22,7 @@ Started 2026-11-23T13:51:49Z   manifests: PHASE_C1a.md, PHASE_C1b.md, PHASE_C1c.
 | 1 | C2c | PREFLIGHT | 0/0 | None | None | None | None |
 | 1 | C3a | PREFLIGHT | 0/0 | None | None | None | None |
 | 1 | C3b | PREFLIGHT | 0/0 | None | None | None | None |
+| 1 | C4a | PREFLIGHT | 0/0 | None | None | None | None |
 
 - `PHASE_C1a.md` -> `.summaries/0.5/NIGHT_REPORT_C1a.md`
 - `PHASE_C1b.md` -> `.summaries/0.5/NIGHT_REPORT_C1b.md`
@@ -36,7 +38,7 @@ Started 2026-11-23T13:51:49Z   manifests: PHASE_C1a.md, PHASE_C1b.md, PHASE_C1c.
 
 ## NOT FINISHED
 
-**15 of 17 rows are neither DONE nor committed.**
+**17 of 19 rows are neither DONE nor committed.**
 
 | item | pass | verdict | commit | why |
 |---|---|---|---|---|
@@ -55,5 +57,7 @@ Started 2026-11-23T13:51:49Z   manifests: PHASE_C1a.md, PHASE_C1b.md, PHASE_C1c.
 | C3a | 1 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching C3a: hetero_healthcheck.py exited 1 -- a round cannot start broken |
 | C3b | 0 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching C3b: hetero_healthcheck.py exited 1 -- a round cannot start broken |
 | C3b | 1 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching C3b: hetero_healthcheck.py exited 1 -- a round cannot start broken |
+| C4a | 0 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching C4a: hetero_healthcheck.py exited 1 -- a round cannot start broken |
+| C4a | 1 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching C4a: hetero_healthcheck.py exited 1 -- a round cannot start broken |
 
 Resume: `python3 hetero_overnight.py --manifest <the manifests that did not finish> --cascade --retry-passes 1 --yes`
