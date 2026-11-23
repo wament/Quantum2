@@ -1059,8 +1059,14 @@ head0 = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO,
                        text=True, capture_output=True).stdout.strip()
 por0 = subprocess.run(["git", "status", "--porcelain"], cwd=REPO,
                       text=True, capture_output=True).stdout
+# timeout=900, not 180. Measured 2026-11-23: landing B4b made `--part-b --dry-run` SLOWER than
+# this control's timeout, and the selftest CRASHED (TimeoutExpired) rather than reporting. The
+# dry-run's audit replays each item's OWN postchecks, and B4b's 6th RUNS `ctest -R "^Simulator:"`
+# (151 s solo, ~1,000 s when the two model servers are at 311%/46% CPU). A control whose timeout
+# is shorter than the thing it observes is a control that destroys the run it belongs to, so the
+# number is set from the measured audit wall, not from convenience.
 dr = subprocess.run([sys.executable, "hetero_overnight.py", "--part-b", "--dry-run"],
-                    cwd=REPO, text=True, capture_output=True, timeout=180)
+                    cwd=REPO, text=True, capture_output=True, timeout=900)
 head1 = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO,
                        text=True, capture_output=True).stdout.strip()
 por1 = subprocess.run(["git", "status", "--porcelain"], cwd=REPO,
@@ -1200,9 +1206,11 @@ bad.append(("funding of no time is no rounds", H.rounds_fundable(0, 5400) == 0,
 bad.append(("legs_for_item counts planner+coder", H.legs_for_item(3) == 4,
             f"3 verify rounds -> {H.legs_for_item(3)} legs (1 planner + 3 coder)"))
 # ...and the queue must say so AT LAUNCH, not in a 04:00 morning report.
+# timeout=900: this call had NONE, so a hung audit would hang the whole selftest forever. The
+# dry-run's audit replays each item's own postchecks, and one of those RUNS ctest (B4b's 6th).
 _dr = subprocess.run([sys.executable, "hetero_overnight.py", "--manifest",
                       ".summaries/0.5/PHASE_B2.md", "--item-timeout", "10800", "--dry-run"],
-                     cwd=REPO, text=True, capture_output=True)
+                     cwd=REPO, text=True, capture_output=True, timeout=900)
 bad.append(("queue blocks an unfundable launch at launch",
             "WILL NOT RUN" in _dr.stdout and "B2b" in _dr.stdout,
             _dr.stdout.strip().splitlines()[0][:78] if _dr.stdout.strip() else "no output"))
