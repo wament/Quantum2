@@ -85,6 +85,11 @@ if [ "$MODE" != "--go" ]; then
 fi
 
 echo "[launch06] LAUNCHING under systemd-inhibit (this box suspends on idle AC)"
+# A TIMESTAMPED log, and /tmp/overnight.out is repointed at it: hetero_overnight.py
+# --status prints `tail -f /tmp/overnight.out` as its watch hint, and a fixed log name
+# both loses the previous run and leaves that hint pointing at a finished slate.
+LOG="/tmp/overnight_06_$(date -u +%Y%m%d-%H%M%SZ).out"
+ln -sf "$LOG" /tmp/overnight.out
 # --cascade: a halt does not stop the queue. It preserves the round's work, cleans the
 # tree, and runs the remaining items. Without it the queue STOPS at the first FAIL -- which
 # is what happened on the first 0.6 launch: C1a scored NO-MEASUREMENT in 25.9 s and the
@@ -97,10 +102,10 @@ setsid nohup systemd-inhibit --what=idle:sleep --who=hetero-overnight \
   python3 hetero_overnight.py "${MANIFESTS[@]}" \
     --cascade --retry-passes 1 \
     --xvfb --item-timeout "$ITEM_TIMEOUT" --total-budget "$TOTAL_BUDGET" --yes \
-  > /tmp/overnight_06.out 2>&1 < /dev/null &
+  > "$LOG" 2>&1 < /dev/null &
 disown
 sleep 3
-echo "[launch06] launched. Log: /tmp/overnight_06.out"
+echo "[launch06] launched. Log: $LOG  (also /tmp/overnight.out)"
 echo "[launch06] watch:  tail -f /tmp/overnight_06.out"
 echo "[launch06]        python3 hetero_overnight.py --status"
 echo "[launch06] stop:  ./hetero_stop.sh"
