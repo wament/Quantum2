@@ -19,7 +19,7 @@ B1, and **re-verify the 4 landed items as measured queue items — do not redo t
 | Branch / HEAD | `3.1` @ `8b47fbd` | `git rev-parse --abbrev-ref HEAD` |
 | Tree | clean except `.summaries/0.5/LEDGER.md` (harness bookkeeping) | `git status --porcelain` |
 | Build | exit **0**, 0 errors | `cmake --build build -j8` |
-| Suite | **608 / 608** (floor 508) | `ctest --test-dir build -N \| tail -1` |
+| Suite | **614 / 614** (floor 508) | `ctest --test-dir build -N \| tail -1` |
 | Profile md5 | `7ec36382bd7cffb89aae439b7d7a0f39`, **2,019,702 bytes** — moved from `ac722a6a…`/1,460,686 by a **manual IDE playtest** at 2026-11-21 05:31 local (trap 12: a manual run legitimately writes it; size discriminates, +559,016 B is a human session, not a harness leak) | `md5sum ~/.local/share/blackjack/saves/player_profile.json` |
 | `hetero_healthcheck.py` | **ALL GREEN** — planner `swift-1.5-iq3_s` @ `:8080` 262,144 ctx + vision; coder `qwen3.8-flash-next-coder-iq1_m` @ `:8989` **131,072 ctx / 126,241 usable**; `clite 0.0.13` | `./hetero_healthcheck.py` |
 | `hetero_selftest.py` | **ALL CONTROLS PASS** | `./hetero_selftest.py` |
@@ -198,27 +198,38 @@ Size the budget to clear the last item, and remember the budget is a **dispatch 
 
 ## 7. Launch
 
-**Measured state of the plan (2026-11-22, re-measure before launching).** The table in §5 is the
+**Measured state of the plan (2026-11-23, re-measure before launching).** The table in §5 is the
 plan of record from 2026-11-20 and is **not** what a launch does today. `--part-b --dry-run` plans
 **12 verify rows + 1 round**: every item is landed and marked `DRIVER: verify` except **B4b**
-(`Simulator`), class **PARTIAL at 1/5** — seeded, not blind — relaunch cost **3.0 h**. Landed work
+(`Simulator`), class **PARTIAL at 1/6** — seeded, not blind — relaunch cost **3.0 h**. Landed work
 a naive relaunch would redo: **0.0 h**. Last night's run (23:22Z) verified all 12 in 0.1 s each and
 **died on B4b twice in 0.8 s** — see `PHASE_LEDGER.md` and trap 25 of
 `hetero_maintainer_prompt.md`.
 
-**The tree is clean as of 2026-11-22 16:00Z.** The in-flight B4b attempt was **discarded by
-operator choice** (it did not compile) and preserved at
-`~/.cache/hetero_phase/halted/B4b-discarded-20261122-160057/`. **Trap 31 is latent, not resolved:**
-B4a's postcheck at `PHASE_B4.md:64` asserts `! test -f include/Simulator.hpp && ! test -f
-src/Simulator.cpp`. Measured: with B4b's files present, B4a read **3/4 MIXED → NOT LANDED** and
-`hetero_launch.sh` **exited 1 at gate 2/4**. So the moment a B4b round lands the module, B4a goes
-red and the next launch is blocked. That is a manifest defect to answer (mode D), not a state to
-fix — and it is on the open list.
+**The tree is clean as of 2026-11-23.** The in-flight B4b attempt was **discarded by operator
+choice** (it did not compile), preserved at
+`~/.cache/hetero_phase/halted/B4b-discarded-20261122-160057/`, then **repaired and preserved on
+branch `wip/B4b-simulator`** (`992ffbf`) — four real defects fixed, including the non-determinism
+(70 operating-system reseeds inside one 2,000-hand run; the shoe-end check ran only *after* a hand).
+**Trap 31 is RESOLVED, not latent.** B4a's postcheck asserted `! test -f include/Simulator.hpp` —
+a point-in-time claim about commit `b524124` written as a live-tree assertion, which made B4a read
+**3/4 MIXED → NOT LANDED** and `hetero_launch.sh` **exit 1 at gate 2/4** the moment B4b's files
+existed. It now asserts at the commit it names (`git cat-file -e b524124:...`): non-vacuous, stable
+forever, and B4a measures **4/4 ALL GREEN with B4b's files in the tree**.
+
+**The loose end that is not cosmetic: the Simulation Lab runs on placeholder data.** B4c's Lab
+surface is landed and green, and honest about it — `simlab::demoSummary()` fills the aggregate and
+**the results header says DEMO on screen** (`src/SimLabSurface.cpp:5-11`, `src/Game.cpp:599-604`).
+`simlab::fromResult` is left as the one seam for B4b, declaration-only
+(`src/SimLabSurface.cpp:421-424`). So the Lab is a working surface with **no engine behind it**, and
+0.6's **C2a puts `include/Simulator.hpp` and `src/Simulator.cpp` in `DO_NOT_TOUCH`**
+(`PHASE_C2a.md:30-31`) — run as slotted, C2a makes the DEMO screen legible and is forbidden from
+making it real. B4b is therefore a **blocker for C2a**, not a 0.5 tidy-up.
 
 **B4b's funding is exactly zero-slack, and that is why it is the one item that can fail.** The
 default `--item-timeout 12600` gives the driver an **11,700 s** wall; B4b's `TIMEOUT: 5400` makes
 one round cost `5400 + 5400 + 900 = 11,700` — **slack 0 s**. The driver accepts the round, the two
-legs can consume the whole clock, and the build+test gate (a full `-j8` build of the 608-test
+legs can consume the whole clock, and the build+test gate (a full `-j8` build of the 614-test
 suite, ~10 min) then runs past the wall into the queue's SIGKILL: the round appends nothing to
 `METRICS.jsonl` and scores **NO-MEASUREMENT** for arithmetic, not for the model. `funding_warnings`
 now says so at launch — `WILL RUN WITH NO GATE SLACK … Raise --item-timeout to at least 13,500s`.

@@ -131,10 +131,11 @@ nothing). The unbuilt item **must** have red checks — if it goes all green, th
 and rule 0 is violated. `hetero_overnight.py`'s launch gate already asks the audit for an item in
 class UNBUILT; a brief that hard-codes one rots the day it lands.
 
-**Snapshot to compare against (2026-11-22, late — re-measure, this one is only hours old):** suite
-**608** (floor 508); **all 12 verify rows green** — B1a 4/4, B1b 5/5, B2a 6/6, B2b 4/4, B2c 6/6,
+**Snapshot to compare against (2026-11-23 — re-measure every one):** suite
+**614** (floor 508; 608 before C1a landed in 0.6); **all 12 verify rows green** — B1a 4/4, B1b 5/5,
+B2a 6/6, B2b 4/4, B2c 6/6,
 B3 5/5, B4a 4/4, B4c 6/6, B5a 6/6, B5b 5/5, B6a 7/7, B6b 7/7. **B4b is the only dispatch left** and
-the audit classes it **PARTIAL at 1/5** (the green one is the suite floor, which asserts nothing
+the audit classes it **PARTIAL at 1/6** (the green one is the suite floor, which asserts nothing
 about the feature), so the queue **seeds** the round — "these 1 are green, do not rebuild them;
 make exactly these 4 red checks green" — at a relaunch cost of **3.0 h**. The 2026-11-22
 in-flight B4b attempt (`Simulator.hpp` 187 / `Simulator.cpp` 427 / `test_simulator.cpp` 343 lines,
@@ -151,12 +152,12 @@ the open finding is that the chart-driven player realises **+4.5%** against a ba
 `BASE_PLAYER_EDGE_PERCENT` (−0.5). The rule-0 honesty
 control: **no item is class UNBUILT** (B4b is PARTIAL), so the derived control item is empty and
 `hetero_launch.sh` gate 3/4 prints "NO unbuilt item in the slate"; the derived form of the control
-is in Step 2, and `--item B4b --expect unlanded` **PASSES** at 1/5 green, 4 red. Profile md5
+is in Step 2, and `--item B4b --expect unlanded` **PASSES** at 1/6 green, 5 red. Profile md5
 `c164cf1498292913162af8e56eacf591`, **2,060,404 bytes** — moved from `7ec36382…`/2,019,702 by a
 **manual Tournament-mode playtest** at 2026-11-22 08:31–08:34 local: every new round timestamp sits
 in `.tournamentShoes`, and the operator's own `.summaries/0.6/critiques.MD` complains about
 tournament stage progression in that window (trap 12's false-positive direction — a human session,
-not a harness leak). Healthcheck **ALL GREEN exit 0**; selftest **202 assertions, 0 MISSED** (the
+not a harness leak). Healthcheck **ALL GREEN exit 0**; selftest **244 assertions, 0 MISSED** (the
 one that was red, `sync_build passes on the real build dir`, was red because the discarded tree
 did not compile — name which red is whose before you call a selftest a gate). The coder's cap is
 now **`reasoning_budget_tokens: 2048`** (was 1024) on `:8989`, `n_ctx` unchanged at **131,072**
@@ -165,6 +166,14 @@ the server was restarted at 13:25Z. **B4b is funded with slack 0 s at the defaul
 `--item-timeout 12600`** (trap 26) — and `hetero_launch.sh` hard-codes 12600, so the launcher's
 own slate launch is zero-slack for B4b; launch B4b at **16200** with the targeted command in
 `PART_B_PLAN.md` §5. The tree must be clean (a dirty tree at an item's start is a HALT condition).
+
+**The 0.5 loose end that reaches into 0.6.** B4c's Simulation Lab surface is landed and green, and
+honest: `simlab::demoSummary()` fills the aggregate and **the results header says DEMO on screen**
+(`src/SimLabSurface.cpp:5-11`, `src/Game.cpp:599-604`), with `simlab::fromResult` left as the one
+declaration-only B4b seam (`src/SimLabSurface.cpp:421-424`). The Lab is a working surface with **no
+engine**, because the engine is B4b and B4b is not landed. 0.6's **C2a puts `include/Simulator.hpp`
+and `src/Simulator.cpp` in `DO_NOT_TOUCH`** (`PHASE_C2a.md:30-31`), so run as slotted C2a makes the
+DEMO screen legible and is forbidden from making it real. Land B4b first, or give C2a the seam.
 
 ## Step 3 — report, then STOP
 
