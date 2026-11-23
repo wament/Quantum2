@@ -112,6 +112,7 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 508 at df2959d)"; test "$n" -ge 508'
 DONE_WHEN: The four named cases went red first and are green; the seed is printed and the result is bit-for-bit reproducible; the convergence band is stated and passes with a fixed seed; ruin, stop conditions and the three policy boundaries are asserted; the profile is byte-identical after a run; setPersistsProgress(false) is the only gate; a shoe end is a stop condition; no SFML in the header and no second RNG engine; the suite is green at or above 508. Record the proof in RESULT.md -- run no harness command.
 COMMIT: feat(B4b): Simulator module -- N headless Games behind the BetPolicy seam, seeded and printed, byte-identical profile
+DRIVER: verify
 ```
 
 ```step0
