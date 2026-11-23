@@ -1,0 +1,32 @@
+{
+  "records": [
+    {
+      "playerValue": 21,
+      "dealerUpValue": 10,
+      "wasSoft": false,
+      "wasPair": false,
+      "pairValue": 0,
+      "actionTaken": "H",
+      "correctAction": "S",
+      "bet": 100,
+      "won": false,
+      "cards": [10, 10, 1],
+      "actions": ["H", "S"],
+      "note": "10-10, hit -> 21, stand; the reader rebuilds the situation from the POST-hit cards"
+    },
+    {
+      "playerValue": 20,
+      "dealerUpValue": 10,
+      "wasSoft": false,
+      "wasPair": false,
+      "pairValue": 0,
+      "actionTaken": "D",
+      "correctAction": "S",
+      "bet": 100,
+      "won": false,
+      "cards": [10, 10],
+      "actions": ["D"],
+      "note": "hard 20 doubled vs a 10; the advisor never doubles a hard 20, so the row prices a play the table does not offer"
+    }
+  ]
+}

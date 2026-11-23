@@ -14,3 +14,4 @@
 - 2026-11-23 13:51Z C1a VERIFY: 4/4 postchecks green in 0.1s -- the shipped work holds, no round dispatched
 - 2026-11-23 13:51Z C1b PRE-AUDIT: PARTIAL 1/4 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
 - 2026-11-23 15:07Z C1b FAIL: tests 619->623, gate True, commit -, 4540.6s -- orchestrator exit 1; acceptance FAIL: scope_complete,coder_finished_clean; postcheck failed: bash -c 'grep -q "^VERDICT:" RESULT.md && echo "verdict (record-wrong / string-wrong / 
+- 2026-11-23 15:07Z C1b PRE-AUDIT: PARTIAL 1/4 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH

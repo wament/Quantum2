@@ -321,46 +321,67 @@ std::vector<DeviationRecord> leakDeviationsFromShoes(const std::vector<ShoeRecor
                 if (outcome.insuranceTaken || outcome.surrendered)
                     continue;
 
-                const Hand hand = handFromCards(outcome.cards);
-                const int value = hand.getValue();
-                if (value < 4)
-                    continue;
+                // The situation the player was looking at, not the finished hand.
+                // HandEvaluator::evaluateHands (src/HandEvaluator.cpp:50) stamps
+                // outcome.cards from the FINISHED hand, and Game::logStrategyDeviation
+                // (src/Game.cpp:1852) fires BEFORE dealCardToPlayer -- so a hand
+                // recorded as H then S finished at 21 while the player chose at 20.
+                // Walk the recorded plays instead of reading the end of the hand:
+                // the deal is the first two cards, and every later card belongs to
+                // the play before it (hit and double deal one card; stand, split
+                // and surrender do not). Each play is a decision the live path
+                // would have seen at the total the cards in hand add up to.
+                std::vector<Card> atDecision;
+                for (std::size_t c = 0; c < 2 && c < outcome.cards.size(); ++c)
+                    atDecision.push_back(outcome.cards[c]);
 
-                const bool soft = hand.isSoft();
-                bool isPair = false;
-                int pairValue = 0;
-                if (hand.size() == 2)
+                // Walk the recorded plays and price each one at the total the
+                // cards in hand add up to at that moment.
+                for (std::size_t p = 0; p < outcome.actions.size(); ++p)
                 {
-                    const Card a = hand.getCard(0);
-                    const Card b = hand.getCard(1);
-                    const int av = a.isAce() ? 11 : a.getBlackjackValue();
-                    const int bv = b.isAce() ? 11 : b.getBlackjackValue();
-                    if (av == bv)
+                    const Hand hand = handFromCards(atDecision);
+                    const int value = hand.getValue();
+                    const bool soft = hand.isSoft();
+                    bool isPair = false;
+                    int pairValue = 0;
+                    if (hand.size() == 2)
                     {
-                        isPair = true;
-                        pairValue = av;
+                        const Card a = hand.getCard(0);
+                        const Card b = hand.getCard(1);
+                        const int av = a.isAce() ? 11 : a.getBlackjackValue();
+                        const int bv = b.isAce() ? 11 : b.getBlackjackValue();
+                        if (av == bv)
+                        {
+                            isPair = true;
+                            pairValue = av;
+                        }
                     }
+
+                    const char played = outcome.actions[p][0];
+                    const char correct = BasicStrategy::getRecommendedAction(rules, value, dealerUp, soft,
+                                                                            isPair, pairValue);
+                    if (value >= 4 && played != '\0' && correct != '\0' && played != correct)
+                    {
+                        DeviationRecord rec;
+                        rec.playerValue = value;
+                        rec.dealerUpValue = dealerUp;
+                        rec.wasSoft = soft;
+                        rec.wasPair = isPair;
+                        rec.pairValue = pairValue;
+                        rec.actionTaken = played;
+                        rec.correctAction = correct;
+                        rec.bet = outcome.wager;
+                        rec.won = outcome.won;
+                        deviations.push_back(rec);
+                    }
+
+                    // A hit and a double receive a card; every other play ends the hand.
+                    if (played != 'H' && played != 'D')
+                        break;
+                    if (atDecision.size() >= outcome.cards.size())
+                        break;
+                    atDecision.push_back(outcome.cards[atDecision.size()]);
                 }
-
-                const char correct = BasicStrategy::getRecommendedAction(rules, value, dealerUp, soft,
-                                                                        isPair, pairValue);
-                // The recorded action is the LAST one the hand took: that is the decision the
-                // deviation was flagged at.
-                const char taken = outcome.actions.back()[0];
-                if (taken == '\0' || correct == '\0' || taken == correct)
-                    continue;
-
-                DeviationRecord rec;
-                rec.playerValue = value;
-                rec.dealerUpValue = dealerUp;
-                rec.wasSoft = soft;
-                rec.wasPair = isPair;
-                rec.pairValue = pairValue;
-                rec.actionTaken = taken;
-                rec.correctAction = correct;
-                rec.bet = outcome.wager;
-                rec.won = outcome.won;
-                deviations.push_back(rec);
             }
         }
     }

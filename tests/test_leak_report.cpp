@@ -15,12 +15,20 @@
 #include "ActionEV.hpp"
 #include "GameRecord.hpp"
 #include "PresentationLayout.hpp"
+#include "Hand.hpp"
 
 #include <string>
 #include <vector>
 
+#include <filesystem>
+#include <fstream>
+#include <nlohmann/json.hpp>
+#include <iostream>
+
 using Catch::Approx;
 using namespace PresentationLayout;
+
+namespace fs = std::filesystem;
 
 namespace {
 
@@ -70,6 +78,24 @@ ShoeRecord regularShoeWithTheLeak()
     round.playerHands.push_back(hand);
     shoe.rounds.push_back(round);
     return shoe;
+}
+
+// The evidence the verdict is read from: every field the row was built from,
+// and the rendered string, for both paths.
+void printEvidence(const char* path, const std::vector<DeviationRecord>& records,
+                   const std::vector<std::string>& rows)
+{
+    std::cout << "EVIDENCE[" << path << "] source records:" << std::endl;
+    for (const auto& r : records)
+    {
+        std::cout << "  playerValue=" << r.playerValue << " dealerUpValue=" << r.dealerUpValue
+                  << " wasSoft=" << (r.wasSoft ? 1 : 0) << " wasPair=" << (r.wasPair ? 1 : 0)
+                  << " pairValue=" << r.pairValue << " actionTaken=" << r.actionTaken
+                  << " correctAction=" << r.correctAction << " bet=" << r.bet << std::endl;
+    }
+    std::cout << "EVIDENCE[" << path << "] rendered rows:" << std::endl;
+    for (const auto& row : rows)
+        std::cout << "  " << row << std::endl;
 }
 
 // The same hand played in a Daily Challenge shoe: the career ledger must not price it (rule 4).
@@ -439,5 +465,291 @@ TEST_CASE("Leaks:legibility: the panel's geometry is leakLayout, not draw-site l
         REQUIRE(drawn.rowBandWidth == Approx(pure.rowBandWidth));
         REQUIRE(drawn.visibleRows == pure.visibleRows);
         REQUIRE(drawn.fits == pure.fits);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// C1b -- the leak row "'21 vs 10, you hit and stand was right'".
+//
+// The question this item asks is which side of the pipeline is broken: the RECORD
+// (the fields the row is built from), the STRING (the row built from the right
+// fields but the wrong ones), or only the WORDING. The fixture is the reproducing
+// record -- a 10-10 hand that was HIT (the player saw 20 at that moment) and then
+// stood at 21. HandEvaluator::evaluateHands stamps HandOutcome::cards from the
+// FINISHED hand (src/HandEvaluator.cpp:50), so the reader's rebuild sees 21, not
+// the 20 the player was looking at when they chose; Game::logStrategyDeviation
+// (src/Game.cpp:1852) fires BEFORE dealCardToPlayer, so the live path saw 20.
+//
+// The fixture is read from disk -- tests/fixtures/leak_impossible.json, addressed
+// through __FILE__ because the test binary runs from build/ (the convention
+// test_decision_fork.cpp:65 follows).
+namespace {
+
+fs::path leakFixturePath()
+{
+    return fs::path(__FILE__).parent_path() / "fixtures" / "leak_impossible.json";
+}
+
+// The fixture's records, verbatim: the nine DeviationRecord fields plus the
+// cards/actions the recorded-shoe path is built from.
+struct FixtureRecord
+{
+    DeviationRecord asBuilt;
+    std::vector<int> cardValues;
+    std::vector<std::string> actions;
+};
+
+std::vector<FixtureRecord> readLeakFixture()
+{
+    std::ifstream in(leakFixturePath());
+    if (!in)
+        throw std::runtime_error("fixture: cannot open " + leakFixturePath().string());
+
+    nlohmann::json root;
+    in >> root;
+
+    std::vector<FixtureRecord> records;
+    for (const auto& item : root.at("records"))
+    {
+        FixtureRecord f;
+        DeviationRecord& r = f.asBuilt;
+        r.playerValue = item.at("playerValue").get<int>();
+        r.dealerUpValue = item.at("dealerUpValue").get<int>();
+        r.wasSoft = item.at("wasSoft").get<bool>();
+        r.wasPair = item.at("wasPair").get<bool>();
+        r.pairValue = item.at("pairValue").get<int>();
+        r.actionTaken = item.at("actionTaken").get<std::string>().front();
+        r.correctAction = item.at("correctAction").get<std::string>().front();
+        r.bet = item.at("bet").get<int>();
+        r.won = item.at("won").get<bool>();
+        for (const auto& c : item.at("cards"))
+            f.cardValues.push_back(c.get<int>());
+        for (const auto& action : item.at("actions"))
+            f.actions.push_back(action.get<std::string>());
+        records.push_back(f);
+    }
+    return records;
+}
+
+// The fixture's hand as a recorded Regular shoe: the shape the career ledger is
+// actually fed, dealer up-card included.
+ShoeRecord fixtureShoe(const FixtureRecord& f)
+{
+    ShoeRecord shoe;
+    shoe.mode = ShoeMode::Regular;
+    shoe.isContinuation = false;
+
+    RoundRecord round;
+    round.dealerCards = {Card{10, Suit::Hearts}};
+    HandOutcome hand;
+    for (const int value : f.cardValues)
+        hand.cards.push_back(Card{value, Suit::Clubs});
+    hand.actions = f.actions;
+    hand.wager = f.asBuilt.bet;
+    hand.playerIndex = 0;
+    round.playerHands.push_back(hand);
+    shoe.rounds.push_back(round);
+    return shoe;
+}
+
+// The total the player was looking at when they chose: replay the recorded
+// actions and stop at the play that produced the flagged action. The first
+// cards are the deal; every later card belongs to the play before it.
+
+// The same rebuild the reader uses (src/StatsDashboard.cpp:38) -- a Hand built
+// from a card vector, so "the total" here means Hand::getValue, not a second
+// implementation of the card maths.
+Hand handFromCards(const std::vector<Card>& cards)
+{
+    Hand h;
+    for (const auto& c : cards)
+        h.addCard(c);
+    return h;
+}
+
+std::vector<Card> cardsFromValues(const std::vector<int>& values)
+{
+    std::vector<Card> cards;
+    for (const int value : values)
+        cards.push_back(Card{value, Suit::Clubs});
+    return cards;
+}
+
+int totalAtDecision(const std::vector<int>& cardValues, const std::vector<std::string>& actions,
+                    char taken)
+{
+    std::vector<Card> seen;
+    for (std::size_t i = 0; i < cardValues.size(); ++i)
+        seen.push_back(Card{cardValues[i], Suit::Clubs});
+
+    const std::size_t plays = actions.size();
+    for (std::size_t p = 0; p < plays; ++p)
+    {
+        const std::size_t cardsBefore = 2 + p; // the deal, then one card per earlier play
+        if (cardsBefore > seen.size())
+            break;
+        const std::vector<Card> atDecision(seen.begin(), seen.begin() + cardsBefore);
+        if (actions[p][0] == taken)
+            return handFromCards(atDecision).getValue();
+    }
+    return handFromCards(seen).getValue();
+}
+
+} // namespace
+
+TEST_CASE("Leaks:impossible: no leak row recommends hit or double on a hard 21",
+          "[Leaks][impossible]")
+{
+    const GameRules rules;
+    const std::vector<FixtureRecord> fixture = readLeakFixture();
+    REQUIRE(!fixture.empty());
+
+    // The recorded play: 10-10, hit, then stand. The player hit a pair of tens
+    // and the book says stand, so the ledger MUST price it -- an empty ledger
+    // is as wrong as a row about 21.
+    const std::vector<DeviationRecord> ledger =
+        statsdashboard::leakDeviationsFromShoes({fixtureShoe(fixture[0])}, rules);
+    REQUIRE(ledger.size() == 1u);
+
+    StatsDashboard dash;
+    dash.setLeakShoes({fixtureShoe(fixture[0])}, rules);
+    const std::vector<std::string> rows = dash.leakRowsForTest();
+    REQUIRE(rows.size() == 1u);
+
+    // A hard 21 cannot be improved: BasicStrategy's hard grid stops at 17 and its
+    // default for 18+ is stand, and hitting a 21 busts. So no row may name a hard
+    // 21, and no row may price hit-or-double as the correct play on one.
+    for (const auto& row : rows)
+    {
+        CHECK(row.find("21 vs 10") == std::string::npos);
+        CHECK(PresentationLayout::isSfmlSafeAscii(row));
+    }
+    for (const auto& leak : ActionEV::leakReportFor(ledger, rules))
+    {
+        const bool hardTwentyOne = leak.playerValue == 21 && !leak.wasSoft && !leak.wasPair;
+        if (hardTwentyOne)
+            CHECK(leak.actionTaken != 'H');
+        if (hardTwentyOne)
+            CHECK(leak.actionTaken != 'D');
+    }
+}
+
+TEST_CASE("Leaks:impossible: no leak row recommends double on a hard 20",
+          "[Leaks][impossible]")
+{
+    const GameRules rules;
+    const std::vector<FixtureRecord> fixture = readLeakFixture();
+    REQUIRE(fixture.size() >= 2u);
+
+    // The recorded play: a ten and a ten, doubled against a ten. The ledger must
+    // price it -- the player put a second unit on the table where the book says
+    // stand -- and must price the hand the player was holding, not a bare 20.
+    const std::vector<DeviationRecord> ledger =
+        statsdashboard::leakDeviationsFromShoes({fixtureShoe(fixture[1])}, rules);
+    REQUIRE(ledger.size() == 1u);
+
+    StatsDashboard dash;
+    dash.setLeakShoes({fixtureShoe(fixture[1])}, rules);
+    const std::vector<std::string> rows = dash.leakRowsForTest();
+    REQUIRE(rows.size() == 1u);
+
+    // Doubling a hard 20 is not a play the rules-aware advisor ever advises:
+    // BasicStrategy's hard grid stops at 17 and its default for 18+ is stand, so
+    // a row that reads as a plain hard 20 prices a play the table does not offer.
+    for (const auto& row : rows)
+    {
+        CHECK(row.find("20 vs 10") == std::string::npos);
+        CHECK(PresentationLayout::isSfmlSafeAscii(row));
+    }
+    for (const auto& leak : ActionEV::leakReportFor(ledger, rules))
+    {
+        const bool hardTwenty = leak.playerValue == 20 && !leak.wasSoft && !leak.wasPair;
+        if (hardTwenty)
+            CHECK(leak.actionTaken != 'D');
+    }
+}
+
+TEST_CASE("Leaks:impossible: the recorded hand's total is the total the player saw when they chose",
+          "[Leaks][impossible]")
+{
+    const GameRules rules;
+    const std::vector<FixtureRecord> fixture = readLeakFixture();
+    REQUIRE(!fixture.empty());
+
+    // What the player saw: the 10-10 they were holding when they chose to hit.
+    const int sawWhenChoosing = totalAtDecision(fixture[0].cardValues, fixture[0].actions, 'H');
+    CHECK(sawWhenChoosing == 20);
+
+    // What the reader rebuilds, and what the panel prices from it.
+    const std::vector<DeviationRecord> ledger =
+        statsdashboard::leakDeviationsFromShoes({fixtureShoe(fixture[0])}, rules);
+    StatsDashboard dash;
+    dash.setLeakShoes({fixtureShoe(fixture[0])}, rules);
+    const std::vector<std::string> rows = dash.leakRowsForTest();
+
+    // The measurement that separates RECORD from STRING: the total the reader
+    // rebuilds. The finished hand is 21 (10 + 10 + ace); the player chose at 20.
+    // A ledger entry that says 21 is a record of a total nobody was looking at.
+    REQUIRE(ledger.size() == 1u);
+    CHECK(ledger[0].playerValue == sawWhenChoosing);
+    CHECK(ledger[0].actionTaken == 'H');
+    CHECK(ledger[0].correctAction == 'S');
+    CHECK(ledger[0].bet == 100);
+    CHECK(rows.size() == 1u);
+}
+
+TEST_CASE("Leaks:impossible: the fixture record reproduces the row from the shipped code",
+          "[Leaks][impossible]")
+{
+    const GameRules rules;
+    const std::vector<FixtureRecord> fixture = readLeakFixture();
+    REQUIRE(!fixture.empty());
+
+    // (a) The fixture's own nine fields, fed straight in: the shipped row builder
+    // turns them into a row. This is the leak -- it reproduces from the shipped
+    // code, so the row is real and not a paraphrase.
+    StatsDashboard asRecorded;
+    asRecorded.setLeakData({fixture[0].asBuilt}, rules);
+    const std::vector<std::string> asRecordedRows = asRecorded.leakRowsForTest();
+
+    // (b) The same record as a shoe: the reader must reproduce the row too.
+    // Today it returns nothing, because the rebuilt 21 vs 10 makes the last
+    // recorded action 'S', which equals the advisor's answer -- the hand that
+    // contains the mistake is not priced. That is the red this item asks for.
+    StatsDashboard fromShoe;
+    fromShoe.setLeakShoes({fixtureShoe(fixture[0])}, rules);
+    const std::vector<std::string> fromShoeRows = fromShoe.leakRowsForTest();
+
+    // The discriminating measurement: the total the reader rebuilds from the
+    // finished hand, against the total the player saw at the decision.
+    const int rebuiltFromFinishedHand = handFromCards(cardsFromValues(fixture[0].cardValues)).getValue();
+    const int sawWhenChoosing = totalAtDecision(fixture[0].cardValues, fixture[0].actions, 'H');
+    std::cout << "EVIDENCE[discriminator] rebuilt-from-finished-hand=" << rebuiltFromFinishedHand
+              << " total-at-decision=" << sawWhenChoosing << std::endl;
+
+    const std::vector<DeviationRecord> ledger =
+        statsdashboard::leakDeviationsFromShoes({fixtureShoe(fixture[0])}, rules);
+    printEvidence("a-fixture-fields", {fixture[0].asBuilt}, asRecordedRows);
+    printEvidence("b-from-recorded-shoe", ledger, fromShoeRows);
+
+    // The assertions come after the evidence so that a red run still shows the
+    // rows and the fields they were built from -- the verdict is read from the
+    // print, not from a bare "0 == 1".
+    REQUIRE(asRecordedRows.size() == 1u);
+    REQUIRE(fromShoeRows.size() == 1u);
+    REQUIRE(ledger.size() == 1u);
+    // The reader must describe the play the player made, at the total they saw.
+    REQUIRE(ledger.size() == 1u);
+    CHECK(ledger[0].playerValue == sawWhenChoosing);
+    CHECK(ledger[0].dealerUpValue == 10);
+    CHECK(ledger[0].actionTaken == 'H');
+    CHECK(ledger[0].correctAction == 'S');
+    CHECK(ledger[0].bet == 100);
+
+    // The row the reader prices must not be the row about a total nobody held.
+    for (const auto& row : fromShoeRows)
+    {
+        CHECK(PresentationLayout::isSfmlSafeAscii(row));
+        CHECK(row.find("21 vs 10") == std::string::npos);
     }
 }
