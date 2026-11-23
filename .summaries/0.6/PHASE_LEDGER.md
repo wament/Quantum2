@@ -1,0 +1,1 @@
+- 2026-11-23 00:33Z C1a FAIL: tests 608->614, gate True, commit -, 4883.1s -- orchestrator exit 1; acceptance FAIL: scope_respected,coder_finished_clean

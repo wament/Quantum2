@@ -13,6 +13,11 @@
 #include "ChartPrimitives.hpp"   // the Progress tab's geometry: pure, window-free, headless-testable
 #include "BasicStrategy.hpp"   // the Leaks tab's reader: the advisor's own recommendation, so the panel and the advisor cannot name two different correct plays
 #include "FontManager.hpp"
+// The Leaks tab's GEOMETRY: one band per string the panel owns, every y a fraction
+// of the world rect, a row pitch floored at the font's line box. Pure and window-
+// free, so the same helper a headless test asserts on is the one drawLeaksTab()
+// reads -- the panel cannot keep a second copy of the maths.
+#include "PresentationLayout.hpp"
 
 using json = nlohmann::json;
 
@@ -808,34 +813,41 @@ void StatsDashboard::drawProgressTab(sf::RenderWindow& window) const
 // sort or a second dollar figure is exactly how a panel starts telling a different story than the
 // number that priced the mistake.
 //
-// World units throughout, every y a fraction of h: the same rule drawProgressTab() follows, and the
-// reason the rows still fit at 900x560. The row pitch is DERIVED from the row count, so a long
-// career cannot overflow the panel -- the list is capped to what fits.
+// World units throughout, and now ONE SOURCE for them: the bands come from the
+// pure helper in PresentationLayout.hpp, the same one tests/test_leak_report.cpp
+// asserts on at 1280x720 and 1024x640. The hand-placed 0.155 / 0.185 / 0.225
+// header stack and the h*0.045 row pitch are gone -- that stack sat INSIDE the
+// tab bar (h*0.16 .. h*0.16 + 0.035*h) and on top of itself at every size, and
+// a pitch that is a fraction of the window shrinks until rows touch. The helper
+// puts the header stack below the tab bar, floors the pitch at the 15 pt line
+// box, gives the "+ N smaller leaks not shown" line its own band, and bounds
+// every row to the band it draws into.
 // ---------------------------------------------------------------------------
 void StatsDashboard::drawLeaksTab(sf::RenderWindow& window) const
 {
     const sf::Vector2f world = worldDrawSize(window);
     const float w = world.x;
     const float h = world.y;
-    const float cx = w / 2.0f;
 
-    window.draw(centeredTitle(window, "LEAK REPORT", 30u, h * 0.10f, sf::Color(255, 150, 90)));
+    // The panel's bands, derived from the world rect the window is drawing with.
+    const std::vector<std::string> rows = leakRows();
+    const PresentationLayout::LeakPanelLayout L =
+        PresentationLayout::leakLayout(w, h, static_cast<int>(rows.size()));
 
-    // The mode line and the honesty label are drawn as rows, not tooltips: a control that is not
-    // printed is a control that is never found, and "approximate" is the whole point of the number.
+    window.draw(centeredTitle(window, "LEAK REPORT", 30u, L.titleY, sf::Color(255, 150, 90)));
+
+    // The mode line and the honesty label: bands of their own, below the tab bar.
     {
         sf::Text mode(FontManager::get(), leakModeLabel(), 15);
         mode.setFillColor(sf::Color(255, 215, 0));
-        mode.setPosition(sf::Vector2f(cx - w * 0.34f, h * 0.155f));
+        mode.setPosition(sf::Vector2f(L.rowBandLeft, L.modeLineY));
         window.draw(mode);
 
         sf::Text honest(FontManager::get(), leakHonestyLabel(), 15);
         honest.setFillColor(sf::Color(170, 180, 190));
-        honest.setPosition(sf::Vector2f(cx - w * 0.34f, h * 0.185f));
+        honest.setPosition(sf::Vector2f(L.rowBandLeft, L.honestyY));
         window.draw(honest);
     }
-
-    const std::vector<std::string> rows = leakRows();
 
     // The headline total, summed from the same ranked list.
     const double total = leakTotal();
@@ -846,34 +858,34 @@ void StatsDashboard::drawLeaksTab(sf::RenderWindow& window) const
         headline += os.str();
         sf::Text sumText(FontManager::get(), headline, 22);
         sumText.setFillColor(sf::Color(255, 120, 120));
-        sumText.setPosition(sf::Vector2f(cx - w * 0.34f, h * 0.225f));
+        sumText.setPosition(sf::Vector2f(L.rowBandLeft, L.headlineY));
         window.draw(sumText);
     }
 
     if (rows.empty())
     {
         // Mirrors drawProgressTab()'s "no data" line: an empty panel must say why it is empty.
-        sf::Text empty(FontManager::get(), "No leaks recorded yet.", 16);
+        sf::Text empty(FontManager::get(), "No leaks recorded yet.", 15);
         empty.setFillColor(sf::Color(150, 160, 170));
-        empty.setPosition(sf::Vector2f(cx - w * 0.20f, h * 0.40f));
+        empty.setPosition(sf::Vector2f(L.rowBandLeft, L.startRowY));
         window.draw(empty);
         return;
     }
 
-    // The band the rows live in, and a pitch derived from the row count so the list fits at any
-    // size. The cap is a presentation limit, not a data limit: the ranking is already biggest-first,
-    // so the rows that are cut are the smallest leaks.
-    const float rowsTop = h * 0.27f;
-    const float rowsBottom = h * 0.88f;
-    const std::size_t fits = static_cast<std::size_t>(std::max(1.0f, (rowsBottom - rowsTop) / (h * 0.045f)));
-    const std::size_t shown = std::min(rows.size(), fits);
-    const float pitch = (rowsBottom - rowsTop) / static_cast<float>(std::max<std::size_t>(shown, 1));
+    // The band the rows live in and the pitch are the helper's, not the draw site's.
+    // The cap is a presentation limit, not a data limit: the ranking is already
+    // biggest-first, so the rows that are cut are the smallest leaks -- and the
+    // overflow line says so, from its own band below the last row's.
+    const std::size_t shown = std::min(rows.size(), static_cast<std::size_t>(L.visibleRows));
 
     for (std::size_t i = 0; i < shown; ++i)
     {
-        sf::Text row(FontManager::get(), rows[i], 15);
+        // Truncation, not overdraw: a row wider than its band is cut with the
+        // visible marker rather than drawn over its neighbour.
+        const std::string text = PresentationLayout::truncateLeakRow(rows[i], L.rowBandWidth);
+        sf::Text row(FontManager::get(), text, 15);
         row.setFillColor(i == 0 ? sf::Color(255, 120, 120) : sf::Color(220, 200, 190));
-        row.setPosition(sf::Vector2f(cx - w * 0.34f, rowsTop + pitch * static_cast<float>(i)));
+        row.setPosition(sf::Vector2f(L.rowBandLeft, L.startRowY + L.rowPitch * static_cast<float>(i)));
         window.draw(row);
     }
 
@@ -883,7 +895,7 @@ void StatsDashboard::drawLeaksTab(sf::RenderWindow& window) const
                       std::string("+ ") + std::to_string(rows.size() - shown) +
                           " smaller leaks not shown", 13);
         more.setFillColor(sf::Color(140, 150, 160));
-        more.setPosition(sf::Vector2f(cx - w * 0.34f, rowsBottom + 4.f));
+        more.setPosition(sf::Vector2f(L.rowBandLeft, L.overflowY));
         window.draw(more);
     }
 }

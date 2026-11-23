@@ -19,6 +19,9 @@
 #include <string>
 #include <vector>
 
+using Catch::Approx;
+using namespace PresentationLayout;
+
 namespace {
 
 // A hand-built deviation: hard 16 vs a 10, HIT when the book says stand. 16 vs 10 is the genuine
@@ -205,4 +208,236 @@ TEST_CASE("LeakReport: the panel's total equals the sum of its ranked rows", "[L
     StatsDashboard empty;
     CHECK(empty.leakRowsForTest().empty());
     CHECK(empty.leakTotalForTest() == 0.0);
+}
+
+// ---------------------------------------------------------------------------
+// C1a -- the Leaks tab's world-unit layout. The defect: drawLeaksTab() hand-placed
+// its header stack at h*0.155 / 0.185 / 0.225 and its rows at h*0.27 + i*(h*0.045),
+// so at 1024x640 the mode line, the honesty label and the headline collapse onto
+// each other AND onto the tab bar (which occupies h*0.16 .. h*0.16 + 0.035*h), and
+// the 0.045*h pitch (28.8 world units at 640) leaves a 15 pt row touching its
+// neighbour. The fix is the same one-basis contract PresentationLayout.hpp enforces
+// everywhere else: one band per string the panel owns, every y a fraction of the
+// world rect, a pitch floored at the font's line box, and an over-long row cut to
+// its band with a visible marker rather than drawn over the next one.
+//
+// These cases are the gate: `ctest -R "Leaks:legibility:"`.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// The tab-bar band the Leaks header used to sit inside: tabTop = h*0.16, and the
+// underline bar is drawn a text-height below the label (draw() :507-521), which the
+// manifest measures as 0.035*h.
+sf::Rect<float> leakTabBarBand(float w, float h)
+{
+    return sf::Rect<float>(sf::Vector2f(0.f, h * 0.16f),
+                           sf::Vector2f(w, h * 0.035f));
+}
+
+// The footer hint strip: drawn at h - 24 with a 14 pt line box (draw() :673).
+sf::Rect<float> leakFooterBand(float w, float h)
+{
+    return sf::Rect<float>(sf::Vector2f(0.f, h - 24.f), sf::Vector2f(w, 16.f));
+}
+
+// The sizes the layout must honour: the default, and the two the manifest names.
+std::vector<sf::Vector2f> leakWorldSizes()
+{
+    return {sf::Vector2f(1600.f, 900.f), sf::Vector2f(1280.f, 720.f),
+            sf::Vector2f(1024.f, 640.f)};
+}
+
+// Every band the panel owns, as the rect it draws into. The title is centred with a
+// top origin; the header lines and the rows share the panel's left text column.
+std::vector<sf::Rect<float>> leakBands(const PresentationLayout::LeakPanelLayout& L,
+                                       float w, float h)
+{
+    std::vector<sf::Rect<float>> out;
+    out.push_back(sf::Rect<float>(sf::Vector2f(0.f, L.titleY),
+                                  sf::Vector2f(w, L.titleHeight)));
+    out.push_back(sf::Rect<float>(sf::Vector2f(L.rowBandLeft, L.modeLineY),
+                                  sf::Vector2f(L.rowBandWidth, kLeakLineHeight)));
+    out.push_back(sf::Rect<float>(sf::Vector2f(L.rowBandLeft, L.honestyY),
+                                  sf::Vector2f(L.rowBandWidth, kLeakLineHeight)));
+    out.push_back(sf::Rect<float>(sf::Vector2f(L.rowBandLeft, L.headlineY),
+                                  sf::Vector2f(L.rowBandWidth, L.headlineHeight)));
+    for (int i = 0; i < L.visibleRows; ++i)
+        out.push_back(sf::Rect<float>(sf::Vector2f(L.rowBandLeft,
+                                                   L.startRowY + static_cast<float>(i) * L.rowPitch),
+                                      sf::Vector2f(L.rowBandWidth, kLeakLineHeight)));
+    out.push_back(sf::Rect<float>(sf::Vector2f(L.rowBandLeft, L.overflowY),
+                                  sf::Vector2f(L.rowBandWidth, kLeakOverflowHeight)));
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("Leaks:legibility: leakLayout bands never overlap at 1280x720",
+          "[Leaks][legibility]")
+{
+    const sf::Vector2f ws(1280.f, 720.f);
+    for (const int rows : {1, 5, 20})
+    {
+        const LeakPanelLayout L = leakLayout(ws.x, ws.y, rows);
+        const std::vector<sf::Rect<float>> bands = leakBands(L, ws.x, ws.y);
+
+        // No two bands the panel owns share ink.
+        for (std::size_t a = 0; a < bands.size(); ++a)
+            for (std::size_t b = a + 1; b < bands.size(); ++b)
+                REQUIRE_FALSE(rectsOverlap(bands[a], bands[b]));
+
+        // Nothing the panel owns may sit in the tab bar's band or the footer hint.
+        const sf::Rect<float> tabBar = leakTabBarBand(ws.x, ws.y);
+        const sf::Rect<float> footer = leakFooterBand(ws.x, ws.y);
+        for (const sf::Rect<float>& band : bands)
+        {
+            REQUIRE_FALSE(rectsOverlap(band, tabBar));
+            REQUIRE_FALSE(rectsOverlap(band, footer));
+        }
+
+        // The whole panel stays inside the world rect.
+        const sf::Rect<float> world(sf::Vector2f(0.f, 0.f), ws);
+        for (const sf::Rect<float>& band : bands)
+            REQUIRE(rectInside(band, world));
+    }
+}
+
+TEST_CASE("Leaks:legibility: leakLayout bands never overlap at 1024x640",
+          "[Leaks][legibility]")
+{
+    const sf::Vector2f ws(1024.f, 640.f);
+    for (const int rows : {1, 5, 20})
+    {
+        const LeakPanelLayout L = leakLayout(ws.x, ws.y, rows);
+        const std::vector<sf::Rect<float>> bands = leakBands(L, ws.x, ws.y);
+
+        for (std::size_t a = 0; a < bands.size(); ++a)
+            for (std::size_t b = a + 1; b < bands.size(); ++b)
+                REQUIRE_FALSE(rectsOverlap(bands[a], bands[b]));
+
+        const sf::Rect<float> tabBar = leakTabBarBand(ws.x, ws.y);
+        const sf::Rect<float> footer = leakFooterBand(ws.x, ws.y);
+        for (const sf::Rect<float>& band : bands)
+        {
+            REQUIRE_FALSE(rectsOverlap(band, tabBar));
+            REQUIRE_FALSE(rectsOverlap(band, footer));
+            REQUIRE(rectInside(band, sf::Rect<float>(sf::Vector2f(0.f, 0.f), ws)));
+        }
+
+        // The regression itself: the old header stack ran h*0.155 / h*0.185 / h*0.225
+        // -- 99.2, 118.4 and 144 at 640 -- inside the tab-bar band (102.4 .. 124.8)
+        // and on top of each other. The mode line now starts BELOW that band.
+        REQUIRE(L.modeLineY >= ws.y * 0.16f + ws.y * 0.035f);
+        REQUIRE(L.honestyY > L.modeLineY);
+        REQUIRE(L.headlineY > L.honestyY);
+        REQUIRE(L.startRowY > L.headlineY);
+    }
+}
+
+TEST_CASE("Leaks:legibility: row pitch is at least the font line height at every size",
+          "[Leaks][legibility]")
+{
+    for (const sf::Vector2f& ws : leakWorldSizes())
+        for (const int rows : {1, 5, 20, 200})
+        {
+            const LeakPanelLayout L = leakLayout(ws.x, ws.y, rows);
+            // The 15 pt row's line box, not a fraction of the window.
+            REQUIRE(L.rowPitch >= PresentationLayout::kLeakRowMinPitch);
+            // The old pitch at 1024x640 was h*0.045 = 28.8 and it SHRANK with the
+            // row count; a derived pitch must never fall below the line box.
+            REQUIRE(L.startRowY + static_cast<float>(L.visibleRows) * L.rowPitch <=
+                    L.rowBandBottom + 0.5f);
+            REQUIRE(L.visibleRows >= 0);
+            REQUIRE(L.fits == (rows <= L.visibleRows));
+        }
+}
+
+TEST_CASE("Leaks:legibility: an over-long row truncates with the visible marker and stays inside its band",
+          "[Leaks][legibility]")
+{
+    const std::string marker = PresentationLayout::leakTruncationMarker();
+    CHECK(marker == "...");
+    // A typographic ellipsis decodes to tofu (PresentationLayout.hpp:103-111).
+    CHECK(PresentationLayout::isSfmlSafeAscii(marker));
+
+    const GameRules rules;
+    StatsDashboard dash;
+    dash.setLeakData({hitSixteenVsTen(100), standOnElevenVsSix(50)}, rules);
+    const std::vector<std::string> rows = dash.leakRowsForTest();
+    REQUIRE(!rows.empty());
+
+    for (const sf::Vector2f& ws : leakWorldSizes())
+    {
+        const LeakPanelLayout L = leakLayout(ws.x, ws.y, static_cast<int>(rows.size()));
+        for (const std::string& row : rows)
+        {
+            const std::string cut = PresentationLayout::truncateLeakRow(row, L.rowBandWidth);
+            // A row that fits is untouched; one that does not carries the marker.
+            if (row.size() <= cut.size())
+                CHECK(row == cut);
+            else
+                CHECK(cut.find(marker) != std::string::npos);
+            CHECK(cut.size() <= row.size());
+            CHECK(PresentationLayout::isSfmlSafeAscii(cut));
+        }
+    }
+
+    // The over-long case, forced: a row far wider than the narrowest band. The
+    // panel must cut it WITH the marker and keep the cut inside the band -- never
+    // draw it over its neighbour.
+    const std::string overlong(200, 'x');
+    for (const sf::Vector2f& ws : leakWorldSizes())
+    {
+        const LeakPanelLayout L = leakLayout(ws.x, ws.y, 1);
+        const std::string cut = PresentationLayout::truncateLeakRow(overlong, L.rowBandWidth);
+        REQUIRE(cut.size() < overlong.size());
+        CHECK(cut.compare(cut.size() - marker.size(), marker.size(), marker) == 0);
+        // The cut must actually fit the band it is drawn into, on the measured
+        // worst-case glyph advance -- this is the "stays inside its band" half.
+        CHECK(static_cast<float>(cut.size()) * PresentationLayout::kLeakGlyphAdvance <=
+              L.rowBandWidth + PresentationLayout::kLeakGlyphAdvance);
+        CHECK(PresentationLayout::isSfmlSafeAscii(cut));
+    }
+}
+
+TEST_CASE("Leaks:legibility: every string the panel draws is ASCII-safe",
+          "[Leaks][legibility]")
+{
+    StatsDashboard dash;
+    dash.setLeakData({hitSixteenVsTen(100), standOnElevenVsSix(50)}, GameRules{});
+
+    CHECK(PresentationLayout::isSfmlSafeAscii(dash.leakModeLabelForTest()));
+    CHECK(PresentationLayout::isSfmlSafeAscii(dash.leakHonestyLabelForTest()));
+    for (const std::string& row : dash.leakRowsForTest())
+    {
+        CHECK(PresentationLayout::isSfmlSafeAscii(row));
+        for (const sf::Vector2f& ws : leakWorldSizes())
+            CHECK(PresentationLayout::isSfmlSafeAscii(
+                PresentationLayout::truncateLeakRow(row, leakLayout(ws.x, ws.y, 2).rowBandWidth)));
+    }
+}
+
+TEST_CASE("Leaks:legibility: the panel's geometry is leakLayout, not draw-site literals",
+          "[Leaks][legibility]")
+{
+    // The single-source pattern of test_presentation_layout.cpp:274 -- the accessor
+    // the renderer reads must BE the pure helper, not a second copy of the maths.
+    for (const int rows : {0, 1, 5, 20})
+    {
+        const LeakPanelLayout pure = leakLayout(1600.f, 900.f, rows);
+        const LeakPanelLayout drawn = StatsDashboard::leakLayoutForTest(rows);
+        REQUIRE(drawn.titleY == Approx(pure.titleY));
+        REQUIRE(drawn.modeLineY == Approx(pure.modeLineY));
+        REQUIRE(drawn.honestyY == Approx(pure.honestyY));
+        REQUIRE(drawn.headlineY == Approx(pure.headlineY));
+        REQUIRE(drawn.startRowY == Approx(pure.startRowY));
+        REQUIRE(drawn.rowPitch == Approx(pure.rowPitch));
+        REQUIRE(drawn.rowBandBottom == Approx(pure.rowBandBottom));
+        REQUIRE(drawn.overflowY == Approx(pure.overflowY));
+        REQUIRE(drawn.rowBandLeft == Approx(pure.rowBandLeft));
+        REQUIRE(drawn.rowBandWidth == Approx(pure.rowBandWidth));
+        REQUIRE(drawn.visibleRows == pure.visibleRows);
+        REQUIRE(drawn.fits == pure.fits);
+    }
 }

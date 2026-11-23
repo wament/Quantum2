@@ -339,5 +339,147 @@ inline sf::Rect<float> rowRect(float worldCx, float centreY, float width, float 
                            sf::Vector2f(width, 2.f * halfHeight));
 }
 
+// ---------------------------------------------------------------------------
+// C1a -- the Leaks tab's panel geometry
+// ---------------------------------------------------------------------------
+
+// The line box of the panel's 15 pt row font: the floor every ranked row's pitch
+// must clear, so a row can never be drawn over its neighbour. The old draw site
+// used h*0.045, which at 1024x640 is 28.8 world units and SHRINKS with the row
+// count -- a pitch that is a fraction of the window is a pitch that eventually
+// touches the row below it.
+inline constexpr float kLeakRowMinPitch = 22.f;
+
+// The line boxes of the panel's other strings, in the same world units. These are
+// MEASURED, not guessed: the app's own font (assets/fonts/noto/NotoSans-Regular.ttf)
+// has ascent 1069 / descent -293 on a 1000-unit em, so its line box is 1.362 * pt --
+// 40.9 at the 30 pt title, 30.0 at the 22 pt headline, 20.5 at the 15 pt rows. Each
+// constant is that line box rounded UP, so a band always contains the glyphs it owns.
+inline constexpr float kLeakTitleHeight = 41.f;
+inline constexpr float kLeakHeadlineHeight = 30.f;
+inline constexpr float kLeakLineHeight = 21.f;
+
+// The one line the panel adds when it has to cut the list: "+ N smaller leaks
+// not shown". It owns a band of its own, so it cannot land on the last row.
+inline constexpr float kLeakOverflowHeight = 18.f;
+
+// The breathing room the panel promises between its last drawn ink and the
+// footer hint -- the same promise the list screens make with kListFooterGap.
+inline constexpr float kLeakFooterGap = 12.f;
+
+// The panel's fractions. Every one is a fraction of the WORLD rect, and the
+// header stack starts BELOW the tab bar (tabTop = h*0.16 plus a 0.035*h
+// underline), which is the collision the hand-placed 0.155 / 0.185 / 0.225
+// stack had at every size.
+struct LeakPanelLayout
+{
+    float titleY = 0.f;         // top of the centred panel title
+    float titleHeight = 0.f;    // its line box
+    float modeLineY = 0.f;      // the "Regular shoes only" line
+    float honestyY = 0.f;       // the "EVs are infinite-deck" line
+    float headlineY = 0.f;      // the "You donated $N" line
+    float headlineHeight = 0.f;
+    float rowBandTop = 0.f;     // top of the ranked-row band
+    float rowBandBottom = 0.f;  // bottom of it -- the last row may not pass this
+    float startRowY = 0.f;      // top of the first ranked row
+    float rowPitch = 0.f;       // >= kLeakRowMinPitch at every size
+    int visibleRows = 0;        // rows that fit; the renderer draws at most this many
+    bool fits = true;           // rowCount <= visibleRows
+    float overflowY = 0.f;      // the "+ N smaller leaks not shown" line
+    float rowBandLeft = 0.f;    // the panel's left text column
+    float rowBandWidth = 0.f;   // the band a row may draw into -- truncation bound
+};
+
+// One band per string the panel owns, at ANY world size. The shape is exactly
+// ListLayout's (:199-242): the pitch is derived from the space between the
+// header stack and the overflow line, clamped to a readable floor, and the
+// renderer clips to visibleRows so overlap is impossible by construction.
+inline LeakPanelLayout leakLayout(float worldW, float worldH, int rowCount)
+{
+    constexpr float kHeaderTopFrac = 0.215f;   // below the tab bar at every size
+    constexpr float kHeaderLinePitch = 26.f;   // the 15 pt header lines' own pitch
+    constexpr float kRowsTopFrac = 0.32f;
+    constexpr float kRowsBottomFrac = 0.88f;
+    constexpr float kTextLeftFrac = 0.16f;     // the draw site's cx - w*0.34
+    constexpr float kTextWidthFrac = 0.68f;
+
+    LeakPanelLayout L;
+    L.titleHeight = kLeakTitleHeight;
+
+    const float tabBarTop = worldH * 0.16f;
+    const float tabBarBottom = tabBarTop + worldH * 0.035f;
+    // The title sits ABOVE the tab bar at every size, so its y is derived from the
+    // bar rather than authored as a fraction: a fraction clears the bar at 900 and
+    // lands inside it at 640, which is the same defect class as the header stack.
+    L.titleY = std::max(worldH * 0.06f, tabBarTop - kLeakTitleHeight - kLeakFooterGap);
+
+    L.modeLineY = std::max(worldH * kHeaderTopFrac, tabBarBottom + kLeakLineHeight);
+    L.honestyY = L.modeLineY + kHeaderLinePitch;
+    L.headlineY = L.honestyY + kHeaderLinePitch;
+    L.headlineHeight = kLeakHeadlineHeight;
+
+    L.rowBandTop = worldH * kRowsTopFrac;
+    L.rowBandBottom = std::min(worldH * kRowsBottomFrac,
+                               worldH - 24.f - kLeakFooterGap - kLeakOverflowHeight);
+
+    L.rowBandLeft = worldW * kTextLeftFrac;
+    L.rowBandWidth = worldW * kTextWidthFrac;
+
+    const float available = std::max(0.f, L.rowBandBottom - L.rowBandTop);
+    const int n = std::max(0, rowCount);
+
+    L.startRowY = std::max(L.rowBandTop, L.headlineY + L.headlineHeight + kLeakLineHeight);
+
+    if (n == 0 || available <= 0.f || L.startRowY >= L.rowBandBottom)
+    {
+        L.rowPitch = kLeakRowMinPitch;
+        L.visibleRows = 0;
+        L.fits = (n == 0);
+    }
+    else
+    {
+        const float space = L.rowBandBottom - L.startRowY;
+        float pitch = std::max(kLeakRowMinPitch, space / static_cast<float>(n));
+        pitch = std::min(pitch, space);
+        L.rowPitch = pitch;
+        L.visibleRows = std::max(1, static_cast<int>(space / pitch + 0.0001f));
+        L.fits = (n <= L.visibleRows);
+    }
+
+    L.overflowY = L.rowBandBottom + kLeakFooterGap;
+    return L;
+}
+
+// The visible cut marker. Three ASCII periods: a typographic ellipsis decodes to
+// tofu (see isSfmlSafeAscii above), and a row that is silently cut with no marker
+// reads as a complete row that happens to be wrong.
+inline const char *leakTruncationMarker() { return "..."; }
+
+// Cut a row to the band it is drawn into, appending the marker when it is cut.
+// The bound is a per-glyph ADVANCE in world units for the panel's 15 pt font:
+// The WORST-CASE per-glyph advance of the app's own font (assets/fonts/noto/
+// NotoSans-Regular.ttf) at the panel's 15 pt: measured with fontTools over the
+// whole ASCII range -- the widest advance is 'm' at 14.03 world units -- so a
+// row this says fits really does fit, at ANY ASCII content, and a row it cuts
+// is one that would otherwise be drawn over its neighbour. A worst-case bound
+// is what keeps the guarantee honest; the marker is what makes the cut visible.
+inline constexpr float kLeakGlyphAdvance = 15.0f;
+
+inline std::string truncateLeakRow(const std::string& row, float bandWidthWorld)
+{
+    const std::string marker = leakTruncationMarker();
+
+    if (bandWidthWorld <= 0.f)
+        return marker;
+
+    const float perGlyph = kLeakGlyphAdvance;
+    const std::size_t capacity = static_cast<std::size_t>(bandWidthWorld / perGlyph);
+    if (row.size() <= capacity)
+        return row;
+
+    const std::size_t keep = (capacity > marker.size()) ? capacity - marker.size() : 0u;
+    return row.substr(0, keep) + marker;
+}
+
 } // namespace PresentationLayout
 

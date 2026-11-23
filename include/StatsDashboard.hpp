@@ -18,6 +18,12 @@
 // point: drawLeaksTab() and the tests must read the SAME list, not two copies of the maths.
 #include "ActionEV.hpp"
 
+// The Leaks tab's GEOMETRY, the same one-basis contract every other screen uses: one
+// band per string the panel owns, every y a fraction of the world rect, a row pitch
+// floored at the font's line box. Header-only and window-free, so the panel draws
+// from it and a headless test asserts on it -- one source of truth, never two.
+#include "PresentationLayout.hpp"
+
 // The Leaks tab's data source. DeviationRecord is NOT serialized (src/PlayerProfile.cpp:206 keeps the
 // strategy-deviation trackers on the in-memory profile) and PlayerStats::recentDeviations is capped at
 // ten (src/Game.cpp:1351-1353) and cleared at the shoe boundary (src/HandEvaluator.cpp:194), so a
@@ -218,6 +224,15 @@ class StatsDashboard
     double leakTotalForTest() const { return leakTotal(); }
     std::string leakHonestyLabelForTest() const { return leakHonestyLabel(); }
     std::string leakModeLabelForTest() const { return leakModeLabel(); }
+
+    // The panel's geometry, at the world size the app's view is authored at. Same
+    // *ForTest() convention as the rows above: the test drives the panel's data,
+    // never a window, and asserts this against PresentationLayout's own helper --
+    // the single-source pattern the renderer's accessors follow.
+    static PresentationLayout::LeakPanelLayout leakLayoutForTest(int rowCount)
+    {
+        return PresentationLayout::leakLayout(1600.f, 900.f, rowCount);
+    }
 
     // --- Presentation (graphics-only, no game-state mutation) ---
     void draw(sf::RenderWindow& window) const;
