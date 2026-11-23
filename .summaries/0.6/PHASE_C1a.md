@@ -38,7 +38,7 @@ DO_NOT_TOUCH:
   - .summaries/0.5/NEXT_STEPS.md
   - .summaries/0.5/LEDGER.md
 TIMEOUT: 3600  # medium round
-READ_BUDGET: include/PresentationLayout.hpp whole (4,047 tok) -- gameRulesLayout :247 and the achievements list :214 are the models to copy. src/StatsDashboard.cpp BY RANGE ONLY (file 10,316 tok): grep -n 'drawLeaksTab|appendSituationLabel|formatLeakRows' then +/-40 (anchors :382 :414 :815) ~= 600 tok. include/StatsDashboard.hpp whole (3,630). tests/test_leak_report.cpp whole (2,197). tools/visual_check/_TEMPLATE.py whole (1,590). NEVER open src/GameRenderer.cpp (27,599), include/Game.hpp (16,703), include/nlohmann/json.hpp, .summaries/0.4/CONTEXT.md. Estimated read 12,064 tok.
+READ_BUDGET: include/PresentationLayout.hpp whole (5,771 tok) -- gameRulesLayout :247 and the achievements list :214 are the models to copy. src/StatsDashboard.cpp BY RANGE ONLY (file 10,316 tok): grep -n 'drawLeaksTab|appendSituationLabel|formatLeakRows' then +/-40 (anchors :382 :414 :815) ~= 600 tok. include/StatsDashboard.hpp whole (3,630). tests/test_leak_report.cpp whole (4,915). tools/visual_check/_TEMPLATE.py whole (1,590). NEVER open src/GameRenderer.cpp (27,599), include/Game.hpp (16,703), include/nlohmann/json.hpp, .summaries/0.4/CONTEXT.md. Estimated read 12,064 tok.
 FIRST_RED_TEST: tests/test_leak_report.cpp, red first, tagged `Leaks:legibility:`. A pure PresentationLayout leakLayout(worldW,worldH,rowCount) returns bands whose pitch is >= the font line height, with NO pair of bands overlapping, asserted at 1280x720 AND 1024x640 (not 1600x900). Every drawn string passes isSfmlSafeAscii. An un-fittable row is truncated with a visible marker, never drawn over its neighbour.
 MILESTONES:
   - 1. The test is red and names the missing leakLayout symbol.

@@ -79,10 +79,10 @@ def _probe_role(label: str, role_dir: str, key: str) -> bool:
     return True
 
 
-def _probe_context(label: str, url: str, model_id: str) -> bool:
+def _probe_context(label: str, url: str, model_id: str) -> tuple[bool, int]:
     n_ctx, room, ok, note = H.context_headroom(url, model_id)
     print(f"[{'OK' if ok else '!!'} ] {label:<18} n_ctx={n_ctx}  {note}")
-    return ok
+    return ok, int(n_ctx or 0)
 
 
 
@@ -453,6 +453,163 @@ def _probe_doc_budget() -> bool:
     return True
 
 
+# --------------------------------------------------------------------------
+# READ_BUDGET honesty. A manifest's READ_BUDGET is the coder's map of what a file
+# costs, and the coder trusts it: it decides what to open whole, what to read by
+# range, and what never to open. The numbers are transcribed once, by the planner,
+# and NOTHING re-measures them -- so they rot the moment any item lands.
+#
+# Measured 2026-11-23 on the shipped 0.6 slate, four claims were already false:
+#   * `include/nlohmann/json.hpp (56k)` in TEN manifests. It is 229,993 tok --
+#     4x the label, and LARGER THAN THE CODER'S WHOLE WINDOW (131,072). A coder
+#     told "56k in a 126k window" may reasonably conclude opening it is survivable.
+#     It is not: the request dies with HTTP 400, the exact failure CONTEXT.md is
+#     hard-banned for. The ban is in every manifest; only the number is wrong.
+#   * `src/Game.cpp (16,703)` in C1b and C1d. That is include/Game.hpp's size
+#     (16,697) -- the header's number copied onto the .cpp, which is 26,860.
+#   * `include/PresentationLayout.hpp (4,047)` in SIX manifests. C1a landed
+#     `leakLayout` into that file; it is now 5,771.
+#   * `tests/test_leak_report.cpp (2,197)` in C1a and C1b. C1a created that file
+#     and it is now 4,915.
+# The last two are the general rule: an item that lands GROWS a file, and every
+# later manifest that quotes that file's size is now under-billing. So the fix is
+# not a re-measure -- a re-measure rots the same way. The fix is this probe.
+RB_TOLERANCE = 0.15
+RB_CLAIM_RE = re.compile(
+    r"([\w./+-]+\.(?:hpp|cpp|h|cc|cxx|md|py|txt|json|cmake|sh))\s*"
+    r"(?:whole|BY RANGE ONLY|by range only)?\s*"
+    r"(?:\(file\s*|\()\s*~?([\d,]+)\s*([kKmM]?)\s*(?:tok\)?|tok\s*\)|\))")
+
+
+def _read_budget_claims(text: str) -> list[tuple[str, int]]:
+    """(path, claimed tokens) for every size a manifest quotes for a real file."""
+    out: list[tuple[str, int]] = []
+    for m in RB_CLAIM_RE.finditer(text):
+        path, num, suffix = m.group(1), m.group(2).replace(",", ""), m.group(3).lower()
+        val = int(num) * (1000 if suffix == "k" else 1000 * 1000 if suffix == "m" else 1)
+        out.append((path, val))
+    return out
+
+
+DRIVER_RE = re.compile(r"^DRIVER:\s*(\w+)", re.M)
+STATUS_RE = re.compile(r"^STATUS:\s*(\w+)", re.M)
+STEP0_RE = re.compile(r"(?ms)^```step0[ \t]*\n(.*?)^```[ \t]*$")
+
+
+def live_blocks(man: Path) -> list[str]:
+    """The step0 blocks in a manifest that will DISPATCH a coder.
+
+    A `DRIVER: verify` row re-measures postchecks and never runs a leg, and a
+    `STATUS: landed` row short-circuits to DONE (traps 4/5) -- in both cases the
+    READ_BUDGET is history, not a plan. Blocking a launch over a number in a
+    landed manifest is trap 18's family: a gate firing on a record it cannot act
+    on. Measured 2026-11-23: the 0.5 slate's landed manifests over-bill by 2.8-4x
+    (numbers from before the 0.5 refactors shrank those files); the 0.6 slate's
+    live items under-bill, which is the dangerous direction.
+    """
+    out = []
+    for b in STEP0_RE.findall(man.read_text(encoding="utf-8")):
+        d = DRIVER_RE.search(b)
+        s = STATUS_RE.search(b)
+        if d and d.group(1).lower() == "verify":
+            continue
+        if s and s.group(1).lower() == "landed":
+            continue
+        out.append(b)
+    return out
+
+
+def _probe_read_budget(coder_window: int | None = None,
+                       manifests: list[Path] | None = None) -> bool:
+    """Every READ_BUDGET size in every LIVE manifest must match the file on disk.
+
+    `coder_window` is the LIVE n_ctx, passed in from main()'s ctx probe. It is a
+    parameter, not a constant read inside: the brief's own rule is that a prompt --
+    and a probe -- must never hard-code the window, because a prompt that hard-coded
+    the old 65,536 window made the planner budget HALF the coder's room.
+    """
+    if manifests is None:
+        manifests = sorted((HERE / ".summaries").glob("0.*/PHASE_*.md"))
+    window = int(coder_window) if coder_window else 131_072
+    stale: list[tuple[str, str, int, int]] = []
+    stale_over: list[tuple[str, str, int, int]] = []
+    stale_hist: list[tuple[str, str, int, int]] = []
+    missing: list[tuple[str, str]] = []
+    checked = live_mans = 0
+    for man in manifests:
+        if not man.is_file():
+            continue
+        blocks = live_blocks(man)
+        if blocks:
+            live_mans += 1
+        text = "\n".join(blocks) if blocks else man.read_text(encoding="utf-8")
+        try:
+            rel_man = str(man.relative_to(HERE))
+        except ValueError:
+            rel_man = str(man)
+        for path, claimed in _read_budget_claims(text):
+            p = HERE / path
+            if not p.is_file():
+                missing.append((rel_man, path))
+                continue
+            actual = len(p.read_text(encoding="utf-8", errors="replace")) // 4
+            checked += 1
+            if abs(actual - claimed) / max(actual, 1) > RB_TOLERANCE:
+                # Severity by DIRECTION. Under-billed is the dangerous half: the coder
+                # budgets less than the file costs, which is how B6b read 242,328 tok
+                # (trap 27) and how a 230k-tok header billed at "56k" gets opened
+                # against a 131k window. Over-billed wastes headroom and pushes the
+                # coder to read-by-range when whole was affordable -- wasteful, not
+                # dangerous, so it reports and does not block.
+                rec = (rel_man, path, claimed, actual)
+                if blocks and actual > claimed:
+                    stale.append(rec)
+                else:
+                    (stale_over if blocks else stale_hist).append(rec)
+    if not stale and not missing:
+        notes = []
+        if stale_over:
+            notes.append(f"{len(stale_over)} over-billed (wastes headroom, does not block)")
+        if stale_hist:
+            notes.append(f"{len(stale_hist)} in landed/verify rows (no leg reads them)")
+        hist = ("; " + "; ".join(notes) if notes else "")
+        print(f"[ OK ] read budget     {checked} quoted sizes across {live_mans} live "
+              f"manifests match the tree (tolerance {int(RB_TOLERANCE*100)}%){hist}")
+        for rel_man, path, claimed, actual in sorted(
+                stale_over + stale_hist, key=lambda s: -(s[2] - s[3]))[:6]:
+            print(f"           {path}: claimed {claimed:,} > actual {actual:,} tok")
+        return True
+    if missing:
+        print(f"[ !! ] read budget     {len(missing)} quoted path(s) are NOT in the tree "
+              f"-- a coder told to open a path that is not there wastes a tool call, and "
+              f"a NEVER-open ban on a phantom path bans nothing:")
+        for rel_man, path in missing[:8]:
+            print(f"       {rel_man}: {path}")
+    if stale:
+        by_path: dict[str, list] = {}
+        for rel_man, path, claimed, actual in stale:
+            by_path.setdefault((path, claimed, actual), []).append(rel_man)
+        print(f"[ !! ] read budget     {len(stale)} quoted size(s) in LIVE manifests do "
+              f"not match the tree -- the coder plans its read from these numbers:")
+        for (path, claimed, actual), mans in sorted(
+                by_path.items(), key=lambda kv: -(kv[0][2] - kv[0][1])):
+            note = ""
+            if actual > window >= claimed:
+                note = (f"  << EXCEEDS THE CODER WINDOW ({window:,} tok): opening it dies "
+                        f"with HTTP 400, the CONTEXT.md failure mode")
+            elif actual > claimed:
+                note = "  << under-billed: the coder budgets less than the file costs"
+            print(f"       {path}  claimed {claimed:,} -> actual {actual:,} tok"
+                  f" ({actual-claimed:+,}){note}")
+            print(f"           quoted by: {', '.join(sorted(set(mans)))}")
+        print("           fix: re-measure with `wc -c <path> / 4` and rewrite the claim. "
+              "A file an earlier item grew must be re-quoted in EVERY manifest that names it.")
+    if stale_hist:
+        print(f"[ ok ] read budget     {len(stale_hist)} historical claim(s) in landed/"
+              f"verify rows disagree -- report-only: no leg reads a verify row's READ_BUDGET")
+    return False
+
+
 def main() -> int:
     cline = H.bootstrap_path()
     if cline is None:
@@ -473,8 +630,8 @@ def main() -> int:
     print()
     p_model = _model_for(H.PLANNER_DIR, H.PLANNER_KEY, H.SEED_PLANNER_ID)
     c_model = _model_for(H.CODER_DIR, H.CODER_KEY, H.SEED_WORKER_ID)
-    pc_ok = _probe_context("Planner ctx", H.PLANNER_URL, p_model)
-    cc_ok = _probe_context("Coder ctx", H.CODER_URL, c_model)
+    pc_ok, p_ctx = _probe_context("Planner ctx", H.PLANNER_URL, p_model)
+    cc_ok, c_ctx = _probe_context("Coder ctx", H.CODER_URL, c_model)
 
     print()
     ig_ok = _probe_ignore()
@@ -495,8 +652,11 @@ def main() -> int:
     doc_ok = _probe_doc_budget()
 
     print()
+    rb_ok = _probe_read_budget(coder_window=c_ctx)
+
+    print()
     if all([cli_ok, p_ok, c_ok, r_ok, cr_ok, pc_ok, cc_ok, ig_ok, m_ok, h_ok, ph_ok,
-            lint_ok, doc_ok]):
+            lint_ok, doc_ok, rb_ok]):
         print("[healthcheck] ALL GREEN — safe to launch the orchestrator.")
         return 0
     print("[healthcheck] BLOCKED — fix the items above before running hetero_orch.py.")

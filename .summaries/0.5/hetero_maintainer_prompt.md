@@ -457,6 +457,28 @@ State the one sentence, then the smallest change that fixes the cause, then the 
     **still** parsing. Watch the fix for its own new bug: the first version stripped leading dots
     and turned `.summaries/0.4/CONTEXT.md` into the phantom `summaries/0.4/CONTEXT.md` — a guard
     that reads as declared-and-clean while watching a path that does not exist.
+40. **A manifest's `READ_BUDGET` is a claim, and an item that LANDS rots every later manifest
+    that quotes a file it grew.** The planner transcribes the sizes once and nothing re-measures
+    them; the coder then plans its read from them. Measured 2026-11-23 on the shipped 0.6 slate —
+    four claims already false, one of them dangerous:
+    * `include/nlohmann/json.hpp (56k)` in **ten** manifests. Actual **229,993 tok** — 4× the
+      label and **larger than the coder's whole 131,072-tok window**. "56k in a 126k window"
+      reads as survivable; it is an HTTP 400, the `CONTEXT.md` failure mode wearing a number
+      that looks safe.
+    * `src/Game.cpp (16,703)` — that is `include/Game.hpp`'s number (16,697) copied onto the
+      `.cpp`, which is **26,860**.
+    * `include/PresentationLayout.hpp (4,047)` in **six** manifests — C1a landed `leakLayout`
+      into it; it is **5,771**. `tests/test_leak_report.cpp (2,197)` — C1a *created* it; **4,915**.
+    The direction matters: **under-billed is the dangerous half** (the coder budgets less than the
+    file costs — B6b read 242,328 tok this way, trap 27), so it blocks; **over-billed wastes
+    headroom and only reports**, because a gate that blocks on waste gets routed around. A
+    re-measure rots the same way a transcription does, so the fix is a probe, not a number:
+    `hetero_healthcheck._probe_read_budget` re-measures every quoted size against the tree,
+    **skips `DRIVER: verify` / `STATUS: landed` rows** (no leg reads them — trap 18's family),
+    **red-flags a quoted path that is not in the tree** (a ban on a phantom path bans nothing),
+    and names the window when a billed file exceeds it. Control **(kk)** locks both halves; the
+    pre-fix manifests from `git show HEAD:` read **18 findings / RED**, the fixed slate reads
+    **ALL GREEN**. When an item grows a file, re-quote it in **every** manifest that names it.
 
 
 ## The gates — what blocks a launch, by design
@@ -474,6 +496,7 @@ State the one sentence, then the smallest change that fixes the cause, then the 
 | Ledger size | `python3 hetero_compact.py --check` | a record that has outgrown its readers: `LEDGER.md` at 175,748 B was ~44k tok, so law 1 became unaffordable (trap 34). `--check` reports; the tool **moves** to `<name>.archive.md`, verifies, then shortens, and is a **no-op under budget** |
 | 0.6 launch | `./hetero_launch06.sh --check` | a 0.6 slate launched with 0.5's clock (12600 = B4b's zero-slack value), on a red 0.5 verify row, or with no gate slack. `--go` runs the same four gates then launches under `systemd-inhibit` |
 | Scope denominator | `scope_declared` / `dnt_declared` / `scope_parsable` in the acceptance row | a scope gate watching **nothing** — a section that declares bullets and parses to 0 paths, which is how `do_not_touch_clean 0/0 … ok` passed over ten declared files (trap 39) |
+| Read-budget honesty | the `read budget` probe in `./hetero_healthcheck.py` | a `READ_BUDGET` number that no longer matches the tree — the coder plans its read from it. **Under-billed blocks** (B6b read 242,328 tok that way); **over-billed only reports**. Skips `DRIVER: verify` rows; red-flags a quoted path that is not in the tree (trap 40) |
 | Clean tree | `preflight()` per item, exempting a phase's bookkeeping by **pattern** (`is_phase_bookkeeping`) | a round starting on a dirty tree — and, since trap 38, the queue halting on the report file **it wrote itself** |
 | Queue | refuses to run without `systemd-inhibit` | a laptop that sleeps mid-slate |
 

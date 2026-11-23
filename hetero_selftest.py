@@ -2201,6 +2201,95 @@ bad.append(("the acceptance row declares the do-not-touch guard's DENOMINATOR",
             "the twin of scope_declared: the count of what a guard watches is the only "
             "way to see that it watches nothing, and it must be printed, not implied"))
 
+# ---------------------------------------------------------------------------
+# (kk) the READ_BUDGET honesty probe. A manifest's READ_BUDGET is the coder's map of
+# what a file costs, and the coder TRUSTS it: it decides what to open whole, what to
+# read by range, and what never to open. The numbers are transcribed once by the
+# planner and nothing re-measured them, so they rotted. Measured 2026-11-23 on the
+# shipped 0.6 slate -- four claims were already false, and one is dangerous:
+#   * `include/nlohmann/json.hpp (56k)` in TEN manifests. It is 229,993 tok: 4x the
+#     label, and LARGER THAN THE CODER'S WHOLE WINDOW (131,072). "56k in a 126k
+#     window" reads as survivable. It is not -- HTTP 400, the CONTEXT.md failure.
+#   * `src/Game.cpp (16,703)` -- that is include/Game.hpp's number (16,697), copied
+#     onto the .cpp, which is 26,860.
+#   * `include/PresentationLayout.hpp (4,047)` in SIX manifests -- C1a landed
+#     `leakLayout` into it; it is 5,771.
+#   * `tests/test_leak_report.cpp (2,197)` -- C1a created that file; it is 4,915.
+# The general rule: an item that LANDS grows a file, and every later manifest quoting
+# that file is then under-billing. A re-measure rots the same way, so the fix is a probe.
+import contextlib as _cl2, io as _io2, tempfile as _tf
+_rbd = Path(_tf.mkdtemp())
+(_rbd / ".summaries" / "0.9").mkdir(parents=True)
+def _mkman(name, body):
+    (_rbd / ".summaries" / "0.9" / name).write_text(body, encoding="utf-8")
+    return _rbd / ".summaries" / "0.9" / name
+_live = ("```step0\nITEM: T1\nREAD_BUDGET: include/Deck.hpp whole (900 tok)\n```\n")
+_under = ("```step0\nITEM: T1\nREAD_BUDGET: include/Deck.hpp whole (100 tok)\n```\n")
+_over = ("```step0\nITEM: T1\nREAD_BUDGET: include/Deck.hpp whole (90000 tok)\n```\n")
+_verify = ("```step0\nITEM: T1\nDRIVER: verify\n"
+           "READ_BUDGET: include/Deck.hpp whole (100 tok)\n```\n")
+_phantom = ("```step0\nITEM: T1\nREAD_BUDGET: include/NoSuchFileXYZ.hpp whole (10 tok)\n```\n")
+_m_under = _mkman("PHASE_T1.md", _under)
+_m_live = _mkman("PHASE_T2.md", _live)
+_m_over = _mkman("PHASE_T3.md", _over)
+_m_verify = _mkman("PHASE_T4.md", _verify)
+_m_phantom = _mkman("PHASE_T5.md", _phantom)
+def _rb(man, window=131_072):
+    _o = _io2.StringIO()
+    with _cl2.redirect_stdout(_o):
+        r = HC._probe_read_budget(coder_window=window, manifests=[man])
+    return r, _o.getvalue()
+_ok_under, _txt_under = _rb(_m_under)
+bad.append(("the read-budget probe goes RED on an UNDER-billed claim (red without the fix)",
+            _ok_under is False and "include/Deck.hpp" in _txt_under,
+            "an under-billed file is one the coder budgets too cheaply -- B6b read "
+            "242,328 tok this way (trap 27), and a 230k-tok header billed at 56k gets "
+            "opened against a 131k window"))
+_ok_live, _ = _rb(_m_live)
+bad.append(("the read-budget probe goes GREEN when the number matches (opposite half)",
+            _ok_live is True,
+            "a probe that fires on every manifest is a probe that gets switched off, "
+            "and a gate that blocks every launch is a gate that gets routed around"))
+_ok_over, _txt_over = _rb(_m_over)
+bad.append(("the read-budget probe does NOT block an OVER-billed claim",
+            _ok_over is True and "over-billed" in _txt_over,
+            "over-billing wastes headroom; blocking a launch on it trains the operator "
+            "to bypass the gate, and the dangerous direction is under-billing"))
+_ok_v, _txt_v = _rb(_m_verify)
+bad.append(("the read-budget probe ignores a DRIVER: verify row's numbers",
+            _ok_v is True,
+            "a verify row never dispatches a leg, so its READ_BUDGET is history; "
+            "blocking on it is trap 18's family -- a gate firing on a record it "
+            "cannot act on"))
+_ok_ph, _txt_ph = _rb(_m_phantom)
+bad.append(("the read-budget probe RED-flags a quoted path that is NOT in the tree",
+            _ok_ph is False and "include/NoSuchFileXYZ.hpp" in _txt_ph,
+            "a NEVER-open ban on a phantom path bans nothing, and a coder told to open "
+            "a path that is not there burns a tool call finding out"))
+# The window note fires on `actual > window >= claimed`: a file the manifest bills as
+# affordable that in fact cannot be opened. Deck.hpp is ~900 tok, so a 500-tok window
+# reproduces the json.hpp shape (billed 56k, actual 229,993, window 131,072) exactly.
+_ok_win, _txt_win = _rb(_m_under, window=500)
+bad.append(("the probe NAMES the window when a billed file exceeds it",
+            "CODER WINDOW" in _txt_win,
+            "the json.hpp case: the ban was in every manifest and only the number was "
+            "wrong, so the report must say WHY the number is dangerous, not just that "
+            "it differs"))
+bad.append(("live_blocks() skips verify and landed rows and keeps dispatching rows",
+            HC.live_blocks(_m_verify) == [] and len(HC.live_blocks(_m_live)) == 1,
+            "the scope-awareness is one function, so a new phase cannot forget it"))
+# The shipped slate, measured on the real tree: this is the assertion that keeps the
+# 0.6 numbers honest from here on. It went red on the day C1a landed.
+_o = _io2.StringIO()
+with _cl2.redirect_stdout(_o):
+    _shipped_ok = HC._probe_read_budget(coder_window=131_072)
+bad.append(("the SHIPPED 0.6 slate's READ_BUDGET numbers match the tree",
+            _shipped_ok is True,
+            "measured 2026-11-23: json.hpp billed 56k against 229,993 tok in 10 manifests, "
+            "Game.cpp billed at Game.hpp's number, PresentationLayout.hpp stale in 6 -- "
+            "the coder plans its read from these"))
+shutil.rmtree(_rbd, ignore_errors=True)
+
 
 # ---------------------------------------------------------------------------
 # (ee) the healthcheck's document-budget probe. A budget with no probe is a comment.
