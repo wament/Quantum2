@@ -8,6 +8,7 @@ commits a round whose postchecks are green and stops on anything it cannot verif
 | pass | item | verdict | postchecks | tests | gate | commit | secs |
 |---|---|---|---|---|---|---|---|
 | 0 | C2c | PREFLIGHT | 0/0 green | None | None | PRESERVED | None |
+| 1 | C2c | PREFLIGHT | 0/0 green | None | None | PRESERVED | None |
 
 ## pass 0 · C2c
 
@@ -16,12 +17,20 @@ commits a round whose postchecks are green and stops on anything it cannot verif
 - the queue's own rule said: **the driver HALTED before dispatching C2c: hetero_healthcheck.py exited 1 -- a round cannot start broken**
 - **work preserved, not discarded**: `/home/william-ament/.cache/hetero_phase/halted/C2c-20261123-154213` — read its `MANIFEST.txt`, which carries the restore commands
 
+## pass 1 · C2c
+
+- verdict **PREFLIGHT**, queue exit 1, 0.7s
+- **the driver's own line** (PREFLIGHT): `the driver HALTED before dispatching C2c: hetero_healthcheck.py exited 1 -- a round cannot start broken`
+- the queue's own rule said: **the driver HALTED before dispatching C2c: hetero_healthcheck.py exited 1 -- a round cannot start broken**
+- **work preserved, not discarded**: `/home/william-ament/.cache/hetero_phase/halted/C2c-20261123-154213` — read its `MANIFEST.txt`, which carries the restore commands
+
 ## NOT FINISHED
 
-**1 of 1 rows are neither DONE nor committed.**
+**2 of 2 rows are neither DONE nor committed.**
 
 | item | pass | verdict | commit | why |
 |---|---|---|---|---|
 | C2c | 0 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching C2c: hetero_healthcheck.py exited 1 -- a round cannot start broken |
+| C2c | 1 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching C2c: hetero_healthcheck.py exited 1 -- a round cannot start broken |
 
 Resume: `python3 hetero_phase.py --from <item> --xvfb`

@@ -10,11 +10,13 @@ Started 2026-11-23T13:51:49Z   manifests: PHASE_C1a.md, PHASE_C1b.md, PHASE_C1c.
 | 0 | C1d | PREFLIGHT | 0/0 | None | None | None | None |
 | 0 | C2a | PREFLIGHT | 0/0 | None | None | None | None |
 | 0 | C2b | PREFLIGHT | 0/0 | None | None | None | None |
+| 0 | C2c | PREFLIGHT | 0/0 | None | None | None | None |
 | 1 | C1b | DONE | 4/4 | 619->623 | True | 055c3cd | 2071.8 |
 | 1 | C1c | PREFLIGHT | 0/0 | None | None | None | None |
 | 1 | C1d | PREFLIGHT | 0/0 | None | None | None | None |
 | 1 | C2a | PREFLIGHT | 0/0 | None | None | None | None |
 | 1 | C2b | PREFLIGHT | 0/0 | None | None | None | None |
+| 1 | C2c | PREFLIGHT | 0/0 | None | None | None | None |
 
 - `PHASE_C1a.md` -> `.summaries/0.5/NIGHT_REPORT_C1a.md`
 - `PHASE_C1b.md` -> `.summaries/0.5/NIGHT_REPORT_C1b.md`
@@ -30,7 +32,7 @@ Started 2026-11-23T13:51:49Z   manifests: PHASE_C1a.md, PHASE_C1b.md, PHASE_C1c.
 
 ## NOT FINISHED
 
-**9 of 11 rows are neither DONE nor committed.**
+**11 of 13 rows are neither DONE nor committed.**
 
 | item | pass | verdict | commit | why |
 |---|---|---|---|---|
@@ -43,5 +45,7 @@ Started 2026-11-23T13:51:49Z   manifests: PHASE_C1a.md, PHASE_C1b.md, PHASE_C1c.
 | C2a | 1 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching C2a: hetero_healthcheck.py exited 1 -- a round cannot start broken |
 | C2b | 0 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching C2b: hetero_healthcheck.py exited 1 -- a round cannot start broken |
 | C2b | 1 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching C2b: hetero_healthcheck.py exited 1 -- a round cannot start broken |
+| C2c | 0 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching C2c: hetero_healthcheck.py exited 1 -- a round cannot start broken |
+| C2c | 1 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching C2c: hetero_healthcheck.py exited 1 -- a round cannot start broken |
 
 Resume: `python3 hetero_overnight.py --manifest <the manifests that did not finish> --cascade --retry-passes 1 --yes`
