@@ -83,6 +83,11 @@ target_sources(Blackjack2 PRIVATE
     src/Deck.cpp
     src/Game.cpp
     src/BettingHandler.cpp
+    # B4b: the Simulator module (IDEAS.md #2) -- N headless Games behind the BetPolicy seam,
+    # seeded, chunked, one worker thread. Pure module: no window type, no graphics-library type,
+    # so it links into both targets unchanged. Registered in BOTH source lists: an unregistered
+    # TU is not built.
+    src/Simulator.cpp
     # B4a: the BetPolicy seam (Flat / Kelly / RekoRamp / BasicStrategyNoCount + the separate StrategyPolicy axis).
     # Pure module -- no SFML, no Game&, no RNG -- so it links into both targets unchanged.
     src/BetPolicy.cpp
@@ -159,6 +164,9 @@ add_executable(Blackjack2Tests
     src/Game.cpp
     src/BettingHandler.cpp
     src/BetPolicy.cpp
+    # B4b: the Simulator module (IDEAS.md #2) -- the second (tests) source list. An unregistered
+    # TU looks like coverage and is nothing, so the module is registered here exactly as above.
+    src/Simulator.cpp
     src/BasicStrategy.cpp
     # B4c: the Simulation Lab's pure surface helper — the test TU asserts its rows, so it must
     # link into Blackjack2Tests exactly like Blackjack2.
@@ -270,6 +278,10 @@ add_executable(Blackjack2Tests
     # B4a: the BetPolicy seam's own TU. The suite is an EXPLICIT source list, not a glob --
     # an unregistered TU looks like coverage and is nothing.
     tests/test_bet_policy.cpp
+    # B4b: the Simulator module's own TU (IDEAS.md #2: N headless Games behind the BetPolicy seam).
+    # The suite is an EXPLICIT source list, not a glob -- an unregistered TU looks like coverage
+    # and is nothing.
+    tests/test_simulator.cpp
     # B5a: the Practice Tool chooser's own TU (IDEAS.md #8: the rename + the Counting|Basic-Strategy
     # chooser as a state inside StrategyTrainer's machine). The suite is an EXPLICIT source list, not a
     # glob -- an unregistered TU looks like coverage and is nothing.
