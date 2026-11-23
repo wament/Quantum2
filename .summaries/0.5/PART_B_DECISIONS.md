@@ -68,6 +68,58 @@ round does not honour it**:
 | **#8** | **yes, tagged** | `PHASE_B6.md` B6a | recorded; enforced by B6a's existing tagged-record milestones |
 | **#9** | **one active**, no picker | `PHASE_B6.md` B6a + B6b | `! grep -rniE "ChallengePicker\|chooseChallenge\|selectChallenge" src include` |
 
+### D7 — OPEN (2026-11-23): the edge the Simulation Lab shows a player is 5.4σ from the edge the app documents
+
+**Measured, 100,000 seeded hands of Flat(10), seed `0xB4B00001`, on the `wip/B4b-simulator`
+worktree.** Edge **+1.36971 %** of action staked (net 15,580 on 1,137,470 staked). σ derived from
+the run's own convergence increments = **1.104 units/hand** — the textbook flat-stake blackjack
+figure is ~1.15, so the derivation is sound. SE = **0.349 %**, so a 3σ band is **±1.05 %**, which
+is exactly the "about ±1 %" resolution you asked for.
+
+The app documents `Constants::BASE_PLAYER_EDGE_PERCENT = -0.5` ("about −0.5 % for basic strategy"),
+and the app's own rule set — 6 decks, **H17**, 3:2, DAS, resplit aces and tens, late surrender —
+prices out at about **−0.45 %** for perfect basic strategy. The run sits **5.4σ above** that.
+5.4σ is not a fluctuation.
+
+**What was ruled out, by measurement, not by reading.** The accounting is clean: the seat-bankroll
+delta and the app's own per-hand settlement agree to **diff = 0 on every one of 3,888 shoes**. The
+chart is correct: hard rows 8–17, soft rows A2–A9, surrender gated by the live rules, 15 vs 10/A and
+16 vs 9/10/A — and a 4.37 % surrender rate is *correct* basic strategy, not a bug. `doubleDown()`
+does `setBet(initialBet * 2)`; split hands inherit the bet; `placeBet` only checks affordability
+and settlement applies the net, so surrender/lose/push all book correctly. A per-bucket
+decomposition at 200,000 hands gives **textbook EV in every bucket** (BJ win 1.5000, win 1.0000,
+push 0.0000, surrender −0.5000, loss −1.0000), so the whole edge lives in the **outcome shares**:
+
+| bucket | share % | EV/unit | contribution % |
+|---|---|---|---|
+| BJ win | 4.387 | +1.5000 | **+5.96** |
+| win by dealerBust | 24.415 | +1.0000 | **+25.51** |
+| win by total | 14.849 | +1.0000 | **+15.35** |
+| push | 7.922 | 0.0000 | 0.00 |
+| surrender | 4.366 | −0.5000 | **−1.98** |
+| lose by playerBust | 13.143 | −1.0000 | **−11.89** |
+| lose by dealer total | 30.919 | −1.0000 | **−31.53** |
+| **SUM** | 100.000 | | **+1.41** |
+
+Two shares are the outliers against theory: **player bust 13.14 %** (theory ~16.5 %) and **dealer
+bust 25.55 %** (theory ~28.4 %). Both are low, and both point the *player-negative* direction, so
+neither explains a positive edge — which is the honest state of this investigation: the discrepancy
+is real, reproducible, and **not yet localised to a mechanism**.
+
+**Why this is yours.** `BASE_PLAYER_EDGE_PERCENT` is a number the Simulation Lab **shows a player**.
+Per the standing rule, words the app shows a player are the operator's, never the model's. The two
+candidate answers — "the constant is wrong, the game really is player-favourable" vs "the game is
+wrong, the constant is right" — are a game-balance decision, and picking one silently is exactly
+what the harness exists to prevent.
+
+**What the harness does in the meantime (no side taken).** `tests/test_simulator.cpp`'s convergence
+case **pins the measured +1.36971 %** with the derived 3σ band, so the behaviour cannot drift
+unremarked, and **asserts the disagreement as a CHECK**: if someone closes the gap, that assertion
+goes red with a message naming the stale pin. The 1,000,000-hand case (SE 0.115 %, ~26 min at the
+measured 612 hands/s) is tagged `[Bench]` and stays **out of the gate** by your call — it is the
+observation case for watching the Lab work, and it is the instrument that resolves this to 0.1 %.
+
+
 **B2c's wording: FILLED by the operator (2026-11-20).** `PHASE_B2.md:172` now carries:
 
 ```

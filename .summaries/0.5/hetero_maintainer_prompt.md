@@ -301,7 +301,8 @@ State the one sentence, then the smallest change that fixes the cause, then the 
     `TIMEOUT` buys MORE rounds". Its sibling is **zero gate slack**: `--item-timeout 12600` gives
     the driver an 11,700 s wall, and a `TIMEOUT: 5400` item costs `5400 + 5400 + 900 = 11,700` —
     exactly the wall, **slack 0**. The driver accepts the round, the legs consume the clock, the
-    build+test gate (a full `-j8` build of 608 tests, ~10 min) runs past the wall into the queue's
+    build+test gate (a full `-j8` build of **614** tests, ~10 min — and B4b's convergence case adds
+    ~155 s of its own, being 100,000 hands at the measured 648 hands/s) runs past the wall into the queue's
     SIGKILL, the round appends **nothing** to `METRICS.jsonl`, and the item scores NO-MEASUREMENT
     for arithmetic. That is B4b at the default. `funding_warnings` now prints
     `WILL RUN WITH NO GATE SLACK … Raise --item-timeout to at least Ns` — **run the dry-run and

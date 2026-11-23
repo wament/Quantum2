@@ -108,7 +108,7 @@ POSTCHECK:
   - bash -c 'grep -q tests/test_simulator CMakeLists.txt && echo "the sim test is registered in CMakeLists.txt"'
   - bash -c 'test -f include/Simulator.hpp && ! grep -rn "SFML" include/Simulator.hpp && echo "no SFML types in the header"'
   - bash -c 'test -f src/Simulator.cpp && ! grep -rnE "std::mt19937|std::random_device|std::shuffle" src/Simulator.cpp && echo "no second RNG engine: every shuffle goes through the app seam"'
-  - bash -c 'ctest --test-dir build -R "Simulator:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the four named Simulator cases are GREEN, not merely registered"'
+  - bash -c 'ctest --test-dir build -R "^Simulator:" -E "Bench" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the named Simulator cases are GREEN, not merely registered (Bench excluded: the 1M observation run is ~27 min by operator call)"'
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 508 at df2959d)"; test "$n" -ge 508'
 DONE_WHEN: The four named cases went red first and are green; the seed is printed and the result is bit-for-bit reproducible; the convergence band is stated and passes with a fixed seed; ruin, stop conditions and the three policy boundaries are asserted; the profile is byte-identical after a run; setPersistsProgress(false) is the only gate; a shoe end is a stop condition; no SFML in the header and no second RNG engine; the suite is green at or above 508. Record the proof in RESULT.md -- run no harness command.
 COMMIT: feat(B4b): Simulator module -- N headless Games behind the BetPolicy seam, seeded and printed, byte-identical profile
