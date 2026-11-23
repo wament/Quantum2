@@ -198,33 +198,48 @@ Size the budget to clear the last item, and remember the budget is a **dispatch 
 
 ## 7. Launch
 
-**Measured state of the plan (2026-11-23, re-measure before launching).** The table in §5 is the
-plan of record from 2026-11-20 and is **not** what a launch does today. `--part-b --dry-run` plans
-**12 verify rows + 1 round**: every item is landed and marked `DRIVER: verify` except **B4b**
-(`Simulator`), class **PARTIAL at 1/6** — seeded, not blind — relaunch cost **3.0 h**. Landed work
-a naive relaunch would redo: **0.0 h**. Last night's run (23:22Z) verified all 12 in 0.1 s each and
-**died on B4b twice in 0.8 s** — see `PHASE_LEDGER.md` and trap 25 of
-`hetero_maintainer_prompt.md`.
+**Measured state of the plan (2026-11-23 06:50Z, re-measure before launching).** **The Part B slate
+is CLOSED: all 13 items are landed, B4b last.** `--part-b --dry-run` now plans **13 verify rows and
+0 rounds**; landed work a naive relaunch would redo: **0.0 h**. B4b (`Simulator`) replayed **6/6
+ALL GREEN** under its own postchecks, and the full suite is **619 tests, 618 in the gate, 100%
+passed in 151 s**.
 
-**The tree is clean as of 2026-11-23.** The in-flight B4b attempt was **discarded by operator
-choice** (it did not compile), preserved at
-`~/.cache/hetero_phase/halted/B4b-discarded-20261122-160057/`, then **repaired and preserved on
-branch `wip/B4b-simulator`** (`992ffbf`) — four real defects fixed, including the non-determinism
-(70 operating-system reseeds inside one 2,000-hand run; the shoe-end check ran only *after* a hand).
 **Trap 31 is RESOLVED, not latent.** B4a's postcheck asserted `! test -f include/Simulator.hpp` —
 a point-in-time claim about commit `b524124` written as a live-tree assertion, which made B4a read
 **3/4 MIXED → NOT LANDED** and `hetero_launch.sh` **exit 1 at gate 2/4** the moment B4b's files
 existed. It now asserts at the commit it names (`git cat-file -e b524124:...`): non-vacuous, stable
 forever, and B4a measures **4/4 ALL GREEN with B4b's files in the tree**.
 
-**The loose end that is not cosmetic: the Simulation Lab runs on placeholder data.** B4c's Lab
-surface is landed and green, and honest about it — `simlab::demoSummary()` fills the aggregate and
-**the results header says DEMO on screen** (`src/SimLabSurface.cpp:5-11`, `src/Game.cpp:599-604`).
-`simlab::fromResult` is left as the one seam for B4b, declaration-only
-(`src/SimLabSurface.cpp:421-424`). So the Lab is a working surface with **no engine behind it**, and
-0.6's **C2a puts `include/Simulator.hpp` and `src/Simulator.cpp` in `DO_NOT_TOUCH`**
-(`PHASE_C2a.md:30-31`) — run as slotted, C2a makes the DEMO screen legible and is forbidden from
-making it real. B4b is therefore a **blocker for C2a**, not a 0.5 tidy-up.
+**The Lab now has an engine behind it, which unblocks 0.6's C2a.** B4c's surface was landed and
+honest about being a placeholder — `simlab::demoSummary()` fills the aggregate and **the results
+header says DEMO on screen** (`src/SimLabSurface.cpp:5-11`, `src/Game.cpp:599-604`), with
+`simlab::fromResult` left declaration-only as the one seam for B4b. B4b has now shipped that
+engine, so **C2a is no longer blocked** — and `PHASE_C2a.md:30-31` keeps
+`include/Simulator.hpp` / `src/Simulator.cpp` in `DO_NOT_TOUCH`, which is now the right
+relationship: C2a makes the DEMO screen legible against a real module it must not edit.
+
+**The rule-0 honesty control has nothing left to control with.** The slate has no UNBUILT item, so
+`--item B4b --expect unlanded` is no longer a control — it would pass for the wrong reason.
+`hetero_launch.sh` gate 3/4 derives the item from the audit and says **"NO unbuilt item in the
+slate"** out loud rather than passing silently; a 0.6 slate will supply a fresh UNBUILT item, and
+that is where the control lives from now on.
+
+**Gate cost is now measured, and it is CPU-dependent.** The suite's own wall is **151 s**, dominated
+by B4b's 100,000-hand convergence case (151 s solo). Measured the same case at **15 % of one core**
+while the two resident `strata --serve` engines were at **311 % and 46 % CPU** (load 7.16) — the
+same gate then needs ~1,000 s, which is **past the 900 s reserve in trap 26's arithmetic**. Trap 28
+is symmetric: heavy gates beside the model servers cost the round re-prefills, and busy servers
+beside a gate cost the gate its wall. Read the servers' CPU before trusting a gate-time number.
+
+**The 1,000,000-hand run is out of the gate by operator call** (2026-11-23): ~27 min at the measured
+612 hands/s is too much runtime to add to every test run. It is tagged `[Bench]`, and
+`DEFAULT_CHECK_CMD` now excludes `[Bench]` **by tag** — an unfiltered `ctest -j8` ran it as the last
+test of the suite at 5:50 and climbing, which is the runtime that was ruled out. Control `(ll)`
+locks both halves.
+
+**D7 is open and it is yours:** the measured player edge is **+1.36971 %** of action staked,
+**5.4 sigma** above the documented `BASE_PLAYER_EDGE_PERCENT = -0.5` the Lab shows a player. See
+`PART_B_DECISIONS.md` §2 D7 for the decomposition and what has been ruled out by measurement.
 
 **B4b's funding is exactly zero-slack, and that is why it is the one item that can fail.** The
 default `--item-timeout 12600` gives the driver an **11,700 s** wall; B4b's `TIMEOUT: 5400` makes
