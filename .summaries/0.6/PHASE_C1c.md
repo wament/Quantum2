@@ -58,4 +58,5 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 608 at af48711)"; test "$n" -ge 608'
 DONE_WHEN: The tagged cases went red first and are green; every drawn chart carries a title, quantity, unit and range; RESULT.md carries the PROGRESS-MEANING table with a per-chart LABEL/RELABEL/REMOVE verdict; the on-screen check runs on :97 at a non-1600x900 size; suite >= baseline. Proof in RESULT.md -- run no harness command.
 COMMIT: fix(C1c): Progress tab -- name every chart, label it, record the remove verdict
+DRIVER: verify
 ```

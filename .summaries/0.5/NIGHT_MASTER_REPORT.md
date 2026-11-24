@@ -6,6 +6,7 @@ Started 2026-11-24T16:43:07Z   manifests: PHASE_C1a.md, PHASE_C1b.md, PHASE_C1c.
 |---|---|---|---|---|---|---|---|
 | 0 | C1a | DONE | 4/4 | - | True | None | 0.1 |
 | 0 | C1b | DONE | 4/4 | - | True | None | 0.1 |
+| 0 | C1c | DONE | 5/5 | - | True | None | 0.2 |
 
 - `PHASE_C1a.md` -> `.summaries/0.5/NIGHT_REPORT_C1a.md`
 - `PHASE_C1b.md` -> `.summaries/0.5/NIGHT_REPORT_C1b.md`
