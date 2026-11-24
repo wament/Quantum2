@@ -509,6 +509,43 @@ void InputHandler::adjustValue(bool forward, MenuOption option)
     }
 }
 
+// =============================================================================
+// C3a: the review screen's SECOND copy action. Two copy actions, two names, two
+// producers -- `C` (the full replay record) stays exactly where it is, in
+// Replay::processEvents, and is not moved, renamed or re-routed here. `S` is the
+// seed-only copy: it hands a friend the shoe to REBUILD (rule 1: a seed rebuilds a
+// shoe only together with its deck count), not the result. It lives here rather
+// than in Replay because src/Replay.cpp is another round's file, and the record
+// is reached through Replay's one header-only accessor. The record is passed in
+// rather than read here because a file-local static is not a member of InputHandler
+// and so cannot reach Game's private replay; the call site resolves it.
+// File-local on the same grounds as every other screen-local handler in this file:
+// no new InputHandler.hpp member.
+// =============================================================================
+static void copySelectedShoeSeedOnly(const ShoeRecord* record)
+{
+    if (record == nullptr)
+    {
+        Logger::warn() << "Seed-only copy refused: no shoe is selected.";
+        return;
+    }
+
+    const std::string text = shoeshare::seedOnlyText(*record);
+    if (text.empty())
+    {
+        // A refusal leaves the clipboard exactly as it was: losing what the player
+        // had already copied is worse than a key that does nothing.
+        Logger::info() << "Seed-only copy refused: this shoe's order is not reproducible from a seed "
+                          "(a continued shoe, a Daily, or a guest).";
+        return;
+    }
+
+    sf::Clipboard::setString(sf::String(text));
+    // The byte count is the artifact: clipboard CONTENTS are not measurable headless,
+    // so the log line is what proves the copy ran and what it wrote.
+    Logger::info() << "Shuffle seed copied to the clipboard (" << text.size() << " bytes).";
+}
+
 void InputHandler::processEvents()
 {
     // Decay the rules-config mouse-wheel rate-limit cooldown by this frame's real elapsed time (once per frame)
@@ -596,6 +633,18 @@ void InputHandler::processEvents()
         case AppMode::ReplayPlaying:
         {
             sf::Event replayEvent = event.value();
+            // `S` is intercepted BEFORE the forward: the seed-only copy is this round's action,
+            // and Replay's own key switch (which owns `C`, the full record) is not touched.
+            // Only the HistoryList view has a selected row, so only there does the key mean
+            // anything -- in Playing mode S keeps meaning whatever the replay gives it.
+            if (game.appMode == AppMode::ReplayHistory &&
+                game.replay->getMode() == Replay::Mode::HistoryList &&
+                replayEvent.is<sf::Event::KeyPressed>() &&
+                replayEvent.getIf<sf::Event::KeyPressed>()->code == sf::Keyboard::Key::S)
+            {
+                copySelectedShoeSeedOnly(game.replay->selectedShoeRecord());
+                break; // consumed: the key cannot also act inside the list
+            }
             game.replay->processEvents(replayEvent);
             if (game.appMode == AppMode::ReplayHistory &&
                 replayEvent.is<sf::Event::KeyPressed>() &&
@@ -894,13 +943,23 @@ void InputHandler::processShoeCodeEntryEvents(const sf::Event& event)
     {
         if (pressed->control && pressed->code == sf::Keyboard::Key::V)
         {
-            // Paste. Printable ASCII only, and the buffer's clamp (Constants::MAX_SHOE_CODE_INPUT)
-            // bounds the result, so a clipboard holding a paragraph cannot overflow the field.
-            const std::string pasted = sf::Clipboard::getString().toAnsiString();
-            for (unsigned char c : pasted)
-                if (c >= 32 && c < 127)
-                    game.shoeCodeEntryAppendChar(static_cast<char>(c));
+            // Paste, through the SAME sanitizer as the button: key and button cannot
+            // drift into two paste behaviours. The paste REPLACES the buffer -- a
+            // truncated clipboard is a refusal, and a refusal must never concatenate
+            // with a stale partial code and reach a load.
+            const shoeshare::PasteText pasted =
+                shoeshare::sanitizeShoeCodePaste(sf::Clipboard::getString().toAnsiString());
+            if (!pasted.ok)
+            {
+                game.setShoeCodeEntryStatus(pasted.error);
+                Logger::warn() << "Shoe-code paste refused: " << pasted.error;
+                return;
+            }
+            game.shoeCodeEntryClear();
+            for (char c : pasted.text)
+                game.shoeCodeEntryAppendChar(c);
             game.setShoeCodeEntryStatus({});
+            Logger::info() << "Shoe-code paste accepted: " << pasted.text.size() << " characters.";
             return;
         }
 
@@ -943,6 +1002,42 @@ void InputHandler::processShoeCodeEntryEvents(const sf::Event& event)
         // strips whitespace before decoding, which is why the clamp sits above the token length.
         if (text->unicode >= 32 && text->unicode < 127)
             game.shoeCodeEntryAppendChar(static_cast<char>(text->unicode));
+    }
+
+    // The paste BUTTON. Same basis as the draw site -- window pixels, because this
+    // screen keeps its documented window-pixel basis (re-basing it is A3/U14 work)
+    // -- and the same shoeshare::pasteButtonRect, so a drawn button and its click
+    // target cannot separate. On a hit the buffer is REPLACED by the sanitized text
+    // (never appended to a stale partial), and a refusal keeps the buffer and says
+    // why, exactly like a refused code above.
+    if (auto clicked = event.getIf<sf::Event::MouseButtonPressed>())
+    {
+        if (clicked->button != sf::Mouse::Button::Left)
+            return;
+        const sf::Vector2u view = game.window.getSize();
+        const shoeshare::PasteRect button =
+            shoeshare::pasteButtonRect(static_cast<float>(view.x), static_cast<float>(view.y));
+        const float px = static_cast<float>(clicked->position.x);
+        const float py = static_cast<float>(clicked->position.y);
+        if (button.w <= 0.0f || button.h <= 0.0f)
+            return;
+        if (px < button.x || px > button.x + button.w || py < button.y || py > button.y + button.h)
+            return; // a click off the button is not a paste
+
+        const shoeshare::PasteText pasted =
+            shoeshare::sanitizeShoeCodePaste(sf::Clipboard::getString().toAnsiString());
+        if (!pasted.ok)
+        {
+            game.setShoeCodeEntryStatus(pasted.error);
+            Logger::warn() << "Shoe-code paste refused: " << pasted.error;
+            return;
+        }
+        game.shoeCodeEntryClear();
+        for (char c : pasted.text)
+            game.shoeCodeEntryAppendChar(c);
+        game.setShoeCodeEntryStatus({});
+        Logger::info() << "Shoe-code paste accepted from the button: " << pasted.text.size()
+                       << " characters.";
     }
 }
 

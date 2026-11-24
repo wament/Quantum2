@@ -49,6 +49,20 @@ constexpr long long kMaxChips = 100000000LL;     // wager/payout magnitude, in c
 // parse(). Compact because it is pasted into chat clients and files, and indentation doubles it.
 std::string textFor(const ShoeRecord& record);
 
+// THE SECOND, SEPARATE PRODUCER: the seed-only copy. Not a flag on textFor -- two actions, two
+// names, so the screen and the key cannot drift into one string that is half a record. A friend who
+// is GIVEN the seed rebuilds the shoe themselves and plays their own result on it; a friend who is
+// GIVEN the record replays what happened. The seed-only line carries the seed and the deck count
+// (rule 1: Deck::create + shuffleWithSeed rebuilds a shoe only together with its deck count) and
+// NOTHING else -- no rounds, no cards, no actions, no seat count, no mode, no dateKey. It refuses
+// (returns "") a continuation shoe (rule 2: its order is a shuffle of a reduced set the seed cannot
+// describe), a Daily (rule 8: the date IS the seed, so handing it out solves the day) and an
+// Imported guest (a guest is not a source). The format is deliberately NOT a shoe code: it is
+// decimal, prefixed and spaced, so shoecode::decode refuses it on length and on charset -- the two
+// formats stay distinct and a seed line can never be mistaken for a loadable token.
+//   Format: "SHOE-SEED <decks>-deck <decimal seed>" -- one ASCII line, e.g. "SHOE-SEED 6-deck 424242".
+std::string seedOnlyText(const ShoeRecord& record);
+
 struct ShareResult
 {
     bool ok = false;
@@ -65,5 +79,38 @@ ShareResult parse(std::string_view text);
 // decision: Game.cpp pushes exactly "H", "S", "D", "P", "R" (insurance lives in its own fields, not
 // in the action list).
 bool isActionChar(char c);
+
+// --- The paste surface of the Load Shoe Code screen (C3a) -------------------------------------
+// Pure, so the tests can reach it: the button's label and its geometry come from here, which is
+// what keeps the draw site and the click site from separating -- the same reason hoveredHistoryRow
+// and drawHistoryList share one row function.
+
+// The button's label. ASCII (U13: SFML decodes std::string as ANSI).
+inline constexpr const char* kPasteButtonLabel = "Paste from clipboard";
+
+// The button's box, derived from the view size so the two call sites agree at any window size.
+struct PasteRect
+{
+    float x = 0.0f;
+    float y = 0.0f;
+    float w = 0.0f;
+    float h = 0.0f;
+};
+
+// The one geometry function the draw site and the hit-test site both call.
+PasteRect pasteButtonRect(float viewW, float viewH);
+
+// A clipboard read, filtered and refused-with-a-reason. Printable ASCII only, surrounding
+// whitespace trimmed; an empty clipboard and anything over Constants::MAX_SHOE_CODE_INPUT are
+// REFUSALS, never truncations -- a half-read code must never reach a load, and a refusal carries
+// no text so a truncated paste cannot concatenate with a stale partial code.
+struct PasteText
+{
+    std::string text;
+    bool ok = false;
+    std::string error; // ASCII, safe for sf::Text; the reason it was refused, empty when ok
+};
+
+PasteText sanitizeShoeCodePaste(std::string_view clipboard);
 
 } // namespace shoeshare

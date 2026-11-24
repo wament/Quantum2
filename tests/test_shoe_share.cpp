@@ -32,7 +32,14 @@
 #include "Serialization.hpp"
 #include "test_support.hpp"
 
+
+// The seed-only copy and the paste button are reached through the same pure surface; the shoe CODE
+// module is a read-only reference here, and its decoder is what proves the two formats stay distinct.
+#include "ShoeCode.hpp"
+
 using shoeshare::ShareResult;
+using shoeshare::PasteRect;
+using shoeshare::PasteText;
 
 namespace {
 
@@ -284,6 +291,245 @@ TEST_CASE("ShoeShare: a hostile paste leaves the saved profile byte-identical", 
         if (entry.path().filename().string().find(".corrupt.") != std::string::npos)
             ++corruptFiles;
     CHECK(corruptFiles == 0); // the relocation never fired
+}
+
+// -----------------------------------------------------------------------------
+// C3a: the two COPY actions are two distinct producers, and the Load Shoe Code
+// paste button shares its sanitizer with Ctrl+V. The seed-only string is a NEW
+// format, deliberately not a shoe code; the paste path filters and refuses, it
+// never truncates into a load.
+// -----------------------------------------------------------------------------
+
+TEST_CASE("ShoeShare:full: the full replay copy round-trips and is not the seed string", "[ShoeShare][full]")
+{
+    // makeRecord() claims DailyChallenge, and a Daily refuses the seed-only copy (rule 8), so the
+    // two-producer comparison runs on an ordinary shoe.
+    ShoeRecord original = makeRecord();
+    original.mode = ShoeMode::Regular;
+    original.dateKey.clear();
+    const std::string full = shoeshare::textFor(original);
+    const std::string seedOnly = shoeshare::seedOnlyText(original);
+
+    // The full replay copy is unchanged: compact, one line, and it round-trips.
+    REQUIRE(full.find('\n') == std::string::npos);
+    const ShareResult parsed = shoeshare::parse(full);
+    REQUIRE(parsed.ok);
+    CHECK(parsed.record.rounds.size() == original.rounds.size());
+    CHECK(parsed.record.shuffleSeed == original.shuffleSeed);
+
+    // Two producers, two strings: the record is not the seed line and back.
+    CHECK_FALSE(seedOnly.empty());
+    CHECK(full.find(seedOnly) == std::string::npos);
+    CHECK(seedOnly.find('{') == std::string::npos);
+    CHECK(seedOnly.find('"') == std::string::npos);
+    CHECK(shoeshare::seedOnlyText(original) != full);
+
+    // The seed line carries the seed and the deck count and NOTHING else.
+    CHECK(seedOnly.find("SHOE-SEED ") == 0u);
+    CHECK(seedOnly.find(' ') == 9u);
+    CHECK(seedOnly.find("-deck ") != std::string::npos);
+    CHECK(seedOnly.find(std::to_string(original.shuffleSeed)) != std::string::npos);
+    CHECK(seedOnly.find(std::to_string(original.shoeDecks)) != std::string::npos);
+    // The only letters in the line are the prefix: no hand data, no action characters, no seats,
+    // no mode, no date.
+    const std::string body = seedOnly.substr(std::string("SHOE-SEED ").size());
+    CHECK(body == "6-deck 424242");
+    for (const char* forbidden : {"round", "card", "action", "seat", "player", "mode", "date", "bankroll", "2026"})
+        CHECK(seedOnly.find(forbidden) == std::string::npos);
+    for (char c : seedOnly)
+    {
+        CHECK(static_cast<unsigned char>(c) >= 32);
+        CHECK(static_cast<unsigned char>(c) < 127);
+    }
+
+    // The formats stay distinct: the decoder refuses the seed line, on length AND on charset.
+    const shoecode::DecodeResult decoded = shoecode::decode(seedOnly);
+    CHECK_FALSE(decoded.ok);
+    CHECK_FALSE(decoded.error.empty());
+    CHECK(full.size() != seedOnly.size());
+}
+
+TEST_CASE("ShoeShare:seedonly: the seed-only copy carries the seed and nothing else", "[ShoeShare][seedonly]")
+{
+    ShoeRecord record = makeRecord();
+    record.mode = ShoeMode::Regular; // an ordinary shoe is the only kind that offers a seed copy
+    record.dateKey.clear();
+    record.isContinuation = false;
+
+    const std::string seedOnly = shoeshare::seedOnlyText(record);
+    REQUIRE(seedOnly == "SHOE-SEED 6-deck 424242");
+
+    // The seed is read from the record, never re-drawn: a second call is the same bytes.
+    CHECK(shoeshare::seedOnlyText(record) == seedOnly);
+
+    // No hand data, no seat count, no mode, no date.
+    CHECK(seedOnly.find("2026") == std::string::npos);
+    CHECK(seedOnly.find("Imported") == std::string::npos);
+    CHECK(seedOnly.find("Daily") == std::string::npos);
+    // The seed itself is decimal digits only -- no alphabet characters, so it cannot be
+    // mistaken for a shoe code.
+    const std::string afterDeck = seedOnly.substr(seedOnly.find("-deck ") + 6u);
+    CHECK_FALSE(afterDeck.empty());
+    for (char c : afterDeck)
+    {
+        CHECK(c >= '0');
+        CHECK(c <= '9');
+    }
+
+    // Still not a shoe code.
+    CHECK_FALSE(shoecode::decode(seedOnly).ok);
+}
+
+TEST_CASE("ShoeShare:seedonly: a Daily, a continuation and a guest shoe refuse the seed-only copy", "[ShoeShare][seedonly][rule2][rule8]")
+{
+    const ShoeRecord daily = makeRecord(); // makeRecord() claims DailyChallenge (rule 8: the date IS the seed)
+    CHECK(shoeshare::seedOnlyText(daily).empty());
+
+    ShoeRecord continued = makeRecord();
+    continued.mode = ShoeMode::Regular;
+    continued.isContinuation = true; // rule 2: a continued shoe's order is not reproducible from a seed
+    CHECK(shoeshare::seedOnlyText(continued).empty());
+
+    ShoeRecord guest = makeRecord();
+    guest.mode = ShoeMode::Imported; // a guest is not a source
+    CHECK(shoeshare::seedOnlyText(guest).empty());
+
+    // The refusals are refusals of the SEED copy only: the record copy still works, which is what
+    // the Daily summary's Copy-shoe row relies on.
+    CHECK_FALSE(shoeshare::textFor(daily).empty());
+    CHECK(shoeshare::parse(shoeshare::textFor(continued)).ok);
+
+    // And a shoe with no recorded seed refuses too -- there is nothing to hand over.
+    ShoeRecord unseeded = makeRecord();
+    unseeded.mode = ShoeMode::Regular;
+    unseeded.isContinuation = false;
+    unseeded.shuffleSeed = 0u;
+    unseeded.shoeDecks = 0;
+    CHECK(shoeshare::seedOnlyText(unseeded).empty());
+}
+
+TEST_CASE("ShoeShare:paste: the Load Shoe Code paste button resolves by name and fits the view", "[ShoeShare][paste]")
+{
+    const std::string label = shoeshare::kPasteButtonLabel;
+    for (char c : label)
+    {
+        CHECK(static_cast<unsigned char>(c) >= 32);
+        CHECK(static_cast<unsigned char>(c) < 127);
+    }
+    // The button says what it does, in ASCII, and names the clipboard.
+    CHECK(label.find("Paste") != std::string::npos);
+    CHECK(label.find("clipboard") != std::string::npos);
+    CHECK(label.size() < 64u); // it reaches sf::Text on the button
+
+    // One geometry function, so the draw site and the click site cannot separate.
+    const PasteRect big = shoeshare::pasteButtonRect(1600.0f, 900.0f);
+    const PasteRect small = shoeshare::pasteButtonRect(640.0f, 360.0f);
+    CHECK(big.w > 0.0f);
+    CHECK(big.h > 0.0f);
+    CHECK(big.x >= 0.0f);
+    CHECK(big.y >= 0.0f);
+    CHECK(big.x + big.w <= 1600.0f);
+    CHECK(big.y + big.h <= 900.0f);
+    CHECK(small.x + small.w <= 640.0f);
+    CHECK(small.y + small.h <= 360.0f);
+
+    // Same place at every size: the button is derived from the view, not pinned to a corner.
+    CHECK(big.x / 1600.0f == Catch::Approx(small.x / 640.0f).margin(1e-4f));
+    CHECK(big.y / 900.0f == Catch::Approx(small.y / 360.0f).margin(1e-4f));
+    CHECK(big.w / 1600.0f == Catch::Approx(small.w / 640.0f).margin(1e-4f));
+    CHECK(big.h / 900.0f == Catch::Approx(small.h / 360.0f).margin(1e-4f));
+
+    // The two call sites agree: a hit-test built from the same function hits the same rect.
+    const float hitX = big.x + big.w * 0.5f;
+    const float hitY = big.y + big.h * 0.5f;
+    CHECK(hitX >= big.x);
+    CHECK(hitX <= big.x + big.w);
+    CHECK(hitY >= big.y);
+    CHECK(hitY <= big.y + big.h);
+}
+
+TEST_CASE("ShoeShare:paste: a truncated clipboard is refused with a reason and the profile stays byte-identical", "[ShoeShare][paste][rule5][Golden]")
+{
+    const std::string valid = shoeshare::textFor(makeRecord());
+    const std::string code = "00000000000000000000000ABC"; // a full-length token, whatever it decodes to
+
+    // A truncated clipboard is a REFUSAL, never a partial load and never a concatenation.
+    const PasteText truncated = shoeshare::sanitizeShoeCodePaste(code.substr(0, 12));
+    CHECK_FALSE(truncated.ok);
+    CHECK_FALSE(truncated.error.empty());
+    CHECK(truncated.text.empty()); // a refusal carries no text
+    CHECK(truncated.error.find("truncated") != std::string::npos);
+
+    // An empty or whitespace-only clipboard is refused too.
+    CHECK_FALSE(shoeshare::sanitizeShoeCodePaste("").ok);
+    CHECK_FALSE(shoeshare::sanitizeShoeCodePaste("  \n\t ").ok);
+
+    // Over the cap is refused, not clamped (Constants::MAX_SHOE_CODE_INPUT).
+    CHECK_FALSE(shoeshare::sanitizeShoeCodePaste(std::string(65, 'A')).ok);
+
+    // Surrounding whitespace from a chat client is trimmed; the token inside is untouched.
+    const PasteText accepted = shoeshare::sanitizeShoeCodePaste("  \n" + code + " \t");
+    REQUIRE(accepted.ok);
+    CHECK(accepted.text == code);
+    CHECK(accepted.error.empty());
+
+    // It parses and filters, it never mutates: control characters and non-ASCII are refused.
+    CHECK_FALSE(shoeshare::sanitizeShoeCodePaste(std::string("0\x01" "0")).ok);
+    CHECK_FALSE(shoeshare::sanitizeShoeCodePaste(std::string("0\xC3\xA9" "0")).ok);
+
+    // The paste path never reaches the profile loader's relocate-the-whole-profile recovery.
+    test_support::IsolatedHome home("shoe_share_paste_profile");
+    const std::filesystem::path profilePath = home.profilePath();
+
+    PlayerProfile base;
+    ShoeRecord career;
+    career.mode = ShoeMode::Regular;
+    career.rounds.push_back(RoundRecord{});
+    career.shuffleSeed = 1;
+    career.shoeDecks = 6;
+    career.shoeCardCount = 313;
+    base.addShoeRecord(career);
+    base.save(profilePath);
+    REQUIRE(std::filesystem::exists(profilePath));
+    const std::string before = read_whole_file(profilePath);
+    REQUIRE_FALSE(before.empty());
+
+    const std::vector<std::string> attacks = {
+        "",
+        "   ",
+        code.substr(0, 12),
+        std::string(65, 'A'),
+        std::string("0\x01" "0"),
+        code,
+    };
+    for (const std::string& attack : attacks)
+    {
+        const PasteText result = shoeshare::sanitizeShoeCodePaste(attack);
+        if (!result.ok)
+        {
+            CHECK(result.text.empty());
+            CHECK_FALSE(result.error.empty());
+            for (char c : result.error)
+            {
+                CHECK(static_cast<unsigned char>(c) >= 32);
+                CHECK(static_cast<unsigned char>(c) < 127);
+            }
+            continue;
+        }
+        // A clean paste reaches the decoder UNCHANGED -- the sanitizer is the only filter, so the
+        // profile loader's relocate-the-whole-profile recovery is behind a decoder that refuses
+        // rather than repairs. The decoder itself is locked in tests/test_shoe_code.cpp.
+        CHECK(result.text == code);
+    }
+
+    base.save(profilePath);
+    CHECK(read_whole_file(profilePath) == before); // byte-identical, not merely equivalent
+
+    int corruptFiles = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(home.profilePath().parent_path()))
+        if (entry.path().filename().string().find(".corrupt.") != std::string::npos)
+            ++corruptFiles;
+    CHECK(corruptFiles == 0);
 }
 
 

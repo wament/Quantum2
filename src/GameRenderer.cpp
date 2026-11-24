@@ -6,6 +6,10 @@
 #include "Constants.hpp"
 #include "Graphics.hpp"
 #include "Replay.hpp"
+// C3a: the review screen names BOTH copy actions, and the Load Shoe Code screen draws the
+// paste button. The label and the button's geometry come from shoeshare so the draw site and
+// the click site cannot separate -- the same reason the pause rows share *RowAt() helpers.
+#include "ShoeShare.hpp"
 #include "StrategyTrainer.hpp"
 #include "Tournament.hpp"
 // drawn via game.statsDashboard->draw(); the renderer needs the complete type, just as
@@ -53,6 +57,33 @@ sf::Vector2f GameRenderer::worldSizeOf(const Game& game)
                ? size
                : sf::Vector2f(static_cast<float>(Constants::WINDOW_WIDTH),
                               static_cast<float>(Constants::WINDOW_HEIGHT));
+}
+
+// C3a: the review screen's two COPY actions, named on screen. ReplayView's own
+// instruction line is another round's file, so the names are drawn here -- in
+// WORLD units (this file's rule: never window pixels), right-aligned at the far
+// edge so they cannot collide with the title (window px 60,30), the instruction
+// line (60,70), the status line (60,92) or the list rows from y=120. ASCII only
+// (U13). The window and the world size are passed in because a file-local static
+// is not a member of GameRenderer and therefore cannot reach Game's private
+// window/gameView; the call site (inside modeTable(), a member) resolves both.
+static void drawReplayShareKeys(sf::RenderWindow& window, const sf::Vector2f& world)
+{
+    const float right = world.x - 40.0f;
+
+    sf::Text full(FontManager::get(), "C: copy the full replay", 16);
+    full.setFillColor(sf::Color(200, 200, 200));
+    sf::FloatRect fb = full.getLocalBounds();
+    full.setOrigin(sf::Vector2f(fb.size.x, 0.0f));
+    full.setPosition(sf::Vector2f(right, 0.035f * world.y));
+    window.draw(full);
+
+    sf::Text seed(FontManager::get(), "S: copy the shuffle seed only", 16);
+    seed.setFillColor(sf::Color(255, 215, 0));
+    sf::FloatRect sb = seed.getLocalBounds();
+    seed.setOrigin(sf::Vector2f(sb.size.x, 0.0f));
+    seed.setPosition(sf::Vector2f(right, 0.075f * world.y));
+    window.draw(seed);
 }
 
 // Single source of truth for draw()'s AppMode->{backdrop, render} dispatch: one table replaces the old backdrop
@@ -128,7 +159,12 @@ const std::map<AppMode, ModeEntry>& GameRenderer::modeTable()
                                       { if (g.statsDashboard) g.statsDashboard->draw(g.window); }};
     // ReplayHistory + ReplayPlaying share one render fn; felt cleared by the default branch above.
     table[AppMode::ReplayHistory] = {std::nullopt, [=](Game& g)
-                                     { g.replay->draw(); }};
+                                     {
+                                         g.replay->draw();
+                                         // The two copy actions are named here, not in ReplayView's
+                                         // instruction line (that file is next round's).
+                                         drawReplayShareKeys(g.window, worldSizeOf(g));
+                                     }};
     table[AppMode::ReplayPlaying] = {std::nullopt, [=](Game& g)
                                      { g.replay->draw(); }};
     // B2c: AppMode::ReplayFork had NO row here before this round, so the mode drew nothing at
@@ -1578,6 +1614,30 @@ void GameRenderer::drawShoeCodeEntry(Game& game)
     hint.setOrigin(sf::Vector2f(hb.size.x / 2.0f, 0));
     hint.setPosition(sf::Vector2f(cx, 310.0f));
     game.window.draw(hint);
+
+    // C3a: the paste BUTTON. The label and the box come from shoeshare, so the click
+    // site in InputHandler hits exactly what is drawn here -- and this screen keeps
+    // its documented window-pixel basis (re-basing it is A3/U14 work, not this
+    // round's), so the rect is derived from the window size, not from worldSizeOf.
+    const sf::Vector2u view = game.window.getSize();
+    const shoeshare::PasteRect button =
+        shoeshare::pasteButtonRect(static_cast<float>(view.x), static_cast<float>(view.y));
+    if (button.w > 0.0f && button.h > 0.0f)
+    {
+        sf::RectangleShape box(sf::Vector2f(button.w, button.h));
+        box.setPosition(sf::Vector2f(button.x, button.y));
+        box.setFillColor(sf::Color(40, 40, 55));
+        box.setOutlineColor(sf::Color(180, 180, 180));
+        box.setOutlineThickness(1.0f);
+        game.window.draw(box);
+
+        sf::Text label(FontManager::get(), shoeshare::kPasteButtonLabel, 18);
+        label.setFillColor(sf::Color(220, 220, 160));
+        sf::FloatRect lb = label.getLocalBounds();
+        label.setOrigin(sf::Vector2f(lb.size.x / 2.0f, 0.0f));
+        label.setPosition(sf::Vector2f(button.x + button.w / 2.0f, button.y + button.h * 0.15f));
+        game.window.draw(label);
+    }
 
     const std::string& status = game.shoeCodeEntryStatus();
     if (status.empty())

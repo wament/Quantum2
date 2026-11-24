@@ -1,5 +1,9 @@
 #include "ShoeShare.hpp"
 
+// Read-only reference: the seed-only line must never be a valid shoe code, and kCodeLength is
+// what makes the two formats distinct. The shoe-code module is not changed this round.
+#include "ShoeCode.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -22,6 +26,27 @@ std::string textFor(const ShoeRecord& record)
 {
     const json j = record; // to_json(ShoeRecord&) in Serialization.hpp
     return j.dump();       // compact: no indentation, one line
+}
+
+// The seed-only copy: a SECOND producer, not a mode flag on textFor. Two names because they are
+// two different acts -- handing over a result, and handing over a shoe to be rebuilt. It carries
+// the seed and the deck count (rule 1) and nothing else: no rounds, no cards, no actions, no
+// seat count, no mode, no dateKey. Refusals return "" so the caller can leave the clipboard
+// untouched and say why: a continuation shoe (rule 2), a Daily (rule 8, the date IS the seed),
+// an Imported guest (a guest is not a source), and a shoe with no recorded seed.
+std::string seedOnlyText(const ShoeRecord& record)
+{
+    if (record.isContinuation)
+        return std::string();
+    if (record.mode == ShoeMode::DailyChallenge || record.mode == ShoeMode::Imported)
+        return std::string();
+    if (record.shuffleSeed == 0ULL)
+        return std::string(); // no seed was recorded: there is nothing to hand over
+    if (record.shoeDecks < 1 || record.shoeDecks > 12) // the same bound parse() accepts
+        return std::string();
+
+    return "SHOE-SEED " + std::to_string(record.shoeDecks) + "-deck " +
+           std::to_string(record.shuffleSeed);
 }
 
 namespace
@@ -326,6 +351,109 @@ ShareResult parse(std::string_view text)
 
     result.ok = true;
     result.record = std::move(record);
+    return result;
+}
+
+// =============================================================================
+// The paste surface of the Load Shoe Code screen. Pure: no window, no clipboard read
+// here -- the caller owns sf::Clipboard. The label and the geometry live in this
+// module so the draw site and the click site cannot separate, which is the same
+// reason hoveredHistoryRow and drawHistoryList share one row function.
+// =============================================================================
+
+namespace
+{
+// The button is derived from the view, never pinned to a pixel: the entry screen is
+// drawn in window pixels (its documented basis), so the caller passes window.getSize()
+// and both sites get the same box. Fractions keep it inside the view at any size and
+// below the hint line, clear of the prompt, the code and the status area.
+constexpr float kButtonXFrac = 0.38f;
+constexpr float kButtonYFrac = 0.78f;
+constexpr float kButtonWFrac = 0.24f;
+constexpr float kButtonHFrac = 0.05f;
+
+bool isPrintableAscii(unsigned char c)
+{
+    return c >= 32 && c < 127;
+}
+
+bool isWhitespace(char c)
+{
+    return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\v' || c == '\f';
+}
+} // namespace
+
+PasteRect pasteButtonRect(float viewW, float viewH)
+{
+    if (!(viewW > 0.0f) || !(viewH > 0.0f))
+        return PasteRect{};
+
+    PasteRect rect{};
+    rect.w = kButtonWFrac * viewW;
+    rect.h = kButtonHFrac * viewH;
+    rect.x = kButtonXFrac * viewW;
+    rect.y = kButtonYFrac * viewH;
+
+    // A fraction can never put the box outside a positive view, but a degenerate
+    // view could: clamp rather than let a negative width reach sf::RectangleShape.
+    if (rect.x < 0.0f)
+        rect.x = 0.0f;
+    if (rect.y < 0.0f)
+        rect.y = 0.0f;
+    if (rect.x + rect.w > viewW)
+        rect.w = viewW - rect.x;
+    if (rect.y + rect.h > viewH)
+        rect.h = viewH - rect.y;
+    if (rect.w < 0.0f)
+        rect.w = 0.0f;
+    if (rect.h < 0.0f)
+        rect.h = 0.0f;
+    return rect;
+}
+
+PasteText sanitizeShoeCodePaste(std::string_view clipboard)
+{
+    PasteText result{};
+
+    std::string_view trimmed = clipboard;
+    while (!trimmed.empty() && isWhitespace(trimmed.front()))
+        trimmed.remove_prefix(1);
+    while (!trimmed.empty() && isWhitespace(trimmed.back()))
+        trimmed.remove_suffix(1);
+
+    if (trimmed.empty())
+    {
+        result.error = "Nothing to paste.";
+        return result;
+    }
+
+    for (char c : trimmed)
+        if (!isPrintableAscii(static_cast<unsigned char>(c)))
+        {
+            result.error = "The clipboard holds characters this app cannot show.";
+            return result;
+        }
+
+    if (trimmed.size() > Constants::MAX_SHOE_CODE_INPUT)
+    {
+        result.error = "The clipboard is longer than a shoe code. Nothing was pasted.";
+        return result;
+    }
+
+    // A shoe code is one fixed-width token, so anything shorter cannot be one -- and the
+    // honest reason is that the clipboard was cut, which is the ordinary failure of a
+    // chat client or a short selection. Refusing here is the whole point: a truncated
+    // paste must never reach a load, and must never concatenate with what is already
+    // in the buffer.
+    if (trimmed.size() < shoecode::kCodeLength)
+    {
+        result.error = "The clipboard text is truncated: a shoe code is " +
+                       std::to_string(shoecode::kCodeLength) + " characters.";
+        return result;
+    }
+
+    result.ok = true;
+    result.text = std::string(trimmed);
     return result;
 }
 

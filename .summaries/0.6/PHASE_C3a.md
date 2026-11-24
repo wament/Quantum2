@@ -24,6 +24,7 @@ SCOPE:
   - include/ShoeCode.hpp
   - src/ShoeCode.cpp
   - include/ShoeImport.hpp
+  - include/Replay.hpp  # AMENDED at landing (2026-11-24): the seed-only copy is emitted from the replay screen, so the header that owns that screen's state had to change. The round's TASK.md declared it; the manifest did not. Widening SCOPE is allowed (a manifest may be amended to name a file a round must write); narrowing POSTCHECK/DO_NOT_TOUCH is not.
   - src/GameRenderer.cpp
   - src/InputHandler.cpp
   - tests/test_shoe_share.cpp
@@ -69,4 +70,5 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 608 at af48711)"; test "$n" -ge 608'
 DONE_WHEN: All three tagged groups went red first and are green; the two copy strings are distinct producers with distinct names on screen; the seed-only string carries the seed and nothing else and is not a valid shoe code; the paste button exists on Load Shoe Code and a truncated paste is refused with the profile byte-identical; the Daily refusal survives; suite >= baseline. Proof in RESULT.md -- run no harness command.
 COMMIT: feat(C3a): replay share -- full-replay copy, seed-only copy, paste button on Load Shoe Code
+DRIVER: verify
 ```

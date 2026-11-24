@@ -195,6 +195,23 @@ public:
     const ReplayInternals::ReplayState &getCurrentState() const;
     const std::vector<ReplayHistoryEntry> &getHistoryEntries() const;
     int getSelectedHistoryIndex() const;
+
+    // The selected history-list row's record, or nullptr when nothing is selected (empty list,
+    // out-of-range index, or an entry whose row is gone). Header-only on purpose: the seed-only
+    // copy is a separate action owned by the input layer, and this file is the only place it can
+    // reach the record without moving src/Replay.cpp -- which next round's owner must not churn.
+    // The bounds mirror copySelectedShoeToClipboard's, so the two copy actions select the same row.
+    const ShoeRecord *selectedShoeRecord() const
+    {
+        if (historyEntries.empty() || selectedHistoryIndex < 0 ||
+            selectedHistoryIndex >= static_cast<int>(historyEntries.size()))
+            return nullptr;
+        const int shoeIndex = historyEntries[static_cast<std::size_t>(selectedHistoryIndex)].index;
+        if (shoeIndex < 0 || shoeIndex >= static_cast<int>(allShoes.size()))
+            return nullptr;
+        return &allShoes[static_cast<std::size_t>(shoeIndex)];
+    }
+
     bool isAtStart() const;
     bool isAtEnd() const;
 
