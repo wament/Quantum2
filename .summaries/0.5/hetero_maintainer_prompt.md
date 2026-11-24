@@ -517,6 +517,22 @@ State the one sentence, then the smallest change that fixes the cause, then the 
     and names the window when a billed file exceeds it. Control **(kk)** locks both halves; the
     pre-fix manifests from `git show HEAD:` read **18 findings / RED**, the fixed slate reads
     **ALL GREEN**. When an item grows a file, re-quote it in **every** manifest that names it.
+    **And scope the block per item** — see trap 42.
+42. **A blocking probe on a per-item gate must be scoped to the item, or one stale quote vetoes
+    the whole slate.** Trap 40's probe blocks, and `hetero_phase.preflight()` runs the healthcheck
+    **before every item**. Unscoped, it reads every manifest in `.summaries/0.*/`, so item N is
+    held hostage by item N+1's quote. Measured 2026-11-23, the first night of 0.6: C1b landed
+    `055c3cd`, which grew `tests/test_leak_report.cpp` **4,915 → 8,132 tok**; `PHASE_C1b.md` still
+    claimed 4,915; the probe blocked; and **10 items × 2 passes died at PREFLIGHT in ~1 s each** —
+    20 halts, **144,582 s of budget idle, zero rounds dispatched**, after C1a and C1b had already
+    landed green. The fix is a scope, never a relaxation: `hetero_healthcheck.py --manifest PATH`
+    narrows the *blocking* set, `preflight(repo, manifest)` forwards the item's own manifest, and
+    the **unscoped operator run keeps the whole-slate view**. Control **(ll)** locks all four
+    halves — including that scoping a clean manifest passes while a stale one sits on disk (the
+    failure mode) *and* that scoping a stale manifest still blocks (so the scope can never become
+    a bypass). The general rule: **when a gate fires per-item, ask what it reads per-item.** A
+    whole-slate check on a per-item gate is a queue-wide halt with a 1-second runtime, and it looks
+    like the queue is "fast", not broken.
 41. **A control over a predicate cannot see the gate that ignores it.** Trap 38's fix landed in
     `preflight()`, and control (ii) — which tests `is_phase_bookkeeping` / `_is_phase_own` on
     paths — went **green**. The `--continue-on-fail` gate at the bottom of `main()` kept its own

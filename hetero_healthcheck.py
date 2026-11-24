@@ -256,12 +256,19 @@ def _bound_names(node: ast.AST, deep: bool) -> set[str]:
                     out.add(a.asname or a.name.split(".")[0])
         elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             out.add(n.name)
-            for p in list(n.args.posonlyargs) + list(n.args.args) + list(n.args.kwonlyargs) \
-                    if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) else []:
-                out.add(p.arg)
-            for extra in (getattr(n.args, "vararg", None), getattr(n.args, "kwarg", None)):
-                if extra:
-                    out.add(extra.arg)
+            # `n.args` EXISTS ONLY on a function. This branch matches ClassDef too, and
+            # line 259 already guards; line 262 did not, so the lint probe CRASHED
+            # (`'ClassDef' object has no attribute 'args'`) on any module with a class
+            # nested inside a function -- which is what control (ll) writes. Measured
+            # 2026-11-23: the probe that exists to catch the latent-NameError class died
+            # with one of its own, and a crashed probe is a blocked launch with no
+            # diagnosis. Guard the whole function-only block, do not patch one line.
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                for p in list(n.args.posonlyargs) + list(n.args.args) + list(n.args.kwonlyargs):
+                    out.add(p.arg)
+                for extra in (n.args.vararg, n.args.kwarg):
+                    if extra:
+                        out.add(extra.arg)
         elif isinstance(n, ast.Lambda):
             for p in list(n.args.posonlyargs) + list(n.args.args) + list(n.args.kwonlyargs):
                 out.add(p.arg)
@@ -567,13 +574,23 @@ def live_blocks(man: Path) -> list[str]:
 
 
 def _probe_read_budget(coder_window: int | None = None,
-                       manifests: list[Path] | None = None) -> bool:
+                       manifests: list[Path] | None = None,
+                       scope_note: str = "") -> bool:
     """Every READ_BUDGET size in every LIVE manifest must match the file on disk.
 
     `coder_window` is the LIVE n_ctx, passed in from main()'s ctx probe. It is a
     parameter, not a constant read inside: the brief's own rule is that a prompt --
     and a probe -- must never hard-code the window, because a prompt that hard-coded
     the old 65,536 window made the planner budget HALF the coder's room.
+
+    `manifests` is the BLOCKING scope. The driver's per-item preflight passes the item's
+    OWN manifest, because an item that LANDS rots every later manifest quoting a file it
+    grew (trap 40) and the whole slate is not accountable for one manifest's stale quote:
+    measured 2026-11-23, C1b landed `055c3cd` growing tests/test_leak_report.cpp
+    4,915 -> 8,132 tok, PHASE_C1b.md still claimed 4,915, the probe blocked, and
+    **10 items x 2 passes died at PREFLIGHT in ~1 s each** on `hetero_healthcheck.py
+    exited 1`. Scoping keeps the block (under-billing is the dangerous direction) and
+    aims it at the manifest the round will actually read.
     """
     if manifests is None:
         manifests = sorted((HERE / ".summaries").glob("0.*/PHASE_*.md"))
@@ -621,7 +638,7 @@ def _probe_read_budget(coder_window: int | None = None,
             notes.append(f"{len(stale_hist)} in landed/verify rows (no leg reads them)")
         hist = ("; " + "; ".join(notes) if notes else "")
         print(f"[ OK ] read budget     {checked} quoted sizes across {live_mans} live "
-              f"manifests match the tree (tolerance {int(RB_TOLERANCE*100)}%){hist}")
+              f"manifests match the tree (tolerance {int(RB_TOLERANCE*100)}%){hist}{scope_note}")
         for rel_man, path, claimed, actual in sorted(
                 stale_over + stale_hist, key=lambda s: -(s[2] - s[3]))[:6]:
             print(f"           {path}: claimed {claimed:,} > actual {actual:,} tok")
@@ -637,7 +654,7 @@ def _probe_read_budget(coder_window: int | None = None,
         for rel_man, path, claimed, actual in stale:
             by_path.setdefault((path, claimed, actual), []).append(rel_man)
         print(f"[ !! ] read budget     {len(stale)} quoted size(s) in LIVE manifests do "
-              f"not match the tree -- the coder plans its read from these numbers:")
+              f"not match the tree -- the coder plans its read from these numbers{scope_note}:")
         for (path, claimed, actual), mans in sorted(
                 by_path.items(), key=lambda kv: -(kv[0][2] - kv[0][1])):
             note = ""
@@ -657,7 +674,34 @@ def _probe_read_budget(coder_window: int | None = None,
     return False
 
 
-def main() -> int:
+def _scope_manifests(argv: list[str]) -> list[Path] | None:
+    """The `--manifest PATH` values, repeated, as the read-budget probe's BLOCKING scope.
+
+    Why this exists at all, measured 2026-11-23: C1b landed `055c3cd`, which grew
+    `tests/test_leak_report.cpp` from 4,915 to 8,132 tok. PHASE_C1b.md still claimed
+    4,915, the probe blocked, `preflight()` ran the healthcheck UNSCOPED, and
+    **10 items x 2 passes died at PREFLIGHT in ~1 s each** -- 20 halts, 144,582 s of
+    budget left idle, because one manifest's quote was 3,217 tok stale. An item that
+    LANDS rots every later manifest quoting a file it grew (trap 40); the whole slate
+    is not accountable for one manifest's quote, and the round only reads its own.
+    Scoping keeps the block -- under-billing is the dangerous direction, and it is
+    still red for the manifest being dispatched -- and aims it where it bites.
+    """
+    out: list[Path] = []
+    it = iter(argv)
+    for a in it:
+        if a == "--manifest":
+            v = next(it, None)
+            if v:
+                out.append(Path(v) if Path(v).is_absolute() else HERE / v)
+        elif a.startswith("--manifest="):
+            v = a.split("=", 1)[1]
+            out.append(Path(v) if Path(v).is_absolute() else HERE / v)
+    return out or None
+
+
+def main(argv: list[str] | None = None) -> int:
+    scope = _scope_manifests(list(sys.argv[1:] if argv is None else argv))
     cline = H.bootstrap_path()
     if cline is None:
         print("[ !! ] clite/cline binary not located (see hetero_setup.py for install paths).")
@@ -702,7 +746,8 @@ def main() -> int:
     doc_ok = _probe_doc_budget()
 
     print()
-    rb_ok = _probe_read_budget(coder_window=c_ctx)
+    rb_ok = _probe_read_budget(coder_window=c_ctx, manifests=scope,
+                               scope_note=(" (scoped to the dispatched manifest)" if scope else ""))
 
     print()
     if all([cli_ok, p_ok, c_ok, r_ok, cr_ok, pc_ok, cc_ok, ig_ok, m_ok, h_ok, ph_ok,

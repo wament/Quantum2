@@ -1031,9 +1031,20 @@ def unexplained_dirt(repo: str) -> list[str]:
             and p not in IGNORABLE_DIRT | HANDOFF_ARTIFACTS]
 
 
-def preflight(repo: str) -> str | None:
-    """Return a halt reason, or None when it is safe to launch a round."""
-    rc = subprocess.run([sys.executable, "hetero_healthcheck.py"], cwd=repo).returncode
+def preflight(repo: str, manifest: str = "") -> str | None:
+    """Return a halt reason, or None when it is safe to launch a round.
+
+    `manifest` scopes the healthcheck's read-budget probe to the manifest this round
+    will actually read. Unscoped, one stale quote in ANY manifest halts EVERY item:
+    measured 2026-11-23, C1b landing `055c3cd` grew a file its own manifest quoted,
+    the quote went 3,217 tok stale, and 10 items x 2 passes died at PREFLIGHT in ~1 s
+    each with 144,582 s of budget idle. The block stays -- under-billing is the
+    dangerous direction -- it is just aimed at the manifest that pays for it.
+    """
+    cmd = [sys.executable, "hetero_healthcheck.py"]
+    if manifest:
+        cmd += ["--manifest", str(manifest)]
+    rc = subprocess.run(cmd, cwd=repo).returncode
     if rc != 0:
         return f"hetero_healthcheck.py exited {rc} -- a round cannot start broken"
     dirty = unexplained_dirt(repo)
@@ -1546,7 +1557,7 @@ def main() -> int:
                   f"against a ~{usable/1000:.1f}k coder window and a {READ_BUDGET_TOKENS/1000:.0f}k "
                   f"read budget -- range-read only. Read plan: "
                   f"{item['READ_BUDGET'] or 'NOT STATED in the manifest'}")
-        reason = preflight(repo)
+        reason = preflight(repo, manifest)
         if reason:
             print(f"[phase] HALT before {item['ITEM']}: {reason}")
             results.append({"item": item["ITEM"], "verdict": "PREFLIGHT", "tests": "-",

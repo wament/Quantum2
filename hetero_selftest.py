@@ -2424,6 +2424,123 @@ bad.append(("the SHIPPED 0.6 slate's READ_BUDGET numbers match the tree",
 shutil.rmtree(_rbd, ignore_errors=True)
 
 # ---------------------------------------------------------------------------
+# (ll) the read-budget probe's SCOPING. The probe blocks, and `preflight()` runs the
+# healthcheck per item -- so an unscoped probe hands one manifest's stale quote veto
+# power over every item in the slate. Measured 2026-11-23: C1b landed `055c3cd`, which
+# grew `tests/test_leak_report.cpp` 4,915 -> 8,132 tok; PHASE_C1b.md still claimed
+# 4,915; the probe blocked; and **10 items x 2 passes died at PREFLIGHT in ~1 s each**
+# -- 20 halts, 144,582 s of budget idle, zero rounds dispatched. An item that LANDS
+# rots every later manifest quoting a file it grew (trap 40), so the block must stay
+# and must be aimed at the manifest the round will actually read. Four assertions,
+# including the two that stop the fix from becoming a bypass.
+_HERE = Path(__file__).resolve().parent
+_scope_tmp = _HERE / ".summaries" / "0.99"
+_scope_tmp.mkdir(parents=True, exist_ok=True)
+_scope_bad = _scope_tmp / "PHASE_ZZ.md"
+_scope_bad.write_text("```step0\nITEM: Z1\nREAD_BUDGET: include/Deck.hpp whole (100 tok)\n```\n",
+                      encoding="utf-8")
+_scope_good = _scope_tmp / "PHASE_ZG.md"
+_scope_good.write_text("```step0\nITEM: Z2\nREAD_BUDGET: include/Deck.hpp whole (900 tok)\n```\n",
+                       encoding="utf-8")
+def _hc(args):
+    r = subprocess.run([sys.executable, "hetero_healthcheck.py"] + args,
+                       cwd=str(_HERE), capture_output=True, text=True)
+    return r.returncode, r.stdout
+_rc_bad, _out_bad = _hc(["--manifest", str(_scope_bad)])
+bad.append(("scoping to a STALE manifest still BLOCKS (the fix is not a bypass)",
+            _rc_bad != 0 and "scoped to the dispatched manifest" in _out_bad,
+            "scoping that relaxes the gate turns a gate into a comment -- under-billing "
+            "is the dangerous direction and must stay red for the manifest that pays for it"))
+_rc_good, _out_good = _hc(["--manifest", str(_scope_good)])
+bad.append(("scoping to a CLEAN manifest PASSES while a stale one sits on disk "
+            "(the 20-halt failure mode, red without the fix)",
+            _rc_good == 0,
+            "this is the measured failure: one 3,217-tok stale quote halted 10 items x 2 "
+            "passes in ~1 s each with 144,582 s of budget idle"))
+_rc_all, _ = _hc([])
+bad.append(("the UNSCOPED healthcheck still sees the whole slate",
+            _rc_all != 0,
+            "the operator's pre-launch gate must stay whole-slate; scoping is for the "
+            "per-item preflight, and weakening the operator's view is how a bad slate "
+            "launches"))
+_seen_cmd: dict = {}
+def _fake_run(cmd, **_kw):
+    _seen_cmd["cmd"] = cmd
+    class _R:
+        returncode = 0
+    return _R()
+_orig_run, _orig_dirt = P.subprocess.run, P.unexplained_dirt
+P.subprocess.run, P.unexplained_dirt = _fake_run, lambda repo: []
+try:
+    P.preflight(str(_HERE), "x/PHASE_Q.md")
+    _fwd = list(_seen_cmd.get("cmd", []))[-2:]
+    P.preflight(str(_HERE))
+    _bare = _seen_cmd.get("cmd", [])
+finally:
+    P.subprocess.run, P.unexplained_dirt = _orig_run, _orig_dirt
+bad.append(("preflight() FORWARDS the item's manifest to the healthcheck",
+            _fwd == ["--manifest", "x/PHASE_Q.md"],
+            f"got {_fwd} -- the probe can scope all it likes; nothing passed it, which "
+            "is exactly the state the slate died in"))
+bad.append(("preflight() with NO manifest invents no --manifest",
+            "--manifest" not in _bare,
+            "an empty scope would silently mean 'check nothing' at the operator's gate"))
+_scope_bad.unlink(missing_ok=True)
+_scope_good.unlink(missing_ok=True)
+(_scope_tmp / "PHASE_ZZ.md").unlink(missing_ok=True)
+try:
+    _scope_tmp.rmdir()
+except OSError:
+    pass
+
+# ---------------------------------------------------------------------------
+# (mm) the lint probe must not CRASH on a legal module. `_bound_names` matched
+# FunctionDef | AsyncFunctionDef | ClassDef in one branch, then read `n.args` --
+# which exists only on a function. Line 259 guarded it; line 262 did not, so the
+# probe died with `'ClassDef' object has no attribute 'args'` on any module with a
+# class nested inside a function. Measured 2026-11-23: control (ll)'s own fixture
+# (`class _R:` inside a function) killed the whole selftest at line 864, so the
+# suite that exists to catch the latent-NameError class died with one of its own --
+# and a crashed probe is a blocked launch with no diagnosis, which is worse than a
+# red one. Both halves: a nested class scans, and an unbound root is still found.
+_lint_tmp = Path(_tf.mkdtemp())
+(_lint_tmp / "nested_ok.py").write_text(
+    "def outer(a, *rest, **kw):\n"
+    "    class Inner:\n"
+    "        def m(self, x):\n"
+    "            return x\n"
+    "    return Inner\n", encoding="utf-8")
+(_lint_tmp / "unbound_root.py").write_text(
+    "def f():\n    return ghost_module.thing.x\n", encoding="utf-8")
+_crash = None
+try:
+    HC._undefined_attr_roots([_lint_tmp / "nested_ok.py"])
+except Exception as _e:
+    _crash = f"{type(_e).__name__}: {_e}"
+bad.append(("the lint probe scans a class NESTED IN A FUNCTION without crashing",
+            _crash is None,
+            f"{_crash} -- the probe that catches the latent-NameError class died with "
+            "one of its own, and a crash blocks the launch while naming no defect"))
+_found = HC._undefined_attr_roots([_lint_tmp / "unbound_root.py"])
+bad.append(("the lint probe STILL finds an unbound attribute root (opposite half)",
+            any("ghost_module" in str(x) for x in _found),
+            f"found {_found} -- guarding the crash by disabling the scan is the "
+            "relaxation half: hetero_phase.py shipped `os.environ[...]` with no "
+            "`import os` and only this probe sees that class of bug"))
+for _p in sorted(_HERE.glob("hetero_*.py")):
+    _e2 = None
+    try:
+        HC._undefined_attr_roots([_p])
+    except Exception as _x:
+        _e2 = f"{type(_x).__name__}: {_x}"
+    bad.append((f"the lint probe scans {_p.name} without crashing",
+                _e2 is None,
+                f"{_e2} -- a live module the gate cannot read is a gate that blocks "
+                "every launch on a file it cannot describe"))
+shutil.rmtree(_lint_tmp, ignore_errors=True)
+
+
+# ---------------------------------------------------------------------------
 # (ll) the suite gate excludes [Bench] by TAG. Measured 2026-11-23: B4b's 1,000,000-hand
 # observation case is registered as an ordinary ctest test, so the harness's default gate
 # (`ctest --test-dir build -j8`) ran it as the LAST test of the suite -- 5:50 and climbing at
