@@ -482,6 +482,190 @@ inline std::string truncateLeakRow(const std::string& row, float bandWidthWorld)
 }
 
 // ---------------------------------------------------------------------------
+// C2a -- the Simulation Lab's results-screen geometry, in WORLD UNITS
+// ---------------------------------------------------------------------------
+
+// The Lab's results rows are drawn at simlab::kResultRowFontPt (14 pt) and the
+// renderer draws them at that size SCALED by worldH / kDesignWorldHeight -- a
+// font that does NOT shrink with the world. The shipped table spread the rows
+// across a band that IS a fraction of the world (0.60-0.90), so the pitch is
+// (0.90-0.60)/11 * worldH: 24.5 at 900, 19.6 at 720, 14.0 at 640. A pitch that
+// is a fraction of the window is a pitch that eventually touches the row below
+// it -- the same defect class as the Leaks panel's h*0.045 row. The floor below
+// is the measured line box of the font the rows are drawn at, so the strings
+// stay readable at 1280x720 and 1024x640, not only at 1600x900.
+
+// The line box of the Lab's 14 pt result rows: the app's own font (assets/fonts/
+// noto/NotoSans-Regular.ttf) has ascent 1069 / descent -293 on a 1000-unit em,
+// so its line box is 1.362 * pt -- 19.07 at 14 pt, rounded UP so a band always
+// contains the glyphs it owns.
+inline constexpr float kSimLabRowLineHeight = 20.f;
+
+// The line box of the Lab's 22 pt seed line (29.96 rounded up).
+inline constexpr float kSimLabSeedLineHeight = 30.f;
+
+// The line box of the Lab's 30 pt results header (40.86 rounded up).
+inline constexpr float kSimLabHeaderLineHeight = 41.f;
+
+// The line box of the Lab's 14 pt footer hint -- the same 20 as a row's.
+inline constexpr float kSimLabFooterLineHeight = 20.f;
+
+// The pitch floor every result row's spacing must clear: the row's line box plus
+// the surface's own clearance (simlab::kResultRowClearance), in world units.
+inline constexpr float kSimLabRowMinPitch = 22.f;
+
+// The breathing room the screen promises between its last drawn row and the
+// footer hint -- the same promise the list screens make with kListFooterGap.
+inline constexpr float kSimLabFooterGap = 12.f;
+
+// The gap the plot frame keeps from the header stack above it and from the row
+// block below it. The frame gets whatever space is left between the two, so a
+// row can never walk into the curve and the curve cannot be squeezed to zero.
+inline constexpr float kSimLabPlotGap = 12.f;
+
+// The plot frame's floor, in world units. The row block's cost is a fixed number
+// of world units, so the frame is what is left over between the header stack and
+// the block -- and at 1024x640 the leftover is 27 units once the 12 rows keep
+// their floor. The frame is never allowed below this, because a squeezed plot is
+// not a result either: the rows are what the operator asked to be readable, so
+// they get their room and the frame takes the rest.
+inline constexpr float kSimLabPlotMinHeight = 24.f;
+
+// The Lab's own fractions -- every one a fraction of the WORLD rect.
+struct SimLabResultsLayout
+{
+    float headerY = 0.f;          // centre of the 30 pt results header
+    float headerHeight = 0.f;
+    float setupTopY = 0.f;        // centre of the first setup row (the Setup screen's block)
+    float setupRowPitch = 0.f;    // the Setup screen's own row pitch
+    float seedY = 0.f;            // centre of the 22 pt seed line
+    float plotTop = 0.f;          // top of the plot frame
+    float plotBottom = 0.f;       // bottom of it -- the first row may not pass this
+    float rowBandTop = 0.f;       // top of the first row's band
+    float rowBandBottom = 0.f;    // bottom of the last row's band
+    float rowPitch = 0.f;         // the floor: >= kSimLabRowMinPitch at every size
+    std::vector<float> rowHeights;// the measured line box each row owns (the seed line is 22 pt)
+    std::vector<float> rowTops;   // per-row band tops, in draw order
+    std::vector<float> rowCentres;// per-row centres, in draw order -- what the screen draws at
+    std::vector<float> rowGaps;   // the gap to the NEXT row's top; every one >= rowPitch
+    int visibleRows = 0;          // rows that fit; the renderer draws at most this many
+    bool fits = true;             // rowCount <= visibleRows
+    float footerY = 0.f;          // centre of the footer hint
+    float textLeft = 0.f;
+    float textWidth = 0.f;
+};
+
+// One band per string the results screen owns, at ANY world size. The shape is
+// leakLayout()'s (:397-451): the stack is solved from the footer hint UPWARD,
+// the rows cost rowCount * kSimLabRowMinPitch in WORLD units, and the plot frame
+// gets the leftover space between the header stack and the row block. Nothing
+// here reads a window pixel: every position is a fraction of the world rect or a
+// fixed world-unit line box.
+inline SimLabResultsLayout simLabResultsLayout(float worldW, float worldH, int rowCount)
+{
+    constexpr float kFooterFrac = 0.92f;      // where the hint line is drawn
+    constexpr float kHeaderFrac = 0.14f;      // the results header's own slot
+    constexpr float kSetupFrac = 0.30f;       // the Setup screen's first row
+    constexpr float kSetupRowPitch = 28.f;    // the Setup screen's authored pitch
+    constexpr float kTextLeftFrac = 0.10f;
+    constexpr float kTextWidthFrac = 0.80f;
+
+    SimLabResultsLayout L;
+    L.headerHeight = kSimLabHeaderLineHeight;
+    L.textLeft = worldW * kTextLeftFrac;
+    L.textWidth = worldW * kTextWidthFrac;
+
+    L.headerY = worldH * kHeaderFrac;
+    L.setupTopY = worldH * kSetupFrac;
+    L.footerY = worldH * kFooterFrac;
+    L.setupRowPitch = kSetupRowPitch * worldH / kDesignWorldHeight;
+
+    const int n = std::max(0, rowCount);
+
+    // Each row's own band, in the order the screen draws them. The seed row is the
+    // 22 pt line the screen draws there, so its band is that line's box plus the
+    // clearance -- the one row whose neighbours must be pushed further than the
+    // floor. A band always contains the glyphs it owns, so a band that clears its
+    // neighbour is no overlap on screen.
+    L.rowHeights.reserve(static_cast<std::size_t>(n));
+    float minCost = 0.f;
+    for (int i = 0; i < n; ++i)
+    {
+        const float own = (i == 1) ? kSimLabSeedLineHeight + 2.f : kSimLabRowMinPitch;
+        L.rowHeights.push_back(own);
+        minCost += own;
+    }
+
+    // The stack is solved from the FOOTER upward: the hint line owns its band, the
+    // rows keep a footer gap below it, and the block costs its measured world
+    // units. The plot then gets whatever is left between the header stack and the
+    // block -- a row can never walk into the curve because the curve is placed in
+    // the space the rows did not take.
+    const float footerTop = L.footerY - 0.5f * kSimLabFooterLineHeight;
+    L.rowBandBottom = footerTop - kSimLabFooterGap;
+
+    const float setupRows = static_cast<float>(3 - 1) * L.setupRowPitch;
+    const float stackBottom = std::max(L.headerY + 0.5f * L.headerHeight,
+                                      L.setupTopY + setupRows + 0.5f * kSimLabRowLineHeight);
+    const float plotTop = std::max(worldH * 0.16f, stackBottom + kSimLabPlotGap);
+
+    // The rows get the space they need; the plot gets the rest, never less than
+    // its own floor. Growing the pitch beyond the floor is what keeps every string
+    // readable at 1280x720 and 1024x640 rather than clipping the list.
+    const float rowArea = std::max(0.f,
+                                   L.rowBandBottom - plotTop - kSimLabPlotGap - kSimLabPlotMinHeight);
+    L.plotTop = plotTop;
+    L.plotBottom = std::max(plotTop + kSimLabPlotMinHeight,
+                            L.rowBandBottom - rowArea - kSimLabPlotGap);
+    L.rowBandTop = L.plotBottom + kSimLabPlotGap;
+    const float room = std::max(0.f, L.rowBandBottom - L.rowBandTop);
+
+    // Spread the rows over the room they were given, never below their floor.
+    float extra = 0.f;
+    if (n > 0 && room > minCost)
+        extra = (room - minCost) / static_cast<float>(n);
+    for (int i = 0; i < n; ++i)
+        L.rowHeights[static_cast<std::size_t>(i)] += extra;
+
+    L.rowTops.reserve(static_cast<std::size_t>(n));
+    L.rowCentres.reserve(static_cast<std::size_t>(n));
+    L.rowGaps.reserve(static_cast<std::size_t>(n));
+    float cursor = L.rowBandTop;
+    float pitch = 0.f;
+    for (int i = 0; i < n; ++i)
+    {
+        const float own = L.rowHeights[static_cast<std::size_t>(i)];
+        L.rowTops.push_back(cursor);
+        L.rowCentres.push_back(cursor + 0.5f * own);
+        cursor += own;
+        if (i + 1 < n)
+        {
+            const float next = L.rowHeights[static_cast<std::size_t>(i + 1)];
+            const float gap = std::max(0.f, kSimLabRowMinPitch - 0.5f * (own + next));
+            L.rowGaps.push_back(gap);
+            const float step = 0.5f * (own + gap + next);
+            pitch = (pitch > 0.f) ? std::min(pitch, step) : step;
+            cursor += gap;
+        }
+    }
+    L.rowPitch = (n > 1) ? pitch : kSimLabRowMinPitch;
+
+    // The fit test: how many rows the room holds at the pitch the stack uses, and
+    // whether the plot still has a band of its own -- a squeezed plot is not a
+    // result either.
+    const float used = (n > 0) ? (cursor - L.rowBandTop) : 0.f;
+    L.visibleRows = (L.rowPitch > 0.f)
+                        ? std::max(0, static_cast<int>(room / L.rowPitch + 0.0001f))
+                        : 0;
+    L.fits = (n <= L.visibleRows) && (used <= room + 0.5f) && (L.plotBottom > L.plotTop);
+
+    // The seed line's own centre -- the row block owns it, so the screen and the
+    // test read the same y rather than a second one.
+    L.seedY = (n > 1) ? L.rowCentres[1] : L.plotBottom + kSimLabPlotGap;
+    return L;
+}
+
+// ---------------------------------------------------------------------------
 // C1c -- the Progress tab's panel geometry: one band per string the tab owns
 // ---------------------------------------------------------------------------
 

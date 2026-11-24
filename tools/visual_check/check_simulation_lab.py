@@ -32,6 +32,13 @@ Checks:
       that reports gold everywhere cannot pass
   L8  L3/L4/L5 hold at 1280x800 and 900x560 (world-unit bands, letterbox-mapped)
   L9  the developer's real saved profile is byte-identical (temp HOME via seed_profile)
+  L10 C2a -- the 1024x640 legibility pass: ink in EVERY result-row band resolved
+       BY NAME, and the band between two adjacent rows reads EMPTY. The old L8
+       sampled ONE row, so a screen that printed its rows on top of each other
+       passed; the empty gap is what proves the strings are separate.
+  L11 C2a -- Enter on the results screen re-runs: the progress band gets ink
+       (a run started) and the seed band reads gold again (the same seed rides
+       with the second result).
 
 PROVE IT NON-VACUOUS (recorded in RESULT.md with the measured counts): stub
 `simlab::resultRows()` to return `{}` -> L5 goes red; stub `simlab::seedLine()` to
@@ -138,6 +145,19 @@ def grey(rgb):
     return (r + g + b) / 3.0 > 0.6
 
 
+def row_core(rgb):
+    """A pixel that is CORE of a result-row glyph, not its antialiasing fringe.
+    The rows are sf::Color(220,220,220) on a (24,40,34) backdrop, so a covered
+    pixel is a blend of the two: the fringe where a glyph's edge grazes the
+    backdrop reads luma 0.58-0.73 (colours like (166,171,169)), while the core
+    of a stroke reads 0.86. A gap band that holds only fringe is ONE string's
+    antialiasing crossing the seam -- the model's 2-unit clearance is 1.4 screen
+    px at 1024x640, so the fringe always crosses. A gap band that holds a CORE
+    pixel is a second string inside the gap, which is the overlap defect."""
+    r, g, b = rgb
+    return (r + g + b) / 3.0 > 0.8
+
+
 def win_origin(w):
     try:
         x, y = w.translate_coordinates(V.root, 0, 0)
@@ -172,6 +192,38 @@ def plot_band(ROWS, ox, oy, Wp, Hp):
     wy = V.row_y(ROWS, "simlab", "plot")
     return band(ox, oy, Wp, Hp, V.WORLD_W * 0.10, wy - V.WORLD_H * 0.09,
                 V.WORLD_W * 0.90, wy + V.WORLD_H * 0.09)
+
+
+def result_row_keys(ROWS):
+    """The Lab's RESULT rows in the order the dump emits them, resolved BY NAME.
+    The fixed slots (header / setup / progress / plot) and the Setup screen's own
+    rows are not result rows, so they are skipped rather than remembered."""
+    skip = {"header", "setup", "progress", "plot"}
+    return [k for (s, _i, k, _y) in ROWS
+            if s == "simlab" and k not in skip and not k.startswith("setup_")]
+
+
+def half_for(key):
+    """Half the GLYPH BOX a row owns, in world units at the 900 design height --
+    the model's own measured line boxes: the app font's line box is 1.362 * pt
+    rounded up, so a 14 pt result row is 20 (half 10) and the 22 pt seed line is
+    30 (half 15). The gap between two adjacent rows is therefore the space from
+    one row's glyph box to the next's -- the region a row may walk into and no
+    longer reads as two strings. These are the same numbers PresentationLayout's
+    simLabResultsLayout budgets, so the probe and the model cannot disagree."""
+    return 15.0 if key == "seed" else 10.0
+
+
+def gap_band(ROWS, ox, oy, Wp, Hp, key_a, key_b):
+    """The world rectangle BETWEEN two adjacent result rows -- the space a row
+    may not walk into. World units throughout, mapped by harness.world_to_screen.
+    Returns None when the two bands already touch (that IS the overlap defect)."""
+    ya = V.row_y(ROWS, "simlab", key_a) + half_for(key_a)
+    yb = V.row_y(ROWS, "simlab", key_b) - half_for(key_b)
+    if yb <= ya:
+        return None
+    return band(ox, oy, Wp, Hp, V.WORLD_W * 0.10, ya,
+                V.WORLD_W * 0.90, yb)
 
 
 def launch(extra_args=()):
@@ -334,6 +386,82 @@ def main():
               "gold=%d curve=%d grey=%d at %s" % (g3, g4, g5, "%dx%d" % spec))
         # The Lab's own Escape path exits to the menu and writes nothing; the main
         # menu's Escape closes the window, so it is never pressed here.
+        stop(proc, w_global)
+
+    # ---- L10 (C2a): the 1024x640 legibility pass ------------------------------
+    # The operator asked for every results string to be READABLE, not sampled. The
+    # old L8 checked ONE row, so a screen that printed its rows on top of each
+    # other passed. Here: ink in EVERY result-row band resolved BY NAME, and the
+    # band between two adjacent rows reads EMPTY -- the gap is the proof that the
+    # strings are separate. No row pixel literal: the bands come from the dump and
+    # are mapped through harness.world_to_screen.
+    for spec in ((1024, 640),):
+        proc, w_global = launch()
+        if not w_global:
+            check("L10 window at %dx%d" % spec, False, "no window")
+            continue
+        V.resize(w_global, spec[0], spec[1])
+        ox, oy = win_origin(w_global)
+        Wp, Hp = V.win_size(w_global)
+        _menu3, _setup3, results3, _again3 = lab_run(ROWS, ox, oy, Wp, Hp, "%dx%d" % spec)
+        keys = result_row_keys(ROWS)
+        per_row = []
+        for k in keys:
+            rb = row_band(ROWS, ox, oy, Wp, Hp, "simlab", k, half_for(k))
+            per_row.append((k, count_where(results3, rb, grey)))
+        n_empty = [k for (k, n) in per_row if n == 0]
+        check("L10a every result-row band at 1024x640 has ink (all %d rows readable)" % len(keys),
+              len(keys) >= 12 and not n_empty,
+              "per-row grey counts: %s; empty rows: %s"
+              % (",".join("%s=%d" % (k, n) for (k, n) in per_row), ",".join(n_empty)))
+        gaps = []
+        empty_gaps = []
+        for i in range(len(keys) - 1):
+            gb = gap_band(ROWS, ox, oy, Wp, Hp, keys[i], keys[i + 1])
+            if gb is None:
+                empty_gaps.append("%s/%s" % (keys[i], keys[i + 1]))
+                continue
+            # The gap band counts CORE glyph pixels only (see row_core): the model's
+            # 2-unit clearance is 1.4 screen px at 1024x640, so the row above's
+            # antialiasing always crosses the seam; a second string inside the gap
+            # would put a core pixel there, and that is the overlap defect.
+            gaps.append((keys[i], keys[i + 1], count_where(results3, gb, row_core)))
+        bad_gaps = [("%s/%s" % (a, b), n) for (a, b, n) in gaps if n > 0]
+        check("L10b the gap band between adjacent rows at 1024x640 reads empty (no overlap)",
+              not empty_gaps and not bad_gaps,
+              "measured %d gap bands, counts: %s; touching pairs: %s; ink in a gap: %s"
+              % (len(gaps),
+                 ",".join("%s/%s=%d" % (a, b, n) for (a, b, n) in gaps),
+                 ",".join(empty_gaps),
+                 "; ".join("%s: %d" % (a, n) for (a, n) in bad_gaps)))
+        stop(proc, w_global)
+
+    # ---- L11 (C2a): Enter on the results screen re-runs the same seeded run ----
+    proc, w_global = launch()
+    if not w_global:
+        check("L11 window for the re-run", False, "no window")
+    else:
+        ox, oy = win_origin(w_global)
+        Wp, Hp = V.win_size(w_global)
+        _menu4, _setup4, results4, _again4 = lab_run(ROWS, ox, oy, Wp, Hp, "1600x900_rerun")
+        # Press Return ON THE RESULTS SCREEN. Today that is swallowed; with C2a it
+        # starts a second run through Game::startSimulationLabSession with the same
+        # setup, so the progress band gets ink and the seed band reads gold again.
+        V.key(w_global, "Return")
+        time.sleep(0.6)
+        running = V.shot("sl_1600x900_rerun_running")
+        pb_run = row_band(ROWS, ox, oy, Wp, Hp, "simlab", "progress", 24.0)
+        n_running = count_where(running, pb_run, grey) + count_where(running, pb_run, curve)
+        time.sleep(2.5)
+        rerun_results = V.shot("sl_1600x900_rerun_results2")
+        seed_run = row_band(ROWS, ox, oy, Wp, Hp, "simlab", "seed", SEED_HALF)
+        n_seed2 = count_where(rerun_results, seed_run, gold)
+        check("L11a Enter on the results screen starts a second run (progress band has ink)",
+              n_running > 0,
+              "progress-band ink=%d over %s" % (n_running, pb_run))
+        check("L11b the re-run prints the seed with its result (gold in the seed band again)",
+              n_seed2 > 0,
+              "gold count=%d over %s" % (n_seed2, seed_run))
         stop(proc, w_global)
 
     # ---- L9: the developer's real profile is untouched -----------------------

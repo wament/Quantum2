@@ -290,12 +290,36 @@ void InputHandler::processSimulationEvents(const sf::Event& event)
         return;
     }
 
-    if (game.simulationLabPhaseForTest() != simlab::Phase::Setup)
+    // C2a — the results screen's Enter re-runs the SAME seeded run, in place.
+    //
+    // The decision (recorded in RESULT.md): Results -> Running DIRECTLY, not back through
+    // Setup. The screen's own footer already promises "Enter: run it again", and the
+    // operator's complaint (critiques.MD:5) is that the promise is not performed; going
+    // through Setup would make Enter mean "edit the setup", a different promise, and would
+    // leave the player staring at a form they never asked to re-fill. The re-run goes
+    // through the ONE session starter, Game::startSimulationLabSession, which re-derives
+    // the seed from the same setup via simlabSeedFor() (src/Game.cpp:614-622), sets
+    // persistsProgress(false) before anything runs, and owns the Daily refusal. No new
+    // Game method, no new seed source, no second RNG, and NOT exitSimulationLabSession()
+    // (that zeroes the setup, so the re-run would silently run 0 hands).
+    if (game.simulationLabPhaseForTest() == simlab::Phase::Results)
     {
-        // A run in flight or a results screen: only Escape does anything, so the app stays
-        // responsive while the run advances and the player can read the numbers.
+        if (pressed->code == sf::Keyboard::Key::Enter ||
+            pressed->code == sf::Keyboard::Key::Space)
+        {
+            // The setup survives the re-run: these are the values the last run used.
+            game.startSimulationLabSession(game.simulationLabHandsForTest(),
+                                          game.simulationLabDecksForTest(),
+                                          game.simulationLabPolicyForTest(),
+                                          game.simulationLabBankrollForTest());
+        }
         return;
     }
+
+    // Phase::Running: a run in flight swallows everything but Escape, so the app stays
+    // responsive while the progress bar advances.
+    if (game.simulationLabPhaseForTest() == simlab::Phase::Running)
+        return;
 
     const int n = static_cast<int>(simlab::setupRows().size());
     switch (pressed->code)

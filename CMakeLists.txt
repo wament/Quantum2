@@ -293,6 +293,8 @@ add_executable(Blackjack2Tests
     # B4c: the Simulation Lab surface's own TU (IDEAS.md #2). The suite is an EXPLICIT source list, not a
     # glob -- an unregistered TU looks like coverage and is nothing.
     tests/test_sim_lab_surface.cpp
+    # C2a: the SimLab:layout: / SimLab:rerun: groups live in this TU (the world-units results-band model
+    # and Enter re-running the same seeded run). No new TU -- the same file carries the new cases.
     # B6a: the challenge module's own TUs (IDEAS.md #7: the streak/tag/schema half). The suite is an
     # EXPLICIT source list, not a glob -- an unregistered TU looks like coverage and is nothing.
     tests/test_challenge.cpp

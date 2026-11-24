@@ -139,19 +139,18 @@ std::vector<double> bandSeries(const RunSummary& summary)
 
 // ---------------------------------------------------------------------------
 // The row geometry, in WORLD FRACTIONS of the draw size. The renderer multiplies by
-// worldSizeOf(game).y and LayoutDump emits the same fraction, so the harness resolves
-// the Lab's rows BY NAME. Appended, never inserted: a new row is a one-line edit.
-// ---------------------------------------------------------------------------
-
+    // C2a — the results rows come from PresentationLayout::simLabResultsLayout, the
+    // ONE model of this screen. The old table spread them across a band that was a
+    // FRACTION of the world (0.60–0.90), so the pitch was (0.90-0.60)/11 * worldH:
+    // 24.5 at 900, 19.6 at 720, 14.0 at 640 — a pitch that shrinks with the window
+    // while the 14 pt font does not, i.e. overlapping rows at 1024x640 (the A5
+    // defect class). The model gives every row a band of MEASURED world units and
+    // solves the stack from the footer upward, so the strings stay readable at
+    // 1280x720 and 1024x640. The positions are converted back to fractions of
+    // kDesignWorldHeight because that is what this table stores and what the
+    // renderer, --print-layout and the test all read — one source of truth.
 const std::vector<Slot>& rowGeometry()
 {
-    // The results rows are spread over y 0.60–0.90 on ONE uniform pitch, not packed
-    // into 0.62–0.86: the old table's 0.02–0.035 gaps were an 18 px pitch under 18 pt
-    // text, i.e. overlapping rows at the default size (the A5 defect). The pitch is
-    // derived, not typed, so adding a row at the end re-spreads the set rather than
-    // narrowing the gaps one by one, and the test's overlap assertion reads this same
-    // table. The plot slot stays ABOVE the rows (its frame is 0.40–0.58) so a row can
-    // never walk into the curve.
     static const std::vector<Slot> slots = []
     {
         std::vector<Slot> fixed = {
@@ -160,17 +159,21 @@ const std::vector<Slot>& rowGeometry()
             {"progress", 0.42f},
             {"plot",     0.49f},   // the frame's centre; the frame itself is plotFrame()
         };
-        // The result rows, in the order resultRows() emits them, evenly spaced across
-        // the results band. Appending a row here is the one-line edit the rule asks for.
+        // The result rows, in the order resultRows() emits them. Appending a row
+        // here is the one-line edit the rule asks for: the model re-solves the
+        // stack from the footer upward, so a new row never narrows the gaps.
         const char* resultKeys[] = {"policy", "seed", "hands",  "shoes", "net",
                                     "peak",   "drawdown", "edge", "riskofruin", "timetodouble",
                                     "variance", "realtime"};
-        const float bandTop = kResultsBandTopFrac;
-        const float bandBottom = kResultsBandBottomFrac;
         const int count = static_cast<int>(sizeof(resultKeys) / sizeof(resultKeys[0]));
-        const float pitch = (bandBottom - bandTop) / static_cast<float>(count - 1);
-        for (int i = 0; i < count; ++i)
-            fixed.push_back({resultKeys[i], bandTop + pitch * static_cast<float>(i)});
+        const PresentationLayout::SimLabResultsLayout L =
+            PresentationLayout::simLabResultsLayout(
+                1600.f, PresentationLayout::kDesignWorldHeight, count);
+        for (int i = 0; i < count &&
+                    static_cast<std::size_t>(i) < L.rowCentres.size(); ++i)
+            fixed.push_back({resultKeys[i],
+                             L.rowCentres[static_cast<std::size_t>(i)] /
+                                 PresentationLayout::kDesignWorldHeight});
         return fixed;
     }();
     return slots;
@@ -214,10 +217,16 @@ float setupRowYAt(const std::string& key, float worldH)
 // so the plot is laid out on the world-units basis and survives every window size.
 PlotFrame plotFrame()
 {
-    // The frame stays ABOVE the results rows (y 0.40–0.58, the TASK's geometry fix): the
-    // old 0.46–0.86 frame ran its lower half behind the row block, so the curve and the
-    // "Net chips" row shared the same pixels.
-    return PlotFrame{0.10f, 0.90f, 0.40f, 0.58f};
+    // C2a — the frame is the model's leftover: the space between the header stack
+    // and the row block. The old 0.40–0.58 frame was a hand-placed pair that
+    // cleared the row block at 900 and walked into it at 640, because the row
+    // block's top is a fixed world-unit cost and a fraction cannot track both.
+    const PresentationLayout::SimLabResultsLayout L =
+        PresentationLayout::simLabResultsLayout(
+            1600.f, PresentationLayout::kDesignWorldHeight, kResultRowCount);
+    return PlotFrame{0.10f, 0.90f,
+                     L.plotTop / PresentationLayout::kDesignWorldHeight,
+                     L.plotBottom / PresentationLayout::kDesignWorldHeight};
 }
 
 // ---------------------------------------------------------------------------

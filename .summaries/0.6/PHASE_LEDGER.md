@@ -51,3 +51,5 @@
 - 2026-11-24 17:14Z C1d PRE-AUDIT: PARTIAL 1/8 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
 - 2026-11-24 19:11Z C1d FAIL: tests 636->645, gate False, commit -, 7066.8s -- orchestrator exit 1; gate red; acceptance FAIL: gate_passed,do_not_touch_clean,read_budget,coder_finished_clean
 - 2026-11-24 21:11Z C2a FAIL: tests 636->644, gate False, commit -, 7170.5s -- orchestrator exit 1; gate red; acceptance FAIL: gate_passed,scope_complete,read_budget,coder_finished_clean
+- 2026-11-24 21:11Z C2a PRE-AUDIT: PARTIAL 4/5 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
+- 2026-11-24 22:06Z C2a FAIL: tests 636->644, gate True, commit -, 3227.6s -- orchestrator exit 1; acceptance FAIL: read_budget

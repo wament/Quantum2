@@ -180,9 +180,22 @@ inline constexpr unsigned kResultRowFontPt = 14u;
 inline constexpr float kResultRowFontHeight = 14.f;
 inline constexpr float kResultRowClearance = 2.f;
 
-// The results band the rows are spread across, and the font the rows are drawn at, in
-// one place so rowGeometry() and the test's overlap assertion read the same numbers.
-inline constexpr float kResultsBandTopFrac = 0.60f;
-inline constexpr float kResultsBandBottomFrac = 0.90f;
+// C2a — the results band is NOT a pair of typed fractions any more. A band that is
+// a fraction of the world is a pitch that shrinks with the window while the 14 pt
+// font does not: (0.90-0.60)/11 * worldH is 24.5 at 900, 19.6 at 720 and 14.0 at
+// 640, i.e. overlapping rows at 1024x640. The shared geometry lives in
+// PresentationLayout::simLabResultsLayout — one model of this screen that gives
+// every row a band of MEASURED world units and solves the stack from the footer
+// upward — and what this surface exposes is the count it is called with, so the
+// renderer, --print-layout and the test index the same rows.
+inline constexpr int kResultRowCount = 12;
+
+// The shared geometry this surface exposes IS its row table: rowGeometry() (and
+// therefore slotYAt()) and plotFrame() are built from PresentationLayout::simLabResultsLayout,
+// so the renderer, --print-layout and the test index the same slots and the same
+// plot rect. There is no second pair of typed band fractions to keep in step --
+// a header declaration with no definition was a promise nothing could satisfy, so
+// the two accessors that used to be declared here are gone and the table is the
+// only thing the screen can read.
 
 } // namespace simlab

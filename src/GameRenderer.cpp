@@ -2313,6 +2313,9 @@ void GameRenderer::drawSimulationLab(Game& game)
         }
     }
 
-    center("Enter: run it again   Esc: main menu   results are not saved",
+    // C2a — the footer must say what Enter now DOES: the re-run goes through
+    // Game::startSimulationLabSession with the SAME setup, so the seed it prints is the
+    // same derived seed and the second run is the same run. ASCII only (U13).
+    center("Enter: re-run same seed   Esc: main menu   results are not saved",
            14u, sf::Color(140, 140, 140), 0.92f * world.y);
 }

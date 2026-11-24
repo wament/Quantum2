@@ -455,3 +455,335 @@ TEST_CASE("SimLab surface: no overlapping result rows at any world size",
         REQUIRE(pf.bottomFrac * worldH <= worldH);
     }
 }
+
+// ---------------------------------------------------------------------------
+// C2a — the results rows in WORLD UNITS, and Enter that re-runs.
+//
+// The cases below are the C2a pair: the row pitch is a MEASURED line box in world
+// units (the A5 case above scales the font with the world, which is why it never
+// saw the defect), and the results screen's Enter actually re-runs. The pitch
+// floor is the UNSCALED 14 pt line box plus the surface's own clearance — 22
+// world units — so a pitch that is a fraction of the world eventually touches the
+// row below it, which is exactly what the shipped table does.
+// ---------------------------------------------------------------------------
+
+// The result-row keys in draw order, read from the surface rather than typed, so
+// a new row cannot quietly escape the cases below.
+static std::vector<std::string> resultKeys()
+{
+    const simlab::RunSummary s = simlab::demoSummary(0xB4C5EEDULL, 100, BetPolicyId::Flat);
+    std::vector<std::string> keys;
+    for (const simlab::Row& r : simlab::resultRows(s))
+        keys.push_back(r.key);
+    return keys;
+}
+
+// A row's drawn band: centred on the slot the screen draws at, as tall as the
+// measured line box. This is the shape the renderer's sf::Text occupies, so
+// overlapping bands is the headless form of "the strings touch on screen".
+static sf::Rect<float> bandAt(float worldCx, float centreY, float worldW, float lineHeight)
+{
+    return PresentationLayout::rowRect(worldCx, centreY, worldW, lineHeight / 2.f);
+}
+
+TEST_CASE("SimLab:layout: the results rows keep a measured pitch at 1280x720",
+          "[SimLab][Layout]")
+{
+    const float worldW = 1280.f;
+    const float worldH = 720.f;
+    const std::vector<std::string> keys = resultKeys();
+    REQUIRE_FALSE(keys.empty());
+
+    // The floor: the 14 pt row's MEASURED line box (the app's own font is 1.362 * pt,
+    // so 14 pt is 20 world units rounded up) plus the surface's clearance. This is a
+    // WORLD-UNIT floor, never a fraction of the world — the A5 case above scales the
+    // font with the world, which is why it never saw the defect.
+    const float rowLineHeight = 20.f;
+    const float minimumPitch = rowLineHeight + simlab::kResultRowClearance;
+
+    float previousY = -1.f;
+    for (const std::string& key : keys)
+    {
+        const float y = simlab::slotYAt(key, worldH);
+        REQUIRE(y >= 0.f);
+        // The whole row lies inside the world.
+        REQUIRE(y - rowLineHeight / 2.f >= 0.f);
+        REQUIRE(y + rowLineHeight / 2.f <= worldH);
+        if (previousY >= 0.f)
+            REQUIRE(y - previousY >= minimumPitch);
+        previousY = y;
+    }
+
+    // The pitch the table implies, named so the failure says what it is.
+    const float pitch = simlab::slotYAt(keys[1], worldH) - simlab::slotYAt(keys[0], worldH);
+    CHECK(pitch >= minimumPitch);
+}
+
+TEST_CASE("SimLab:layout: the results rows keep a measured pitch at 1024x640",
+          "[SimLab][Layout]")
+{
+    const float worldW = 1024.f;
+    const float worldH = 640.f;
+    const std::vector<std::string> keys = resultKeys();
+    REQUIRE_FALSE(keys.empty());
+
+    const float rowLineHeight = 20.f;
+    const float minimumPitch = rowLineHeight + simlab::kResultRowClearance;
+
+    float previousY = -1.f;
+    for (const std::string& key : keys)
+    {
+        const float y = simlab::slotYAt(key, worldH);
+        REQUIRE(y >= 0.f);
+        REQUIRE(y - rowLineHeight / 2.f >= 0.f);
+        REQUIRE(y + rowLineHeight / 2.f <= worldH);
+        if (previousY >= 0.f)
+            REQUIRE(y - previousY >= minimumPitch);
+        previousY = y;
+    }
+
+    const float pitch = simlab::slotYAt(keys[1], worldH) - simlab::slotYAt(keys[0], worldH);
+    CHECK(pitch >= minimumPitch);
+}
+
+TEST_CASE("SimLab:layout: no band touches the plot frame, the seed row, the setup rows or the footer",
+          "[SimLab][Layout]")
+{
+    const std::vector<std::string> keys = resultKeys();
+    REQUIRE_FALSE(keys.empty());
+    const std::vector<float> worldHeights = {720.f, 640.f};
+
+    for (const float worldH : worldHeights)
+    {
+        const float worldW = worldH * 16.f / 9.f;
+        const float cx = worldW / 2.f;
+        const simlab::PlotFrame pf = simlab::plotFrame();
+
+        // The plot frame's band, from the model — the same numbers simlab::plotFrame()
+        // returns, asserted here so the draw site and the model cannot separate.
+        const sf::Rect<float> plotBand(sf::Vector2f(worldW * 0.10f, pf.topFrac * worldH),
+                                       sf::Vector2f(worldW * 0.80f,
+                                                    (pf.bottomFrac - pf.topFrac) * worldH));
+
+        // The footer hint's band — the string the screen draws at 0.92 * worldH, 14 pt.
+        const float footerLineHeight = 20.f;
+        const float footerY = 0.92f * worldH;
+        const sf::Rect<float> footerBand(sf::Vector2f(worldW * 0.10f,
+                                                      footerY - footerLineHeight / 2.f),
+                                         sf::Vector2f(worldW * 0.80f, footerLineHeight));
+
+        // The seed line is drawn at 22 pt, so its band is taller than a row's.
+        const float seedLineHeight = 30.f;
+        const float seedY = simlab::slotYAt("seed", worldH);
+        const sf::Rect<float> seedBand(sf::Vector2f(worldW * 0.10f, seedY - seedLineHeight / 2.f),
+                                       sf::Vector2f(worldW * 0.80f, seedLineHeight));
+
+        for (const std::string& key : keys)
+        {
+            const float y = simlab::slotYAt(key, worldH);
+            REQUIRE(y >= 0.f);
+            const float lineHeight = (key == "seed") ? seedLineHeight : 20.f;
+            const sf::Rect<float> row = bandAt(cx, y, worldW, lineHeight);
+
+            REQUIRE_FALSE(PresentationLayout::rectsOverlap(row, plotBand));
+            REQUIRE_FALSE(PresentationLayout::rectsOverlap(row, footerBand));
+            if (key != "seed")
+                REQUIRE_FALSE(PresentationLayout::rectsOverlap(row, seedBand));
+
+            // The setup rows live on the setup screen, but the results screen still
+            // reserves their band — a results row may not walk into it either.
+            for (const simlab::SetupRow& setup : simlab::setupRows())
+            {
+                const float sy = simlab::setupRowYAt(setup.key, worldH);
+                if (sy < 0.f)
+                    continue;
+                const sf::Rect<float> setupBand = bandAt(cx, sy, worldW, 20.f);
+                REQUIRE_FALSE(PresentationLayout::rectsOverlap(row, setupBand));
+            }
+        }
+
+        // The rows sit below the plot and above the footer, in order.
+        const float firstRowY = simlab::slotYAt(keys.front(), worldH);
+        const float lastRowY = simlab::slotYAt(keys.back(), worldH);
+        REQUIRE(pf.bottomFrac * worldH <= firstRowY - 20.f / 2.f);
+        REQUIRE(lastRowY + 20.f / 2.f <= footerY - 12.f);
+    }
+}
+
+TEST_CASE("SimLab:layout: the drawn row table is simLabResultsLayout (one source of truth)",
+          "[SimLab][Layout]")
+{
+    using Catch::Approx;   // the same recipe tests/test_layout_dump.cpp uses
+    // The table the renderer, --print-layout and this TU index is the model's output,
+    // not a second set of numbers: every result-row slot equals the model's centre and
+    // the plot frame equals the model's plot rect.
+    const int count = static_cast<int>(resultKeys().size());
+    const PresentationLayout::SimLabResultsLayout L =
+        PresentationLayout::simLabResultsLayout(1600.f, PresentationLayout::kDesignWorldHeight, count);
+    REQUIRE(L.fits);
+
+    const std::vector<std::string> keys = resultKeys();
+    for (int i = 0; i < count; ++i)
+    {
+        const float modelCentre = L.rowCentres[static_cast<std::size_t>(i)];
+        const float tableY = simlab::slotYAt(keys[static_cast<std::size_t>(i)],
+                                             PresentationLayout::kDesignWorldHeight);
+        REQUIRE(tableY >= 0.f);
+        REQUIRE(tableY == Approx(modelCentre).margin(0.01f));
+    }
+
+    const simlab::PlotFrame pf = simlab::plotFrame();
+    REQUIRE(pf.topFrac * PresentationLayout::kDesignWorldHeight ==
+            Approx(L.plotTop).margin(0.01f));
+    REQUIRE(pf.bottomFrac * PresentationLayout::kDesignWorldHeight ==
+            Approx(L.plotBottom).margin(0.01f));
+    REQUIRE(L.seedY == Approx(simlab::slotYAt("seed", PresentationLayout::kDesignWorldHeight))
+                          .margin(0.01f));
+}
+
+TEST_CASE("SimLab:layout: every results string is ASCII-safe", "[SimLab][Layout]")
+{
+    const simlab::RunSummary s = simlab::demoSummary(0xB4C5EEDULL, 2000, BetPolicyId::Kelly);
+    for (const simlab::Row& r : simlab::resultRows(s))
+    {
+        REQUIRE(PresentationLayout::isSfmlSafeAscii(r.key));
+        REQUIRE(PresentationLayout::isSfmlSafeAscii(r.label));
+        REQUIRE(PresentationLayout::isSfmlSafeAscii(r.value));
+    }
+    REQUIRE(PresentationLayout::isSfmlSafeAscii(simlab::seedLine(s)));
+    REQUIRE(PresentationLayout::isSfmlSafeAscii(simlab::realTimeLine(s)));
+    REQUIRE(PresentationLayout::isSfmlSafeAscii(simlab::headerLine(s)));
+    for (const simlab::SetupRow& row : simlab::setupRows())
+        REQUIRE(PresentationLayout::isSfmlSafeAscii(row.label));
+}
+
+// ---------------------------------------------------------------------------
+// C2a's second half: the results screen's Enter re-runs the SAME seeded run.
+// The screen already promises it ("Enter: run it again"); the code never did it.
+// ---------------------------------------------------------------------------
+
+static sf::Event keyEvent(sf::Keyboard::Key code)
+{
+    sf::Event::KeyPressed kp;
+    kp.code = code;
+    return sf::Event(kp);
+}
+
+TEST_CASE("SimLab:rerun: Enter on the results screen starts a second run with the same setup",
+          "[SimLab][Rerun]")
+{
+    Game game(true);
+    InputHandler input(game);
+
+    game.startSimulationLabSession(120, 4, BetPolicyId::Kelly, 250);
+    REQUIRE(game.simulationLabPhaseForTest() == simlab::Phase::Running);
+    game.finishSimulationLabSession();
+    REQUIRE(game.simulationLabPhaseForTest() == simlab::Phase::Results);
+
+    // The setup survives: the re-run must not zero it (exitSimulationLabSession does).
+    const std::size_t hands = game.simulationLabHandsForTest();
+    const int decks = game.simulationLabDecksForTest();
+    const int bankroll = game.simulationLabBankrollForTest();
+    const BetPolicyId policy = game.simulationLabPolicyForTest();
+
+    input.processSimulationEvents(keyEvent(sf::Keyboard::Key::Enter));
+    REQUIRE(game.simulationLabPhaseForTest() == simlab::Phase::Running);
+    REQUIRE(game.simulationLabHandsForTest() == hands);
+    REQUIRE(game.simulationLabDecksForTest() == decks);
+    REQUIRE(game.simulationLabBankrollForTest() == bankroll);
+    REQUIRE(game.simulationLabPolicyForTest() == policy);
+    REQUIRE(game.simulationLabPollsForTest() == 0u);   // the re-run starts from zero work
+    REQUIRE(game.getAppModeForTest() == AppMode::Simulation);
+    REQUIRE_FALSE(game.persistsProgress());
+
+    // The run completes through the mode's own poll, and the second run is a run.
+    int polls = 0;
+    while (game.simulationLabPhaseForTest() != simlab::Phase::Results && polls < 500)
+    {
+        game.update(0.05f);
+        ++polls;
+    }
+    REQUIRE(game.simulationLabPhaseForTest() == simlab::Phase::Results);
+    REQUIRE(game.simulationLabSummaryForTest().hands == hands);
+    REQUIRE(polls > 0);
+}
+
+TEST_CASE("SimLab:rerun: the re-run prints the same seed with its result", "[SimLab][Rerun]")
+{
+    Game game(true);
+    InputHandler input(game);
+
+    game.startSimulationLabSession(120, 4, BetPolicyId::Kelly, 250);
+    game.finishSimulationLabSession();
+    REQUIRE(game.simulationLabPhaseForTest() == simlab::Phase::Results);
+
+    const unsigned long long firstSeed = game.simulationLabSummaryForTest().seed;
+    const std::string firstSeedLine = simlab::seedLine(game.simulationLabSummaryForTest());
+    REQUIRE_FALSE(firstSeedLine.empty());
+
+    input.processSimulationEvents(keyEvent(sf::Keyboard::Key::Enter));
+    REQUIRE(game.simulationLabPhaseForTest() == simlab::Phase::Running);
+    game.finishSimulationLabSession();
+    REQUIRE(game.simulationLabPhaseForTest() == simlab::Phase::Results);
+
+    // Same setup, same derived seed, printed WITH the result — the run is reproducible.
+    REQUIRE(game.simulationLabSummaryForTest().seed == firstSeed);
+    REQUIRE(simlab::seedLine(game.simulationLabSummaryForTest()) == firstSeedLine);
+    // The row table is a pure function of the summary, so the same seed means the
+    // same printed values — the re-run's result is the run the seed describes.
+    const std::vector<simlab::Row> again = simlab::resultRows(game.simulationLabSummaryForTest());
+    const simlab::Row* hands = rowFor(again, "hands");
+    REQUIRE(hands != nullptr);
+    REQUIRE(hands->value == std::to_string(game.simulationLabSummaryForTest().hands));
+    const simlab::Row* seedRow = rowFor(again, "seed");
+    REQUIRE(seedRow != nullptr);
+    REQUIRE(seedRow->value == simlab::formatSeed(firstSeed));
+}
+
+TEST_CASE("SimLab:rerun: the re-run leaves the saved profile byte-identical", "[SimLab][Rerun]")
+{
+    test_support::IsolatedHome home("simlab_rerun_bytes");
+    const std::filesystem::path profilePath = home.profilePath();
+
+    Game game(true);
+    InputHandler input(game);
+
+    // Phase 1 — ordinary play, so a real career file exists with rounds in it.
+    seat_persisting_human(game);
+    drive_rounds(game, static_cast<int>(Constants::AUTO_SAVE_EVERY_HANDS) + 1);
+    REQUIRE(game.testPlayer(0).saveWriteCount >= 1);
+    REQUIRE(std::filesystem::exists(profilePath));
+    const std::string before = readWholeFile(profilePath);
+    REQUIRE_FALSE(before.empty());
+    const int writesBefore = game.testPlayer(0).saveWriteCount;
+
+    // Phase 2 — a run, a re-run, and a second re-run. The gate is set by the ONE
+    // session starter on every entry, so no write path runs while the Lab is open.
+    game.startSimulationLabSession(120, 4, BetPolicyId::Flat, 250);
+    CHECK_FALSE(game.persistsProgress());
+    game.finishSimulationLabSession();
+    input.processSimulationEvents(keyEvent(sf::Keyboard::Key::Enter));
+    // The re-run must actually start — today Enter is swallowed on the results screen.
+    REQUIRE(game.simulationLabPhaseForTest() == simlab::Phase::Running);
+    game.finishSimulationLabSession();
+    CHECK_FALSE(game.persistsProgress());
+    input.processSimulationEvents(keyEvent(sf::Keyboard::Key::Enter));
+    REQUIRE(game.simulationLabPhaseForTest() == simlab::Phase::Running);
+    game.finishSimulationLabSession();
+    CHECK_FALSE(game.persistsProgress());
+    drive_rounds(game, 12);
+    game.startNewShoeWithSeedForTest(0xC0FFEEULL);
+    // B18/B20: a test that crosses a shoe boundary re-seeds the deck afterwards.
+    test_support::seed_deck(game, neutral_shoe());
+    game.persistOnExit();
+    CHECK(game.testPlayer(0).saveWriteCount == writesBefore);
+    CHECK(readWholeFile(profilePath) == before);
+    CHECK(readWholeFile(profilePath).find("simulations") == std::string::npos);
+
+    // Phase 3 — the gate is reversible: the next ordinary session writes again.
+    game.setPersistsProgress(true);
+    REQUIRE(game.persistsProgress());
+    drive_rounds(game, static_cast<int>(Constants::AUTO_SAVE_EVERY_HANDS) + 1);
+    CHECK(game.testPlayer(0).saveWriteCount > writesBefore);
+    CHECK(readWholeFile(profilePath) != before);
+}
