@@ -2424,7 +2424,7 @@ bad.append(("the SHIPPED 0.6 slate's READ_BUDGET numbers match the tree",
 shutil.rmtree(_rbd, ignore_errors=True)
 
 # ---------------------------------------------------------------------------
-# (ll) the read-budget probe's SCOPING. The probe blocks, and `preflight()` runs the
+# (ar) the read-budget probe's SCOPING. The probe blocks, and `preflight()` runs the
 # healthcheck per item -- so an unscoped probe hands one manifest's stale quote veto
 # power over every item in the slate. Measured 2026-11-23: C1b landed `055c3cd`, which
 # grew `tests/test_leak_report.cpp` 4,915 -> 8,132 tok; PHASE_C1b.md still claimed
@@ -2442,24 +2442,29 @@ _scope_bad.write_text("```step0\nITEM: Z1\nREAD_BUDGET: include/Deck.hpp whole (
 _scope_good = _scope_tmp / "PHASE_ZG.md"
 _scope_good.write_text("```step0\nITEM: Z2\nREAD_BUDGET: include/Deck.hpp whole (900 tok)\n```\n",
                        encoding="utf-8")
-def _hc(args):
-    r = subprocess.run([sys.executable, "hetero_healthcheck.py"] + args,
-                       cwd=str(_HERE), capture_output=True, text=True)
-    return r.returncode, r.stdout
-_rc_bad, _out_bad = _hc(["--manifest", str(_scope_bad)])
+# Assert on the PROBE's verdict and the CLI parser, NOT on the whole healthcheck's exit
+# code. The exit code is the AND of every probe, and mid-selftest the fixture-leak probe is
+# legitimately RED (the selftest's own pre_dirty_probe.md is undone only at the END of the
+# run), so an exit-code assertion fails on an unrelated probe. My first draft did exactly
+# that and went red on the fix, not the bug -- the same class as trap 41's "parse, don't
+# grep" note. The unit under test is `_probe_read_budget` + `_scope_manifests`.
+_verdict = lambda mans: HC._probe_read_budget(coder_window=131_072, manifests=mans)
+_parsed = HC._scope_manifests(["--manifest", str(_scope_bad)])
+bad.append(("`--manifest PATH` parses into the probe's scope (the CLI half)",
+            [Path(p) for p in _parsed] == [_scope_bad],
+            f"parsed {_parsed} -- preflight forwards the manifest through argv, so argv "
+            "parsing is the wire that carries the scope"))
 bad.append(("scoping to a STALE manifest still BLOCKS (the fix is not a bypass)",
-            _rc_bad != 0 and "scoped to the dispatched manifest" in _out_bad,
+            _verdict([_scope_bad]) is False,
             "scoping that relaxes the gate turns a gate into a comment -- under-billing "
             "is the dangerous direction and must stay red for the manifest that pays for it"))
-_rc_good, _out_good = _hc(["--manifest", str(_scope_good)])
 bad.append(("scoping to a CLEAN manifest PASSES while a stale one sits on disk "
             "(the 20-halt failure mode, red without the fix)",
-            _rc_good == 0,
+            _verdict([_scope_good]) is True,
             "this is the measured failure: one 3,217-tok stale quote halted 10 items x 2 "
             "passes in ~1 s each with 144,582 s of budget idle"))
-_rc_all, _ = _hc([])
-bad.append(("the UNSCOPED healthcheck still sees the whole slate",
-            _rc_all != 0,
+bad.append(("the UNSCOPED probe still sees the whole slate",
+            HC._probe_read_budget(coder_window=131_072) is False,
             "the operator's pre-launch gate must stay whole-slate; scoping is for the "
             "per-item preflight, and weakening the operator's view is how a bad slate "
             "launches"))
@@ -2494,11 +2499,11 @@ except OSError:
     pass
 
 # ---------------------------------------------------------------------------
-# (mm) the lint probe must not CRASH on a legal module. `_bound_names` matched
+# (as) the lint probe must not CRASH on a legal module. `_bound_names` matched
 # FunctionDef | AsyncFunctionDef | ClassDef in one branch, then read `n.args` --
 # which exists only on a function. Line 259 guarded it; line 262 did not, so the
 # probe died with `'ClassDef' object has no attribute 'args'` on any module with a
-# class nested inside a function. Measured 2026-11-23: control (ll)'s own fixture
+# class nested inside a function. Measured 2026-11-23: control (ar)'s own fixture
 # (`class _R:` inside a function) killed the whole selftest at line 864, so the
 # suite that exists to catch the latent-NameError class died with one of its own --
 # and a crashed probe is a blocked launch with no diagnosis, which is worse than a
@@ -2538,6 +2543,77 @@ for _p in sorted(_HERE.glob("hetero_*.py")):
                 f"{_e2} -- a live module the gate cannot read is a gate that blocks "
                 "every launch on a file it cannot describe"))
 shutil.rmtree(_lint_tmp, ignore_errors=True)
+
+# ---------------------------------------------------------------------------
+# (at) the launcher's CLOCK must fund every dispatch row TWICE inside its own BUDGET.
+# The operator asked for 72 h so that every phase gets a retry. The budget alone does
+# NOT buy that: slack is a SAWTOOTH, because rounds_fundable(wall,leg) =
+# (wall-900-leg)//leg -- RAISING the item wall funds MORE coder legs, which re-consumes
+# the wall and collapses the slack. Measured 2026-11-23 on the shipped 0.6 slate
+# (9 dispatch rows, TIMEOUT 3,000-5,400):
+#   19,800 -> slack-clean, but 9 x 2 passes = 356,400 s = 99 h, so a 72 h budget cuts
+#             off the LATE items -- the opposite of what was asked for.
+#   14,400 -> the 4,200 s rows fund 2 legs = 13,500 s = the whole wall, SLACK 0 (trap 26);
+#             the queue's own funding_warnings printed "WILL RUN WITH NO GATE SLACK".
+#   13,500 -> all 9 rows slack >=900 s, and 9 x 2 = 243,000 s = 67.5 h inside 72 h.
+# The real gate was measured the same day at 307 s for 622 tests (100% passed), so the
+# 900 s reserve is honest. Lock both halves: the shipped slate fits, and a slate with a
+# fatter TIMEOUT must be REJECTED -- a budget check that always passes is a comment.
+_L06 = Path(__file__).with_name("hetero_launch06.sh")
+_lsrc = _L06.read_text(encoding="utf-8") if _L06.exists() else ""
+_m_it = re.search(r'ITEM_TIMEOUT="\$\{ITEM_TIMEOUT:-(\d+)\}"', _lsrc)
+_m_tb = re.search(r'TOTAL_BUDGET="\$\{TOTAL_BUDGET:-(\d+)\}"', _lsrc)
+bad.append(("hetero_launch06.sh declares its clock and budget as overridable defaults",
+            bool(_m_it and _m_tb),
+            "the operator must be able to raise the cap from the command line; a hard-coded "
+            "number in a launch line is one nobody re-measures"))
+_l_ito = int(_m_it.group(1)) if _m_it else 0
+_l_tb = int(_m_tb.group(1)) if _m_tb else 0
+def _slate_rows(txt_by_item):
+    return [(i, to) for i, to in txt_by_item]
+def _slack_clean(rows, item_to, max_rounds=3, reserve=H.GATE_RESERVE_SECONDS,
+                 kill=900):
+    """(ok, detail): every row funds >=1 round and leaves >=reserve for the gate."""
+    wall = item_to - kill
+    for it, leg in rows:
+        r = min(max_rounds, H.rounds_fundable(wall, leg))
+        if r < 1:
+            return False, f"{it} funds 0 rounds"
+        if H.legs_for_item(r) * leg + reserve > wall - reserve:
+            return False, f"{it} slack {wall - (H.legs_for_item(r)*leg+reserve):,}s at {r} round(s)"
+    return True, ""
+_c16 = []
+for _mf in sorted((_HERE / ".summaries" / "0.6").glob("PHASE_C*.md")):
+    _t = _mf.read_text(encoding="utf-8")
+    if "DRIVER: verify" in _t:
+        continue
+    _c16.append((re.search(r"^ITEM: (\S+)", _t, re.M).group(1),
+                 int(re.search(r"^TIMEOUT: (\d+)", _t, re.M).group(1))))
+_ok06, _why06 = _slack_clean(_c16, _l_ito)
+bad.append((f"the launcher's item-timeout ({_l_ito:,}s) is SLACK-CLEAN for all "
+            f"{len(_c16)} 0.6 dispatch rows",
+            _ok06,
+            f"{_why06} -- a row funded with 0 s for its gate is killed mid-build and scored "
+            "NO-MEASUREMENT for arithmetic, not for the model (trap 26, the B4b mode)"))
+_worst = len(_c16) * 2 * _l_ito
+bad.append((f"every 0.6 dispatch row gets its retry pass inside the launcher's budget "
+            f"({_l_tb:,}s = {_l_tb/3600:.0f} h)",
+            _worst <= _l_tb and _l_tb <= 72 * 3600,
+            f"9 rows x 2 passes = {_worst:,}s = {_worst/3600:.1f} h vs a {_l_tb/3600:.1f} h "
+            "budget -- the operator asked for every phase to get a chance; a budget that "
+            "runs out at item 7 is a queue that halts, which is what was asked against"))
+_fat = [(i, to + 1800) for i, to in _c16]
+_ok_fat, _why_fat = _slack_clean(_fat, _l_ito)
+bad.append(("a fatter TIMEOUT slate is REJECTED by the slack check (opposite half)",
+            _ok_fat is False,
+            f"{_why_fat} -- a budget check that passes for any TIMEOUT is a comment; this "
+            "is the check that catches a manifest edit that silently breaks the clock"))
+_too_big = len(_c16) * 2 * 19800
+bad.append(("the 19,800s clock is named as INCOMPATIBLE with a 72 h cap",
+            _too_big > 72 * 3600,
+            f"9 x 2 x 19,800 = {_too_big:,}s = {_too_big/3600:.1f} h -- the old default "
+            "leaves late items unfunded; the control must know that, not just the new value"))
+
 
 
 # ---------------------------------------------------------------------------

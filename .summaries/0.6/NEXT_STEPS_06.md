@@ -89,3 +89,20 @@ manifest is opened without paying for three unrelated items.
 - C4a: which sub-drill is reachable first; whether the Reko/Hi-Lo picker shows at selection.
 - C4b: auto-advance at the shoe end, or a visible key -- and which key.
 - C1b: if the recording path is at fault, the schema fix is its own item.
+
+## HOW TO LAUNCH (measured 2026-11-23)
+`./hetero_launch06.sh --check` runs the four gates and the dry-run, launching nothing.
+`--go` launches under `systemd-inhibit` with `--cascade --retry-passes 1 --xvfb`.
+Defaults live in the script as overridable env: `ITEM_TIMEOUT=13500 TOTAL_BUDGET=259200`.
+
+**Why 13,500 s and not a bigger number.** Gate slack is a sawtooth: `rounds_fundable =
+(wall-900-leg)//leg`, cost `(1+rounds)*leg+900`, so a bigger wall funds more legs and
+re-consumes itself. 9 dispatch rows x 2 passes: at 19,800 s that is 99 h, so a 72 h cap
+cuts off late items; at 14,400 the 4,200 s rows cost the whole 13,500 s wall, slack 0
+(the queue prints `WILL RUN WITH NO GATE SLACK`); at **13,500** every row keeps >=900 s
+slack and 9x2 = 243,000 s = **67.5 h inside 72 h**. Control **(at)** locks this: a fatter
+`TIMEOUT` slate is rejected. Real gate measured at **307 s / 622 tests, 100% passed**
+(`ctest -j8 -E Bench`), so the 900 s reserve is honest. Never shorten a leg to buy slack.
+
+Watch: `tail -f /tmp/overnight.out` · `python3 hetero_overnight.py --status`.
+Stop: `./hetero_stop.sh`. Do not poll a live queue (trap 28).

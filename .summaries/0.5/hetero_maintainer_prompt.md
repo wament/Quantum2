@@ -517,22 +517,7 @@ State the one sentence, then the smallest change that fixes the cause, then the 
     and names the window when a billed file exceeds it. Control **(kk)** locks both halves; the
     pre-fix manifests from `git show HEAD:` read **18 findings / RED**, the fixed slate reads
     **ALL GREEN**. When an item grows a file, re-quote it in **every** manifest that names it.
-    **And scope the block per item** — see trap 42.
-42. **A blocking probe on a per-item gate must be scoped to the item, or one stale quote vetoes
-    the whole slate.** Trap 40's probe blocks, and `hetero_phase.preflight()` runs the healthcheck
-    **before every item**. Unscoped, it reads every manifest in `.summaries/0.*/`, so item N is
-    held hostage by item N+1's quote. Measured 2026-11-23, the first night of 0.6: C1b landed
-    `055c3cd`, which grew `tests/test_leak_report.cpp` **4,915 → 8,132 tok**; `PHASE_C1b.md` still
-    claimed 4,915; the probe blocked; and **10 items × 2 passes died at PREFLIGHT in ~1 s each** —
-    20 halts, **144,582 s of budget idle, zero rounds dispatched**, after C1a and C1b had already
-    landed green. The fix is a scope, never a relaxation: `hetero_healthcheck.py --manifest PATH`
-    narrows the *blocking* set, `preflight(repo, manifest)` forwards the item's own manifest, and
-    the **unscoped operator run keeps the whole-slate view**. Control **(ll)** locks all four
-    halves — including that scoping a clean manifest passes while a stale one sits on disk (the
-    failure mode) *and* that scoping a stale manifest still blocks (so the scope can never become
-    a bypass). The general rule: **when a gate fires per-item, ask what it reads per-item.** A
-    whole-slate check on a per-item gate is a queue-wide halt with a 1-second runtime, and it looks
-    like the queue is "fast", not broken.
+    **And scope the block per item** — see trap 44.
 41. **A control over a predicate cannot see the gate that ignores it.** Trap 38's fix landed in
     `preflight()`, and control (ii) — which tests `is_phase_bookkeeping` / `_is_phase_own` on
     paths — went **green**. The `--continue-on-fail` gate at the bottom of `main()` kept its own
@@ -565,16 +550,52 @@ State the one sentence, then the smallest change that fixes the cause, then the 
     unmeasured slate. Control: `--verify-rows --expect landed` over that manifest.
 
 
+44. **A blocking probe on a per-item gate must be scoped to the item, or one stale quote vetoes
+    the whole slate.** Trap 40's probe blocks, and `hetero_phase.preflight()` runs the healthcheck
+    **before every item**. Unscoped, it reads every manifest in `.summaries/0.*/`, so item N is
+    held hostage by item N+1's quote. Measured 2026-11-23, the first night of 0.6: C1b landed
+    `055c3cd`, which grew `tests/test_leak_report.cpp` **4,915 → 8,132 tok**; `PHASE_C1b.md` still
+    claimed 4,915; the probe blocked; and **10 items × 2 passes died at PREFLIGHT in ~1 s each** —
+    20 halts, **144,582 s of budget idle, zero rounds dispatched**, after C1a and C1b had already
+    landed green. The fix is a scope, never a relaxation: `hetero_healthcheck.py --manifest PATH`
+    narrows the *blocking* set, `preflight(repo, manifest)` forwards the item's own manifest, and
+    the **unscoped operator run keeps the whole-slate view**. Control **(ar)** locks all four
+    halves — including that scoping a clean manifest passes while a stale one sits on disk (the
+    failure mode) *and* that scoping a stale manifest still blocks (so the scope can never become
+    a bypass). The general rule: **when a gate fires per-item, ask what it reads per-item.** A
+    whole-slate check on a per-item gate is a queue-wide halt with a 1-second runtime, and it looks
+    like the queue is "fast", not broken.
+45. **Gate slack is a SAWTOOTH, not a slope — so raising the budget does not buy retries.**
+    `rounds_fundable(wall, leg) = (wall - 900 - leg) // leg` and a round costs
+    `(1 + rounds) * leg + 900`, so **raising the item wall funds MORE coder legs, which
+    re-consumes the wall and collapses the slack again.** Measured 2026-11-23 on the 0.6 slate
+    (9 dispatch rows, `TIMEOUT` 3,000–5,400), against the operator's 72 h cap:
+    * `--item-timeout 19,800` is slack-clean for every row, **but 9 items × 2 passes = 356,400 s
+      = 99 h**, so a 72 h budget silently cuts off the LATE items — the opposite of "everyone
+      gets a retry".
+    * `14,400` makes the 4,200 s rows fund 2 legs = 13,500 s = the whole wall → **slack 0**, the
+      trap 26 mode; the queue's own `funding_warnings` printed `WILL RUN WITH NO GATE SLACK`.
+    * **`13,500` is the value**: all 9 rows fund ≥ 1 round with slack ≥ 900 s, and 9 × 2 =
+      243,000 s = **67.5 h inside 72 h**, 4.5 h spare. Verified by dry-run.
+    So the budget and the item clock are ONE equation: pick the clock that is slack-clean, then
+    size the budget to `rows × passes × clock`. Measure the gate before trusting the reserve —
+    the real gate (`cmake --build -j8 && ctest -j8 -E "Bench"`) is **307 s for 622 tests, 100 %
+    passed**, so `GATE_RESERVE_SECONDS = 900` is honest. A serial, unfiltered `ctest` is a
+    different instrument: it ran 4× longer and hit the 1,000,000-hand `[Bench]` case (trap: the
+    `-E Bench` exclusion is load-bearing). Control **(at)** locks the equation: the shipped
+    slate fits, a slate with fatter `TIMEOUT`s is **rejected**, and 19,800 is named as
+    incompatible with the cap — a budget check that passes for any numbers is a comment.
+
 ## The gates — what blocks a launch, by design
 
 | Gate | Command | What it stops |
 |---|---|---|
 | Preflight | `./hetero_healthcheck.py` (exit 0 = ALL GREEN) | clite missing, a server down, config/ctx headroom, `.clineignore` blinding the handoff, **an unfilled operator token in any manifest**, lint of every `hetero_*.py` |
-| Round preflight | the same, run by `hetero_phase.py` **per item** | a round starting broken |
+| Round preflight | the same, run by `hetero_phase.py` **per item, scoped with `--manifest`** | a round starting broken. Scoping is load-bearing (trap 44): unscoped, one stale `READ_BUDGET` quote in ANY manifest halts EVERY item — 20 halts in ~1 s each, 144,582 s idle, measured 2026-11-23 |
 | Controls | `./hetero_selftest.py` → ALL CONTROLS PASS | any check that can no longer go red |
 | Landed-ness | `python3 hetero_replay.py --part-b --verify-rows --expect landed` | a "landed" item whose own checks are red or missing |
 | Honesty control | **derive the item**: `U=$(python3 hetero_replay.py --part-b --audit \| awk '$2=="UNBUILT"{print $1;exit}')` then `python3 hetero_replay.py --part-b --item "$U" --expect unlanded` | an unbuilt item whose checks are green (rule 0). **A slate with no UNBUILT item has nothing to control with**: as of 2026-11-22 B4b reads 5/5 green, so the brief's old hard-coded `--item B4b` returns CONTROL FAILED for the right reason and proves nothing about the gate. `hetero_launch.sh` gate 3/4 says "NO unbuilt item in the slate" out loud rather than passing silently |
-| Funding slack | `python3 hetero_overnight.py --manifest <m> --dry-run` → no `WILL RUN WITH NO GATE SLACK` | a round funded with 0 s for its gate, killed mid-build and scored NO-MEASUREMENT (trap 26) |
+| Funding slack | `python3 hetero_overnight.py --manifest <m> --dry-run` → no `WILL RUN WITH NO GATE SLACK` | a round funded with 0 s for its gate, killed mid-build and scored NO-MEASUREMENT (trap 26). **Slack is a sawtooth** (trap 45): a bigger `--item-timeout` funds more legs and re-consumes the wall, so the clock and the budget are one equation — `hetero_launch06.sh` ships 13,500 s × 2 passes × 9 rows = 67.5 h inside a 72 h cap, locked by control **(at)** |
 | Read shape | `whole_file_reads` in the round's acceptance row | a round that reads its declared scope **whole** — B6b: 98 % of its read (trap 27) |
 | Forbidden read | `forbidden_reads` in the round's acceptance row | a read of `CONTEXT.md` (hard) or of **generated build output** — `build/**`, `*_tests.cmake` (trap 35: one round paid 58,347 tok for ctest's test list) |
 | Ledger size | `python3 hetero_compact.py --check` | a record that has outgrown its readers: `LEDGER.md` at 175,748 B was ~44k tok, so law 1 became unaffordable (trap 34). `--check` reports; the tool **moves** to `<name>.archive.md`, verifies, then shortens, and is a **no-op under budget** |

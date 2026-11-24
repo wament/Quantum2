@@ -15,14 +15,25 @@ export PATH="$HOME/.local/bin:$PATH"
 set -a; source .hetero.env; set +a
 
 # MEASURED, not guessed. The largest TIMEOUT in the 0.6 slate is 5,400 (C1d, C4b), and a
-# 3-round ceiling costs 3*TIMEOUT + 900; at the 0.5 launcher's 12,600 every 0.6 item is
-# zero-slack, at 16,200 four are, at 18,000 two are. The queue's own funding_warnings says
-# "raise --item-timeout to at least 18,900s" for a TIMEOUT 5,400 item; 19,800 clears that
-# with 900 s to spare, and the dry-run at 19,800 prints NO slack warning at all. The driver
-# self-limits the big items to 2 of the 3 rounds, so it stops itself before the queue's kill.
-# Do NOT shorten a leg to buy slack: a short leg is a worse round, not a cheaper one (trap 8).
-ITEM_TIMEOUT="${ITEM_TIMEOUT:-19800}"     # 5.5 h per item, gate slack included
-TOTAL_BUDGET="${TOTAL_BUDGET:-151200}"    # 42 h: 11 items; a dispatch gate, not a clock (trap 7)
+# THE CLOCK AND THE BUDGET, measured 2026-11-23 against this slate (9 dispatch rows,
+# TIMEOUTs 3,000-5,400; the 2 verify rows cost ~0.1 s).
+#
+# The slack is a SAWTOOTH, not a slope. rounds_fundable(wall,leg) = (wall-900-leg)//leg and
+# cost = (1+rounds)*leg + 900, so RAISING the item wall funds MORE coder legs, which
+# re-consumes the wall and collapses the slack again. Three measured points:
+#   19,800 -> every row slack-clean, BUT worst case 9 items x 2 passes = 356,400 s = 99 h,
+#            so a 72 h budget CUTS OFF the late items -- the opposite of "everyone retries".
+#   14,400 -> the 4,200 s rows fund 2 legs, cost 13,500 = the whole 13,500 s wall, SLACK 0.
+#            Trap 26 exactly (funded, not finishable); gate 4/4 halts on it. Verified.
+#   13,500 -> ALL 9 rows fund >=1 round with slack >=900 s, and 9 x 2 passes = 243,000 s
+#            = 67.5 h, inside 72 h with 4.5 h to spare. This is the value that buys what the
+#            operator asked for: every item gets its retry, inside the cap. Verified by dry-run.
+# The BUDGET alone does not buy retries -- the item clock must be chosen so the funded legs
+# leave gate slack. Do NOT shorten a leg (a manifest TIMEOUT) to buy slack: a short leg is a
+# worse round, not a cheaper one (trap 8). The retry pass runs a FRESH planner+coder context,
+# which is the cure for a round that burned its context on a dead end -- that is the 2nd chance.
+ITEM_TIMEOUT="${ITEM_TIMEOUT:-13500}"     # 3.75 h/item: slack-clean for every 0.6 row
+TOTAL_BUDGET="${TOTAL_BUDGET:-259200}"    # 72 h CAP: funds 9 items x 2 passes (67.5 h)
 MODE="${1:---check}"
 
 MANIFESTS=()
