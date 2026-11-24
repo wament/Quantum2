@@ -191,7 +191,7 @@ by a **manual Tournament-mode playtest** at 2026-11-22 08:31–08:34 local: ever
 sits in `.tournamentShoes`, and the operator's own `.summaries/0.6/critiques.MD` complains about
 tournament stage progression in that window (trap 12's false-positive direction — a human session,
 not a harness leak). Healthcheck **ALL GREEN exit 0**. The coder's cap is
-**`reasoning_budget_tokens: 2048`** (was 1024) on `:8989`, `n_ctx` unchanged at **131,072**
+**`reasoning_budget_tokens: 2048`** (was 1024) on `:8787`, `n_ctx` unchanged at **131,072**
 (126,241 headroom) — the key is read at **server start**, so it is live only after a restart.
 The tree must be clean (a dirty tree at an item's start is a HALT condition).
 
@@ -617,6 +617,24 @@ State the one sentence, then the smallest change that fixes the cause, then the 
     overwritten** (a trail that stores a path is not a trail — the overwrite *is* the failure),
     and that a missing `RESULT.md` skips quietly rather than crashing the driver after the leg
     ran.
+48. **A port that lives in prose is a port that drifts — and a doc naming a dead port sends the
+    next window probing a socket that answers nothing.** The coder moved `8989 → 8787` on
+    2026-11-24 and the literal was living in **12 places**: `hetero_lib.CODER_URL`,
+    `.hetero.env`, the coder role's own `providers.json` (the key is nested at
+    `providers.<key>.settings.baseUrl` — a patch that reads `providers.<key>.baseUrl` finds
+    nothing, so say so out loud rather than reporting success), the strata launcher (its
+    `--port` **wins over** the json's `port` field, so both must move), the json, and 8 docs.
+    `CODER_URL`/`PLANNER_URL` are now `os.environ.get(...)` with the port as the default, so the
+    next move is one line. Control **(vv)** scans 68 live files for **endpoint-shaped** references
+    (`localhost:N`, `://h:N`, `--port N`, `"port": N`, `:N/v1`) to a port that is not the
+    planner's, the coder's, the fixture's, or retired LM Studio's, with the allow-list **derived
+    from `H.CODER_URL`**. Two lessons inside it: the bare `:N` shape matches **source line
+    numbers** (`src/Replay.cpp:1033`) — 15 false positives across 68 files, so the scan is
+    shape-scoped or it gets switched off; and the selftest's own fixture must bind a **dedicated**
+    port (28989) — a fixture bound to a production port cannot bind while the server is up, exits,
+    and turns "leaves the GPU SERVERS alone" red for the wrong reason. History (`.summaries/0.4/**`,
+    ledgers, metrics) is excluded **by name** — trap 17 — and the exclusion is locked non-vacuous
+    by asserting those files really do contain the dead port.
 
 ## The gates — what blocks a launch, by design
 
@@ -628,6 +646,7 @@ State the one sentence, then the smallest change that fixes the cause, then the 
 | Landed-ness | `python3 hetero_replay.py --part-b --verify-rows --expect landed` | a "landed" item whose own checks are red or missing |
 | Honesty control | **derive the item**: `U=$(python3 hetero_replay.py --part-b --audit \| awk '$2=="UNBUILT"{print $1;exit}')` then `python3 hetero_replay.py --part-b --item "$U" --expect unlanded` | an unbuilt item whose checks are green (rule 0). **A slate with no UNBUILT item has nothing to control with**: as of 2026-11-22 B4b reads 5/5 green, so the brief's old hard-coded `--item B4b` returns CONTROL FAILED for the right reason and proves nothing about the gate. `hetero_launch.sh` gate 3/4 says "NO unbuilt item in the slate" out loud rather than passing silently |
 | Funding slack | `python3 hetero_overnight.py --manifest <m> --dry-run` → no `WILL RUN WITH NO GATE SLACK` | a round funded with 0 s for its gate, killed mid-build and scored NO-MEASUREMENT (trap 26). **Slack is a sawtooth** (trap 45): a bigger `--item-timeout` funds more legs and re-consumes the wall, so the clock and the budget are one equation — `hetero_launch06.sh` ships 13,500 s × 2 passes × 9 rows = 67.5 h inside a 72 h cap, locked by control **(at)** |
+| Endpoint drift | the selftest's **(vv)** scan over `git ls-files` (68 live files) | a live file naming a port that is not the planner's, the coder's, the fixture's, or retired LM Studio's — the 8989→8787 move left the literal in **12 places**, including the coder role's own `providers.json`, which is what a coder leg actually dials (trap 48) |
 | Read shape | `whole_file_reads` in the round's acceptance row | a round that reads its declared scope **whole** — B6b: 98 % of its read (trap 27) |
 | Forbidden read | `forbidden_reads` in the round's acceptance row | a read of `CONTEXT.md` (hard) or of **generated build output** — `build/**`, `*_tests.cmake` (trap 35: one round paid 58,347 tok for ctest's test list) |
 | Ledger size | `python3 hetero_compact.py --check` | a record that has outgrown its readers: `LEDGER.md` at 175,748 B was ~44k tok, so law 1 became unaffordable (trap 34). `--check` reports; the tool **moves** to `<name>.archive.md`, verifies, then shortens, and is a **no-op under budget** |
@@ -648,7 +667,7 @@ around: fix the state, never the gate.
 ## Environment
 
 - **Planner:** Strata `localhost:8080`, `swift-1.5-iq3_s`, 262,144 ctx, vision, config
-  `~/.cline-planner`. **Coder:** `localhost:8989`, `qwen3.8-flash-next-coder-iq1_m`, 131,072 ctx
+  `~/.cline-planner`. **Coder:** `localhost:8787`, `qwen3.8-flash-next-coder-iq1_m`, 131,072 ctx
   (≈126,241 usable), text-only, config `~/.cline-worker`. Read the live numbers from the
   healthcheck's ctx probe — **never hard-code them in prose.** A prompt that hard-coded the old
   65,536 window made the planner budget **half** the coder's room.

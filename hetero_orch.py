@@ -6,9 +6,10 @@ Roles (both are local Strata servers; see hetero_setup.py / hetero_healthcheck.p
   Planner : GPU0, localhost:8080, "swift-1.5-iq3_s"
             n_ctx 262144, VISION (mmproj). Runs plan mode (-p): reads, reasons, screenshots,
             decides. Writes the handoff. Edits no source.
-  Coder   : GPU1, localhost:8989, "qwen3.8-flash-next-coder-iq1_m"
-            n_ctx 65536 (--kv q4_0 --kv-resident 32768), text only. Runs act mode: edits
-            files, builds, runs tests.
+  Coder   : GPU1, localhost:8787, "qwen3.8-flash-next-coder-iq1_m"
+            n_ctx 131072 (--kv q4_0 --kv-resident 32768), text only. Runs act mode: edits
+            files, builds, runs tests. (The live number comes from the server's /props via
+            hetero_phase.coder_window(); this line is prose, so trust the healthcheck.)
 
 Why two isolated config dirs
   Cline's -P/-m are run-level overrides and there is no per-agent model switch inside one CLI
@@ -495,7 +496,8 @@ def coder(role_config: str, provider: str, model: str, cwd: str, extra: str = ""
     if not text:
         if looks_like_context_overflow(out.stdout, out.stderr):
             print(f"[coder] CONTEXT OVERFLOW -- the task did not fit in {H.CODER_N_CTX} tokens. "
-                  f"Shrink TASK.md / read smaller line ranges, or raise --max-context on :8989.")
+                  f"Shrink TASK.md / read smaller line ranges, or raise --max-context on "
+                  f"{H.CODER_URL}.")
         else:
             print(f"[coder] NO run_result text (finish={finish}); stderr: {out.stderr.strip()[:300]}")
     print(f"[coder] finished (finish={finish}, input={usage.get('inputTokens')}, "

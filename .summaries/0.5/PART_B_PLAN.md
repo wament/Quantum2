@@ -21,7 +21,7 @@ B1, and **re-verify the 4 landed items as measured queue items — do not redo t
 | Build | exit **0**, 0 errors | `cmake --build build -j8` |
 | Suite | **614 / 614** (floor 508) | `ctest --test-dir build -N \| tail -1` |
 | Profile md5 | `7ec36382bd7cffb89aae439b7d7a0f39`, **2,019,702 bytes** — moved from `ac722a6a…`/1,460,686 by a **manual IDE playtest** at 2026-11-21 05:31 local (trap 12: a manual run legitimately writes it; size discriminates, +559,016 B is a human session, not a harness leak) | `md5sum ~/.local/share/blackjack/saves/player_profile.json` |
-| `hetero_healthcheck.py` | **ALL GREEN** — planner `swift-1.5-iq3_s` @ `:8080` 262,144 ctx + vision; coder `qwen3.8-flash-next-coder-iq1_m` @ `:8989` **131,072 ctx / 126,241 usable**; `clite 0.0.13` | `./hetero_healthcheck.py` |
+| `hetero_healthcheck.py` | **ALL GREEN** — planner `swift-1.5-iq3_s` @ `:8080` 262,144 ctx + vision; coder `qwen3.8-flash-next-coder-iq1_m` @ `:8787` **131,072 ctx / 126,241 usable**; `clite 0.0.13` | `./hetero_healthcheck.py` |
 | `hetero_selftest.py` | **ALL CONTROLS PASS** | `./hetero_selftest.py` |
 
 ## 2. Why the running queue was killed (measured, not inferred)

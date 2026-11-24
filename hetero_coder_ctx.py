@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Raise / tune the CODER server's context ceiling (Strata @8989) for Cline Act mode.
+"""Raise / tune the CODER server's context ceiling (Strata @8787) for Cline Act mode.
 
 Where this landed (2026-11-15, all measured on this box)
   Cline's system prompt + tool schemas cost 4831 tokens on the FIRST iteration, before any
@@ -36,6 +36,9 @@ import json
 import shutil
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import hetero_lib as H          # CODER_URL is the single source of truth for the coder port
 
 CFG = Path("/home/william-ament/Documents/strata/Strata/strata-coder-iq1_m.json")
 PLANNER_CFG = Path("/home/william-ament/Documents/strata/Strata/strata-swift-iq3_s.json")
@@ -197,11 +200,15 @@ def main() -> int:
         shutil.copy2(cfg, bak)
         print(f"[ctx] backup        : {bak}")
     data["args"] = after
-    # The json says port 8080 while the coder is actually reached on 8989 (the launcher's
-    # --port wins). Fix the field so the file stops lying about where the coder lives.
-    if data.get("port") == 8080:
-        data["port"] = 8989
-        print("[ctx] port field    : 8080 -> 8989 (matches the --port the server runs with)")
+    # The json's `port` field is documentation of where the coder lives, and it has been wrong
+    # in every direction: it once named the PLANNER's port while the launcher ran a different
+    # one, and the coder moved to 8787 on 2026-11-24 without the field following. Take it from
+    # the harness's own source of truth, so this file cannot lie about the endpoint again.
+    _want = int(H.CODER_URL.rsplit(":", 1)[-1].split("/")[0])
+    if data.get("port") != _want:
+        print(f"[ctx] port field    : {data.get('port')} -> {_want} "
+              f"(hetero_lib.CODER_URL = {H.CODER_URL})")
+        data["port"] = _want
     cfg.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
     print(f"[ctx] wrote {cfg}")
     print(f"""
@@ -209,11 +216,11 @@ def main() -> int:
 
     pkill -f 'strata --serve.*coder-iq1_m'      # it holds ~15 GB of GPU1
     cd /home/william-ament/Documents/strata/Strata
-    .venv/bin/python serve/server.py --engine strata --config {cfg} --port 8989
+    .venv/bin/python serve/server.py --engine strata --config {cfg} --port {_want}
 
-    # run-coder-iq1_m.sh still says --port 8080 and WOULD COLLIDE with the planner
-    # on 8080 -- pass 8989 explicitly. Then confirm and re-run the preflight:
-    curl -s localhost:8989/v1/models
+    # run-coder-iq1_m.sh carries its own --port, which WINS over this json's `port` field.
+    # Keep the two in step, and confirm before re-running the preflight:
+    curl -s localhost:{_want}/v1/models
     ./hetero_healthcheck.py
 """)
     return 0

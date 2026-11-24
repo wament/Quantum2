@@ -50,7 +50,7 @@
 # ============================================================================================
 #
 # What is NEVER in the kill set:
-#   * the GPU servers (serve/server.py @ :8080 / :8989): not descendants of the queue, shared,
+#   * the GPU servers (serve/server.py @ :8080 / :8787): not descendants of the queue, shared,
 #     and probed by hetero_healthcheck.py. Killing the CLIENT stops the in-flight request;
 #     killing the server costs a restart and breaks the next launch.
 #   * an interactive Cline session (the operator's own, in the IDE): the sweep anchors on the

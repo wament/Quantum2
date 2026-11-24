@@ -11,7 +11,7 @@ makes every handoff inspectable, resumable, and cheap to audit.
 
 | | Planner / Reasoner | Coder |
 |---|---|---|
-| Endpoint | Strata `localhost:8080` | Strata `localhost:8989` |
+| Endpoint | Strata `localhost:8080` | Strata `localhost:8787` |
 | Model | `swift-1.5-iq3_s` | `qwen3.8-flash-next-coder-iq1_m` |
 | GPU | 0 | 1 |
 | Context | 262,144 | **131,072** (tune via `hetero_coder_ctx.py`; it has been 8192 → 32768 → 65536 → 131072) |
@@ -205,7 +205,7 @@ breaks, each fatal alone:
    read-only behaviour comes from the prompt, not from withholding approval.
 4. **`.clineignore` excluded `.summaries/`** — the agents were blind to the handoff medium.
 
-Plus: the worker was wired to LM Studio `:1234` (not your coder on `:8989`), `hetero_setup.py`
+Plus: the worker was wired to LM Studio `:1234` (not your coder on `:8787`), `hetero_setup.py`
 wrote `~/.vine-*` while the orchestrator read `~/.cline-*`, and `verify_loop` overflowed the
 coder's window with the full test log.
 

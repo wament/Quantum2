@@ -6,7 +6,7 @@ Roles and endpoints, verified live on this machine on 2026-11-15:
   PLANNER / REASONER   Strata @8080   "swift-1.5-iq3_s"
                        --max-context 262144, --kv int8 --kv-resident 32768, --vision + mmproj
                        -> text+image, tool-calling OK
-  CODER / WORKER       Strata @8989   "qwen3.8-flash-next-coder-iq1_m"
+  CODER / WORKER       Strata @8787   "qwen3.8-flash-next-coder-iq1_m"
                        --max-context 65536, --kv q4_0 --kv-resident 32768, no --vision
                        -> text only, tool-calling OK
                        (raised from 8192; 8192 left only ~3.3k usable tokens and made real
@@ -41,8 +41,12 @@ from pathlib import Path
 PROVIDER_TYPE = "openai-native"
 
 # Endpoints as they actually run here (see strata-swift-iq3_s.json / strata-coder-iq1_m.json).
-PLANNER_URL = "http://localhost:8080"
-CODER_URL = "http://localhost:8989"
+# Both are env-overridable. The coder moved 8989 -> 8787 on 2026-11-24 and the literal had to
+# be chased through 12 files (harness, env, role config, launcher, docs) — a port that lives in
+# prose is a port that drifts, and a doc that names a dead port sends the next window probing
+# a socket that answers nothing. One line in .hetero.env is now the whole change.
+PLANNER_URL = os.environ.get("HETERO_PLANNER_URL", "http://localhost:8080")
+CODER_URL = os.environ.get("HETERO_WORKER_URL", "http://localhost:8787")
 
 # Provider *keys*. In `clite`'s providers.json the map key is NOT a free-form label -- it is
 # looked up in the built-in provider registry (`hasProvider`/`normalizeProviderId`), so a key
@@ -68,7 +72,7 @@ CLINE_BASELINE_TOKENS = 4831
 # that stale number to the coder on every round: the B2b coder ran a 106,332-token prompt
 # while its own instructions told it the window was 60.7k. A constant that describes a
 # window the machine no longer runs is a fuel gauge that lies, so HETERO_CODER_N_CTX
-# overrides it and the default now matches what :8989 actually serves.
+# overrides it and the default now matches what the coder endpoint actually serves.
 CODER_N_CTX = int(os.environ.get("HETERO_CODER_N_CTX", "131072"))
 CODER_HEADROOM = CODER_N_CTX - CLINE_BASELINE_TOKENS   # 126,241 tokens at 131,072
 

@@ -55,7 +55,7 @@ Full setup and usage: **`.summaries/0.5/ORCHESTRATION.md`**. The essentials:
   `--kv int8 --kv-resident 32768`, config `~/.cline-planner`. Reads this prompt and the ledgers, runs in
   **plan mode** (`-p`), and writes the work order **`.summaries/0.5/TASK.md`**. Screenshot/vision analysis
   happens here.
-- **Coder** = Strata on GPU1 (`localhost:8989`) — `qwen3.8-flash-next-coder-iq1_m`, **65,536 ctx,
+- **Coder** = Strata on GPU1 (`localhost:8787`) — `qwen3.8-flash-next-coder-iq1_m`, **65,536 ctx,
   text-only** (no `--vision`), `--kv q4_0 --kv-resident 32768`, config `~/.cline-worker`. That is
   **~60,705 usable** after Cline's 4,831-token prompt, so it must read `.summaries/0.5/TASK.md` **first** —
   `CONTEXT.md` (~75k tokens) exceeds its whole window and the request dies HTTP 400; `NEXT_STEPS.md` (~24.5k)

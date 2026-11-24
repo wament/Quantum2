@@ -19,7 +19,7 @@ set -a; source .hetero.env; set +a
 ```
 
 Two servers must be up: **planner** `localhost:8080` (vision, 262,144 ctx) and **coder**
-`localhost:8989` (text-only, 131,072 ctx ≈ **126,241 usable**). Configs live in
+`localhost:8787` (text-only, 131,072 ctx ≈ **126,241 usable**). Configs live in
 `~/.cline-planner/` and `~/.cline-worker/`. `--xvfb` brings up display **`:97`** for the
 visual-check harness.
 
@@ -218,7 +218,7 @@ command line, and a `--status` / `--dry-run` invocation matches the pattern with
 a heredoc that contains the plain pattern** killed the shell writing the heredoc.
 `hetero_stop.sh` filters those out and refuses to signal its own group or any group led by a shell.
 
-The GPU servers (`localhost:8080` / `:8989`) are **never** in the kill set: they are not
+The GPU servers (`localhost:8080` / `:8787`) are **never** in the kill set: they are not
 descendants of the queue, they are shared, and `hetero_healthcheck.py` probes them. Killing the
 **client** stops the in-flight request; killing the server costs a restart and breaks the launch.
 

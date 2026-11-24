@@ -1216,7 +1216,7 @@ bad.append(("queue blocks an unfundable launch at launch",
             _dr.stdout.strip().splitlines()[0][:78] if _dr.stdout.strip() else "no output"))
 
 # (ii) THE CODER'S FUEL GAUGE. CODER_RULES hard-coded "65,536-token window, ~60.7k usable"
-#     while :8989 served 131,072. The B2b coder ran a 106,332-token prompt against
+#     while the coder server served 131,072. The B2b coder ran a 106,332-token prompt against
 #     instructions describing a 60,705-token budget, and hetero_lib.CODER_HEADROOM said the
 #     same. A model cannot budget a window it is lied to about.
 _rules = O.CODER_RULES
@@ -1942,7 +1942,12 @@ else:
                 f"{[l for l in _zout.stdout.splitlines() if 'VERDICT' in l][:1]}"))
     # HALF 2 -- the opposite, so widening the sweep is never free. Each stand-in runs in its OWN
     # session: the SELF_PGID rule cannot protect it, so only the pattern and the SAFE filter can.
-    _zsrv = subprocess.Popen([sys.executable, "serve/server.py", "--port", "8989"], cwd=str(_z),
+    # The stand-in server binds a DEDICATED test port, never a production one: the real coder
+    # moved 8989 -> 8787 on 2026-11-24, and a fixture that binds a live port fails to bind,
+    # exits, and turns "leaves the GPU SERVERS alone" red for the wrong reason -- a control that
+    # fires on the port it was written for is a control that dies the day the port moves.
+    _zsrv = subprocess.Popen([sys.executable, "serve/server.py", "--port", "28989"],
+                             cwd=str(_z),
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              start_new_session=True)
     _zstat = subprocess.Popen([sys.executable, "hetero_overnight.py", "--status"], cwd=str(_z),
@@ -1960,7 +1965,8 @@ else:
     time.sleep(1)
     for _zn2, _zp, _zwhy in [
         ("leaves the GPU SERVERS alone", _zsrv,
-         "killing :8080/:8989 costs a 15 GB model restart and breaks the next launch"),
+         f"killing the GPU servers ({H.PLANNER_URL} / {H.CODER_URL}) costs a 15 GB model "
+         "restart and breaks the next launch"),
         ("leaves an operator's --status probe alone", _zstat,
          "it matches the queue pattern and runs in the operator's own group"),
         ("leaves an INTERACTIVE clite alone", _zcl,
@@ -2977,6 +2983,98 @@ bad.append(("requote leaves an ALL-VERIFY manifest byte-identical (the real 0.5 
             "a single verify row inside a fixture is not the same shape as a manifest whose "
             "every row is verify -- that is the shape 0.5 actually is"))
 shutil.rmtree(_rq, ignore_errors=True)
+
+# ---------------------------------------------------------------------------
+# (vv) NO LIVE FILE MAY NAME A DEAD ENDPOINT. The coder moved 8989 -> 8787 on 2026-11-24 and
+# the literal was living in TWELVE places: the harness, .hetero.env, the coder role's own
+# providers.json, the strata launcher, and eight docs. A role config that names a dead port
+# makes every coder leg die on a connection error; a doc that names one sends the next window
+# curling a socket that answers nothing. The scan covers ENDPOINT SHAPES ONLY --
+# `localhost:N`, `://h:N`, `--port N`, `"port": N`, `:N/v1`. A bare `:N` was tried and matches
+# source line numbers (`src/Replay.cpp:1033`): 15 false positives across 68 files, and a gate
+# with that noise rate is a gate that gets switched off. History is excluded by name (trap 17).
+_EP_RE = re.compile(r'localhost:(\d{4,5})|://[^\s:/"]+:(\d{4,5})|--port\s+(\d{4,5})'
+                    r'|"port":\s*(\d{4,5})|:(\d{4,5})/v1')
+_EP_HISTORY = (".summaries/0.4/",)
+_EP_APPENDONLY = {".summaries/0.5/LEDGER.md", ".summaries/0.5/LEDGER.archive.md",
+                  ".summaries/0.5/PHASE_LEDGER.md", ".summaries/0.5/PHASE_LEDGER.archive.md",
+                  ".summaries/0.5/METRICS.jsonl", ".summaries/0.5/PHASE_METRICS.jsonl"}
+def _ep_allowed():
+    """The ports a live file may name -- derived, so moving the port moves the gate."""
+    return {str(H.CODER_URL.rsplit(":", 1)[-1].split("/")[0]),
+            str(H.PLANNER_URL.rsplit(":", 1)[-1].split("/")[0]),
+            "28989",     # the selftest's dedicated fixture port; never a production one
+            "1234"}      # LM Studio, named only in prose about the RETIRED design
+def _ep_live_files():
+    out = subprocess.run(["git", "--no-pager", "ls-files"], cwd=str(_HERE),
+                         capture_output=True, text=True).stdout.splitlines()
+    return [f for f in out
+            if not f.startswith(_EP_HISTORY) and f not in _EP_APPENDONLY
+            and (f.startswith("hetero_") or f == ".hetero.env"
+                 or f.startswith(".summaries/0.5/"))
+            and f.endswith((".py", ".sh", ".md", ".env"))]
+def _ep_scan(files, allowed=None):
+    allowed = _ep_allowed() if allowed is None else allowed
+    hits = []
+    for rel in files:
+        p = _HERE / rel
+        if not p.exists():
+            continue
+        for n, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+            for m in _EP_RE.finditer(line):
+                port = next(g for g in m.groups() if g)
+                if port not in allowed:
+                    hits.append((rel, n, port))
+    return hits
+_dead = "8989"
+_live_port = str(H.CODER_URL.rsplit(":", 1)[-1].split("/")[0])
+_epd = Path(tempfile.mkdtemp(dir=str(_HERE)))
+_ep_shapes = [
+    ("a curl to a dead host", f"curl -s localhost:{_dead}/v1/models"),
+    ("a baseUrl to a dead host", f'"baseUrl": "http://localhost:{_dead}/v1"'),
+    ("a launcher --port that is dead", f"serve/server.py --port {_dead}"),
+    ("a config port field that is dead", f'"port": {_dead},'),
+]
+for _i, (_nm, _body) in enumerate(_ep_shapes):
+    _f = _epd / f"hetero_stale{_i}.py"
+    _f.write_text(_body + "\n", encoding="utf-8")
+    _rel = str(_f.relative_to(_HERE))
+    bad.append((f"the endpoint scan flags a dead port in {_nm} (red without the gate)",
+                [h[2] for h in _ep_scan([_rel])] == [_dead],
+                "the 8989 -> 8787 move left the literal in 12 files; a role config naming a "
+                "dead port kills every coder leg on a connection error"))
+    _f.write_text(_body.replace(_dead, _live_port) + "\n", encoding="utf-8")
+    bad.append(("the endpoint scan passes the same shape on the LIVE port (opposite half)",
+                _ep_scan([_rel]) == [],
+                "a scan that fires on every file is a scan that gets bypassed; the fix must "
+                "be green when the port is right, not merely red when it is wrong"))
+bad.append(("the endpoint scan's allow-list is DERIVED from hetero_lib.CODER_URL",
+            _live_port in _ep_allowed() and _dead not in _ep_allowed(),
+            "a hard-coded allow-list rots the day the port moves -- the gate must follow the "
+            "source of truth, which is the whole point of making CODER_URL env-overridable"))
+_ep_hist = [f for f in (".summaries/0.4/handoff_prompt.md", ".summaries/0.4/LEDGER.md")
+            if (_HERE / f).exists() and _dead in (_HERE / f).read_text(encoding="utf-8")]
+# The exclusion is non-vacuous in the ONLY direction that means anything: scanning history
+# WOULD flag it (so something real is being skipped), and the live list really skips it.
+# Asserting `_ep_scan(history) == []` was my first attempt and is backwards -- it demands the
+# history be clean, which is the opposite of why it is excluded.
+_ep_hist_hits = _ep_scan(_ep_hist)
+bad.append(("the endpoint scan EXCLUDES history, and the exclusion is NON-VACUOUS",
+            bool(_ep_hist) and all(f not in _ep_live_files() for f in _ep_hist)
+            and [h[2] for h in _ep_hist_hits] and all(h[2] == _dead for h in _ep_hist_hits),
+            f"{_ep_hist} contain :{_dead} (measured {len(_ep_hist_hits)} hits) so the skip is "
+            "real, not vacuous (trap 17: the 0.4 ledger quotes :8989 inside a quoted prompt, "
+            "and rewriting it would be correcting history)"))
+_ep_repo = _ep_scan(_ep_live_files())
+bad.append(("the endpoint scan finds NO dead endpoint in the live tree",
+            _ep_repo == [],
+            f"{_ep_repo[:6]} -- a live file names a port that is not the planner's, the "
+            "coder's, or the fixture's"))
+bad.append(("the live file set the scan covers is BIG enough to matter",
+            len(_ep_live_files()) >= 40,
+            f"{len(_ep_live_files())} files -- a scan over 3 files proves nothing about the "
+            "docs, which is where 8 of the 12 stale literals were"))
+shutil.rmtree(_epd, ignore_errors=True)
 
 _ctl_mf.unlink(missing_ok=True)
 

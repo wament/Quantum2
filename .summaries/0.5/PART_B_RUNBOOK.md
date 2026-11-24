@@ -23,7 +23,7 @@ mechanism, and each has a `hetero_selftest.py` control.
 | 2 | **The timeout kill left the tree dirty.** `run_item` caught `TimeoutExpired`, logged it, and returned; `preserve_and_clean` never ran, because a killed round appends nothing to `METRICS.jsonl`. | The `rc == 124` path now sets verdict `TIMEOUT`, names the cause, and **calls `preserve_and_clean`**, so the next item's clean-tree preflight can pass. |
 | 3 | **One dirty tree self-cancelled the whole queue.** `preflight` demands a clean tree, `break`s at 0.5 s, the queue sees 0 postchecks, reports `PRESERVED` for a tree it never touched, and advances into the same wall. 10 items died in 9 seconds. | `decide_action` cites the **driver's own reason** for `PREFLIGHT` / `DEADLINE` / `TIMEOUT` instead of the vacuous *"no postchecks ran"*, and the timeout path cleans the dirt, so the cascade cannot self-cancel. |
 | 4 | **No liveness watchdog.** `hetero_orch._run` passes **no** timeout to `subprocess.run`; `run_stream` called `proc.wait()` with none. clite's own `--timeout 5400` bounds a *request*, not a run — the leg ran **2 h 15 m**. The coder livelocked client-side for **73 min** at 57 % CPU with the server idle, and nothing noticed. | `run_stream` runs the leg in its own process group with a **watchdog thread**: it kills the leg on `--stall-minutes` (default 12) when the coder transcript stops advancing, and on the driver's `deadline`. Returns `137` + a named reason. |
-| 5 | **The coder's fuel gauge was 2× stale.** `CODER_RULES` said *"65,536-token window, ~60.7k usable"* while `:8989` served **131,072**. The B2b coder ran a **106,332-token** prompt against instructions describing 60,705. | `CODER_RULES` takes `{coder_window}` / `{coder_room}` from the live `HETERO_CODER_ROOM`; `hetero_lib.CODER_N_CTX` defaults to 131,072 and is env-overridable; `.hetero.env`'s header is corrected. |
+| 5 | **The coder's fuel gauge was 2× stale.** `CODER_RULES` said *"65,536-token window, ~60.7k usable"* while `:8787` served **131,072**. The B2b coder ran a **106,332-token** prompt against instructions describing 60,705. | `CODER_RULES` takes `{coder_window}` / `{coder_room}` from the live `HETERO_CODER_ROOM`; `hetero_lib.CODER_N_CTX` defaults to 131,072 and is env-overridable; `.hetero.env`'s header is corrected. |
 | 6 | **`ask_question` in a headless run.** The coder called it 3×; Cline auto-answered the **first option verbatim** each time — one of them a self-contradictory option it had written itself — so a load-bearing design decision got made by coin flip mid-code. | **CODER_RULES rule 10** bans it and tells the coder to record the decision in `RESULT.md` instead. |
 
 Controls: `hetero_selftest.py` (hh) funding, (ii) fuel gauge, (jj) ask_question,
@@ -143,7 +143,7 @@ still lists all 13 — it is a plan printer, not a completion check.
 ## Known-good facts (measured 2026-11-20, after the B2b triage and the harness pass)
 
 - `hetero_healthcheck.py` → **ALL GREEN**. Servers live: planner `swift-1.5-iq3_s` @
-  `:8080` (262,144 ctx, vision), coder `qwen3.8-flash-next-coder-iq1_m` @ `:8989`
+  `:8080` (262,144 ctx, vision), coder `qwen3.8-flash-next-coder-iq1_m` @ `:8787`
   (**131,072** ctx, text-only, **126,241** usable). `clite 0.0.13`.
 - `hetero_selftest.py` → **ALL CONTROLS PASS** (28 pre-existing + 14 new: (hh)–(ll)).
 - Tree clean at **533/533** (floor 508). Phase A closed (A1, A8, A3, A5). Part B landed:

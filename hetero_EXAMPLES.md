@@ -1,7 +1,7 @@
 # `hetero_orch.py` — worked examples
 
 All commands are for **this** repo and the endpoints that actually run here
-(planner `:8080`, coder `:8989`). Defect IDs (`B9`, `U13`), idea numbers, test counts and the
+(planner `:8080`, coder `:8787`). Defect IDs (`B9`, `U13`), idea numbers, test counts and the
 build preset are real, so you can paste these. For the architecture and the *why*, read
 `hetero_README.md` first.
 
@@ -168,7 +168,7 @@ Keep `--workers 1` by default. The coder is one server on a GPU at ~95% full
 ./hetero_healthcheck.py                            # start here
 ./hetero_trace.py coder --tools                    # the tool calls the coder ACTUALLY made
 ./hetero_trace.py planner                          # what the planner read before deciding
-curl -s localhost:8989/v1/models                   # coder n_ctx + modalities
+curl -s localhost:8787/v1/models                   # coder n_ctx + modalities
 tail -20 ~/Documents/strata/Strata/strata-coder-iq1_m.log   # per-iteration prompt sizes
 ./hetero_coder_ctx.py --dry-run                    # context ceiling headroom
 ```

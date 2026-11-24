@@ -579,7 +579,7 @@ Two local models, one loop, pinned to separate GPUs. They **never talk to each o
 
 | | Planner / Reasoner | Coder |
 |---|---|---|
-| Endpoint | Strata `localhost:8080` | Strata `localhost:8989` |
+| Endpoint | Strata `localhost:8080` | Strata `localhost:8787` |
 | Model | `swift-1.5-iq3_s` | `qwen3.8-flash-next-coder-iq1_m` |
 | GPU | 0 | 1 |
 | Context | 262,144 (~257,313 usable) | **65,536 (~60,705 usable)** |

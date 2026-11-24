@@ -24,7 +24,7 @@ overrides and Cline has no per-agent model switch inside a single CLI run.
 
 | | Planner / Reasoner | Coder |
 |---|---|---|
-| Endpoint | Strata `localhost:8080` | Strata `localhost:8989` |
+| Endpoint | Strata `localhost:8080` | Strata `localhost:8787` |
 | Model | `swift-1.5-iq3_s` | `qwen3.8-flash-next-coder-iq1_m` |
 | GPU | 0 | 1 |
 | Context | 262,144 (~257,313 usable) | **65,536 (~60,705 usable)** |
@@ -355,7 +355,7 @@ fatal alone:
 4. **`.clineignore` excluded `.summaries/`** — the agents were blind to the handoff medium. **Never add a
    blanket `.summaries/` rule again;** `hetero_healthcheck.py` fails the preflight if that line appears.
 
-Plus: the worker was wired to LM Studio `:1234` (not the coder on `:8989`), `hetero_setup.py` wrote
+Plus: the worker was wired to LM Studio `:1234` (not the coder on `:8787`), `hetero_setup.py` wrote
 `~/.vine-*` while the orchestrator read `~/.cline-*`, and `verify_loop` overflowed the coder's window with
 the full test log.
 

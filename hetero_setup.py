@@ -2,7 +2,7 @@
 """Populate the two per-role Cline provider configs for the heterogeneous orchestrator.
 
   Planner role -> Strata on GPU0 (localhost:8080), swift-1.5-iq3_s, 262144 ctx, VISION
-  Coder  role  -> Strata on GPU1 (localhost:8989), qwen3.8-flash-next-coder-iq1_m, text only
+  Coder  role  -> Strata on GPU1 (localhost:8787), qwen3.8-flash-next-coder-iq1_m, text only
 
 Behaviour
   * If a server's /models listing is reachable, its exact served id is used; otherwise the
