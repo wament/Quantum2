@@ -268,6 +268,234 @@ const char* StatsDashboard::progressSourceLabel() const
 }
 
 // ---------------------------------------------------------------------------
+// C1c -- the NAME of every element drawProgressTab() draws.
+//
+// One builder, one source of truth: the renderer reads this list, a headless test
+// asserts on it, and the on-screen check reads the same strings. An element with
+// no entry here is an element nobody can explain, which is exactly what the
+// operator asked about ("I'm not sure what is even being conveyed with these
+// graphs"). Nothing here re-derives a value: the titles come from
+// progressSourceLabel()/progressLiveLabel(), the ranges from chart::range(), the
+// bucket count from chart::bucketExtremes() -- the same calls the renderer makes.
+//
+// The strings are ASCII-only (U13: SFML 3 decodes std::string as ANSI), and
+// every one carries a y quantity, a unit and an x range, because a chart that
+// says what it plots over what is a chart the operator can judge.
+std::vector<StatsDashboard::ProgressChartSpec> StatsDashboard::progressChartSpec() const
+{
+    std::vector<ProgressChartSpec> out;
+
+    const std::string source = progressSourceLabel();
+    const std::vector<double> career = progressCareerSeries();
+    const std::vector<double> live = progressLiveSeries();
+    const bool isSession = progressSession_;
+
+    // The x ranges are stated in the words the controls use (src/InputHandler.cpp:
+    // Up/Down cycles the SOURCE, S toggles the SCOPE), so the sentence on the
+    // panel and the sentence in the hint describe the same thing.
+    const std::string topXRange = "x: recorded shoes of " + source + " history, oldest at the left";
+    const std::string bottomXRange = isSession
+                                         ? std::string("x: rounds played in this session, oldest at the left")
+                                         : std::string("x: rounds played in this shoe, oldest at the left");
+
+    // ---- top-career-curve ----
+    {
+        ProgressChartSpec s;
+        s.id = "top-career-curve";
+        s.title = "Bankroll at shoe end - " + source;
+        s.yQuantity = "bankroll at each shoe end";
+        s.unit = "chips";
+        s.xRange = topXRange;
+        s.plotsData = !career.empty();
+        // The legend names the ink that sits ON TOP of this curve, so the shading
+        // and the strokes are not anonymous decoration over a line nobody named.
+        // The substring test in the test file is exactly this: the curve's legend
+        // must contain the shading element's title.
+        s.legend = "gold line: bankroll at each shoe end, in chips   |   " +
+                   drawdownElementTitle(source) + ": " + drawdownYQuantity();
+        out.push_back(s);
+    }
+
+    // ---- top-drawdown-shading ----
+    {
+        ProgressChartSpec s;
+        s.id = "top-drawdown-shading";
+        s.title = drawdownElementTitle(source);
+        s.yQuantity = drawdownYQuantity();
+        s.unit = "chips";
+        s.xRange = topXRange;
+        // The shading only puts ink on the panel where the series actually declines,
+        // so a rising career must not claim a drawdown it does not draw.
+        s.plotsData = hasDrawdown(career);
+        s.legend = s.title + ": " + s.yQuantity + ", in " + s.unit;
+        out.push_back(s);
+    }
+
+    // ---- top-maxmin-strokes ----
+    {
+        ProgressChartSpec s;
+        s.id = "top-maxmin-strokes";
+        s.title = "Downsampling strokes - highest and lowest point of each bucket";
+        s.yQuantity = "highest and lowest bankroll inside each bucket";
+        s.unit = "chips";
+        s.xRange = topXRange;
+        s.plotsData = !career.empty();
+        // The strokes are a rendering device, not two data series: chart::bucketExtremes
+        // keeps the true max AND min of every bucket, so when a bucket holds one shoe
+        // max == min and the pair is ONE line coincident with the curve. The legend
+        // says which of the two this selection is drawing -- derived from the same
+        // bucketing the renderer does, never guessed.
+        const std::vector<chart::Extreme> buckets = chart::bucketExtremes(career, PresentationLayout::kProgressPixelBudget);
+        // A bucket that holds one shoe has max == min, so the two strokes are ONE
+        // line coincident with the curve. The question is therefore about the
+        // buckets' contents, never about their count: three shoes in three buckets
+        // is three one-shoe buckets, i.e. one series.
+        bool collapsed = !buckets.empty();
+        for (const auto& b : buckets)
+            if (b.max != b.min)
+                collapsed = false;
+        s.legend = "the strokes are a downsampling device, not extra data: " +
+                   std::string(collapsed ? "one series (every bucket holds one shoe, so max == min)"
+                                         : "two series (highest and lowest of each bucket)");
+        out.push_back(s);
+    }
+
+    // ---- bottom-live-curve ----
+    {
+        ProgressChartSpec s;
+        s.id = "bottom-live-curve";
+        s.title = progressLiveLabel();
+        s.yQuantity = "net bankroll at each round of the open play window";
+        s.unit = "chips";
+        s.xRange = bottomXRange;
+        s.plotsData = !live.empty();
+        s.legend = "blue line: " + std::string(progressLiveLabel()) + ", in " + s.unit;
+        out.push_back(s);
+    }
+
+    // ---- the two empty-state lines ----
+    // "Nothing here" is only honest if it says where "here" is: the history it looked
+    // for, and the window it looked over. The range is part of the sentence, so the
+    // two states of the S control never print the same line.
+    {
+        ProgressChartSpec s;
+        s.id = "top-empty-line";
+        s.title = "No " + source + " shoes recorded yet - this chart reads " + topXRange;
+        s.yQuantity = "nothing - no data to plot";
+        s.unit = "chips";
+        s.xRange = topXRange;
+        s.plotsData = career.empty();
+        s.legend = s.title;
+        out.push_back(s);
+    }
+    {
+        ProgressChartSpec s;
+        s.id = "bottom-empty-line";
+        s.title = isSession ? "Nothing played in this session yet." : "Nothing played in this shoe yet.";
+        s.yQuantity = "nothing - no data to plot";
+        s.unit = "chips";
+        s.xRange = bottomXRange;
+        s.plotsData = live.empty();
+        s.legend = s.title;
+        out.push_back(s);
+    }
+
+    // ---- the two axis captions ----
+    // The only place the y numbers appear, and the only thing that separates a
+    // shoes-axis chart from a rounds-axis chart. IDEAS #6's own note: "label them,
+    // or the pair reads as one continuous story".
+    {
+        ProgressChartSpec s;
+        s.id = "top-axis-caption";
+        s.title = topAxisCaption(career);
+        s.yQuantity = "bankroll min to max, in the unit the title names";
+        s.unit = "chips";
+        s.xRange = topXRange;
+        s.plotsData = !career.empty();
+        s.legend = s.title;
+        out.push_back(s);
+    }
+    {
+        ProgressChartSpec s;
+        s.id = "bottom-axis-caption";
+        s.title = bottomAxisCaption(live, isSession);
+        s.yQuantity = "net bankroll min to max, in the unit the title names";
+        s.unit = "chips";
+        s.xRange = bottomXRange;
+        s.plotsData = !live.empty();
+        s.legend = s.title;
+        out.push_back(s);
+    }
+
+    // ---- hint-line ----
+    // The controls in plain words: a control that is not printed is a control that
+    // is never found, and shorthand for an axis is not a description of it.
+    {
+        ProgressChartSpec s;
+        s.id = "hint-line";
+        s.title = progressHintText();
+        s.yQuantity = "n/a - a footer line, not a chart";
+        s.unit = "n/a";
+        s.xRange = "n/a - a footer line, not a chart";
+        s.plotsData = true;
+        s.legend = s.title;
+        out.push_back(s);
+    }
+
+    return out;
+}
+
+// The shading's own name, in one place: the element's title, the legend line that
+// names it, and the test that looks the element up all read this function.
+std::string StatsDashboard::drawdownElementTitle(const std::string& source) const
+{
+    // Lower-case "drawdown" mid-sentence: the element's own name is the word a
+    // reader looks for, and a test that greps for it must not care where in the
+    // sentence it sits.
+    return "Shaded drawdown - bankroll below its running peak (" + source + " history)";
+}
+
+std::string StatsDashboard::drawdownYQuantity() const
+{
+    return "bankroll below the running peak of the same series";
+}
+
+bool StatsDashboard::hasDrawdown(const std::vector<double>& series) const
+{
+    // The renderer draws the shading through chart::drawdownBands, which emits a
+    // band only where the value is below the running peak. Same question, same
+    // answer: the flag must never claim ink the renderer does not put down.
+    const std::vector<double> peak = chart::runningPeak(series);
+    for (std::size_t i = 0; i < series.size(); ++i)
+        if (peak[i] > series[i])
+            return true;
+    return false;
+}
+
+std::string StatsDashboard::topAxisCaption(const std::vector<double>& series) const
+{
+    const chart::Range r = chart::range(series);
+    return "x: recorded shoes (oldest left)   y: bankroll " + std::to_string(static_cast<long long>(r.lo)) +
+           " to " + std::to_string(static_cast<long long>(r.hi)) + " chips";
+}
+
+std::string StatsDashboard::bottomAxisCaption(const std::vector<double>& series, bool isSession) const
+{
+    const chart::Range r = chart::range(series);
+    return "x: rounds this " + std::string(isSession ? "session" : "shoe") +
+           "   y: net " + std::to_string(static_cast<long long>(r.lo)) + " to " +
+           std::to_string(static_cast<long long>(r.hi)) + " chips";
+}
+
+const char* StatsDashboard::progressHintText() const
+{
+    // The two axes named in the words the controls use, matching
+    // src/InputHandler.cpp:825-840 (Up/Down = cycleProgressSource, S = toggleProgressScope).
+    return "Left/Right: change tab   Up/Down: which recorded history (Career / Daily Challenge / Tournament)   "
+           "S: this shoe or this session   Esc: back";
+}
+
+// ---------------------------------------------------------------------------
 // The Leaks tab's data source (pure, window-free).
 //
 // Why the ledger is REBUILT from recorded shoes rather than read off the profile: DeviationRecord is
@@ -687,9 +915,12 @@ void StatsDashboard::draw(sf::RenderWindow& window) const
 
     // The hint names every control the CURRENT tab responds to. The Progress tab has two extra keys,
     // and a control that is not printed is a control that is never found.
+    // The Progress tab's hint comes from the same builder the tab draws from, so the
+    // two axes are stated in plain words that match the controls -- shorthand like
+    // "S: shoe / session" is not a description of an axis.
     const char* hintText = (tab_ == Tab::Progress)
-        ? "Left/Right: tab   Up/Down: which history   S: shoe / session   Esc: back"
-        : "Left/Right: tab   Esc: back";
+                               ? progressHintText()
+                               : "Left/Right: tab   Esc: back";
     sf::Text hint(FontManager::get(), hintText, 14);
     hint.setFillColor(sf::Color(140, 150, 160));
     {
@@ -701,51 +932,77 @@ void StatsDashboard::draw(sf::RenderWindow& window) const
 }
 
 // ---------------------------------------------------------------------------
-// The Progress tab. Two charts, two axes, every frame derived from window.getSize().
+// The Progress tab. Two charts, two axes, every string named.
 //
-// Nothing here uses a hard-coded pixel offset. U3 was exactly this defect class: the achievements and
-// rules screens laid out in absolute pixels and their footers overlapped the rows at 900x560 while the
-// table reflowed fine. Every y below is a fraction of h, every x a fraction of w, and the two charts
-// are given DISJOINT vertical bands (0.28-0.55 and 0.66-0.90) so they cannot collide at any size.
+// Nothing here uses a hard-coded pixel offset, and nothing here writes a string of its
+// own: every title, caption, legend line and empty-state line comes from the element
+// list built below, and every y comes from PresentationLayout's band helper.
+// That is the C1c contract -- the headless cases and the on-screen check read the SAME
+// list the renderer draws from, so the screen and the test cannot name different things.
+// U3 was exactly the defect this replaces: absolute-pixel footers overlapping the rows
+// at 900x560 while the table reflowed fine.
 // ---------------------------------------------------------------------------
 void StatsDashboard::drawProgressTab(sf::RenderWindow& window) const
 {
-    // World units, like the rest of draw(). The two charts' bands are fractions of the WORLD rect, so
-    // they stay disjoint and inside the panel at every window size, letterboxed and all.
+    // World units, like the rest of draw(). The bands come from the pure helper in
+    // PresentationLayout.hpp -- the same one the headless case asserts at 1280x800 and
+    // 900x560 -- so the strings the renderer draws and the strings the test names sit in
+    // the same boxes at every size, letterboxed included.
     const sf::Vector2f world = worldDrawSize(window);
     const float w = world.x;
     const float h = world.y;
-    const float cx = w / 2.0f;
 
-    // A pixel budget for the across-shoes chart. With the T2 cap at 100 shoes the raw series is small,
-    // but the budget keeps the geometry honest if the cap ever grows (IDEAS #3's "downsample long
-    // careers to a fixed pixel budget").
-    constexpr std::size_t kPixelBudget = 240;
+    // The element list this renderer draws. Every string below is looked up in it by id;
+    // an element with no entry draws nothing, which is the point of the contract.
+    const std::vector<ProgressChartSpec> spec = progressChartSpec();
+    auto findSpec = [&spec](const char* id) -> const ProgressChartSpec* {
+        for (const auto& s : spec)
+            if (s.id == id)
+                return &s;
+        return nullptr;
+    };
+    // One text drawer, so every string on this tab is placed the same way and sized from
+    // the band it belongs to.
+    auto drawLine = [this, &window](const std::string& text, unsigned int size, float x, float y,
+                                    const sf::Color& color) {
+        if (text.empty())
+            return;
+        sf::Text t(FontManager::get(), text, size);
+        t.setFillColor(color);
+        t.setPosition(sf::Vector2f(x, y));
+        window.draw(t);
+    };
+
+    // The band model reserves room for the lines the tab can draw at ANY selection --
+    // the curve legend + the strokes legend on the top, the live legend + the empty-state
+    // line on the bottom. Both panels ask for the same count so the two stacks agree.
+    const int legendLines = 2;
+    const PresentationLayout::ProgressPanelLayout top =
+        PresentationLayout::progressPanelLayout(w, h, true, legendLines);
+    const PresentationLayout::ProgressPanelLayout bottom =
+        PresentationLayout::progressPanelLayout(w, h, false, legendLines);
 
     // ---- Top chart: bankroll at shoe end, across shoes, for the SELECTED source ----
     const std::vector<double> career = progressCareerSeries();
-    const chart::Frame topFrame = chart::frame(world, 0.12f, 0.88f, 0.28f, 0.55f);
+    const chart::Frame topFrame{w * 0.12f, w * 0.88f, top.plotTop, top.plotBottom};
 
-    // The title names the source. "Which history am I reading" is not optional on a surface that reads
-    // shoe history: career longHistory is Regular-only, so an unlabelled chart silently omits the Daily
-    // and tournament shoes.
-    {
-        sf::Text title(FontManager::get(), std::string("Bankroll at shoe end - ") + progressSourceLabel(), 17);
-        title.setFillColor(sf::Color(255, 215, 0));
-        title.setPosition(sf::Vector2f(cx - w * 0.34f, topFrame.top - 26.f));
-        window.draw(title);
-    }
+    // The title names the source: career longHistory is Regular-only, so a chart that
+    // reads "the history" without saying which silently omits the other shoes.
+    if (const ProgressChartSpec* s = findSpec("top-career-curve"))
+        drawLine(s->title, 17, top.textLeft, top.titleY, sf::Color(255, 215, 0));
 
     if (career.empty())
     {
-        sf::Text empty(FontManager::get(), std::string("No ") + progressSourceLabel() + " shoes recorded yet.", 16);
-        empty.setFillColor(sf::Color(150, 160, 170));
-        empty.setPosition(sf::Vector2f(cx - w * 0.20f, (topFrame.top + topFrame.bottom) * 0.5f));
-        window.draw(empty);
+        // "Nothing here" only counts as honest if it says where here is: the history it
+        // looked for and the range it looked over, both in the element's own string.
+        if (const ProgressChartSpec* s = findSpec("top-empty-line"))
+            drawLine(s->title, 16, w * 0.20f, (topFrame.top + topFrame.bottom) * 0.5f,
+                     sf::Color(150, 160, 170));
     }
     else
     {
-        const std::vector<chart::Extreme> buckets = chart::bucketExtremes(career, kPixelBudget);
+        const std::vector<chart::Extreme> buckets =
+            chart::bucketExtremes(career, PresentationLayout::kProgressPixelBudget);
         std::vector<double> maxima, minima;
         maxima.reserve(buckets.size());
         minima.reserve(buckets.size());
@@ -755,15 +1012,25 @@ void StatsDashboard::drawProgressTab(sf::RenderWindow& window) const
             minima.push_back(b.min);
         }
 
-        // One scale for both lines and the shading, taken from the FULL series, so downsampling cannot
-        // move the axis.
+        // One scale for the curve, the strokes and the shading, taken from the FULL series,
+        // so downsampling cannot move the axis.
         const chart::Range r = chart::range(career);
 
-        // Drawdown shading, measured from the RUNNING peak -- the same base as the Overview tab's
-        // "Max drawdown" number, so the chart and the number can never disagree on screen.
-        const std::vector<sf::Vertex> bands = chart::drawdownBands(career, topFrame, sf::Color(120, 40, 40, 120));
-        if (!bands.empty())
-            window.draw(bands.data(), bands.size(), sf::PrimitiveType::Triangles);
+        // The shading is an element of its own -- the largest ink on the panel and the one
+        // that had no string at all. It is named on the curve's legend line.
+        if (findSpec("top-drawdown-shading") != nullptr)
+        {
+            const std::vector<sf::Vertex> bands =
+                chart::drawdownBands(career, topFrame, sf::Color(120, 40, 40, 120));
+            if (!bands.empty())
+                window.draw(bands.data(), bands.size(), sf::PrimitiveType::Triangles);
+        }
+
+        const std::vector<sf::Vertex> curve = chart::polyline(career, topFrame, sf::Color(255, 215, 0));
+        if (curve.size() >= 2)
+            window.draw(curve.data(), curve.size(), sf::PrimitiveType::Lines);
+        else
+            window.draw(curve.data(), 1, sf::PrimitiveType::Points);
 
         const std::vector<sf::Vertex> hi = chart::polyline(maxima, topFrame, sf::Color(255, 215, 0));
         const std::vector<sf::Vertex> lo = chart::polyline(minima, topFrame, sf::Color(255, 150, 90, 150));
@@ -774,14 +1041,17 @@ void StatsDashboard::drawProgressTab(sf::RenderWindow& window) const
         if (lo.size() >= 2)
             window.draw(lo.data(), lo.size(), sf::PrimitiveType::Lines);
 
-        // The two charts have different x-axes (shoes vs rounds). IDEAS #6's own note: label them, or
-        // the pair reads as one continuous story.
-        sf::Text xTop(FontManager::get(),
-                      "x: shoes (oldest left)   y: bankroll " + std::to_string(static_cast<long long>(r.lo)) +
-                          " to " + std::to_string(static_cast<long long>(r.hi)), 13);
-        xTop.setFillColor(sf::Color(150, 160, 170));
-        xTop.setPosition(sf::Vector2f(cx - w * 0.34f, topFrame.bottom + 6.f));
-        window.draw(xTop);
+        // The x axis and the y range the curve is scaled to, in the words the controls use.
+        if (const ProgressChartSpec* s = findSpec("top-axis-caption"))
+            drawLine(s->title, 13, top.textLeft, top.captionY, sf::Color(150, 160, 170));
+
+        // The legend names the ink that sits over the curve: the shading, and the strokes
+        // as a downsampling device that says whether it is one series or two.
+        if (const ProgressChartSpec* s = findSpec("top-career-curve"))
+            drawLine(s->legend, 14, top.textLeft, top.legendY, sf::Color(170, 180, 190));
+        if (const ProgressChartSpec* s = findSpec("top-maxmin-strokes"))
+            drawLine(s->legend, 14, top.textLeft, top.legendY + PresentationLayout::kProgressLegendHeight,
+                     sf::Color(170, 180, 190));
     }
 
 
@@ -790,20 +1060,22 @@ void StatsDashboard::drawProgressTab(sf::RenderWindow& window) const
     // alongside Career / Daily / Tournament, because those name a recorded history and this names a
     // play window -- the two are different axes (CONTEXT §5, the §G #6 decision).
     const std::vector<double> live = progressLiveSeries();
-    const chart::Frame bottomFrame = chart::frame(world, 0.12f, 0.88f, 0.66f, 0.90f);
+    const chart::Frame bottomFrame{w * 0.12f, w * 0.88f, bottom.plotTop, bottom.plotBottom};
     {
-        sf::Text title(FontManager::get(), progressLiveLabel(), 17);
-        title.setFillColor(sf::Color(180, 220, 255));
-        title.setPosition(sf::Vector2f(cx - w * 0.34f, bottomFrame.top - 26.f));
-        window.draw(title);
+        // The title names the SCOPE -- this shoe or this session -- in the same words the
+        // S control uses. The old string never said which window, so both states of the
+        // control printed the same sentence.
+        if (const ProgressChartSpec* s = findSpec("bottom-live-curve"))
+            drawLine(s->title, 17, bottom.textLeft, bottom.titleY, sf::Color(180, 220, 255));
     }
 
     if (live.empty())
     {
-        sf::Text empty(FontManager::get(), "Nothing played in this window yet.", 16);
-        empty.setFillColor(sf::Color(150, 160, 170));
-        empty.setPosition(sf::Vector2f(cx - w * 0.20f, (bottomFrame.top + bottomFrame.bottom) * 0.5f));
-        window.draw(empty);
+        // The empty line names the window it looked over, so the two states of the S
+        // control never print the same sentence.
+        if (const ProgressChartSpec* s = findSpec("bottom-empty-line"))
+            drawLine(s->title, 16, w * 0.20f, (bottomFrame.top + bottomFrame.bottom) * 0.5f,
+                     sf::Color(150, 160, 170));
     }
     else
     {
@@ -813,14 +1085,18 @@ void StatsDashboard::drawProgressTab(sf::RenderWindow& window) const
         else
             window.draw(curve.data(), 1, sf::PrimitiveType::Points);   // a one-point curve renders as a dot
 
-        const chart::Range r = chart::range(live);
-        sf::Text xBottom(FontManager::get(),
-                         "x: rounds this " + std::string(progressSession_ ? "session" : "shoe") +
-                             "   y: net " + std::to_string(static_cast<long long>(r.lo)) + " to " +
-                             std::to_string(static_cast<long long>(r.hi)), 13);
-        xBottom.setFillColor(sf::Color(150, 160, 170));
-        xBottom.setPosition(sf::Vector2f(cx - w * 0.34f, bottomFrame.bottom + 6.f));
-        window.draw(xBottom);
+        // The x axis and the y range, in the words the controls use -- the only thing
+        // that separates a shoes-axis chart from a rounds-axis chart.
+        if (const ProgressChartSpec* s = findSpec("bottom-axis-caption"))
+            drawLine(s->title, 13, bottom.textLeft, bottom.captionY, sf::Color(150, 160, 170));
+
+        // The legend names the live curve and the window it is drawn over.
+        if (const ProgressChartSpec* s = findSpec("bottom-live-curve"))
+            drawLine(s->legend, 14, bottom.textLeft, bottom.legendY, sf::Color(170, 180, 190));
+        if (const ProgressChartSpec* s = findSpec("bottom-empty-line"))
+            drawLine(s->legend, 14, bottom.textLeft,
+                     bottom.legendY + PresentationLayout::kProgressLegendHeight,
+                     sf::Color(170, 180, 190));
     }
 }
 

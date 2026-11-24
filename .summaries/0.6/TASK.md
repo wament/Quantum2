@@ -1,71 +1,73 @@
-# TASK: C1b — reproduce the "'21 vs 10, you hit and stand was right'" leak row, print the evidence, NAME the broken side
+# TASK: C1c — restore the preserved Progress-tab spec work, prove it red-first, finish the PROGRESS-MEANING table, ship the on-screen check
 
 ## Files in scope
-- `tests/test_leak_report.cpp`
-- `tests/fixtures/leak_impossible.json`
-- `src/StatsDashboard.cpp`
-- `RESULT.md` (repo root — the postcheck greps `RESULT.md` with cwd = repo root; it does not exist today, that is why the check is RED)
-- `.summaries/0.6/RESULT.md` is the handoff artifact (always allowed) — write the same report there too.
-- Everything else is off-limits. `CMakeLists.txt`, `include/ActionEV.hpp`, `src/ActionEV.cpp`, `include/GameRecord.hpp`, `include/StatsDashboard.hpp` are DROPPED from scope: this round writes none of them (the test TU is already registered at `CMakeLists.txt:269`; the reader fix and the tests need no header change). Declaring a file you never touch is a `scope_complete` FAIL — the prior round died on exactly that.
+- `src/StatsDashboard.cpp` — the `progressChartSpec` builder + `drawProgressTab()` drawing from it
+- `include/StatsDashboard.hpp` — the `ProgressChartSpec` struct, the builder, the `*ForTest()` accessor
+- `include/PresentationLayout.hpp` — the `progressPanelLayout` band helper
+- `tests/test_progress_tab.cpp` — the `Progress:meaning:` cases (TU already registered at `CMakeLists.txt:262`)
+- `tools/visual_check/check_progress_legibility.py` — the on-screen check
+- `RESULT.md` (repo root) — append the C1c section; the postcheck greps `RESULT.md` with cwd = repo root
+- **Dropped from the manifest's SCOPE** (declared there, never written → `scope_complete` FAILS a declared literal file that is untouched): `CMakeLists.txt`, `include/ChartPrimitives.hpp`. The manifest's `.summaries/0.6/RESULT.md` is a handoff artifact (always allowed, never demanded) — do not declare it, do not write it. All three are moved to *Do NOT touch* below. **TIMEOUT raised 4200 → 5400** (investigation round; the prior leg died at the 2700 s wall). Record these amendments in `RESULT.md`.
 
 ## Read first
-Restore-by-command, not by reading: the prior attempt's test additions and the reader fix are applied with `git apply` (verified to apply cleanly, both split and whole). Do NOT read the preserved patch, the preserved fixture, or the halted dir's files — applying them costs zero window.
-- `.summaries/0.6/PHASE_C1b.md` lines 15-58 — this item's manifest block: milestones, first-red-test, postchecks, done-when
-- `src/StatsDashboard.cpp` lines 265-470 — the leak reader `leakDeviationsFromShoes` (the rebuild under test, body at 321-365), `setLeakData`/`setLeakShoes`, `appendSituationLabel`, `actionWord`, `formatLeakRows`, `leakRows()`
-- `include/StatsDashboard.hpp` lines 20-45 and 150-235 — the two feed paths and `leakRowsForTest()`, the accessor the tests drive
-- `include/ActionEV.hpp` lines 45-105 and 195-218 — `HandSituation`, `Leak`, the epsilon floor, the three declarations
-- `src/ActionEV.cpp` whole — `actionEV` / `leakDollars` / `leakReportFor`: the grid row maps and the suppression floor that decide whether a row survives
-- `include/GameRecord.hpp` lines 10-30 and 130-160 — the nine `DeviationRecord` fields, and `HandOutcome` (`cards`, `actions`, `wager`) the reader rebuilds them from
-- `src/HandEvaluator.cpp` lines 30-70 — where `HandOutcome::cards` is stamped from the FINISHED hand (the discriminator)
-- `src/Game.cpp` lines 1625-1665 and 1852-1905 — `hit()`/`stand()`: `logStrategyDeviation` fires BEFORE `dealCardToPlayer`, and the live record's `playerValue` is the hand at the decision (the ruled-out suspect)
-- `include/Hand.hpp` whole and `src/Hand.cpp` lines 1-60 — `getValue()` / `isSoft()`, the same object the reader rebuilds
-- `include/BasicStrategy.hpp` lines 1-30 — the two `getRecommendedAction` signatures (the advisor's own call)
-- `include/GameRules.hpp` lines 10-70 — the default rules the grids are read under (H17, DAS on)
-- `include/Card.hpp` whole — `Card{value, suit}` construction for the fixture shoe
-- `include/PresentationLayout.hpp` lines 110-125 — `isSfmlSafeAscii`, asserted on every rendered row
-- `tests/test_leak_report.cpp` lines 1-115 and 400-442 — the existing helpers (`regularShoeWithTheLeak`, the 16-vs-10 record) and the last existing case, so the new cases sit beside them
-- `tests/test_decision_fork.cpp` lines 55-85 — the fixture-via-`__FILE__` convention (the test binary runs from `build/`)
-- `CMakeLists.txt` lines 260-275 — confirm `tests/test_leak_report.cpp` is already in the source list; edit nothing
-- `.summaries/0.6/NEXT_STEPS_06.md` lines 36-60 — the verdict-token convention (`VERDICT:` for C1b) and the build-dir-sync note the `-R` gate depends on
+Ranged reads only. Estimated ≈ **22,000 tokens** (wc -c / 4) of the ~126,241 usable, plus the patch apply. The coder re-sends every byte each iteration; the 25,000-token cap is a project rule, not a fraction of the window (PHASE_A.md rule 1).
+- `.summaries/0.6/PHASE_C1c.md` lines 15-61 — this item's manifest block: milestones, FIRST_RED_TEST, POSTCHECKs, DONE_WHEN
+- `.summaries/0.6/critiques.MD` whole (3,079 B) — the operator's own words; line 7 is this item
+- `.summaries/0.6/NEXT_STEPS_06.md` lines 20-60 — the verdict token `PROGRESS-MEANING:` (column 0) and the build-dir-sync note the `-R` gate depends on
+- `src/StatsDashboard.cpp` lines 1-22 — the includes: `ChartPrimitives.hpp` and `PresentationLayout.hpp` are already in
+- `src/StatsDashboard.cpp` lines 55-92 — `shoesForSource()`: source → recorded-shoe vector
+- `src/StatsDashboard.cpp` lines 213-275 — the progress accessors (`progressCareerSeries`, `progressLiveSeries`, `progressLiveLabel`, `progressSourceLabel`): the builder's insertion point
+- `src/StatsDashboard.cpp` lines 682-835 — the Progress hint line and `drawProgressTab()`: every string the tab draws, the drawdown shading, the max/min bucket strokes, the two empty-state lines
+- `include/StatsDashboard.hpp` lines 55-175 — the `Tab` enum (append-only, last value `Leaks`), `ProgressData`, the two-axis SOURCE/SCOPE contract, the progress accessors
+- `include/StatsDashboard.hpp` lines 200-263 — the `*ForTest()` block and the private members
+- `include/ChartPrimitives.hpp` whole (5,665 B) — `frame`/`Range`/`Extreme`/`bucketExtremes`/`runningPeak`/`drawdownBands`/`careerSeries`: what the tab actually plots (read-only)
+- `tests/test_progress_tab.cpp` whole (8,090 B) — the six existing `[ProgressTab]` cases and the `dataWith()` / `shoeEndingAt()` / `asciiOnly()` helpers the new cases reuse
+- `include/PresentationLayout.hpp` lines 100-135 — `isSfmlSafeAscii`, the U13 guard to assert on every new string
+- `include/PresentationLayout.hpp` lines 440-485 — the tail of the namespace: the insertion point for the band helper
+- `tests/test_presentation_layout.cpp` lines 505-545 — the A5 `Layout overlap Progress` case: it asserts **literals** (0.28/0.55, 0.66/0.90), so it stays green when the draw site moves; record the staleness in `RESULT.md`, edit nothing
+- `tools/visual_check/harness.py` lines 1-60 and 100-190 — `DISPLAY`, `seed_profile`, `key`, `shot`, `layout`, `row_y`, `world_to_screen`, `win_size`
+- `tools/visual_check/check_leak_legibility.py` lines 1-40 — the peer's docstring: the check list and the non-vacuity recipe
+- `tools/visual_check/check_progress_legibility.py` whole (17,228 B, **after** the restore) — the preserved on-screen check; read it before editing it
+- `.summaries/0.5/ideas/06-bankroll-chart-tab-shelved-2026-11-13-the-.md` lines 1-30 — the shelved entry: the operator's 2026-11-13 report on this tab
+- `.summaries/0.5/ideas/_rules.md` lines 1-45 — the rules every change inherits (mode labelling, world units, ASCII, one RNG)
+- `RESULT.md` lines 1-30 — the C1b report's shape (`VERDICT:` / `EVIDENCE` at column 0); append, never rewrite
+- `CMakeLists.txt` lines 255-270 — confirm `tests/test_progress_tab.cpp` is in the source list at `:262`; edit nothing
 
-Estimated read ≈ 14,600 tokens. NEVER open: `include/nlohmann/json.hpp` (230,000 tok — larger than the whole window, HTTP 400), `src/Game.cpp` outside the two ranges, `src/GameRenderer.cpp`, `tests/test_analytics.cpp` (47,621 B — the prior round's biggest read, it bought nothing), `build/` logs, `.summaries/0.4/CONTEXT.md`, `.summaries/0.5/NEXT_STEPS.md`, `.summaries/0.5/LEDGER.md`.
+NEVER open: `include/nlohmann/json.hpp` (~230,000 tok — larger than the whole window, HTTP 400), `src/GameRenderer.cpp` (110,374 B), `src/Game.cpp` (107,441 B), `include/Game.hpp`, `src/ChartPrimitives.cpp`, `include/Constants.hpp`, `include/HistoryBrowser.hpp`, `include/GameRecord.hpp`, `tests/test_analytics.cpp`, `tools/visual_check/retired/**` (pixel-driven, retired — a trap, not a model), `tools/visual_check/README.md`, `build/` logs, `.summaries/0.4/CONTEXT.md`, `.summaries/0.5/NEXT_STEPS.md`, `.summaries/0.5/LEDGER.md`. **Do NOT `cat` the preserved `work.patch` (58,960 B) — apply it.**
 
 ## Do exactly
-1. **Write the failing test FIRST and confirm it is red.** The four cases exist in the preserved attempt; restore ONLY the test half and the fixture, not the fix:
-   - `git apply --include='tests/*' /home/william-ament/.cache/hetero_phase/halted/C1b-20261123-150731/work.patch`
-   - `cp -a /home/william-ament/.cache/hetero_phase/halted/C1b-20261123-150731/untracked/tests/fixtures/leak_impossible.json tests/fixtures/leak_impossible.json`
-   - `cmake --build build -j8` then `./build/Blackjack2Tests "[impossible]" > /tmp/leak_red.log 2>&1; tail -40 /tmp/leak_red.log`
-   Confirm RED and name the ids: `Leaks:impossible: no leak row recommends hit or double on a hard 21`, `Leaks:impossible: no leak row recommends double on a hard 20`, `Leaks:impossible: the recorded hand's total is the total the player saw when they chose`, `Leaks:impossible: the fixture record reproduces the row from the shipped code`. They are red because the shipped reader returns **zero** rows for the fixture's first record (it rebuilds 21 from the finished hand, takes the LAST action `'S'`, and `'S' == correct` → the hand containing the mistake is never priced), and because the reader's `playerValue` is 21 where the player chose at 20.
-2. **Capture the printed evidence while it is red.** The cases print, per row, the source record's fields (`playerValue`, `dealerUpValue`, `wasSoft`, `wasPair`, `pairValue`, `actionTaken`, `correctAction`, `bet`) and the rendered row verbatim, for both paths (fixture fields fed straight to `setLeakData`, and the same record as a recorded shoe through `setLeakShoes`), plus the discriminator line `EVIDENCE[discriminator] rebuilt-from-finished-hand=… total-at-decision=…`. Paste that block into `RESULT.md` **before** touching any code.
-3. **Write `RESULT.md` NOW, not at the end** (the coder leg is killed at a 2,700 s wall; the prior leg died with the work done and the report unwritten). Repo-root `RESULT.md` AND `.summaries/0.6/RESULT.md`, both containing, at column 0:
-   - `VERDICT: <record-wrong | string-wrong | both | wording> — <the field names>`
-   - `RULED-OUT: <the hypothesis the evidence kills> — <the measurement that kills it>`
-   - `OPEN_DECISIONS:` — the wording question for the operator (see Carry over).
-   Derive the verdict from the printed evidence, not from this brief. The two candidates, stated as questions: (a) the reader's rebuilt `DeviationRecord` pairs `playerValue`/`wasSoft`/`wasPair`/`pairValue` read from `HandOutcome::cards` (the **finished** hand, stamped at `src/HandEvaluator.cpp:51`) with `actionTaken` read from `HandOutcome::actions` (the **decision**) — a one-step offset that turns "hit 20 → 21" into a row about a 21; (b) the live recording path. The live path reads the hand at the decision, before `dealCardToPlayer` (`src/Game.cpp:1638` then `:1640`), so its record says 20 — measure it, and if it is clean say so and open **no** schema item.
-4. **Apply the fix** (the smallest consistent with the verdict, already written in the preserved attempt — do not rewrite it): `git apply --include='src/*' /home/william-ament/.cache/hetero_phase/halted/C1b-20261123-150731/work.patch`. It walks the recorded plays — the deal is the first two cards, every later card belongs to the play before it (hit and double deal one card; stand, split, surrender do not) — and prices each play at the total the cards in hand add up to at that moment.
-5. **Re-run the full suite**: `cmake --build build -j8 && ctest --test-dir build -j8 --output-on-failure -E "Bench"`, then `ctest --test-dir build -N | tail -1` and `ctest --test-dir build -R "Leaks:impossible:" 2>&1 | tail -4`. Record the counts in `RESULT.md`.
-6. Update `RESULT.md` with the final counts, the verdict, the ruled-out hypothesis, and the OPEN_DECISIONS line. Leave the four files in scope changed and nothing else. Do NOT `rm -rf` the halted cache dir — the queue owns it.
+0. **State first, before any code** (opening report, then into `RESULT.md`): `git rev-parse --short HEAD` (expect `b76b5e5`), `n=$(ctest --test-dir build -N | grep -c "Test *#")` (expect **623**), and the four RED checks run verbatim — all four are RED on the clean tree today, including `ctest --test-dir build -R "Progress:meaning:"` which prints `No tests were found!!!`. The preserved attempt at `/home/william-ament/.cache/hetero_phase/halted/C1c-20261124-123855` is **complete**: its `MANIFEST.txt` records all five postchecks green and tests 623→630; the round died on the 2700 s leg wall plus three bookkeeping gates (`scope_complete` on two declared-untouched files, `do_not_touch_clean` on an in-scope file listed under Do NOT touch, `read_budget`/`whole_file_reads` at 103% of the window). `git apply --check` on its `work.patch` passes today. **Restore, do not re-derive.**
+1. **Write the failing test FIRST and confirm it is red.** Apply only the test hunk:
+   `git apply --include=tests/test_progress_tab.cpp /home/william-ament/.cache/hetero_phase/halted/C1c-20261124-123855/work.patch`
+   then `cmake --build build -j8 2>&1 | tail -30`. Confirm **RED**: the compile fails naming `ProgressChartSpec` as not a member of `StatsDashboard` (`grep -n progressChartSpec src/StatsDashboard.cpp` is empty today). The seven cases are named `Progress:meaning: every chart the tab draws is named by a spec with title, quantity, unit and range`, `Progress:meaning: no chart is drawn without a title`, `Progress:meaning: the drawdown shading is a named element with its own legend line`, `Progress:meaning: the max and min strokes collapse to one series when a bucket is one shoe wide`, `Progress:meaning: every spec string is ASCII-safe`, `Progress:meaning: the label bands do not overlap at 1280x800 and 900x560`, `Progress:meaning: an empty chart says what is missing and over what range`. Paste that red output into `RESULT.md` as `EVIDENCE[red-run]` **before** touching any production code.
+2. **Restore the rest**: `git apply --exclude=tests/test_progress_tab.cpp <same patch>` and `cp -a /home/william-ament/.cache/hetero_phase/halted/C1c-20261124-123855/untracked/tools/visual_check/check_progress_legibility.py tools/visual_check/check_progress_legibility.py`. Do not rewrite, reformat or "tidy" the restored code, tests, bands or script — the two checks that are green by construction (the suite floor at 623 ≥ 608, and the `-R` gate once these cases exist and pass) must not be rebuilt.
+3. **Add the one missing piece**: the manifest's FIRST_RED_TEST demands the tab's vocabulary be *printed*, and the preserved `RESULT.md` stops at "Filled in below once the builder compiles". Append one printing case to `tests/test_progress_tab.cpp`, named `Progress:meaning: print every string the tab draws at 1280x800 and 900x560`, that walks `progressChartSpecForTest()` and prints, per element, `id | title | y: <yQuantity> in <unit> | <xRange> | legend` at both non-1600×900 world bases. Run `./build/Blackjack2Tests "Progress:meaning: print*" -s 2>&1 | sed -n '1,120p'` and paste the dump into `RESULT.md` under `EVIDENCE[strings]`. The dump is generated by the test, never hand-written.
+4. **The per-chart meaning table** (milestone 2): the preserved `RESULT.md` section already carries nine `PROGRESS-MEANING:` lines at column 0 plus the `PROGRESS-MEANING: CALL:` line. Verify each against the code you just restored (`src/StatsDashboard.cpp:711-835`, `include/ChartPrimitives.hpp`, `src/SessionLifecycle.cpp` as cited) and against the printed dump; correct any line the code contradicts. The call is **label-all**: every element plots a real quantity over a real range, so nothing is deleted this round; the two REMOVE recommendations (the max/min strokes, and the bottom live chart, which plots the window you had to leave to open the dashboard) go to the operator for confirmation. Do not delete a chart — the item's rule is that removal requires evidence it plots nothing.
+5. **The on-screen check** (milestone 4): run it **once, in the foreground, with a hard timeout** — `DISPLAY=:97 timeout 300 python3 tools/visual_check/check_progress_legibility.py` — at 1280×800 and 900×560. Record the PASS/FAIL line in `RESULT.md`. Prove non-vacuity: stub the `top-career-curve` title draw in `drawProgressTab()`, rebuild, confirm P3's gold probe goes red while P4/P5/P7 stay green, record that red run, restore, rebuild. **Never loop the script in the background** — the prior round burned its budget on six `setsid` launches. If it cannot pass, record the failure and its reason; do not chase it.
+6. **Re-run the full suite exactly once, at the end**: `cmake --build build -j8 && ctest --test-dir build -j8 --output-on-failure -E "Bench"`, then `ctest --test-dir build -N | tail -1` and `ctest --test-dir build -R "Progress:meaning:" 2>&1 | tail -4`. If `-R` matches nothing, `cmake -B build` first — the build dir reports what it *discovered*. Record the counts. `RESULT.md` is written **incrementally** (steps 1, 4, 5), not at the end: a killed leg must still leave the call on the record.
+7. Run the four postchecks verbatim and paste their output into `RESULT.md`. Commit nothing — the driver commits.
 
 ## Acceptance
-- The tagged cases went **red first**, printed the rows, and are green.
-- `RESULT.md` (repo root) carries a `VERDICT:` line at column 0 naming record-wrong / string-wrong / BOTH / WORDING, with the field names.
-- `tests/fixtures/leak_impossible.json` is checked in — the minimal reproducing record, not a paraphrase.
-- `grep -q "^RULED-OUT:" RESULT.md` passes: the ruled-out hypothesis is on the record with the measurement that rules it out.
-- Suite ≥ baseline (619 at dispatch; floor 608 is the harness's, measured at `af48711` — never write a floor number into `RESULT.md`).
-- Proof is in `RESULT.md`. Run no harness command.
+- The `Progress:meaning:` cases went **red first** (compile failure naming `progressChartSpec`) and are green, and `ctest --test-dir build -R "Progress:meaning:" 2>&1 | tail -4` prints `100% tests passed` — that is the feature gate; counting tests is never the gate (trap 32).
+- `grep -q progressChartSpec src/StatsDashboard.cpp` passes — every chart is named by a testable spec, and the token appears in **code** (a function definition and call sites), never only in a comment in that file.
+- `grep -q "^PROGRESS-MEANING:" RESULT.md` passes: one line per drawn element (`top-career-curve`, `top-drawdown-shading`, `top-maxmin-strokes`, `bottom-live-curve`, `top-empty-line`, `bottom-empty-line`, `top-axis-caption`, `bottom-axis-caption`, `hint-line`) with plots / x range / y quantity + unit / LABEL-RELABEL-REMOVE verdict, plus the `PROGRESS-MEANING: CALL:` line phrased for the operator to confirm.
+- Every drawn chart carries a **title, y quantity, unit and x range** on screen; the drawdown shading is named on a legend line; the two axes (SOURCE = which recorded history, SCOPE = this shoe vs this session) are stated in plain words matching the controls; labels are world-unit positioned and ASCII-safe; bands are disjoint at 1280×800 and 900×560.
+- `tools/visual_check/check_progress_legibility.py` exists, runs on `:97` at a non-1600×900 size, prints PASS/FAIL, exits non-zero on failure, and its non-vacuity red run is recorded.
+- Suite ≥ 623 (the 608 floor at `af48711` is the harness's — never write a floor number into `RESULT.md`); the developer's profile md5 unchanged; proof in `RESULT.md`; run no harness command.
 
 ## Guardrails
-- Gates RUN their cases: `ctest --test-dir build -R "<tag>"` is the feature gate. Counting tests is never the gate (trap 32). A `-R` that matches nothing is RED, not green — the build dir must be rebuilt so `catch_discover_tests` re-discovers.
-- Point-in-time claims are `git cat-file -e <sha>:<path>`, never `! test -f <path>` (trap 31).
-- The gate's own token must not appear in a comment in the file it greps: do NOT write the token `impossible` in a comment in `src/StatsDashboard.cpp`.
-- ONE ENGINE, ONE RNG: headless `Game(true)`, seed via `Deck::shuffleWithSeed`; a session that must not touch the profile uses the one predicate `persistsProgress()`. This round touches neither — the tests are pure reader/formatter tests.
-- WORLD UNITS, never window pixels. ASCII only into `sf::Text` (the tests assert `isSfmlSafeAscii` on every row). NEVER touch `~/.local/share/blackjack/saves/`. No per-test `$HOME` guard.
-- APPEND, never INSERT: `Tab`'s last value is `Leaks` (`include/StatsDashboard.hpp:53-60`); same for `AppMode`, `MenuOption`, `ShoeMode`.
-- Read budget ≈ 25,000 tokens; ranged reads only. The prior round read 43,303 tok and died with the work done.
-- Do not remove, reword or narrow a POSTCHECK or a DO_NOT_TOUCH entry; SCOPE may grow if you discover a file you must write — record it in `RESULT.md`.
-- One item only. No "while I'm here" work in the formatter, the layout, the Progress tab, or any other C1 item.
+- Gates RUN their cases; a `-R` that matches nothing is RED, not green. Point-in-time claims are `git cat-file -e <sha>:<path>`, never `! test -f <path>` (trap 31).
+- **Append, never insert**: `Tab`'s last value is `Leaks` (`include/StatsDashboard.hpp:59-66`); same for `AppMode`, `MenuOption`, `ShoeMode`. Every range bound names the LAST value.
+- **WORLD UNITS, never window pixels** — draw into `worldDrawSize(window)`; ASCII only into `sf::Text` (U13). **NEVER touch `~/.local/share/blackjack/saves/`**; no per-test `$HOME` guard.
+- ONE ENGINE, ONE RNG: headless `Game(true)`, seed via `Deck::shuffleWithSeed`; a session that must not touch the profile uses the one predicate `persistsProgress()`. This round runs on pure data — no `Game&`, no window in the tests.
+- Do not paper over a presentation problem with a headless test: the spec builder is asserted headlessly **and** the drawn result is measured on screen — both halves.
+- A screenshot is evidence only if rows are resolved by name from `--print-layout`, crops are world-unit, probes are drawn-colour with a paired control, and one script runs at a time on `:97`.
+- Do NOT remove, reword, narrow or re-scope a POSTCHECK or DO_NOT_TOUCH entry — acceptance compares those sets before and after and a shrink is a hard FAIL. SCOPE may grow for a file you discover you must write; record it.
+- One item only: no "while I'm here" work in the Profits tab (C1d), the Hands tab, the Overview tab, the Leaks tab, the A5 mirror case, or any other C-series item.
+- Do not commit, do not amend, do not move HEAD; do not delete the halted cache directory — the queue owns it.
 
 ## Do NOT touch
+- `src/ChartPrimitives.cpp`
 - `src/GameRenderer.cpp`
 - `include/Game.hpp`
 - `src/PlayerProfile.cpp`
@@ -74,12 +76,20 @@ Estimated read ≈ 14,600 tokens. NEVER open: `include/nlohmann/json.hpp` (230,0
 - `.summaries/0.4/CONTEXT.md`
 - `.summaries/0.5/NEXT_STEPS.md`
 - `.summaries/0.5/LEDGER.md`
-- `tests/test_analytics.cpp` (added this round: 47,621 B, the prior round's largest read, zero value here)
-- `include/StatsDashboard.hpp`, `include/ActionEV.hpp`, `src/ActionEV.cpp`, `include/GameRecord.hpp`, `CMakeLists.txt` (added this round: dropped from scope because this round writes none of them)
+- `CMakeLists.txt` (added: `tests/test_progress_tab.cpp` is registered at `:262`; a declared file that is never edited is a `scope_complete` FAIL)
+- `include/ChartPrimitives.hpp` (added: dropped from scope — the spec struct lives in `StatsDashboard.hpp`; the module keeps `drawProgressTab()` as its only consumer)
+- `src/Game.cpp`, `src/InputHandler.cpp`, `src/SessionLifecycle.cpp` (read-only evidence: the controls and the `ProgressData` feed, not this round's work)
+- `tests/test_presentation_layout.cpp` (the A5 `Layout overlap Progress` mirror — stays green on its literals; record its staleness, edit nothing)
+- `tests/test_analytics.cpp` (47,621 B, zero value here)
+- `tools/visual_check/retired/check_progress_tab.py`, `tools/visual_check/retired/README.md` (pixel-driven, retired — not a model, not evidence)
+- `tools/visual_check/harness.py`, `tools/visual_check/README.md` (the harness is shared; the README table row is recorded in Carry over, not written)
+- `.summaries/0.6/RESULT.md` (the handoff artifact; the postcheck greps the repo-root `RESULT.md`)
+- `.summaries/0.6/LEDGER.md`, `.summaries/0.6/PHASE_LEDGER.md`, `.summaries/0.6/TASK.md` (pre-dirty by the orchestrator, not this round's)
 
 ## Carry over
-- If the live recording path is at fault, the schema fix is its own item — record that in `RESULT.md`, do NOT widen this item.
-- If a row is CORRECT but reads confusingly (it names the hand total, not the action), say so and put the wording change in `OPEN_DECISIONS` for the operator.
-- The reader's fix changes the ledger's row set: C1d (profits smoothing / Hands) and C1a's row pitch both read `formatLeakRows` output — re-measure, do not assume the old row count.
-- The coder leg wall is 2,700 s (`HETERO_LEG_WALL_SECONDS`); `RESULT.md` is written at step 3, before any code, so a killed leg still leaves a verdict on the record.
-- The halted dir `/home/william-ament/.cache/hetero_phase/halted/C1b-20261123-150731` is the queue's to remove; leave it.
+- The operator confirms the label-vs-remove call; if the bottom (live) chart is removed later, its removal is its own item — the series source (`game.shoe_`/`game.session_` at `src/SessionLifecycle.cpp:193-194`) and the S control (`src/InputHandler.cpp:839`) go with it.
+- `tests/test_presentation_layout.cpp:509` `Layout overlap Progress` mirrors the OLD fractions (0.28/0.55, 0.66/0.90) as literals; the draw site now derives from `PresentationLayout::progressPanelLayout`, so the mirror is stale (it stays green — it asserts its own arithmetic). Its own comment names the fix: extract the bands and read them from the layout.
+- `tools/visual_check/README.md`'s "What each scripts proves" table owes a row for `check_progress_legibility.py` (C1a owes one for `check_leak_legibility.py` too) — not in scope this round, so record it, don't write it.
+- `progressPanelLayout` is the band model C1d (Profits smoothing / Hands / Overview) should reuse — the Profits tab's two charts at `src/StatsDashboard.cpp:624-680` carry the same unlabelled-chart defect and are C1d's, not this round's.
+- The halted dir `/home/william-ament/.cache/hetero_phase/halted/C1c-20261124-123855` is the source of this round's work; leave it in place for the queue to retire.
+- The prior round's three bookkeeping failures are the reason it halted, not the feature: keep the scope list to files you actually write, keep every Do NOT touch path a real repo-relative path that exists and is NOT in scope, and keep the read list ranged.

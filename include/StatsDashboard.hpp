@@ -152,6 +152,47 @@ class StatsDashboard
     // Which sources currently have shoes in them, indexed by historybrowser::Source.
     historybrowser::Populated progressPopulated() const;
 
+    // C1c -- the NAME of every element the tab draws. One builder, one source of truth:
+    // drawProgressTab() draws from this list, and a headless test asserts on the same
+    // list, so the screen and the test cannot name different things (rule 7: anything
+    // that draws a new string goes through a pure helper).
+    //
+    // The operator's words are the reason this exists: "The progress tab is really
+    // confusing, I'm not sure what is even being conveyed with these graphs, maybe we
+    // can remove them unless you can explain what they mean." An element that has no
+    // name here is an element nobody can explain, so every drawn element has one:
+    // an id, a title, the quantity its y encodes, the unit that quantity is counted
+    // in, the range its x spans, and the legend line that names it on screen.
+    // plotsData is the tab's own "am I drawing this" answer, so a test that moves the
+    // data moves the flag with it -- a chart is never described as plotting ink it does
+    // not draw.
+    struct ProgressChartSpec
+    {
+        std::string id;          // stable element name the tests and the checks look up
+        std::string title;       // the string drawn for this element (never empty)
+        std::string yQuantity;   // what its y encodes
+        std::string unit;        // what that quantity is counted in
+        std::string xRange;      // what its x spans
+        std::string legend;      // the legend line the chart draws for it
+        bool plotsData = false;  // does this element put ink on the panel now?
+    };
+
+    // Every element drawProgressTab() would draw at the CURRENT selection, in draw
+    // order. Built from the same accessors the renderer reads (progressCareerSeries,
+    // progressLiveSeries, progressSourceLabel, progressLiveLabel, chart::range) --
+    // never a second copy of the strings.
+    std::vector<ProgressChartSpec> progressChartSpec() const;
+
+    // The pieces the builder is made of, declared here so the renderer and the
+    // builder call the SAME functions -- an element's name exists in exactly one
+    // place, and a test that reads the spec reads what the screen draws.
+    std::string drawdownElementTitle(const std::string& source) const;
+    std::string drawdownYQuantity() const;
+    bool hasDrawdown(const std::vector<double>& series) const;
+    std::string topAxisCaption(const std::vector<double>& series) const;
+    std::string bottomAxisCaption(const std::vector<double>& series, bool isSession) const;
+    const char* progressHintText() const;
+
     // ---- Leaks tab -------------------------------------------------------
     // The panel's data. One source of truth: the rows are ActionEV::leakReportFor()'s output
     // formatted by formatLeakRows(), and drawLeaksTab() draws exactly what leakRows() returns --
@@ -217,6 +258,10 @@ class StatsDashboard
     bool progressScopeIsSessionForTest() const { return progressSession_; }
     std::vector<double> progressCareerSeriesForTest() const { return progressCareerSeries(); }
     std::vector<double> progressLiveSeriesForTest() const { return progressLiveSeries(); }
+    // The element names the tab draws, through the same builder the renderer reads --
+    // the C1c gate: a test asserts every drawn element is named, and the on-screen
+    // check reads the same strings.
+    std::vector<ProgressChartSpec> progressChartSpecForTest() const { return progressChartSpec(); }
 
     // Leaks-tab accessors (same *ForTest() convention): the test drives the panel's data, never a
     // window, and asserts it against ActionEV::leakReportFor() directly.

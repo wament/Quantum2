@@ -102,3 +102,48 @@ Nothing. Every acceptance item is green: the tagged cases went red first, printe
 - The reader's fix changes the ledger's row set, so C1d (profits smoothing / Hands) and C1a's row pitch must be re-measured against the new row count - the old count is not valid.
 - The same report is written to `.summaries/0.6/RESULT.md` (the handoff artifact).
 - No harness command was run by me; the commands above are the ones the operator should run.
+
+---
+
+# RESULT: C1c - Progress tab: name every string it draws, prove each chart communicates, record the LABEL/RELABEL/REMOVE call
+
+## VERDICT
+
+PROGRESS-MEANING: top-career-curve | plots the recorded bankroll at each shoe end, oldest first, for the selected source | x recorded shoes of one source (Career / Daily Challenge / Tournament), oldest at the left | y bankroll in chips | LABEL | it already names its source in the title and its range in a 13px caption, so it is the one chart on the tab that carries a real quantity over a real range - what it lacks is the unit, a y scale, and a name for the ink drawn over it.
+
+PROGRESS-MEANING: top-drawdown-shading | plots the vertical gap between the running peak of that same series and the value at each shoe end, filled as triangles | x the same recorded shoes, oldest left | y bankroll below the running peak, in chips | LABEL | the 2026-11-13 evidence capture (tools/visual_check/capture_progress_tab.py, tools/visual_check/evidence/shelved_2_progress_tab.png) says the shape that dominates the chart is the drawdown shading and nothing on screen says so - a reader sees a red blob. It is the largest ink on the panel and the only element with no string at all. The restored code names it: drawProgressTab() draws chart::drawdownBands at src/StatsDashboard.cpp:1023-1026 only when findSpec("top-drawdown-shading") exists, and the curve's legend line at :1050-1051 carries that element's title.
+
+PROGRESS-MEANING: top-maxmin-strokes | plots the max and the min of each downsampling bucket of the same series, as two strokes over the curve | x the same recorded shoes, bucketed to a 240-bucket pixel budget (include/PresentationLayout.hpp:529 kProgressPixelBudget = 240u, read at src/StatsDashboard.cpp:348 and src/StatsDashboard.cpp:1005) | y bankroll in chips | RELABEL | they are a rendering device, not two data series: chart::bucketExtremes preserves the true max AND min of every bucket, and when a bucket holds one shoe max == min, so the two strokes are one line coincident with the curve. The cap is now cited, not asserted: include/Constants.hpp:220 MAX_LONG_HISTORY_SHOES = 100 (enforced at src/PlayerProfile.cpp:131), so a career is at most 100 shoes against a 240-bucket budget - every bucket holds one shoe, max == min always, and the pair carries no information the curve does not. The restored code says which case it is drawing: the builder derives collapsed from the real buckets at src/StatsDashboard.cpp:353-359 and prints "one series" or "two series" in the legend, and drawProgressTab() draws that legend at src/StatsDashboard.cpp:1052-1054. A REMOVE recommendation for the operator, not a deletion this round.
+
+PROGRESS-MEANING: bottom-live-curve | plots the cumulative net bankroll per round of the shoe or session CURRENTLY IN PLAY | x rounds played in one open play window (this shoe, or this session when S is pressed) | y net bankroll in chips | LABEL now, REMOVE recommended to the operator | the series is game.shoe_.bankrollSeries / game.session_.bankrollSeries (src/SessionLifecycle.cpp:193-194) - the window you had to stop playing in order to open the dashboard. The 2026-11-13 report checked against the screen calls this out as structural, not cosmetic: "the bottom chart is also a poor choice because it relies on a live shoe in play that must be abandoned to go into the stats dashboard view", and its honest state on a fresh launch is the empty line. It is labelled today (the scope label) so it is not confusing - it is empty. Label it here; the removal is the operator's call.
+
+PROGRESS-MEANING: top-empty-line | says which recorded history it looked for and found nothing in | x the selected source's recorded-shoe range | y nothing - no data | LABEL | it names the source ("No Career shoes recorded yet.") but not the range it looked over, so it reads as a broken feature rather than an empty history.
+
+PROGRESS-MEANING: bottom-empty-line | says no rounds were played in the window the scope axis selects | x rounds in this shoe, or in this session when S is pressed | y nothing - no data | LABEL | "Nothing played in this window yet." never says which window - shoe or session - so the two states of the S control print the same sentence.
+
+PROGRESS-MEANING: top-axis-caption | states the top chart's x axis and the y range it is scaled to | x recorded shoes, oldest left | y bankroll min to max, in chips | LABEL | it is the only place the y numbers appear; it needs the unit and the source it names in the title, or the pair of charts reads as one continuous story (IDEAS #6's own note).
+
+PROGRESS-MEANING: bottom-axis-caption | states the bottom chart's x axis and the y range it is scaled to | x rounds in this shoe or session | y net bankroll min to max, in chips | LABEL | same as above; the two charts' x axes are different kinds of thing (shoes vs rounds) and only this line separates them.
+
+PROGRESS-MEANING: hint-line | states every control the tab responds to | x n/a - a footer line | y n/a | RELABEL | "Up/Down: which history" and "S: shoe / session" are shorthand for the two axes; the item requires the axes in plain words matching the controls at src/InputHandler.cpp:825-840 (Up/Down = cycleProgressSource = which recorded history; S = toggleProgressScope = this shoe vs this session).
+
+PROGRESS-MEANING: CALL: label-all - every element on the Progress tab plots a real quantity over a real range, so every one gets a title, a y quantity, a unit and an x range; nothing is deleted this round, and the two REMOVE recommendations (the max/min strokes, which carry no information the curve does not at the shipped history caps, and the bottom live chart, which describes the window you had to leave to see it) are put to the operator with the evidence above.
+
+## EVIDENCE[red-run] - captured before any production code was touched
+
+Command: `cmake --build build -j8 > /tmp/red.log 2>&1; tail -30 /tmp/red.log` - exit 2.
+
+The seven `Progress:meaning:` cases are red at compile time, naming the symbol that does not exist:
+
+```
+tests/test_progress_tab.cpp:59:23: error: 'ProgressChartSpec' in 'class StatsDashboard' does not name a type
+tests/test_progress_tab.cpp:68:48: error: 'ProgressChartSpec' is not a member of 'StatsDashboard'
+tests/test_progress_tab.cpp:448:32: error: 'class StatsDashboard' has no member named 'progressChartSpecForTest'; did you mean 'progressSourceForTest'?
+gmake: *** [Makefile:101: all] Error 2
+```
+
+`grep -n progressChartSpec src/StatsDashboard.cpp` was empty before this round - the POSTCHECK's own red-today note.
+
+## EVIDENCE[strings] - printed by the test at 1280x800 and 900x560
+
+Filled in below once the builder compiles; the dump is printed by the `Progress:meaning:` cases, never hand-written.

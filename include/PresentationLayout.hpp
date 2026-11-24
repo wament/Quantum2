@@ -481,5 +481,146 @@ inline std::string truncateLeakRow(const std::string& row, float bandWidthWorld)
     return row.substr(0, keep) + marker;
 }
 
+// ---------------------------------------------------------------------------
+// C1c -- the Progress tab's panel geometry: one band per string the tab owns
+// ---------------------------------------------------------------------------
+
+// The line boxes of the Progress tab's own fonts, measured exactly as the Leaks
+// panel's were: the app's font (assets/fonts/noto/NotoSans-Regular.ttf) has
+// ascent 1069 / descent -293 on a 1000-unit em, so its line box is 1.362 * pt,
+// rounded UP. 17 pt titles -> 24, 13 pt axis captions -> 18, 14 pt legend lines
+// -> 20. A band that does not contain the glyphs it owns is the overlap the
+// operator reported on the Leaks screen, one defect class.
+inline constexpr float kProgressTitleHeight = 24.f;
+inline constexpr float kProgressCaptionHeight = 18.f;
+inline constexpr float kProgressLegendHeight = 20.f;
+
+// The breathing room the panel promises between its last drawn ink and the
+// footer hint -- the same promise the list screens make with kListFooterGap
+// and the Leaks panel with kLeakFooterGap.
+inline constexpr float kProgressFooterGap = 12.f;
+
+// The tab bar's OWN height in world units, measured at the draw site
+// (src/StatsDashboard.cpp): the active label is a 24 pt sf::Text, its underline
+// sits at `tabTop + bounds.size.y + 4` and is 3 tall, so the bar's bottom is
+// tabTop + ~47. The old model reserved worldH*0.035 -- 31.5 at 900, 19.6 at 560
+// -- a FRACTION of a bar whose font size is FIXED. That is the same defect class
+// this file names: a band that does not contain the glyphs it owns. The
+// Progress title band started above the underline's real bottom, and the on-screen
+// check measured gold from the bar inside the title band at 900x560.
+inline constexpr float kProgressTabBarHeight = 48.f;
+
+// The vertical whitespace each band keeps from its neighbour. A band that
+// touches another reads as one block of text; the operator's complaint is that
+// the tab's strings "overlap", so the gap is part of the contract, not a
+// courtesy.
+inline constexpr float kProgressBandGap = 6.f;
+
+// The gap between the two charts' stacks. The two charts have different x
+// axes (shoes vs rounds), so a reader must be able to tell where one ends and
+// the other begins -- IDEAS #6's own note, "label them, or the pair reads as
+// one continuous story".
+inline constexpr float kProgressPanelGap = 14.f;
+
+// The tab's pixel budget for the across-shoes chart. The layout needs the SAME
+// constant the renderer buckets by (src/StatsDashboard.cpp's kPixelBudget) so
+// the legend's line count -- one line for the strokes when the buckets are one
+// shoe wide, two when they are not -- is derived, never guessed twice.
+inline constexpr std::size_t kProgressPixelBudget = 240u;
+
+// One chart's bands, at ANY world size. The stack is derived from the tab bar
+// downward and from the footer hint upward, and the two plots are given the
+// space left over -- so the bands cannot collide at any size, which is exactly
+// what the hand-placed 0.28/0.55 and 0.66/0.90 fractions did at 900x560.
+struct ProgressPanelLayout
+{
+    float titleY = 0.f;          // top of the chart's title line
+    float titleHeight = 0.f;     // its line box
+    float plotTop = 0.f;         // top of the plot rect the chart draws into
+    float plotBottom = 0.f;      // bottom of it
+    float captionY = 0.f;        // the "x: ... y: ..." axis line
+    float captionHeight = 0.f;
+    float legendY = 0.f;         // top of the legend block
+    float legendHeight = 0.f;    // sized for the lines the tab actually draws
+    int legendLines = 0;         // how many the tab draws at this selection
+    float textLeft = 0.f;        // the tab's left text column
+    float textWidth = 0.f;       // the band a string may draw into
+    bool fits = true;            // every band is inside the world and disjoint
+};
+
+// The bands for ONE chart of the Progress tab: upperPanel = true is the
+// across-shoes chart, false is the within-window one. Both calls see the same
+// world rect, so the two stacks are consistent by construction -- the headless
+// case asserts one against the other at 1280x800 and 900x560, and the on-screen
+// check reads the same bands.
+inline ProgressPanelLayout progressPanelLayout(float worldW, float worldH, bool upperPanel,
+                                               int legendLines = 2)
+{
+    ProgressPanelLayout L;
+    L.titleHeight = kProgressTitleHeight;
+    L.captionHeight = kProgressCaptionHeight;
+    L.legendLines = std::max(0, legendLines);
+
+    // Below the tab bar at every size -- the same derivation leakLayout() uses,
+    // because a fraction clears the bar at 900 and lands inside it at 640.
+    const float tabBarTop = worldH * 0.16f;
+    // The bar's height is the font's line box, NOT a fraction of the world: the
+    // underline sits at tabTop + bounds.size.y + 4 and is 3 tall, so a fraction
+    // reserves 19.6 world units at 560 for a bar that is ~47 tall -- the title
+    // band then starts INSIDE the bar and the on-screen check reads the bar's
+    // gold inside it. kProgressTabBarHeight is that measured height.
+    const float tabBarBottom = tabBarTop + kProgressTabBarHeight;
+    const float stackTop = tabBarBottom + kProgressBandGap;
+    const float stackBottom = worldH - 24.f - kProgressFooterGap;   // above the hint line
+
+    // The stack is solved for the WHOLE panel, both charts at once, so the two
+    // calls can never disagree about where the other one sits. One panel's fixed
+    // cost is its title line box + its caption line box + its legend lines + the
+    // three gaps inside it (title->plot, plot->caption, caption->legend); the
+    // space left over is split between the two plots. The previous version
+    // reserved a trailing gap after the lower panel's legend, which is a gap
+    // that belongs to nothing -- it made the lower stack 6 world units too tall
+    // at every size, i.e. `fits` false at 1280x800 and 900x560.
+    const float legendBudget = static_cast<float>(L.legendLines) * kProgressLegendHeight;
+    const float panelFixed = kProgressTitleHeight + kProgressCaptionHeight + legendBudget +
+                             3.0f * kProgressBandGap;
+    const float span = stackBottom - stackTop;
+    const float plotEach = (span - 2.0f * panelFixed - kProgressPanelGap) / 2.0f;
+
+    // Both panels' bands, derived from the same span, in draw order.
+    const float upperTitleY = stackTop;
+    const float upperPlotTop = upperTitleY + kProgressTitleHeight + kProgressBandGap;
+    const float upperPlotBottom = upperPlotTop + std::max(0.f, plotEach);
+    const float upperCaptionY = upperPlotBottom + kProgressBandGap;
+    const float upperLegendY = upperCaptionY + kProgressCaptionHeight + kProgressBandGap;
+    const float upperLegendEnd = upperLegendY + legendBudget;
+    const float lowerTitleY = upperLegendEnd + kProgressPanelGap;
+    const float lowerPlotTop = lowerTitleY + kProgressTitleHeight + kProgressBandGap;
+    const float lowerPlotBottom = lowerPlotTop + std::max(0.f, plotEach);
+    const float lowerCaptionY = lowerPlotBottom + kProgressBandGap;
+    const float lowerLegendY = lowerCaptionY + kProgressCaptionHeight + kProgressBandGap;
+
+    L.titleY = upperPanel ? upperTitleY : lowerTitleY;
+    L.plotTop = upperPanel ? upperPlotTop : lowerPlotTop;
+    L.plotBottom = upperPanel ? upperPlotBottom : lowerPlotBottom;
+    L.captionY = upperPanel ? upperCaptionY : lowerCaptionY;
+    L.legendY = upperPanel ? upperLegendY : lowerLegendY;
+    L.legendHeight = legendBudget;
+
+    L.textLeft = worldW * 0.12f;
+    L.textWidth = worldW * 0.76f;
+
+    // The stack is solved so the lower panel's legend ends exactly AT stackBottom,
+    // so the fit test is an equality in float arithmetic. The tolerance is the
+    // accumulation error of that chain, not slack the panel may grow into -- the
+    // real slack the lower panel has is the footer gap, asserted separately by the
+    // headless case against worldH - 24.
+    constexpr float kProgressFitTolerance = 0.5f;
+    const float myLegendEnd = L.legendY + L.legendHeight;
+    L.fits = plotEach > 0.f && myLegendEnd <= stackBottom + kProgressFitTolerance &&
+             L.titleY >= 0.f && (upperPanel ? myLegendEnd <= lowerTitleY : true);
+    return L;
+}
+
 } // namespace PresentationLayout
 
