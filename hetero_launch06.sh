@@ -132,6 +132,6 @@ setsid nohup systemd-inhibit --what=idle:sleep --who=hetero-overnight \
 disown
 sleep 3
 echo "[launch06] launched. Log: $LOG  (also /tmp/overnight.out)"
-echo "[launch06] watch:  tail -f /tmp/overnight_06.out"
+echo "[launch06] watch:  tail -f $LOG"
 echo "[launch06]        python3 hetero_overnight.py --status"
 echo "[launch06] stop:  ./hetero_stop.sh"
