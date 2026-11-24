@@ -42,6 +42,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -1203,6 +1204,33 @@ def phase_footer(items: list[dict], results: list[dict]) -> tuple[str, int]:
 
 # -------------------------------------------------------------------------- main
 
+def snapshot_trail(log_root: Path, handoff: str | Path, item_id: str,
+                   names: tuple[str, ...] = ("TASK.md", "RESULT.md")) -> list[Path]:
+    """Copy the round's contract and report into the round cache, named by item.
+
+    THE TRAIL. TASK.md and RESULT.md are ONE shared file per handoff dir, overwritten by
+    every round, so when the next round starts the previous round's contract and report are
+    gone -- and with them the only record of what the coder was actually told. Measured
+    2026-11-24: C1c's round was scored against a TASK.md that declared C3a, and nothing on
+    disk could prove it afterwards, because the round cache held only the driver's .log.
+    Snapshot both, named by item, so every round leaves the contract it dispatched and the
+    report it got -- which is what makes a FAIL triageable after the fact instead of a
+    guess read out of the acceptance row.
+    """
+    out: list[Path] = []
+    src_dir = Path(handoff)
+    for fn in names:
+        try:
+            src = src_dir / fn
+            if src.is_file():
+                dst = Path(log_root) / f"{item_id}.{fn}"
+                shutil.copy2(src, dst)
+                out.append(dst)
+        except OSError as e:
+            print(f"[phase] trail: could not snapshot {fn} for {item_id}: {e}")
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(
         description="Run a sequence of hetero_orch.py rounds defined by a phase manifest "
@@ -1598,6 +1626,7 @@ def main() -> int:
                                   deadline=run_deadline,
                                   stall_seconds=args.stall_minutes * 60,
                                   label=item["ITEM"])
+        snapshot_trail(log_root, handoff, item["ITEM"])
         rec = read_new_record(mpath, before)
         posts = run_postchecks(item, repo)
         reasons = verdict_of(rc, rec, posts, mpath)

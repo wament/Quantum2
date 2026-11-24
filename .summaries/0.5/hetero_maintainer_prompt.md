@@ -585,6 +585,38 @@ State the one sentence, then the smallest change that fixes the cause, then the 
     `-E Bench` exclusion is load-bearing). Control **(at)** locks the equation: the shipped
     slate fits, a slate with fatter `TIMEOUT`s is **rejected**, and 19,800 is named as
     incompatible with the cap — a budget check that passes for any numbers is a comment.
+46. **A fingerprint-equality gate over a shared, overwritten handoff file is not an identity
+    gate.** `task_md_intact` compares TASK.md's fingerprint against the baseline — and the
+    baseline is taken **after** the planner leg. So a TASK.md that arrives already declaring a
+    **different item** passes it green. Measured 2026-11-24, the second night of 0.6: C1c
+    (progress-tab meaning investigation) was dispatched twice; the acceptance row printed
+    `task_md_intact … fingerprint 4888062e608b unchanged since baseline` while TASK.md on disk
+    opened `# TASK: C3a`. The coder faithfully built **C3a** — its `RESULT.md` is titled
+    `# RESULT: C3a`, the diff comments say `(C3a)` — touched `src/GameRenderer.cpp`, which is in
+    **C1c's** `DO_NOT_TOUCH`, and read 157,840 tok = **125 % of the coder window**. C1c scored
+    FAIL on `scope_complete` + `do_not_touch_clean` + `read_budget` + `whole_file_reads` +
+    `coder_finished_clean`; ~2 h of GPU burned; and the dirty tree it left **PREFLIGHT-halted
+    C2a, C2b and C2c**. Two rounds, two FAILs, and the item that produced the work was invisible
+    to every record. `hetero_orch.task_item_mismatch(task, plan)` now compares the dispatched
+    item id (the first token of the OPERATOR TASK, built from the manifest — measured, not
+    transcribed) against TASK.md's `# TASK: <id>` heading, and **refuses to dispatch** on a
+    mismatch. Control **(ss)** locks five halves: the real C1c/C3a pair fires, a matching pair
+    is silent, prose with no id is silent, a missing heading is silent, and a **0.5-shaped** id
+    (`B4b` vs `B4a`) fires — a guard that only knows one phase's ids rots at the next phase.
+    The general rule: **ask what an "unchanged" gate can prove.** "Not changed since X" says
+    nothing about what it was at X.
+47. **A round cache holding only the driver's `.log` has no trail, and a FAIL you cannot
+    reconstruct is a FAIL you will re-dispatch blind.** `TASK.md` and `RESULT.md` are **one
+    shared file per handoff dir**, overwritten by every round. Triaging C1c on 2026-11-24,
+    `~/.cache/hetero_phase/<ts>/` contained `C1c.log` and nothing else — so the contract the
+    coder was given, the single artifact that names the mis-dispatch on day one, was gone the
+    moment C2a started. The trail had to be rebuilt from the acceptance row, the coder's session
+    log and file mtimes (14 tool calls). `hetero_phase.snapshot_trail(log_root, handoff, item)`
+    now copies both into the round cache as `<ITEM>.TASK.md` / `<ITEM>.RESULT.md` after every
+    leg. Control **(tt)** locks the copy, that the snapshot **survives the live file being
+    overwritten** (a trail that stores a path is not a trail — the overwrite *is* the failure),
+    and that a missing `RESULT.md` skips quietly rather than crashing the driver after the leg
+    ran.
 
 ## The gates — what blocks a launch, by design
 
@@ -602,6 +634,9 @@ State the one sentence, then the smallest change that fixes the cause, then the 
 | 0.6 launch | `./hetero_launch06.sh --check` | a 0.6 slate launched with 0.5's clock (12600 = B4b's zero-slack value), on a red 0.5 verify row, or with no gate slack. `--go` runs the same four gates then launches under `systemd-inhibit` |
 | Scope denominator | `scope_declared` / `dnt_declared` / `scope_parsable` in the acceptance row | a scope gate watching **nothing** — a section that declares bullets and parses to 0 paths, which is how `do_not_touch_clean 0/0 … ok` passed over ten declared files (trap 39) |
 | Read-budget honesty | the `read budget` probe in `./hetero_healthcheck.py` | a `READ_BUDGET` number that no longer matches the tree — the coder plans its read from it. **Under-billed blocks** (B6b read 242,328 tok that way); **over-billed only reports**. Skips `DRIVER: verify` rows; red-flags a quoted path that is not in the tree (trap 40) |
+| Read-budget cure | `python3 hetero_requote.py --check` → `./hetero_requote.py` | a blocking gate with no cure is a launch that cannot start. 30 stale claims across 7 live 0.6 manifests halted C2a/C2b/C2c at ~0.7 s each with **no leg run** (trap 40). Shares **one parser** with the probe (`HC.RB_CLAIM_RE`, `HC.RB_TOLERANCE`) so the cure cannot "fix" numbers the gate never measured; never touches a `DRIVER: verify` row; refuses to invent a number for a path not in the tree. Control **(uu)** |
+| Task identity | `hetero_orch.task_item_mismatch(task, plan)`, run before every dispatch | a coder dispatched for item X implementing item Y. `task_md_intact` proves only "unchanged since the baseline", and the baseline is taken **after** the planner leg — so a stale TASK.md passes it green. Measured: C1c built C3a, 2 h of GPU, and the dirty tree PREFLIGHT-halted three items (trap 46). Control **(ss)** |
+| Round trail | `hetero_phase.snapshot_trail()` → `~/.cache/hetero_phase/<ts>/<ITEM>.{TASK,RESULT}.md` | a FAIL you cannot reconstruct. `TASK.md`/`RESULT.md` are one shared file overwritten by every round; the cache held only the `.log`, so C1c's contract was unprovable and triage cost 14 tool calls of mtime forensics (trap 47). Control **(tt)** |
 | Clean tree | `unexplained_dirt()` — **one function, called by both gates** (the per-item `preflight()` and the `--continue-on-fail` check), exempting a phase's bookkeeping by **pattern** (`is_phase_bookkeeping`) | a round starting on a dirty tree — and, since trap 38, the queue halting on the report file **it wrote itself**. Trap 41: the second gate kept its own filter and control (ii) stayed green, because it tested the predicate and the gate never called it |
 | Fixture leak | the `fixture leak` probe in `./hetero_healthcheck.py` | a `hetero_selftest.py` run that was **killed** and left its synthetic fixture in the tree (the undo is at the end of a completed run) — the clean-tree gate then halts every item on a file the harness made (trap 42) |
 | STATUS audit | `grep -c '^STATUS: ' <manifest>` on any slate you believe is landed | landed work that is **never measured** because `STATUS` is tested before `DRIVER` (trap 43) — all of 0.5 Part A was in this state, and two of its items had no key at all, so a launch would have redone them |

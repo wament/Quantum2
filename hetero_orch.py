@@ -608,6 +608,24 @@ def ledger(cwd: str, line: str) -> None:
         fh.write(f"- {stamp} {line}\n")
 
 
+def task_item_mismatch(task: str, plan: str) -> tuple[str, str] | None:
+    """(dispatched_item, task_md_declared_item) when they DISAGREE, else None.
+
+    `task` is the OPERATOR TASK hetero_phase.py builds from the manifest, shaped
+    `C1c - TITLE -- ...`; the item id is its first token, so it is measured from the
+    manifest rather than transcribed. `plan` is TASK.md's text, whose first heading is
+    `# TASK: C3a -- ...`.
+
+    Returns None when either side is unparseable: a manual `hetero_orch.py 'some prose'`
+    run has no item id, and blocking it would be a gate that fires on nothing.
+    """
+    want = re.match(r"^\s*([A-Z]\d*[a-z]?)\s*[-:]", task or "")
+    got = re.match(r"^\s*#\s*TASK[:\s]+([A-Z]\d*[a-z]?)", (plan or "").strip())
+    if want and got and want.group(1) != got.group(1):
+        return (want.group(1), got.group(1))
+    return None
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(
         description="Heterogeneous Cline orchestrator: vision Planner -> text-only Coder, "
@@ -739,6 +757,38 @@ def main() -> int:
         print("               re-run with --force (or --skip-plan after editing TASK.md).")
         ledger(repo, "round aborted: planner produced no usable TASK.md")
         return 2
+
+    # 2b. THE TASK MUST BE THIS ITEM'S TASK. `task_md_intact` proves nobody CHANGED TASK.md
+    #     after the baseline; it proves nothing about WHOSE task it is. Measured 2026-11-24:
+    #     C1c was dispatched twice, and the acceptance row printed
+    #     `task_md_intact ... fingerprint 4888062e608b unchanged since baseline` -- green --
+    #     while TASK.md on disk opened with `# TASK: C3a`. The coder faithfully built C3a
+    #     (its RESULT.md is titled "# RESULT: C3a", the diff comments say "(C3a)"), touched
+    #     src/GameRenderer.cpp which is in C1c's DO_NOT_TOUCH, and C1c scored FAIL on
+    #     scope_complete + do_not_touch_clean + read_budget (157,840 tok = 125% of the
+    #     coder window). Two hours of GPU burned, an item scored against the wrong contract,
+    #     and a tree left dirty that then PREFLIGHT-halted C2a/C2b/C2c. A fingerprint
+    #     equality check over a shared, overwritten handoff file is not an identity check.
+    #     The item id is the first token of the OPERATOR TASK (`C1c - TITLE -- ...`), which
+    #     hetero_phase.py builds from the manifest, so it is measured, not transcribed.
+    _mm = task_item_mismatch(args.task, plan)
+    if _mm:
+        _w, _g = _mm
+        print(f"[orchestrator] REFUSING TO DISPATCH: the item is {_w} but TASK.md declares "
+              f"{_g}.")
+        print("               TASK.md is one shared file that every round overwrites; a "
+              "matching fingerprint\n               only proves it was not changed SINCE THE "
+              "BASELINE -- and the baseline is taken\n               after the planner leg. A "
+              "stale TASK.md from an earlier round passes it green,\n               which is "
+              "exactly how C1c built C3a (see the comment above).")
+        print("               Diagnose the planner leg with: python3 hetero_trace.py planner "
+              "--tools")
+        ledger(repo, f"round aborted: TASK.md declares {_g}, the dispatched item is {_w}")
+        return 2
+    if re.match(r"^\s*[A-Z]\d*[a-z]?\s*[-:]", args.task or "") and not re.match(
+            r"^\s*#\s*TASK[:\s]+[A-Z]\d*[a-z]?", plan.strip()):
+        print("[orchestrator] NOTE: TASK.md has no `# TASK: <id>` heading, so its item "
+              "identity cannot be checked.")
 
     # 3. Baseline. Snapshot the tree BEFORE the coder touches it: every acceptance number
     #    below is a delta against this, which is what turns "one file changed" from a claim

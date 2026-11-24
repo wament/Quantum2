@@ -1,104 +1,144 @@
-# RESULT: C1b - reproduce the "'21 vs 10, you hit and stand was right'" leak row, print the evidence, NAME the broken side
-
-## VERDICT
-
-VERDICT: record-wrong - `DeviationRecord::playerValue`, `wasSoft`, `wasPair`, `pairValue` (the situation half of the record) are rebuilt from `HandOutcome::cards`, which is the FINISHED hand, while `actionTaken` is read from `HandOutcome::actions`, the sequence of plays. The two halves are one step out of phase: "hit 20 -> 21, then stand" is rebuilt as a record about a 21 whose taken action is the hit.
-
-The string side is NOT wrong. `appendSituationLabel` / `formatLeakRows` (src/StatsDashboard.cpp:408, :440 after the fix; :387, :419 before it) render exactly the fields they are handed; the row below is a faithful rendering of a record whose total is wrong. `ActionEV::leakReportFor` is not wrong either - it prices whatever it is given.
-
-## EVIDENCE (printed while RED - captured before any production code was touched)
-
-Red run: `./build/Blackjack2Tests "[impossible]"` - exit 3, `test cases:  4 |  1 passed | 3 failed`, `assertions: 13 | 10 passed | 3 failed`.
-
-The three red ids:
-
-- `Leaks:impossible: no leak row recommends hit or double on a hard 21` - red at `REQUIRE( ledger.size() == 1u )`, expansion `0 == 1`
-- `Leaks:impossible: the recorded hand's total is the total the player saw when they chose` - red at the same `0 == 1`
-- `Leaks:impossible: the fixture record reproduces the row from the shipped code` - red at `REQUIRE( fromShoeRows.size() == 1u )`, expansion `0 == 1`
-
-`Leaks:impossible: no leak row recommends double on a hard 20` was already green: the shipped reader DOES price the 10-10 double (its only action is `D`, and `D != correct`), so it produced the row about a total nobody held.
-
-The printed block, verbatim:
-
-```
-EVIDENCE[discriminator] rebuilt-from-finished-hand=21 total-at-decision=20
-EVIDENCE[a-fixture-fields] source records:
-  playerValue=21 dealerUpValue=10 wasSoft=0 wasPair=0 pairValue=0 actionTaken=H correctAction=S bet=100
-EVIDENCE[a-fixture-fields] rendered rows:
-  21 vs 10   you hit, stood was right   $196.26 at $ 100
-EVIDENCE[b-from-recorded-shoe] source records:
-EVIDENCE[b-from-recorded-shoe] rendered rows:
-```
-
-Read of the block:
-
-- Path (a) - the fixture's own nine fields fed straight to `setLeakData` - DOES produce the leak row, verbatim: `21 vs 10   you hit, stood was right   $196.26 at $ 100`. The leak reproduces from the shipped code; it is not a paraphrase.
-- Path (b) - the same record as a recorded Regular shoe through `setLeakShoes` - produces ZERO records and ZERO rows. The reader rebuilds the situation from the finished hand (21), takes `outcome.actions.back()[0]` = `'S'` (src/StatsDashboard.cpp:349), and `taken == correct` at :350, so the hand containing the mistake is never priced.
-- The discriminator line: `rebuilt-from-finished-hand=21 total-at-decision=20`. The reader's total is the total AFTER the hit; the player chose at 20.
-- The stamping: `src/HandEvaluator.cpp:50-51` builds `HandOutcome::cards` by walking `hand.getCard(c)` at evaluation time - the finished hand. That is the discriminator.
-
-## RULED-OUT
-
-RULED-OUT: the live recording path (`Game::logStrategyDeviation`, the in-memory `DeviationRecord` the profile carries) is at fault - ruled out by the call order and the value it reads: `src/Game.cpp:1638` calls `logStrategyDeviation('H')` BEFORE `src/Game.cpp:1639` calls `dealCardToPlayer(hand)`, and `logStrategyDeviation` takes `int playerValue = hand.getValue();` at `src/Game.cpp:1856` and writes it to `record.playerValue` at `src/Game.cpp:1894`. The hand at that moment is the 10-10, so the live record says 20, not 21. The live path is clean - no schema item is opened.
-
-Also ruled out, with the measurement: the row-builder/wording hypothesis. The row is a correct rendering of the fields it was handed, so no wording change can turn the 21 into a 20 - the 21 is in the record, not in the string.
-
-## OPEN_DECISIONS
-
-OPEN_DECISIONS:
-
-- Wording, for the operator: after the fix the row reads `20 vs 10   you hit, stood was right   ...`. That is now a true statement, but it names the hand total, not the play ("you hit" on a 20 vs 10 is legal; the row does not say the hit was the mistake at a 20 rather than at a 21). If the panel should say which play was wrong, that is a formatter-wording change - NOT this item, and not done here.
-- No schema item: the live recording path measured clean (see RULED-OUT), so the "if the recording path is at fault" branch of the carry-over does not fire.
-- Decision I made rather than asked (this run is headless): the fixture is read from `tests/fixtures/leak_impossible.json` via `__FILE__`-relative path, matching `tests/test_decision_fork.cpp`'s existing fixture convention, because the test binary runs from `build/`. Reason: it is the convention the repo already uses; a new path scheme would be a second way to find a fixture.
-- Decision: the four cases assert on `leakDeviationsFromShoes` + `leakRowsForTest` (the reader and the panel), not on a hand-built `DeviationRecord` fed to `setLeakData` alone, because the reader is the thing under test and `setLeakData` is only the entry point that skips it.
-
-## THE FIX (restored from the preserved attempt, not rewritten)
-
-`git apply --include='src/*' /home/william-ament/.cache/hetero_phase/halted/C1b-20261123-150731/work.patch`
-
-`src/StatsDashboard.cpp:324-384` - inside `statsdashboard::leakDeviationsFromShoes` (:291). The old body built one `Hand` from ALL of `outcome.cards` (:324 `const Hand hand = handFromCards(outcome.cards);`), read the total off it, and took `outcome.actions.back()[0]` as the taken action (:349). The new body seeds `atDecision` with the deal (the first two cards, :334-336), then walks `outcome.actions` (:340): each play is priced at the total the cards in hand add up to at that moment (:342-343, :366), a hit or a double pulls the next recorded card (:379-383), and any other play ends the walk (:380). The pair test now runs on the hand at the decision (:347-358), so the 10-10 is seen as a pair of tens rather than as a finished 21.
-
-## EVIDENCE AFTER THE FIX (green)
-
-`./build/Blackjack2Tests "[impossible]"` - exit 0, `All tests passed (30 assertions in 4 test cases)`:
-
-```
-EVIDENCE[discriminator] rebuilt-from-finished-hand=21 total-at-decision=20
-EVIDENCE[a-fixture-fields] source records:
-  playerValue=21 dealerUpValue=10 wasSoft=0 wasPair=0 pairValue=0 actionTaken=H correctAction=S bet=100
-EVIDENCE[a-fixture-fields] rendered rows:
-  21 vs 10   you hit, stood was right   $196.26 at $ 100
-EVIDENCE[b-from-recorded-shoe] source records:
-  playerValue=20 dealerUpValue=10 wasSoft=0 wasPair=1 pairValue=10 actionTaken=H correctAction=S bet=100
-EVIDENCE[b-from-recorded-shoe] rendered rows:
-  pair 10,10 vs 10   you hit, stood was right   $140.36 at $ 100
-```
-
-Path (a) is unchanged - it is the record as the profile would have carried it, and it still shows the leak. Path (b), the reader, now rebuilds the play the player made: `playerValue=20`, `wasPair=1`, `pairValue=10`, `actionTaken=H`, `correctAction=S`, and the row names the pair rather than a hard 21.
-
-## COUNTS AND COMMANDS
-
-Before this round's test additions: `ctest --test-dir build -N | tail -1` -> `Total Tests: 619` (the dispatch baseline). With the four restored cases present but the shipped reader: 623 discovered, and the feature gate red - `ctest --test-dir build -R "Leaks:impossible:"` -> `75% tests passed, 1 tests failed out of 4` at the first build, and the Catch2 run itself reported `test cases:  4 |  1 passed | 3 failed`.
-Before this round's test additions: `ctest --test-dir build -N | tail -1` -> `Total Tests: 619` (the dispatch baseline). With the four restored cases present but the shipped reader: 623 discovered, and the feature gate red - `ctest --test-dir build -R "Leaks:impossible:" --output-on-failure` exited 8, and the Catch2 run itself reported `test cases:  4 |  1 passed | 3 failed`, `assertions: 13 | 10 passed | 3 failed`.
-
-After the fix, the exact commands and their exit codes:
-
-```
-cmake --build build -j8                                    # exit 0
-ctest --test-dir build -j8 --output-on-failure -E "Bench"  # exit 0 -> 100% tests passed, 0 tests failed out of 622
-ctest --test-dir build -N | tail -1                        # Total Tests: 623
-ctest --test-dir build -R "Leaks:impossible:" | tail -4    # 100% tests passed, 0 tests failed out of 4
-```
-
-The suite went 619 -> 623 discovered (the four new tagged cases) and 622 run with `-E "Bench"` excluding the bench target, all passing. Nothing regressed.
-
-## STILL RED
-
-Nothing. Every acceptance item is green: the tagged cases went red first, printed the rows, and are green; `RESULT.md` carries `VERDICT:` and `RULED-OUT:` at column 0; the fixture is checked in; the feature gate runs the cases and passes; the suite is above the floor.
-
-## NOTES FOR THE OPERATOR
-
-- The four files changed: `src/StatsDashboard.cpp`, `tests/test_leak_report.cpp`, `tests/fixtures/leak_impossible.json` (new), and this `RESULT.md`. Nothing else was touched. The tree is left dirty - that is the evidence.
-- The reader's fix changes the ledger's row set, so C1d (profits smoothing / Hands) and C1a's row pitch must be re-measured against the new row count - the old count is not valid.
-- The same report is written to `.summaries/0.6/RESULT.md` (the handoff artifact).
-- No harness command was run by me; the commands above are the ones the operator should run.
+# RESULT: C3a — split the review-history copy into FULL-replay + SEED-ONLY, and a paste button on Load Shoe Code
+#
+# ## Open decisions, answered before the code
+#
+# 1. **The seed-only string's exact format** (the open decision the operator flagged): one ASCII line,
+#    decimal, prefixed — `SHOE-SEED <decks>-deck <decimal seed>`, e.g. `SHOE-SEED 6-deck 424242`.
+#    Decimal, not hex: the app already prints seeds in decimal on the log line (`src/Replay.cpp:921`
+#    prints `result.setup.seed` with `<<`), so a player comparing two shoes reads the same shape in
+#    both places. The prefix is what makes it paste-safe to read off a screen. It carries the seed AND
+#    the deck count (rule 1: `Deck::create(n)` + `shuffleWithSeed(s)` rebuilds a shoe only together
+#    with its deck count) and NOTHING else — no rounds, no cards, no actions, no seat count, no mode,
+#    no dateKey. It is deliberately NOT a shoe code: `shoecode::decode` refuses it on length (26) and
+#    on the `-`/space characters outside `kAlphabet`, so the two formats cannot be confused and a seed
+#    line can never be mistaken for a loadable token. `src/ShoeShare.cpp` includes `ShoeCode.hpp` only
+#    to read `kCodeLength` — the codec itself is unchanged (read-only this round).
+# 2. **How the seed-only copy obtains the ShoeRecord** (the load-bearing architectural decision):
+#    `Replay` gained ONE header-only accessor, `selectedShoeRecord()` (`include/Replay.hpp:204`), and
+#    `src/Replay.cpp` was NOT touched. Reason: C3b owns `src/Replay.cpp` / `src/ReplayView.cpp` next,
+#    and a header-only accessor keeps that file byte-identical this round. The accessor's bounds mirror
+#    `copySelectedShoeToClipboard`'s (`src/Replay.cpp:262-275`) so the two copy actions select the
+#    same row.
+# 3. **The bindings** (the operator asked for two copies and one paste button, not for the bindings):
+#    review screen `C` = full replay record — unchanged, still `src/Replay.cpp:920-925`, not moved,
+#    renamed or re-routed; `S` = seed-only — new, intercepted in `src/InputHandler.cpp` before the
+#    forward into `replay->processEvents`, and only in `HistoryList` mode. Load Shoe Code = an
+#    on-screen paste BUTTON plus the existing Ctrl+V, both routed through the SAME
+#    `shoeshare::sanitizeShoeCodePaste`, so key and button cannot drift into two paste behaviours.
+#    The review screen gets NO new paste — `Replay`'s `V` paste (`src/Replay.cpp:927`) is milestone
+#    4a's and stays.
+# 4. **The paste REPLACES the buffer** (never appends): a truncated clipboard is a refusal, and a
+#    refusal must not concatenate with a stale partial code and reach a load.
+# 5. **The button's geometry is window-pixel derived on the shoe-code screen** (`game.window.getSize()`),
+#    because that screen's documented basis is window pixels (`src/GameRenderer.cpp:1520-1523`,
+#    `:1554`); re-basing it is A3/U14 work, not this round's. The review-screen overlay IS world-unit
+#    derived (`worldSizeOf`), per that file's rule.
+# 6. **A file-local static cannot reach `Game`'s private members** (a static free function is not a
+#    member of `GameRenderer`/`InputHandler`, so the friend declaration does not apply to it). Both
+#    file-local helpers therefore take what they need as parameters — `drawReplayShareKeys(window, world)`
+#    and `copySelectedShoeSeedOnly(const ShoeRecord*)` — and the call site (inside `modeTable()` /
+#    `processEvents()`, which ARE members) resolves them. This is why the task's "no new
+#    `InputHandler.hpp` member" is satisfiable without touching `Game`'s access control.
+#
+# ## Red first (step 1, before any production code)
+#
+# Five cases added to `tests/test_shoe_share.cpp` carrying the three gate tags verbatim. They
+# reference four symbols that did not exist, so the TU did not compile and the binary did not rebuild.
+#
+# ```
+# $ cmake --build build -j4            # exit 2
+# tests/test_shoe_share.cpp:307:45: error: 'seedOnlyText' is not a member of 'shoeshare'
+# tests/test_shoe_share.cpp:41:18:  error: 'PasteRect' has not been declared in 'shoeshare'
+# tests/test_shoe_share.cpp:42:18:  error: 'PasteText' has not been declared in 'shoeshare'
+# tests/test_shoe_share.cpp:348:45: error: 'kPasteButtonLabel' is not a member of 'shoeshare'
+# tests/test_shoe_share.cpp:395:45: error: 'sanitizeShoeCodePaste' is not a member of 'shoeshare'
+#
+# $ ctest --test-dir build -R "ShoeShare:seedonly:"   # exit 0, but:
+# No tests were found!!!            # all three -R gates print no passing tests => RED
+# ```
+#
+# ## What changed (file:line)
+#
+# Six scope files, nothing else. `git status --porcelain` shows exactly these six plus the
+# orchestrator's own `.summaries/0.6/LEDGER.md`, `PHASE_LEDGER.md`, `TASK.md`.
+#
+# - `tests/test_shoe_share.cpp` — `:34-36` include `ShoeCode.hpp` (read-only reference) and the
+#   `using` declarations; `:303` `ShoeShare:full: the full replay copy round-trips and is not the
+#   seed string`; `:352` `ShoeShare:seedonly: the seed-only copy carries the seed and nothing else`;
+#   `:383` `ShoeShare:seedonly: a Daily, a continuation and a guest shoe refuse the seed-only copy`;
+#   `:411` `ShoeShare:paste: the Load Shoe Code paste button resolves by name and fits the view`;
+#   `:451` `ShoeShare:paste: a truncated clipboard is refused with a reason and the profile stays
+#   byte-identical` (under `test_support::IsolatedHome`, no per-test `$HOME` guard).
+# - `include/ShoeShare.hpp` — `:64` `std::string seedOnlyText(const ShoeRecord& record);` (the
+#   declaration; the token `seedOnly` appears exactly once in this file, `grep -c seedOnly` = 1, and
+#   prose around it writes "the seed-only copy"); `:89` `kPasteButtonLabel = "Paste from clipboard"`;
+#   `:92` `struct PasteRect`; `:101` `pasteButtonRect(float, float)`; `:107` `struct PasteText`;
+#   `:114` `sanitizeShoeCodePaste(std::string_view)`.
+# - `src/ShoeShare.cpp` — `:10` include `ShoeCode.hpp` (for `kCodeLength` only); `:37` `seedOnlyText`
+#   (refuses continuation / DailyChallenge / Imported / no-seed / out-of-range decks with `""`);
+#   `:370-373` the button's fractions; `:386` `pasteButtonRect` (view-derived, clamped); `:414`
+#   `sanitizeShoeCodePaste` (trims whitespace, refuses non-printable-ASCII, refuses over
+#   `Constants::MAX_SHOE_CODE_INPUT` (64), refuses a short clipboard with a "truncated" reason, and a
+#   refusal carries no text).
+# - `include/Replay.hpp` — `:204` the ONE header-only accessor `selectedShoeRecord()`.
+# - `src/InputHandler.cpp` — `:525` file-local `copySelectedShoeSeedOnly(const ShoeRecord*)` (writes
+#   the clipboard, logs the byte count; on an empty string logs the refusal and leaves the clipboard
+#   exactly as it was); `:636-647` the `S` intercept in the `ReplayHistory`/`ReplayPlaying` case,
+#   before the forward, only in `HistoryList` mode, consuming the event; `:947-965` Ctrl+V routed
+#   through `sanitizeShoeCodePaste` (replaces the buffer, refuses with the reason); `:1005-1046` the
+#   `MouseButtonPressed` branch — same window-pixel basis, hit-test `pasteButtonRect`, same sanitizer.
+# - `src/GameRenderer.cpp` — `:11` include `ShoeShare.hpp`; `:70` file-local `drawReplayShareKeys`
+#   (world units, right-aligned at `world.x - 40`, at `0.035f*world.y` and `0.075f*world.y`, size 16,
+#   ASCII: `C: copy the full replay` / `S: copy the shuffle seed only`); `:166` the `ReplayHistory`
+#   row calls it after `g.replay->draw()` (`ReplayPlaying` untouched); `:1618-1641` the paste box +
+#   label in `drawShoeCodeEntry` from `pasteButtonRect(window.getSize())` and `kPasteButtonLabel`.
+#
+# ## Commands run and their exit codes
+#
+# ```
+# cmake --build build -j4 > /tmp/b.log 2>&1        # red pass: exit 2 (names the four symbols)
+# ctest --test-dir build -R "ShoeShare:seedonly:"  # red pass: "No tests were found!!!"
+# cmake --build build -j4 > /tmp/b.log 2>&1        # green pass: exit 0
+# ctest --test-dir build -j8 --output-on-failure > /tmp/t.log 2>&1
+#   verdict line: 100% tests passed, 0 tests failed out of 636
+# ctest --test-dir build -R "ShoeShare:full:" 2>&1 | tail -4 | grep -q "100% tests passed"    # green
+# ctest --test-dir build -R "ShoeShare:seedonly:" 2>&1 | tail -4 | grep -q "100% tests passed" # green
+# ctest --test-dir build -R "ShoeShare:paste:" 2>&1 | tail -4 | grep -q "100% tests passed"    # green
+# grep -q seedOnly include/ShoeShare.hpp           # green (the declaration, not a comment)
+# grep -qi "paste" src/GameRenderer.cpp            # green (pre-existing, untouched)
+# ctest --test-dir build -N | grep -c "Test *#"    # 636 (floor 608)
+# ```
+#
+# ## Test count
+#
+# - Before: **631** discovered (`ctest --test-dir build -N | tail -1` → `Total Tests: 631`).
+# - After: **636** discovered, and the full suite runs **636/636 passed, 0 failed**.
+# - The five new cases are the five named in step 1; no test TU was added, so `CMakeLists.txt`
+#   did not move.
+#
+# ## Daily / continuation / guest refusal proof
+#
+# `tests/test_shoe_share.cpp:383` asserts `shoeshare::seedOnlyText(...)` returns `""` for a
+# `ShoeMode::DailyChallenge` shoe (rule 8), for `isContinuation == true` (rule 2), and for a
+# `ShoeMode::Imported` guest — and that the RECORD copy still works for all three, which is what
+# the Daily summary's `Copy shoe` row (`src/InputHandler.cpp:987`, unchanged) relies on. A shoe with
+# no recorded seed (`shuffleSeed == 0`) refuses too. The pre-existing encode refusal at
+# `tests/test_shoe_code.cpp:499` was not touched and still passes (that file is out of scope).
+#
+# ## Still red / carried over
+#
+# - Nothing in this round's acceptance is red: all four RED checks are green, and the two
+#   pre-existing green checks (`paste` token, the ≥608 floor) stayed green.
+# - `src/ReplayView.cpp:52` still advertises only `C: copy shoe  *  V: paste shoe`; the two new
+#   names are drawn by the `GameRenderer` overlay, not by ReplayView. Folding them into ReplayView's
+#   instruction line is C3b's file, not this round's.
+# - `tools/visual_check/check_shoe_share.py` was NOT updated (out of scope): the paste button has no
+#   on-screen check this round. The proof is the copy log line (byte count) plus the pure tests. A
+#   visual pass over the two copy labels and the paste button is the cheap next step — the command
+#   the operator should run is `tools/visual_check/check_shoe_share.py` after that file is extended.
+# - No new `AppMode`, `MenuOption`, `Tab` or `ShoeMode` value was added, moved or renumbered.
+#   `src/Replay.cpp`, `src/ReplayView.cpp`, `include/ShoeCode.hpp`, `src/ShoeCode.cpp`,
+#   `tests/test_shoe_code.cpp`, `include/ShoeImport.hpp`, `CMakeLists.txt` are untouched —
+#   `git status --porcelain` lists only the six scope files.
+# - The tree is left dirty on purpose: the driver commits a round it has measured, and `touched` is
+#   computed from `git status`.

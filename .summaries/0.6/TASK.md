@@ -1,95 +1,99 @@
-# TASK: C1c — restore the preserved Progress-tab spec work, prove it red-first, finish the PROGRESS-MEANING table, ship the on-screen check
-
+# TASK: C3a — split the review-history copy into FULL-replay + SEED-ONLY, and add a paste button to Load Shoe Code
 ## Files in scope
-- `src/StatsDashboard.cpp` — the `progressChartSpec` builder + `drawProgressTab()` drawing from it
-- `include/StatsDashboard.hpp` — the `ProgressChartSpec` struct, the builder, the `*ForTest()` accessor
-- `include/PresentationLayout.hpp` — the `progressPanelLayout` band helper
-- `tests/test_progress_tab.cpp` — the `Progress:meaning:` cases (TU already registered at `CMakeLists.txt:262`)
-- `tools/visual_check/check_progress_legibility.py` — the on-screen check
-- `RESULT.md` (repo root) — append the C1c section; the postcheck greps `RESULT.md` with cwd = repo root
-- **Dropped from the manifest's SCOPE** (declared there, never written → `scope_complete` FAILS a declared literal file that is untouched): `CMakeLists.txt`, `include/ChartPrimitives.hpp`. The manifest's `.summaries/0.6/RESULT.md` is a handoff artifact (always allowed, never demanded) — do not declare it, do not write it. All three are moved to *Do NOT touch* below. **TIMEOUT raised 4200 → 5400** (investigation round; the prior leg died at the 2700 s wall). Record these amendments in `RESULT.md`.
+- `include/ShoeShare.hpp`
+- `src/ShoeShare.cpp`
+- `include/Replay.hpp`
+- `src/GameRenderer.cpp`
+- `src/InputHandler.cpp`
+- `tests/test_shoe_share.cpp`
+
+(These six are the files this round WILL write — `scope_complete` fails a declared literal file that is never changed, so nothing else is declared. `CMakeLists.txt` is NOT in scope: no new test TU, the new cases go into the already-registered `tests/test_shoe_share.cpp` (registered at `CMakeLists.txt:266`). `include/ShoeCode.hpp` / `src/ShoeCode.cpp` / `tests/test_shoe_code.cpp` are NOT in scope: the shoe-code format must stay byte-identical, they are read-only references. `tools/visual_check/check_shoe_share.py` is NOT in scope: no visual script is written this round, the log line is the artifact.)
 
 ## Read first
-Ranged reads only. Estimated ≈ **22,000 tokens** (wc -c / 4) of the ~126,241 usable, plus the patch apply. The coder re-sends every byte each iteration; the 25,000-token cap is a project rule, not a fraction of the window (PHASE_A.md rule 1).
-- `.summaries/0.6/PHASE_C1c.md` lines 15-61 — this item's manifest block: milestones, FIRST_RED_TEST, POSTCHECKs, DONE_WHEN
-- `.summaries/0.6/critiques.MD` whole (3,079 B) — the operator's own words; line 7 is this item
-- `.summaries/0.6/NEXT_STEPS_06.md` lines 20-60 — the verdict token `PROGRESS-MEANING:` (column 0) and the build-dir-sync note the `-R` gate depends on
-- `src/StatsDashboard.cpp` lines 1-22 — the includes: `ChartPrimitives.hpp` and `PresentationLayout.hpp` are already in
-- `src/StatsDashboard.cpp` lines 55-92 — `shoesForSource()`: source → recorded-shoe vector
-- `src/StatsDashboard.cpp` lines 213-275 — the progress accessors (`progressCareerSeries`, `progressLiveSeries`, `progressLiveLabel`, `progressSourceLabel`): the builder's insertion point
-- `src/StatsDashboard.cpp` lines 682-835 — the Progress hint line and `drawProgressTab()`: every string the tab draws, the drawdown shading, the max/min bucket strokes, the two empty-state lines
-- `include/StatsDashboard.hpp` lines 55-175 — the `Tab` enum (append-only, last value `Leaks`), `ProgressData`, the two-axis SOURCE/SCOPE contract, the progress accessors
-- `include/StatsDashboard.hpp` lines 200-263 — the `*ForTest()` block and the private members
-- `include/ChartPrimitives.hpp` whole (5,665 B) — `frame`/`Range`/`Extreme`/`bucketExtremes`/`runningPeak`/`drawdownBands`/`careerSeries`: what the tab actually plots (read-only)
-- `tests/test_progress_tab.cpp` whole (8,090 B) — the six existing `[ProgressTab]` cases and the `dataWith()` / `shoeEndingAt()` / `asciiOnly()` helpers the new cases reuse
-- `include/PresentationLayout.hpp` lines 100-135 — `isSfmlSafeAscii`, the U13 guard to assert on every new string
-- `include/PresentationLayout.hpp` lines 440-485 — the tail of the namespace: the insertion point for the band helper
-- `tests/test_presentation_layout.cpp` lines 505-545 — the A5 `Layout overlap Progress` case: it asserts **literals** (0.28/0.55, 0.66/0.90), so it stays green when the draw site moves; record the staleness in `RESULT.md`, edit nothing
-- `tools/visual_check/harness.py` lines 1-60 and 100-190 — `DISPLAY`, `seed_profile`, `key`, `shot`, `layout`, `row_y`, `world_to_screen`, `win_size`
-- `tools/visual_check/check_leak_legibility.py` lines 1-40 — the peer's docstring: the check list and the non-vacuity recipe
-- `tools/visual_check/check_progress_legibility.py` whole (17,228 B, **after** the restore) — the preserved on-screen check; read it before editing it
-- `.summaries/0.5/ideas/06-bankroll-chart-tab-shelved-2026-11-13-the-.md` lines 1-30 — the shelved entry: the operator's 2026-11-13 report on this tab
-- `.summaries/0.5/ideas/_rules.md` lines 1-45 — the rules every change inherits (mode labelling, world units, ASCII, one RNG)
-- `RESULT.md` lines 1-30 — the C1b report's shape (`VERDICT:` / `EVIDENCE` at column 0); append, never rewrite
-- `CMakeLists.txt` lines 255-270 — confirm `tests/test_progress_tab.cpp` is in the source list at `:262`; edit nothing
+- `include/ShoeShare.hpp` lines 1-69 (whole) — the paste-safety contract (:11-25) and the existing full-record producer `textFor` (:50); the seed-only producer goes next to it
+- `src/ShoeShare.cpp` lines 1-60 — `textFor`'s shape and the refuse-don't-default reader style used in this namespace
+- `include/ShoeCode.hpp` lines 1-99 (whole) — :11-15 records that the code is NOT a seed dump, and `kCodeLength`/`kAlphabet` are what makes the seed-only string format-distinct
+- `include/ShoeImport.hpp` lines 1-62 (whole) — the existing untrusted-input decode path the paste feeds into; it is NOT changed
+- `include/GameRecord.hpp` lines 191-237 — `ShoeRecord`: `shuffleSeed`, `shoeDecks`, `shoeCardCount`, `isContinuation`, `mode` (the fields the seed-only string may and may not carry)
+- `tests/test_shoe_share.cpp` lines 1-289 (whole) — the file you extend; `makeRecord()` (:48-97) is the fixture, the `[Golden]` byte-identical-profile test (:231-287) is the shape to copy
+- `include/Replay.hpp` lines 110-200 and 240-272 — the public share API (`copySelectedShoeToClipboard` :167, `getMode` :194) and the private `allShoes`/`historyEntries`/`selectedHistoryIndex` the inline accessor must read
+- `src/Replay.cpp` lines 225-290 and 895-940 — the existing full-record copy (:260-283), the existing paste (:233-259) and the HistoryList key switch (:900-935); READ ONLY, this file is off-limits
+- `src/ReplayView.cpp` lines 40-70 — the review screen's instruction line (:52) and status line; READ ONLY, off-limits
+- `src/GameRenderer.cpp` lines 125-135, 1520-1600, 1945-1972 — the `AppMode::ReplayHistory` render row (:129-133), `drawShoeCodeEntry` (:1546-1596, hint line :1573), the pause-panel code hint (:1954-1969)
+- `src/InputHandler.cpp` lines 20-40, 590-612, 885-950, 1570-1595 — the includes, the `AppMode::ReplayHistory` forward (:595-608), `processShoeCodeEntryEvents` (:891-947, Ctrl+V at :895-905), the pause `C` copy (:1574-1592)
+- `include/GameRenderer.hpp` lines 118-155 — the named-row-table convention (`dailySummaryRows()`) that "a label resolves by name" means in this repo
 
-NEVER open: `include/nlohmann/json.hpp` (~230,000 tok — larger than the whole window, HTTP 400), `src/GameRenderer.cpp` (110,374 B), `src/Game.cpp` (107,441 B), `include/Game.hpp`, `src/ChartPrimitives.cpp`, `include/Constants.hpp`, `include/HistoryBrowser.hpp`, `include/GameRecord.hpp`, `tests/test_analytics.cpp`, `tools/visual_check/retired/**` (pixel-driven, retired — a trap, not a model), `tools/visual_check/README.md`, `build/` logs, `.summaries/0.4/CONTEXT.md`, `.summaries/0.5/NEXT_STEPS.md`, `.summaries/0.5/LEDGER.md`. **Do NOT `cat` the preserved `work.patch` (58,960 B) — apply it.**
+NEVER open: `src/GameRenderer.cpp` whole (27,599 tok), `src/InputHandler.cpp` whole (17,697), `src/Game.cpp`, `include/Game.hpp` (16,703), `include/nlohmann/json.hpp` (~56k, larger than the whole window), `.summaries/0.4/CONTEXT.md`, `.summaries/0.5/NEXT_STEPS.md`, `.summaries/0.5/LEDGER.md`, anything under `build/`. Estimated ranged read ≈ 15,400 tok.
 
 ## Do exactly
-0. **State first, before any code** (opening report, then into `RESULT.md`): `git rev-parse --short HEAD` (expect `b76b5e5`), `n=$(ctest --test-dir build -N | grep -c "Test *#")` (expect **623**), and the four RED checks run verbatim — all four are RED on the clean tree today, including `ctest --test-dir build -R "Progress:meaning:"` which prints `No tests were found!!!`. The preserved attempt at `/home/william-ament/.cache/hetero_phase/halted/C1c-20261124-123855` is **complete**: its `MANIFEST.txt` records all five postchecks green and tests 623→630; the round died on the 2700 s leg wall plus three bookkeeping gates (`scope_complete` on two declared-untouched files, `do_not_touch_clean` on an in-scope file listed under Do NOT touch, `read_budget`/`whole_file_reads` at 103% of the window). `git apply --check` on its `work.patch` passes today. **Restore, do not re-derive.**
-1. **Write the failing test FIRST and confirm it is red.** Apply only the test hunk:
-   `git apply --include=tests/test_progress_tab.cpp /home/william-ament/.cache/hetero_phase/halted/C1c-20261124-123855/work.patch`
-   then `cmake --build build -j8 2>&1 | tail -30`. Confirm **RED**: the compile fails naming `ProgressChartSpec` as not a member of `StatsDashboard` (`grep -n progressChartSpec src/StatsDashboard.cpp` is empty today). The seven cases are named `Progress:meaning: every chart the tab draws is named by a spec with title, quantity, unit and range`, `Progress:meaning: no chart is drawn without a title`, `Progress:meaning: the drawdown shading is a named element with its own legend line`, `Progress:meaning: the max and min strokes collapse to one series when a bucket is one shoe wide`, `Progress:meaning: every spec string is ASCII-safe`, `Progress:meaning: the label bands do not overlap at 1280x800 and 900x560`, `Progress:meaning: an empty chart says what is missing and over what range`. Paste that red output into `RESULT.md` as `EVIDENCE[red-run]` **before** touching any production code.
-2. **Restore the rest**: `git apply --exclude=tests/test_progress_tab.cpp <same patch>` and `cp -a /home/william-ament/.cache/hetero_phase/halted/C1c-20261124-123855/untracked/tools/visual_check/check_progress_legibility.py tools/visual_check/check_progress_legibility.py`. Do not rewrite, reformat or "tidy" the restored code, tests, bands or script — the two checks that are green by construction (the suite floor at 623 ≥ 608, and the `-R` gate once these cases exist and pass) must not be rebuilt.
-3. **Add the one missing piece**: the manifest's FIRST_RED_TEST demands the tab's vocabulary be *printed*, and the preserved `RESULT.md` stops at "Filled in below once the builder compiles". Append one printing case to `tests/test_progress_tab.cpp`, named `Progress:meaning: print every string the tab draws at 1280x800 and 900x560`, that walks `progressChartSpecForTest()` and prints, per element, `id | title | y: <yQuantity> in <unit> | <xRange> | legend` at both non-1600×900 world bases. Run `./build/Blackjack2Tests "Progress:meaning: print*" -s 2>&1 | sed -n '1,120p'` and paste the dump into `RESULT.md` under `EVIDENCE[strings]`. The dump is generated by the test, never hand-written.
-4. **The per-chart meaning table** (milestone 2): the preserved `RESULT.md` section already carries nine `PROGRESS-MEANING:` lines at column 0 plus the `PROGRESS-MEANING: CALL:` line. Verify each against the code you just restored (`src/StatsDashboard.cpp:711-835`, `include/ChartPrimitives.hpp`, `src/SessionLifecycle.cpp` as cited) and against the printed dump; correct any line the code contradicts. The call is **label-all**: every element plots a real quantity over a real range, so nothing is deleted this round; the two REMOVE recommendations (the max/min strokes, and the bottom live chart, which plots the window you had to leave to open the dashboard) go to the operator for confirmation. Do not delete a chart — the item's rule is that removal requires evidence it plots nothing.
-5. **The on-screen check** (milestone 4): run it **once, in the foreground, with a hard timeout** — `DISPLAY=:97 timeout 300 python3 tools/visual_check/check_progress_legibility.py` — at 1280×800 and 900×560. Record the PASS/FAIL line in `RESULT.md`. Prove non-vacuity: stub the `top-career-curve` title draw in `drawProgressTab()`, rebuild, confirm P3's gold probe goes red while P4/P5/P7 stay green, record that red run, restore, rebuild. **Never loop the script in the background** — the prior round burned its budget on six `setsid` launches. If it cannot pass, record the failure and its reason; do not chase it.
-6. **Re-run the full suite exactly once, at the end**: `cmake --build build -j8 && ctest --test-dir build -j8 --output-on-failure -E "Bench"`, then `ctest --test-dir build -N | tail -1` and `ctest --test-dir build -R "Progress:meaning:" 2>&1 | tail -4`. If `-R` matches nothing, `cmake -B build` first — the build dir reports what it *discovered*. Record the counts. `RESULT.md` is written **incrementally** (steps 1, 4, 5), not at the end: a killed leg must still leave the call on the record.
-7. Run the four postchecks verbatim and paste their output into `RESULT.md`. Commit nothing — the driver commits.
+1. **Write the failing tests FIRST and confirm they are red.** In `tests/test_shoe_share.cpp`, add five cases whose names carry the three gate tags verbatim (the gates run `ctest -R "ShoeShare:full:"`, `-R "ShoeShare:seedonly:"`, `-R "ShoeShare:paste:"`, so the tag must be a substring of the test name):
+   - `ShoeShare:full: the full replay copy round-trips and is not the seed string`
+   - `ShoeShare:seedonly: the seed-only copy carries the seed and nothing else`
+   - `ShoeShare:seedonly: a Daily, a continuation and a guest shoe refuse the seed-only copy`
+   - `ShoeShare:paste: the Load Shoe Code paste button resolves by name and fits the view`
+   - `ShoeShare:paste: a truncated clipboard is refused with a reason and the profile stays byte-identical`
+
+   They reference four symbols that do not exist yet — `shoeshare::seedOnlyText`, `shoeshare::kPasteButtonLabel`, `shoeshare::pasteButtonRect`, `shoeshare::sanitizeShoeCodePaste` — so the TU does not compile, the binary does not rebuild, and all three `-R` gates print no passing tests. **Run `cmake --build build -j4` and confirm the compile failure names those four symbols, then `ctest --test-dir build -R "ShoeShare:seedonly:"` and confirm it is red. Record the red output in RESULT.md before writing any production code.**
+2. **Add the seed-only producer to `include/ShoeShare.hpp` + `src/ShoeShare.cpp`** as a second, separate, pure function — not a flag on `textFor`:
+   `std::string seedOnlyText(const ShoeRecord& record);`
+   Format (record it in RESULT.md as the answer to the open decision): one ASCII line, decimal, prefix `SHOE-SEED `, then `<decks>-deck `, then the seed in decimal — e.g. `SHOE-SEED 6-deck 424242`. It carries the seed and the deck count (rule 1: a seed rebuilds a shoe only together with its deck count) and NOTHING else — no rounds, no cards, no actions, no seat count, no mode, no dateKey. Return `""` for a continuation shoe (rule 2: `isContinuation`, `GameRecord.hpp:230-236`), a Daily (rule 8: `mode == ShoeMode::DailyChallenge`), and an `Imported` guest. It must never be a valid shoe code: the decoder rejects it on length (26) and on the `-`/space characters outside `kAlphabet` — assert `shoecode::decode(seedOnlyText(r)).ok == false` in the test.
+3. **Add the paste helpers to the same pair** (pure, no SFML, no `Game&`):
+   - `inline constexpr const char* kPasteButtonLabel = "Paste from clipboard";` (ASCII, U13)
+   - `struct PasteRect { float x, y, w, h; };` and `PasteRect pasteButtonRect(float viewW, float viewH);` — one geometry function, derived from the view size, so the draw site and the click site cannot separate
+   - `struct PasteText { std::string text; bool ok = false; std::string error; };` and `PasteText sanitizeShoeCodePaste(std::string_view clipboard);` — printable ASCII only, trims surrounding whitespace, refuses (ok=false, ASCII `error`) an empty clipboard and anything longer than `Constants::MAX_SHOE_CODE_INPUT` (64, `include/Constants.hpp:136`). It parses/filters, never mutates, and a refusal carries no text — a truncated paste must never reach a load.
+4. **Wire the two copy actions on the review screen without touching `src/Replay.cpp` / `src/ReplayView.cpp`:**
+   - `C` (full replay record) stays exactly as it is in `src/Replay.cpp:920-925` — do not move, rename or re-route it.
+   - Add ONE inline public accessor to `include/Replay.hpp` (header-only, so `src/Replay.cpp` does not move): `const ShoeRecord* selectedShoeRecord() const` returning the selected row's record, `nullptr` when the list is empty, the index is out of range, or the entry's `index` is out of range.
+   - In `src/InputHandler.cpp` at the `AppMode::ReplayHistory` / `ReplayPlaying` case (:595-608), before forwarding to `game.replay->processEvents`, intercept `sf::Keyboard::Key::S` when `game.appMode == AppMode::ReplayHistory && game.replay->getMode() == Replay::Mode::HistoryList`: call a **file-local static** function in `src/InputHandler.cpp` that reads `game.replay->selectedShoeRecord()`, calls `shoeshare::seedOnlyText`, and on non-empty writes it with `sf::Clipboard::setString` and logs the byte count (the artifact, same shape as `src/Replay.cpp:281`); on empty log the refusal and leave the clipboard exactly as it was. Consume the event and return. No new `InputHandler.hpp` member.
+   - In `src/GameRenderer.cpp` at the `AppMode::ReplayHistory` table row (:129-133), call a **file-local static** `drawReplayShareKeys(Game&)` after `g.replay->draw()`. It draws two ASCII labels in world units from `worldSizeOf(game)`, right-aligned at `world.x - 40.f`, at `0.035f * world.y` and `0.075f * world.y`, size 16: `"C: copy the full replay"` and `"S: copy the shuffle seed only"`. Two names, on screen, clear of `ReplayView`'s title (window px 60,30), instruction (60,70), status (60,92) and the rows from y=120.
+5. **Add the paste button to Load Shoe Code** (the review screen gets NO new paste — `Replay`'s existing `V` paste at `src/Replay.cpp:927` is milestone 4a's and stays):
+   - In `drawShoeCodeEntry` (`src/GameRenderer.cpp:1546-1596`), draw a box + label from `shoeshare::pasteButtonRect(w, h)` and `shoeshare::kPasteButtonLabel`, using `game.window.getSize()` — the same window-pixel basis this screen already uses (:1554, documented :1520-1523). Do not re-base this screen; that is A3/U14 work, not this round.
+   - In `processShoeCodeEntryEvents` (`src/InputHandler.cpp:891-947`), add a `sf::Event::MouseButtonPressed` branch: map the click into the same basis, hit-test `shoeshare::pasteButtonRect`, and on a hit run `shoeshare::sanitizeShoeCodePaste(sf::Clipboard::getString().toAnsiString())`. On `ok`: `game.shoeCodeEntryClear()` then append the sanitized characters, and clear the status. On refusal: `game.setShoeCodeEntryStatus(result.error)` and leave the buffer untouched. **The paste REPLACES the buffer** — a truncated clipboard must never concatenate with a stale partial code.
+   - Route the existing Ctrl+V path (:895-905) through the SAME `sanitizeShoeCodePaste`, so key and button cannot drift into two paste behaviours.
+6. **Re-run the full suite:** `cmake --build build -j4 && ctest --test-dir build --output-on-failure`, then `ctest --test-dir build -N | tail -1` and the four gates: `ctest --test-dir build -R "ShoeShare:full:"`, `-R "ShoeShare:seedonly:"`, `-R "ShoeShare:paste:"`, and `grep -q seedOnly include/ShoeShare.hpp`. Write RESULT.md with: the red-first output, the seed-only format string, the two copy bindings (`C` full replay, `S` seed-only) and the paste binding (on-screen button + Ctrl+V), the final test count, and the Daily/continuation refusal proof.
 
 ## Acceptance
-- The `Progress:meaning:` cases went **red first** (compile failure naming `progressChartSpec`) and are green, and `ctest --test-dir build -R "Progress:meaning:" 2>&1 | tail -4` prints `100% tests passed` — that is the feature gate; counting tests is never the gate (trap 32).
-- `grep -q progressChartSpec src/StatsDashboard.cpp` passes — every chart is named by a testable spec, and the token appears in **code** (a function definition and call sites), never only in a comment in that file.
-- `grep -q "^PROGRESS-MEANING:" RESULT.md` passes: one line per drawn element (`top-career-curve`, `top-drawdown-shading`, `top-maxmin-strokes`, `bottom-live-curve`, `top-empty-line`, `bottom-empty-line`, `top-axis-caption`, `bottom-axis-caption`, `hint-line`) with plots / x range / y quantity + unit / LABEL-RELABEL-REMOVE verdict, plus the `PROGRESS-MEANING: CALL:` line phrased for the operator to confirm.
-- Every drawn chart carries a **title, y quantity, unit and x range** on screen; the drawdown shading is named on a legend line; the two axes (SOURCE = which recorded history, SCOPE = this shoe vs this session) are stated in plain words matching the controls; labels are world-unit positioned and ASCII-safe; bands are disjoint at 1280×800 and 900×560.
-- `tools/visual_check/check_progress_legibility.py` exists, runs on `:97` at a non-1600×900 size, prints PASS/FAIL, exits non-zero on failure, and its non-vacuity red run is recorded.
-- Suite ≥ 623 (the 608 floor at `af48711` is the harness's — never write a floor number into `RESULT.md`); the developer's profile md5 unchanged; proof in `RESULT.md`; run no harness command.
+- All three tagged groups went **red first** (named in step 1, compile failure naming the four missing symbols) and are green: `ctest --test-dir build -R "ShoeShare:full:"`, `-R "ShoeShare:seedonly:"`, `-R "ShoeShare:paste:"` each print `100% tests passed`.
+- `grep -q seedOnly include/ShoeShare.hpp` is green because of the `seedOnlyText` **declaration**, not a comment.
+- The two copy strings come from two distinct named producers (`shoeshare::textFor` and `shoeshare::seedOnlyText`) and both are named on the review screen; the seed-only string carries the seed + deck count and no hand data, no seat count, no mode, and `shoecode::decode` refuses it.
+- The Daily shoe, a continuation shoe and an Imported guest all refuse the seed-only copy (empty string); the existing shoe-code encode refusal for Daily/continuation (`tests/test_shoe_code.cpp:499`) still passes untouched, and the Daily summary screen's `Copy shoe` row (`src/InputHandler.cpp:967-997`) still copies the record — do not "fix" it.
+- The Load Shoe Code screen has a clickable paste button whose label and rect come from `shoeshare`; a truncated clipboard is refused with an ASCII reason, the buffer keeps its previous text, and the saved profile is **byte-identical**.
+- The two pre-existing green checks stay green: the `paste` token is present in `src/GameRenderer.cpp`, and `ctest --test-dir build -N | grep -c "Test *#"` is ≥ 608 (it reads 631 at `7d057c3`; the floor is the harness's, never a number you write).
+- Full suite green at ≥ the starting count; `git status --porcelain` shows only the six scope files (plus the orchestrator's own `.summaries/0.6/LEDGER.md`, `PHASE_LEDGER.md`).
 
 ## Guardrails
-- Gates RUN their cases; a `-R` that matches nothing is RED, not green. Point-in-time claims are `git cat-file -e <sha>:<path>`, never `! test -f <path>` (trap 31).
-- **Append, never insert**: `Tab`'s last value is `Leaks` (`include/StatsDashboard.hpp:59-66`); same for `AppMode`, `MenuOption`, `ShoeMode`. Every range bound names the LAST value.
-- **WORLD UNITS, never window pixels** — draw into `worldDrawSize(window)`; ASCII only into `sf::Text` (U13). **NEVER touch `~/.local/share/blackjack/saves/`**; no per-test `$HOME` guard.
-- ONE ENGINE, ONE RNG: headless `Game(true)`, seed via `Deck::shuffleWithSeed`; a session that must not touch the profile uses the one predicate `persistsProgress()`. This round runs on pure data — no `Game&`, no window in the tests.
-- Do not paper over a presentation problem with a headless test: the spec builder is asserted headlessly **and** the drawn result is measured on screen — both halves.
-- A screenshot is evidence only if rows are resolved by name from `--print-layout`, crops are world-unit, probes are drawn-colour with a paired control, and one script runs at a time on `:97`.
-- Do NOT remove, reword, narrow or re-scope a POSTCHECK or DO_NOT_TOUCH entry — acceptance compares those sets before and after and a shrink is a hard FAIL. SCOPE may grow for a file you discover you must write; record it.
-- One item only: no "while I'm here" work in the Profits tab (C1d), the Hands tab, the Overview tab, the Leaks tab, the A5 mirror case, or any other C-series item.
-- Do not commit, do not amend, do not move HEAD; do not delete the halted cache directory — the queue owns it.
+- Gates RUN cases: `ctest --test-dir build -R "<tag>" 2>&1 | tail -4 | grep -q "100% tests passed"`. Counting tests is never the gate (trap 32); the `-ge 608` floor is the harness's, measured at `af48711`.
+- 2 of 6 checks are ALREADY green — do not rebuild, rewrite, rename or tidy anything that satisfies them (the `paste` token at `src/GameRenderer.cpp:1573`, the suite floor).
+- The token `seedOnly` must appear in `include/ShoeShare.hpp` ONLY as the function declaration; in prose there write "the seed-only copy" (the hyphenated form does not contain the token).
+- Clipboard text is input from ANOTHER MACHINE: the paste path parses and filters, never mutates, never truncates into a load, and one bad paste must never reach the profile loader's relocate-the-whole-profile recovery (`include/ShoeShare.hpp:11-25`).
+- The shoe-code format is FROZEN: `include/ShoeCode.hpp`, `src/ShoeCode.cpp`, `tests/test_shoe_code.cpp` are read-only this round; the seed-only string is a NEW separate producer, and the two formats stay distinct.
+- Append, never insert: no `AppMode`, `MenuOption`, `Tab` or `ShoeMode` value is added, moved or renumbered this round.
+- One engine, one RNG: no new RNG, no second engine; seed reads go through the record's `shuffleSeed`, never a re-shuffle.
+- New strings reaching `sf::Text` are ASCII only (U13). The review-screen overlay is world-unit derived from `worldSizeOf(game)`; the shoe-code entry screen keeps its documented window-pixel basis — do not re-base it.
+- Any test touching a real profile runs under `test_support::IsolatedHome`; **no per-test `$HOME` guard**; never touch `~/.local/share/blackjack/saves/`.
+- Headless-first: the new producers are pure (no window, no `Game&`, no filesystem, no SFML clipboard) so `tests/test_shoe_share.cpp` can reach them; the clipboard write stays in `src/InputHandler.cpp`.
+- Read budget: only the ranges above; never open a whole large file listed under "NEVER open".
 
 ## Do NOT touch
-- `src/ChartPrimitives.cpp`
-- `src/GameRenderer.cpp`
-- `include/Game.hpp`
-- `src/PlayerProfile.cpp`
-- `include/Serialization.hpp`
-- `include/nlohmann/json.hpp`
-- `.summaries/0.4/CONTEXT.md`
-- `.summaries/0.5/NEXT_STEPS.md`
-- `.summaries/0.5/LEDGER.md`
-- `CMakeLists.txt` (added: `tests/test_progress_tab.cpp` is registered at `:262`; a declared file that is never edited is a `scope_complete` FAIL)
-- `include/ChartPrimitives.hpp` (added: dropped from scope — the spec struct lives in `StatsDashboard.hpp`; the module keeps `drawProgressTab()` as its only consumer)
-- `src/Game.cpp`, `src/InputHandler.cpp`, `src/SessionLifecycle.cpp` (read-only evidence: the controls and the `ProgressData` feed, not this round's work)
-- `tests/test_presentation_layout.cpp` (the A5 `Layout overlap Progress` mirror — stays green on its literals; record its staleness, edit nothing)
-- `tests/test_analytics.cpp` (47,621 B, zero value here)
-- `tools/visual_check/retired/check_progress_tab.py`, `tools/visual_check/retired/README.md` (pixel-driven, retired — not a model, not evidence)
-- `tools/visual_check/harness.py`, `tools/visual_check/README.md` (the harness is shared; the README table row is recorded in Carry over, not written)
-- `.summaries/0.6/RESULT.md` (the handoff artifact; the postcheck greps the repo-root `RESULT.md`)
-- `.summaries/0.6/LEDGER.md`, `.summaries/0.6/PHASE_LEDGER.md`, `.summaries/0.6/TASK.md` (pre-dirty by the orchestrator, not this round's)
+- include/Deck.hpp
+- src/Deck.cpp
+- src/StatsDashboard.cpp
+- src/Replay.cpp
+- src/ReplayView.cpp
+- include/Game.hpp
+- src/PlayerProfile.cpp
+- include/Serialization.hpp
+- include/nlohmann/json.hpp
+- .summaries/0.4/CONTEXT.md
+- .summaries/0.5/NEXT_STEPS.md
+- .summaries/0.5/LEDGER.md
+
+Also off-limits this round (not in scope, do not edit): `include/ShoeCode.hpp`, `src/ShoeCode.cpp`, `include/ShoeImport.hpp`, `src/ShoeImport.cpp`, `include/GameRenderer.hpp`, `include/InputHandler.hpp`, `include/LayoutDump.hpp`, `CMakeLists.txt`, `tools/visual_check/**`.
 
 ## Carry over
-- The operator confirms the label-vs-remove call; if the bottom (live) chart is removed later, its removal is its own item — the series source (`game.shoe_`/`game.session_` at `src/SessionLifecycle.cpp:193-194`) and the S control (`src/InputHandler.cpp:839`) go with it.
-- `tests/test_presentation_layout.cpp:509` `Layout overlap Progress` mirrors the OLD fractions (0.28/0.55, 0.66/0.90) as literals; the draw site now derives from `PresentationLayout::progressPanelLayout`, so the mirror is stale (it stays green — it asserts its own arithmetic). Its own comment names the fix: extract the bands and read them from the layout.
-- `tools/visual_check/README.md`'s "What each scripts proves" table owes a row for `check_progress_legibility.py` (C1a owes one for `check_leak_legibility.py` too) — not in scope this round, so record it, don't write it.
-- `progressPanelLayout` is the band model C1d (Profits smoothing / Hands / Overview) should reuse — the Profits tab's two charts at `src/StatsDashboard.cpp:624-680` carry the same unlabelled-chart defect and are C1d's, not this round's.
-- The halted dir `/home/william-ament/.cache/hetero_phase/halted/C1c-20261124-123855` is the source of this round's work; leave it in place for the queue to retire.
-- The prior round's three bookkeeping failures are the reason it halted, not the feature: keep the scope list to files you actually write, keep every Do NOT touch path a real repo-relative path that exists and is NOT in scope, and keep the read list ranged.
+- Seed-only format decided and recorded in RESULT.md: `SHOE-SEED <decks>-deck <decimal seed>` (decimal, prefix, one line) — the operator asked for the copies and the paste button, not for these bindings.
+- Bindings shipped: review screen `C` = full replay record (unchanged, `src/Replay.cpp:920`), `S` = seed-only (new, `src/InputHandler.cpp`); Load Shoe Code = on-screen paste button + Ctrl+V, both through `shoeshare::sanitizeShoeCodePaste`.
+- `include/Replay.hpp` gained ONE header-only accessor (`selectedShoeRecord()`) so `src/Replay.cpp` stayed untouched — C3b owns `src/Replay.cpp` / `src/ReplayView.cpp` next; keep it that way.
+- `src/ReplayView.cpp:52` still advertises only `C: copy shoe  *  V: paste shoe`; the two new names are drawn by the `GameRenderer` overlay, not by ReplayView. Folding them into ReplayView's instruction line is C3b's file, not this round's.
+- `tools/visual_check/check_shoe_share.py` was NOT updated: the paste button has no on-screen check this round; the proof is the copy log line (byte count) plus the pure tests. A visual pass over the two copy labels and the paste button is the cheap next step.
+- The Daily summary screen's `Copy shoe` row (record, not seed) is deliberately unchanged — a record share is allowed for a Daily, a seed share is not (rule 8).

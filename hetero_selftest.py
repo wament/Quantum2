@@ -2853,6 +2853,131 @@ except Exception as _le:
 finally:
     shutil.rmtree(_zd2, ignore_errors=True)
 
+# ---------------------------------------------------------------------------
+# (ss) THE ITEM-IDENTITY GUARD. `task_md_intact` proves TASK.md was not CHANGED since the
+# baseline -- and the baseline is taken AFTER the planner leg, so a TASK.md that arrives
+# already declaring a DIFFERENT ITEM passes it green. Measured 2026-11-24: C1c dispatched,
+# TASK.md on disk opening `# TASK: C3a`, acceptance printing `task_md_intact ...
+# 4888062e608b unchanged since baseline`, and the coder faithfully building C3a. Cost: ~2 h
+# of GPU, C1c scored FAIL on scope_complete + do_not_touch_clean (src/GameRenderer.cpp is
+# in C1c's DO_NOT_TOUCH) + read_budget at 157,840 tok = 125% of the coder window, and the
+# dirty tree it left PREFLIGHT-halted C2a/C2b/C2c. A fingerprint-equality check over one
+# shared, overwritten handoff file is not an identity check.
+_mm = O.task_item_mismatch
+bad.append(("the guard FIRES on the real C1c/C3a pair (red without the fix)",
+            _mm("C1c - PROGRESS-TAB MEANING INVESTIGATION -- explain the graphs",
+                "# TASK: C3a -- split the review-history copy into FULL-replay")
+            == ("C1c", "C3a"),
+            "the exact pair from the 2026-11-24 driver log; the fingerprint gate called it "
+            "intact and the round ran"))
+bad.append(("the guard is SILENT when TASK.md declares the dispatched item (opposite half)",
+            _mm("C1c - PROGRESS-TAB MEANING INVESTIGATION",
+                "# TASK: C1c -- explain the graphs") is None,
+            "a guard that fires on every round is a guard the operator disables"))
+bad.append(("the guard is SILENT for prose with no item id (a manual hetero_orch run)",
+            _mm("make the leaks screen legible", "# TASK: C3a -- anything") is None,
+            "hetero_orch.py takes a free-text task; a gate that fires on nothing is a gate "
+            "that gets routed around"))
+bad.append(("the guard is SILENT when TASK.md has no `# TASK:` heading",
+            _mm("C1c - TITLE", "## Files in scope\n- src/x.cpp") is None,
+            "the missing heading is reported by its own note; two gates on one fact is two "
+            "alerts for one cause"))
+bad.append(("the guard fires on a 0.5-style id too (ids are not 0.6-shaped)",
+            _mm("B4b - Simulator module", "# TASK: B4a -- the seam") == ("B4b", "B4a"),
+            "the harness drives 0.5 and 0.6; a guard that only understands C-ids rots the "
+            "day a new phase letter appears"))
+
+# ---------------------------------------------------------------------------
+# (tt) THE TRAIL. TASK.md and RESULT.md are ONE shared file per handoff dir, overwritten by
+# every round. When C1c's round was triaged the round cache held only the driver's .log, so
+# the contract the coder was given -- the thing that would have named the mis-dispatch on
+# day one -- was gone. Every round must leave its contract and its report behind.
+_td = Path(tempfile.mkdtemp())
+_th = _td / "handoff"; _th.mkdir(); _tl = _td / "cache"; _tl.mkdir()
+(_th / "TASK.md").write_text("# TASK: C1c -- the contract\n", encoding="utf-8")
+(_th / "RESULT.md").write_text("# RESULT: C1c -- the report\n", encoding="utf-8")
+_tr = P.snapshot_trail(_tl, _th, "C1c")
+bad.append(("snapshot_trail puts TASK.md and RESULT.md in the round cache, named by item",
+            sorted(p.name for p in _tr) == ["C1c.RESULT.md", "C1c.TASK.md"]
+            and (_tl / "C1c.TASK.md").read_text().startswith("# TASK: C1c"),
+            "the round cache held only the .log, so C1c's contract was unprovable after the "
+            "next round started"))
+(_th / "TASK.md").write_text("# TASK: C2c -- OVERWRITTEN by the next round\n",
+                             encoding="utf-8")
+bad.append(("the snapshot SURVIVES the live file being overwritten (the point of it)",
+            (_tl / "C1c.TASK.md").read_text().startswith("# TASK: C1c")
+            and (_th / "TASK.md").read_text().startswith("# TASK: C2c"),
+            "a trail that stores a path or a symlink is not a trail: the live file is "
+            "overwritten by every round, and that overwrite IS the failure"))
+(_th / "RESULT.md").unlink()
+_tr2 = P.snapshot_trail(_tl, _th, "C2c")
+bad.append(("snapshot_trail skips a missing handoff file without raising (opposite half)",
+            [p.name for p in _tr2] == ["C2c.TASK.md"],
+            "a round that writes no RESULT.md must not crash the driver AFTER the leg ran "
+            "-- losing the round's result is worse than losing its trail"))
+shutil.rmtree(_td, ignore_errors=True)
+
+# ---------------------------------------------------------------------------
+# (uu) hetero_requote -- the CURE beside the read-budget GATE. The probe BLOCKS a launch on
+# an under-billed claim (correct: the coder plans its read from these numbers), and control
+# (kk) locks the gate. A gate with no cure is a launch that cannot start: measured
+# 2026-11-24, 30 stale claims across 7 live 0.6 manifests PREFLIGHT-halted C2a, C2b and C2c
+# at ~0.7 s each with NO leg ever run (trap 40). The numbers are mechanically knowable, so
+# they must be measured, not transcribed.
+import hetero_requote as RQ  # noqa: E402
+_rq = Path(tempfile.mkdtemp())
+(_rq / ".summaries" / "0.9").mkdir(parents=True)
+def _rqman(name, body):
+    p = _rq / ".summaries" / "0.9" / name
+    p.write_text(body, encoding="utf-8")
+    return p
+_rreal = "include/ShoeShare.hpp"
+_rsz = len(Path(_rreal).read_text(encoding="utf-8", errors="replace")) // 4
+_m1 = _rqman("PHASE_R1.md", f"```step0\nITEM: T1\nREAD_BUDGET: {_rreal} whole (7 tok)\n```\n")
+_rows = RQ.plan(_m1)
+bad.append(("requote.plan finds a stale claim in a DISPATCHING row (red without the fix)",
+            len(_rows) == 1 and _rows[0]["direction"] == "under",
+            "the 30 claims that halted the 0.6 launch were invisible to the launcher"))
+_applied = RQ.rewrite(_m1)
+bad.append(("requote.rewrite fixes it, and the claim is then CLEAN (opposite half)",
+            len(_applied) == 1 and RQ.plan(_m1) == [] and f"{_rsz:,}" in _m1.read_text(),
+            "a re-measure that leaves the probe red blocks the launch twice, which is "
+            "strictly worse than not measuring"))
+_fresh_txt = f"```step0\nITEM: T1\nREAD_BUDGET: {_rreal} whole ({_rsz:,})\n```\n"
+_m2 = _rqman("PHASE_R2.md", _fresh_txt)
+bad.append(("requote leaves an ACCURATE manifest alone -- no churn, no rewrite",
+            RQ.plan(_m2) == [] and RQ.rewrite(_m2) == []
+            and _m2.read_text() == _fresh_txt,
+            "a tool that rewrites every manifest every run churns the file the queue is "
+            "reading and cannot be watched going red"))
+_vtxt = f"```step0\nITEM: T1\nDRIVER: verify\nREAD_BUDGET: {_rreal} whole (7 tok)\n```\n"
+_m3 = _rqman("PHASE_R3.md", _vtxt)
+bad.append(("requote never rewrites a DRIVER: verify row's numbers",
+            RQ.plan(_m3) == [] and RQ.rewrite(_m3) == [] and _m3.read_text() == _vtxt,
+            "a verify row dispatches no leg, so its READ_BUDGET is history; rewriting a "
+            "landed manifest rewrites the record (trap 18's family)"))
+_m4 = _rqman("PHASE_R4.md",
+             "```step0\nITEM: T1\nREAD_BUDGET: include/NopeXYZ.hpp whole (7 tok)\n```\n")
+bad.append(("requote refuses to invent a number for a path not in the tree",
+            RQ.plan(_m4) == [] and RQ.rewrite(_m4) == [],
+            "a phantom path is a manifest defect for a human; a tool that 'fixes' it hides "
+            "the defect behind a number that measures nothing"))
+# ONE PARSER, NOT TWO (trap 41): the tool must find exactly what the probe finds.
+bad.append(("requote and the probe share ONE claim parser",
+            RQ.HC.RB_CLAIM_RE is HC.RB_CLAIM_RE and RQ.TOL == HC.RB_TOLERANCE,
+            "if the cure and the gate disagree about what a claim is, the cure 'fixes' "
+            "numbers the gate never measured and the launch still halts"))
+# The case the single-row fixture above did NOT catch, found by running the tool for real.
+_b1 = HERE / ".summaries" / "0.5" / "PHASE_B1.md"
+bad.append(("requote leaves an ALL-VERIFY manifest byte-identical (the real 0.5 slate)",
+            _b1.exists() and HC.live_blocks(_b1) == [] and RQ.plan(_b1) == []
+            and RQ.rewrite(_b1, apply=False) == [],
+            "the first version fell back to the WHOLE TEXT when live_blocks() returned 0 and "
+            "rewrote `CMakeLists.txt whole (8,986)` -> `(3,385)` in a landed 0.5 verify row; "
+            "a single verify row inside a fixture is not the same shape as a manifest whose "
+            "every row is verify -- that is the shape 0.5 actually is"))
+shutil.rmtree(_rq, ignore_errors=True)
+
 _ctl_mf.unlink(missing_ok=True)
 
 _leaked = _deleted_tracked() - _START_DELETED

@@ -33,7 +33,14 @@ set -a; source .hetero.env; set +a
 # worse round, not a cheaper one (trap 8). The retry pass runs a FRESH planner+coder context,
 # which is the cure for a round that burned its context on a dead end -- that is the 2nd chance.
 ITEM_TIMEOUT="${ITEM_TIMEOUT:-13500}"     # 3.75 h/item: slack-clean for every 0.6 row
-TOTAL_BUDGET="${TOTAL_BUDGET:-259200}"    # 72 h CAP: funds 9 items x 2 passes (67.5 h)
+TOTAL_BUDGET="${TOTAL_BUDGET:-259200}"    # 72 h CAP. Measured 2026-11-24 after C3a landed:
+                                          # 8 DISPATCH rows (C1c C1d C2a C2b C2c C3b C4a C4b)
+                                          # + 3 verify rows (C1a C1b C3a, ~0 s each), 0 STATUS
+                                          # keys. Worst case 8 x 2 passes x 13,500 s = 216,000 s
+                                          # = 60 h, so 12 h spare under the cap. Sum of the
+                                          # dispatch rows' TIMEOUTs is 48,600 s = 13.5 h of leg
+                                          # time; 2 passes = 27 h. Re-measure this line before
+                                          # every launch -- it rots the day an item lands.
 MODE="${1:---check}"
 
 MANIFESTS=()
