@@ -48,3 +48,5 @@
 - 2026-11-24 16:43Z C1b VERIFY: 4/4 postchecks green in 0.1s -- the shipped work holds, no round dispatched
 - 2026-11-24 16:43Z C1c PRE-AUDIT: 5/5 postchecks green in 0.2s BEFORE dispatch -- the tree already contains this item. No round dispatched. C1c: DRIVER: verify written into PHASE_C1c.md -- commit it: every later run costs 0.1s, not ~1h
 - 2026-11-24 17:14Z C1d FAIL: tests 636->636, gate None, commit -, 1855.5s -- C1D-STALL: the planner transcript (1795538588906_lj3ko.messages.json) has not advanced in 720s -- clite is livelocked, the planner server is idle; orchestrator exit 137; no new rec
+- 2026-11-24 17:14Z C1d PRE-AUDIT: PARTIAL 1/8 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
+- 2026-11-24 19:11Z C1d FAIL: tests 636->645, gate False, commit -, 7066.8s -- orchestrator exit 1; gate red; acceptance FAIL: gate_passed,do_not_touch_clean,read_budget,coder_finished_clean
