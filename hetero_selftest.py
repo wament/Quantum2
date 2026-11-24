@@ -2968,7 +2968,7 @@ bad.append(("requote and the probe share ONE claim parser",
             "if the cure and the gate disagree about what a claim is, the cure 'fixes' "
             "numbers the gate never measured and the launch still halts"))
 # The case the single-row fixture above did NOT catch, found by running the tool for real.
-_b1 = HERE / ".summaries" / "0.5" / "PHASE_B1.md"
+_b1 = _HERE / ".summaries" / "0.5" / "PHASE_B1.md"
 bad.append(("requote leaves an ALL-VERIFY manifest byte-identical (the real 0.5 slate)",
             _b1.exists() and HC.live_blocks(_b1) == [] and RQ.plan(_b1) == []
             and RQ.rewrite(_b1, apply=False) == [],
