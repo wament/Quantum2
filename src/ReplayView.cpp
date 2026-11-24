@@ -209,12 +209,11 @@ void ReplayView::drawTable(const ReplayInternals::ReplayState &state)
         // -style card-deal animation in replay playback: ease this card from the shoe to its slot over a short
         // window so arriving cards slide/flip into place instead of popping. Settled frames (elapsed >= duration) land exactly
         // on (x, dealerY), matching the pre-animation layout pixel-for-pixel.
-        const float revealAt = replay.dealerRevealAt(static_cast<int>(i));
         Graphics::CardDealTween tween;
         tween.start = sf::Vector2f(Constants::SHOE_X, Constants::SHOE_Y);
         tween.end = sf::Vector2f(x, dealerY);
         tween.duration = Constants::DEAL_SLIDE_SECONDS;
-        tween.elapsed = std::max(0.f, replay.replayClock() - revealAt);
+        tween.elapsed = replay.animAgeForDealer(static_cast<int>(i));
 
         if (i == 0 && !state.dealerHoleCardVisible)
         {
@@ -253,12 +252,11 @@ void ReplayView::drawTable(const ReplayInternals::ReplayState &state)
             // -style card-deal animation in replay playback: ease each player card from the shoe to its slot so
             // arriving cards slide into place instead of popping; settled frames land exactly on-slot.
             const sf::Vector2f slot{handX + static_cast<float>(c) * 16.f, playerY - c * 16.f};
-            const float revealAt = replay.playerRevealAt(static_cast<int>(h), static_cast<int>(c));
             Graphics::CardDealTween tween;
             tween.start = sf::Vector2f(Constants::SHOE_X, Constants::SHOE_Y);
             tween.end = slot;
             tween.duration = Constants::DEAL_SLIDE_SECONDS;
-            tween.elapsed = std::max(0.f, replay.replayClock() - revealAt);
+            tween.elapsed = replay.animAgeForPlayer(static_cast<int>(h), static_cast<int>(c));
 
             sf::Sprite card = Graphics::makeCardSprite(hand.cards.getCard(c), cardTexture);
             card.setPosition(tween.position());

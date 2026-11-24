@@ -119,6 +119,24 @@ struct ReplayHistoryEntry
     int startingCount = 0; // runningCount carried from previous shoe
 };
 
+// C3b: the replay's deal-animation AGE is a pure function of the STEPPED POSITION, not of a
+// wall clock that keeps running while the replay is parked. A card's age is how far the deal
+// sweep has reached it -- the stagger offset of its deal ordinal within the cards the current
+// step shows, plus the time spent since the step landed -- clamped into [0, duration] so a
+// parked replay never skips a tween and a jump never freezes one. Header-only, no SFML type,
+// no Game&, no Replay state: that is what makes tests/test_deal_timing.cpp reach it headlessly.
+namespace ReplayAnim
+{
+    inline float animAge(int dealOrdinal, int cardsShown, float secondsSinceStep, float stagger, float duration)
+    {
+        const float sinceStep = secondsSinceStep < 0.f ? 0.f : secondsSinceStep;
+        const int behind = cardsShown - 1 - dealOrdinal;
+        const float sweep = (behind < 0 ? 0.f : static_cast<float>(behind)) * stagger;
+        const float age = sinceStep + sweep;
+        return age > duration ? duration : age;
+    }
+}
+
 class Replay
 {
 public:
@@ -227,6 +245,15 @@ public:
     float dealerRevealAt(int i);
     float playerRevealAt(int handIndex, int cardIndex);
 
+    // C3b: the deal-animation age of a card slot, derived from the STEPPED POSITION (the
+    // cards the current step shows) plus the time spent since the current step landed -- so
+    // stepping card-by-card, jumping mid-shoe, landing mid-hand and stepping backward all
+    // keep every age inside [0, DEAL_SLIDE_SECONDS]. No second clock: secondsSinceStep()
+    // reads the same replayDealClock_ the update() path already advances.
+    float animAgeForDealer(int dealerIndex) const;
+    float animAgeForPlayer(int handIndex, int cardIndex) const;
+    float secondsSinceStep() const { return replayDealClock_ - stepAnimStart_; }
+
     // Allow the extracted view layer to read this class's private step/state data for rendering.
     friend class ReplayView;
 
@@ -236,6 +263,11 @@ private:
 
     // Reconstruct the visual ReplayState from steps[0..stepIndex]
     ReplayInternals::ReplayState buildStateAtStep(int stepIndex) const;
+
+    // The current round's shown-card count (player cards + dealer cards), read from
+    // currentState -- the cardsShown source for the deal-animation age. Private: the three
+    // animAge* methods above are the only new surface.
+    int shownCardCount() const;
 
     // Navigation helpers
     int findRoundStartStep(int roundIndex) const;
@@ -337,4 +369,10 @@ private:
     std::map<int, float> dealerRevealAt_;      // dealer card index -> reveal-start time (seconds)
     std::map<std::pair<int, int>, float> playerRevealAt_; // (handIndex, cardIndex) -> reveal-start time (seconds)
     int prevTotalCards_ = -1;                  // previous frame's shown-card count, for step-boundary reset detection
+    // C3b: the phase of the CURRENT step, so a card's animation age comes from the stepped
+    // position rather than from a clock that keeps running while the replay is parked.
+    // stepAnimStart_ is stamped once, in update(), when currentStepIndex changes -- that one
+    // site covers stepForward/stepBackward/goToRound/skipHand/skipRound and the slider drag.
+    float stepAnimStart_ = 0.f;                // replayDealClock_ value at the step that landed last
+    int prevStepIndex_ = -2;                   // previous frame's currentStepIndex, for the one change detector
 };

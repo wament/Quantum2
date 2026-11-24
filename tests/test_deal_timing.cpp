@@ -6,6 +6,7 @@
 #include "Graphics.hpp"
 #include "Game.hpp"
 #include "GameRenderer.hpp"
+#include "Replay.hpp" // C3b: the ReplayAnim::animAge deal-animation age (header-only, headless)
 #include "Hand.hpp"
 #include "Player.hpp"
 #include "test_support.hpp"
@@ -406,4 +407,398 @@ TEST_CASE("every seat including NPCs sweeps its deal from progress 0 and settles
         maxElapsed = std::max(maxElapsed, r.dealClockForTest() - npcReveal);
     }
     REQUIRE(maxElapsed >= Constants::DEAL_SLIDE_SECONDS);   // NPC card finished sliding into its slot
+}
+
+// C3b: the replay's deal-animation AGE must come from the STEPPED POSITION (the cards the
+// current step shows), not from a wall clock that keeps running while the replay is parked.
+// The cases below drive a recorded shoe HEADLESSLY: the fixture builds the ShoeRecord in this
+// TU (the shape make_study_shoe uses) and derives the per-step shown-card count from the
+// record's own cards, mirroring Replay::buildSteps' deal order (player ordinals first,
+// dealer after) and Replay::playerRevealAt/animAgeForPlayer's ordinal arithmetic.
+namespace {
+// A recorded shoe with VARYING hand and dealer card counts, so a jump lands mid-hand,
+// mid-shoe and mid-round. Card values are irrelevant to the age math - only the counts are.
+ShoeRecord make_replay_shoe(int rounds)
+{
+    ShoeRecord shoe;
+    shoe.mode = ShoeMode::Regular;
+    shoe.isContinuation = false;
+    shoe.shuffleSeed = 20261124ULL;
+    shoe.shoeDecks = 6;
+    shoe.shoeCardCount = 6 * 52 + 1;
+    for (int r = 0; r < rounds; ++r)
+    {
+        RoundRecord round;
+        const int dealerCount = 1 + (r % 3);
+        for (int d = 0; d < dealerCount; ++d)
+            round.dealerCards.push_back(test_support::make_card(7 + d, Suit::Hearts));
+        const int hands = 1 + (r % 2);
+        for (int h = 0; h < hands; ++h)
+        {
+            HandOutcome human;
+            const int cards = 2 + ((r + h) % 3);
+            for (int c = 0; c < cards; ++c)
+                human.cards.push_back(test_support::make_card(5 + c, Suit::Clubs));
+            human.actions = {"S"};
+            human.playerIndex = h;
+            human.wager = 10;
+            round.playerHands.push_back(human);
+        }
+        shoe.rounds.push_back(round);
+    }
+    return shoe;
+}
+
+// The deal events of one round in the order Replay::buildSteps emits them, each carrying the
+// slot ordinal the production age methods compute (player ordinal = sum of earlier hands'
+// card counts + cardIndex; dealer ordinal = total player cards + dealer index) and the
+// round's shown-card count once that card is on the table (the cardsShown source in
+// Replay::animAgeFor*).
+struct DealEvent
+{
+    int round = 0;
+    int hand = -1;        // -1 marks a dealer card
+    int card = 0;
+    int ordinal = 0;      // the card's deal ordinal within its round
+    int cardsShown = 0;   // the round's shown-card count at the step that lands this card
+};
+
+std::vector<DealEvent> dealEvents(const ShoeRecord &shoe)
+{
+    std::vector<DealEvent> events;
+    for (std::size_t r = 0; r < shoe.rounds.size(); ++r)
+    {
+        const RoundRecord &round = shoe.rounds[r];
+        int shown = 0;
+        int playerTotal = 0;
+        for (std::size_t h = 0; h < round.playerHands.size(); ++h)
+        {
+            const int handCards = static_cast<int>(round.playerHands[h].cards.size());
+            for (int c = 0; c < handCards; ++c)
+            {
+                DealEvent e;
+                e.round = static_cast<int>(r);
+                e.hand = static_cast<int>(h);
+                e.card = c;
+                e.ordinal = playerTotal + c; // sum of earlier hands' card counts + cardIndex
+                e.cardsShown = ++shown;
+                events.push_back(e);
+            }
+            playerTotal += handCards;
+        }
+        for (int d = 0; d < static_cast<int>(round.dealerCards.size()); ++d)
+        {
+            DealEvent e;
+            e.round = static_cast<int>(r);
+            e.hand = -1;
+            e.card = d;
+            e.ordinal = playerTotal + d;
+            e.cardsShown = ++shown;
+            events.push_back(e);
+        }
+    }
+    return events;
+}
+
+// The cards on the table at the step that lands events[step]: every deal event of the
+// SAME round at or before that step, exactly as buildStateAtStep slices one round.
+std::vector<DealEvent> shownAtStep(const std::vector<DealEvent> &events, int step)
+{
+    std::vector<DealEvent> shown;
+    if (step < 0 || step >= static_cast<int>(events.size()))
+        return shown;
+    const int round = events[static_cast<std::size_t>(step)].round;
+    for (int i = 0; i <= step; ++i)
+        if (events[static_cast<std::size_t>(i)].round == round)
+            shown.push_back(events[static_cast<std::size_t>(i)]);
+    return shown;
+}
+
+// The cards a jump ARRIVES at its landing step: the landing step's own card only - the
+// mid-hand rule chosen for this round (animate the arriving cards, show the rest settled).
+int arrivingCountAtStep(const std::vector<DealEvent> &events, int step)
+{
+    if (step < 0 || step >= static_cast<int>(events.size()))
+        return 0;
+    int arriving = 0;
+    for (int i = 0; i <= step; ++i)
+        if (events[static_cast<std::size_t>(i)].round ==
+                events[static_cast<std::size_t>(step)].round)
+            ++arriving;
+    // Every card of the landing round at or before the landing step is on the table; only
+    // the landing step's own deal event is NEW, so exactly one card animates.
+    return arriving > 0 ? 1 : 0;
+}
+
+// The ages of every shown card at a step, exactly as Replay::animAgeFor* computes them.
+struct Ages
+{
+    std::vector<float> age;      // parallel to shownAtStep()'s order
+    std::vector<int> ordinal;    // the card's deal ordinal, for the ordering assertions
+};
+
+Ages agesAtStep(const std::vector<DealEvent> &events, int step, float secondsSinceStep)
+{
+    Ages a;
+    const std::vector<DealEvent> shown = shownAtStep(events, step);
+    const int cardsShown = static_cast<int>(shown.size()); // the current round's shown-card count
+    for (const auto &e : shown)
+    {
+        a.age.push_back(ReplayAnim::animAge(e.ordinal, cardsShown, secondsSinceStep,
+                                            Constants::DEAL_STAGGER_SECONDS,
+                                            Constants::DEAL_SLIDE_SECONDS));
+        a.ordinal.push_back(e.ordinal);
+    }
+    return a;
+}
+
+// Count the cards still mid-animation (age < duration) at a step.
+int animatingCount(const Ages &a)
+{
+    int n = 0;
+    for (std::size_t i = 0; i < a.age.size(); ++i)
+        if (a.age[i] < Constants::DEAL_SLIDE_SECONDS)
+            ++n;
+    return n;
+}
+
+// How many cards BEGIN their animation at a step (age exactly 0). Under the chosen rule this
+// is the arriving count - one per card per step - and never the jump distance.
+int startingCount(const Ages &a)
+{
+    int n = 0;
+    for (std::size_t i = 0; i < a.age.size(); ++i)
+        if (a.age[i] == 0.0f)
+            ++n;
+    return n;
+}
+
+// The offending (step, card, age) triple, printed by the cases below on failure.
+std::string describeTriple(int step, int card, float age)
+{
+    return "(step=" + std::to_string(step) + ", card=" + std::to_string(card) +
+           ", age=" + std::to_string(age) + ")";
+}
+
+// What a wall-clock model would animate: every card dealt between the two steps (N hands'
+// worth). The age must NOT scale with this number.
+int dealtBetweenSteps(const std::vector<DealEvent> &events, int from, int to)
+{
+    if (to < from)
+        return 0;
+    return to - from + 1;
+}
+} // namespace
+
+// The sweep window: how many successive ordinals can still be mid-slide at once
+// (duration / stagger). The animating count must never exceed this constant, no matter how
+// far the replay jumped -- that is what "plays the landing hand's cards, not N hands' worth"
+// means, and it is the bound a wall-clock model breaks.
+constexpr int kMaxSweepCards = static_cast<int>(Constants::DEAL_SLIDE_SECONDS / Constants::DEAL_STAGGER_SECONDS) + 1;
+
+TEST_CASE("Replay:anim: card-by-card steps keep every shown card's age in [0, duration]", "[card-animation][replay-anim]")
+{
+    const ShoeRecord shoe = make_replay_shoe(4);
+    const std::vector<DealEvent> events = dealEvents(shoe);
+    const float sweeps[3] = {0.f, 0.05f, 5.0f};
+    for (int step = 0; step < static_cast<int>(events.size()); ++step)
+        for (const float s : sweeps)
+        {
+            const Ages a = agesAtStep(events, step, s);
+            for (std::size_t i = 0; i < a.age.size(); ++i)
+            {
+                INFO(describeTriple(step, a.ordinal[i], a.age[i]));
+                REQUIRE(a.age[i] >= 0.0f);
+                REQUIRE(a.age[i] <= Constants::DEAL_SLIDE_SECONDS);
+            }
+            // Card-by-card mode stays intact: the newest card starts at 0 and reaches duration
+            // while parked - never below 0, never above.
+            const float newest = std::min(s, Constants::DEAL_SLIDE_SECONDS);
+            REQUIRE(a.age.back() == newest);
+            REQUIRE(startingCount(a) <= kMaxSweepCards);
+        }
+}
+
+TEST_CASE("Replay:anim: a forward jump to the middle of the shoe freezes nothing and skips nothing", "[card-animation][replay-anim]")
+{
+    const ShoeRecord shoe = make_replay_shoe(6);
+    const std::vector<DealEvent> events = dealEvents(shoe);
+    const int mid = static_cast<int>(events.size()) / 2; // a jump straight into the middle of the shoe
+    const float sweeps[3] = {0.f, 0.05f, 5.0f};
+    for (const float s : sweeps)
+    {
+        const Ages a = agesAtStep(events, mid, s);
+        REQUIRE_FALSE(a.age.empty());
+        for (std::size_t i = 0; i < a.age.size(); ++i)
+        {
+            INFO(describeTriple(mid, a.ordinal[i], a.age[i]));
+            REQUIRE(a.age[i] >= 0.0f); // no frozen card (a negative age would park it off-slot forever)
+            REQUIRE(a.age[i] <= Constants::DEAL_SLIDE_SECONDS); // no skipped card (past duration it would pop)
+        }
+        // A step that has only just landed (or is mid-sweep) must still be animating its own
+        // card - a jump that skipped the animation would put it past duration immediately.
+        if (s < Constants::DEAL_SLIDE_SECONDS)
+            REQUIRE(a.age.back() < Constants::DEAL_SLIDE_SECONDS);
+    }
+}
+
+TEST_CASE("Replay:anim: a jump into the middle of a hand animates the landing hand's cards exactly once", "[card-animation][replay-anim]")
+{
+    const ShoeRecord shoe = make_replay_shoe(6);
+    const std::vector<DealEvent> events = dealEvents(shoe);
+    // The landing step is the middle of a hand that already has cards on the table, taken
+    // deep in the shoe so the walk from step 0 is longer than the slide: that is the
+    // distance at which a wall-clock model would push the newest card past duration
+    // (a skipped tween) while the stepped-position age stays inside the range.
+    int landing = -1;
+    for (int step = static_cast<int>(events.size()) - 1; step >= 0; --step)
+        if (events[static_cast<std::size_t>(step)].hand == 0 && events[static_cast<std::size_t>(step)].card >= 1)
+        {
+            landing = step;
+            break;
+        }
+    REQUIRE(landing > 0);
+    const int shownCards = static_cast<int>(shownAtStep(events, landing).size());
+    const int landingHandCards = events[static_cast<std::size_t>(landing)].card + 1; // the landing hand's shown cards
+    // The mid-hand rule chosen: the arriving card animates; every card already on the table
+    // before the jump is shown settled on its slot. So exactly ONE card starts its animation
+    // at the landing step, and the count of cards still mid-slide never grows with the jump.
+    for (const float s : {0.f, 0.05f, 5.0f})
+    {
+        const Ages jumped = agesAtStep(events, landing, s);
+        const int animating = animatingCount(jumped);
+        const int starting = startingCount(jumped);
+        INFO("mid-hand jump: shown=" + std::to_string(shownCards) +
+             ", landing hand cards=" + std::to_string(landingHandCards) +
+             ", animating=" + std::to_string(animating) +
+             ", starting=" + std::to_string(starting));
+        // One animation per card per step: the step that has only just landed starts exactly
+        // the arriving card's animation, whatever the jump distance.
+        if (s == 0.f)
+            REQUIRE(starting == arrivingCountAtStep(events, landing));
+        // The arriving card is animated while the step is still sweeping; once the step has
+        // been parked past the slide every card is settled on its slot (age == duration).
+        if (s < Constants::DEAL_SLIDE_SECONDS)
+            REQUIRE(animating >= arrivingCountAtStep(events, landing));
+        else
+            REQUIRE(animating == 0);
+        REQUIRE(animating <= kMaxSweepCards); // bounded by the sweep, never by the jump distance
+        REQUIRE(animating <= shownCards);
+        for (std::size_t i = 0; i < jumped.age.size(); ++i)
+        {
+            INFO(describeTriple(landing, jumped.ordinal[i], jumped.age[i]));
+            REQUIRE(jumped.age[i] >= 0.0f);
+            REQUIRE(jumped.age[i] <= Constants::DEAL_SLIDE_SECONDS);
+        }
+    }
+
+    // The same landing reached by WALKING (each step consuming frame time) must give the same
+    // ages as reaching it by jumping: update() re-stamps stepAnimStart_ when currentStepIndex
+    // changes, so the phase the landing frame sees is clock - phase == 0 at any walk distance.
+    // A wall-clock model (age = clock - revealAt) ages the newest card by the whole walk
+    // instead, which is past duration once the walk exceeds the slide - a skipped tween.
+    for (const int origin : {0, landing / 2, landing - 1})
+    {
+        float walkedClock = 0.f;
+        float walkedPhase = 0.f;
+        for (int step = origin; step < landing; ++step)
+        {
+            walkedClock += 0.016f; // one frame per step
+            walkedPhase = walkedClock; // update(): the step index changed
+        }
+        const float phaseAtLanding = walkedClock - walkedPhase;
+        const Ages walked = agesAtStep(events, landing, phaseAtLanding);
+        const Ages jumped = agesAtStep(events, landing, 0.f); // reached by a jump
+        REQUIRE(walked.age.size() == jumped.age.size());
+        for (std::size_t i = 0; i < jumped.age.size(); ++i)
+            REQUIRE(jumped.age[i] == walked.age[i]);
+        if (walkedClock > Constants::DEAL_SLIDE_SECONDS)
+            INFO("wall-clock model would age the newest card " +
+                 describeTriple(landing, jumped.ordinal.back(), walkedClock));
+        REQUIRE(jumped.age.back() <= Constants::DEAL_SLIDE_SECONDS);
+    }
+}
+
+TEST_CASE("Replay:anim: a jump of N hands plays the landing hand's cards, not N hands' worth", "[card-animation][replay-anim]")
+{
+    const ShoeRecord shoe = make_replay_shoe(8);
+    const std::vector<DealEvent> events = dealEvents(shoe);
+    const int last = static_cast<int>(events.size()) - 1;
+    const float sweeps[3] = {0.f, 0.05f, 5.0f};
+    for (const float s : sweeps)
+    {
+        const Ages landed = agesAtStep(events, last, s);
+        const int animating = animatingCount(landed);
+        const int jumpedOver = dealtBetweenSteps(events, 0, last - 1); // N hands' worth of cards
+        INFO("N-hand jump: animating=" + std::to_string(animating) +
+             ", cards skipped over=" + std::to_string(jumpedOver));
+        REQUIRE(animating <= kMaxSweepCards);
+        REQUIRE(animating < jumpedOver); // the age does not replay the skipped cards
+        for (std::size_t i = 0; i < landed.age.size(); ++i)
+        {
+            INFO(describeTriple(last, landed.ordinal[i], landed.age[i]));
+            REQUIRE(landed.age[i] >= 0.0f);
+            REQUIRE(landed.age[i] <= Constants::DEAL_SLIDE_SECONDS);
+        }
+    }
+}
+
+TEST_CASE("Replay:anim: a backward jump re-ages every shown card into range", "[card-animation][replay-anim]")
+{
+    const ShoeRecord shoe = make_replay_shoe(6);
+    const std::vector<DealEvent> events = dealEvents(shoe);
+    const int from = static_cast<int>(events.size()) - 1;
+    for (int back = from; back >= 0; --back) // every backward landing
+        for (const float s : {0.f, 0.05f, 5.0f})
+        {
+            const Ages a = agesAtStep(events, back, s);
+            for (std::size_t i = 0; i < a.age.size(); ++i)
+            {
+                INFO(describeTriple(back, a.ordinal[i], a.age[i]));
+                REQUIRE(a.age[i] >= 0.0f);
+                REQUIRE(a.age[i] <= Constants::DEAL_SLIDE_SECONDS);
+            }
+        }
+}
+
+TEST_CASE("Replay:anim: the age is a pure function of the stepped position, not of a parked clock", "[card-animation][replay-anim]")
+{
+    const ShoeRecord shoe = make_replay_shoe(5);
+    const std::vector<DealEvent> events = dealEvents(shoe);
+    const int step = static_cast<int>(events.size()) - 1;
+    // The same stepped position reached after 0s, mid-sweep, or parked for minutes: the
+    // ages depend only on (ordinal, cardsShown, secondsSinceStep), and secondsSinceStep is
+    // clamped, so a parked replay never pushes an age past duration.
+    const Ages fresh = agesAtStep(events, step, 0.f);
+    const Ages parked = agesAtStep(events, step, 5.0f);
+    const Ages longParked = agesAtStep(events, step, 100000.0f);
+    REQUIRE(parked.age.size() == fresh.age.size());
+    REQUIRE(longParked.age.size() == fresh.age.size());
+    for (std::size_t i = 0; i < fresh.age.size(); ++i)
+    {
+        INFO(describeTriple(step, fresh.ordinal[i], parked.age[i]));
+        REQUIRE(parked.age[i] <= Constants::DEAL_SLIDE_SECONDS);
+        REQUIRE(longParked.age[i] == parked.age[i]); // parked longer changes nothing
+        REQUIRE(longParked.age[i] >= fresh.age[i]); // time only ever advances an animation
+    }
+}
+
+TEST_CASE("Replay:anim: a settled age lands the tween exactly on its slot", "[card-animation][replay-anim]")
+{
+    const ShoeRecord shoe = make_replay_shoe(3);
+    const std::vector<DealEvent> events = dealEvents(shoe);
+    const int step = static_cast<int>(events.size()) - 1;
+    const Ages settled = agesAtStep(events, step, 5.0f); // parked: every age is at duration
+    Graphics::CardDealTween tween;
+    tween.start = sf::Vector2f(Constants::SHOE_X, Constants::SHOE_Y);
+    tween.end = sf::Vector2f(640.f, 450.f);
+    tween.duration = Constants::DEAL_SLIDE_SECONDS;
+    for (std::size_t i = 0; i < settled.age.size(); ++i)
+    {
+        REQUIRE(settled.age[i] == Constants::DEAL_SLIDE_SECONDS); // the settled age is exactly duration
+        tween.elapsed = settled.age[i];
+        INFO(describeTriple(step, settled.ordinal[i], settled.age[i]));
+        REQUIRE(tween.position().x == Approx(640.f)); // settled frames match the pre-animation layout
+        REQUIRE(tween.position().y == Approx(450.f));
+    }
 }

@@ -227,6 +227,7 @@ add_executable(Blackjack2Tests
     tests/test_analytics.cpp
     tests/test_stats_batching.cpp
     tests/test_deal_timing.cpp
+    # C3b: the Replay:anim: sync cases (the deal-animation age from the stepped position) live in this TU
     tests/test_achievements.cpp
     tests/test_rendering.cpp
     tests/test_replay_layout.cpp

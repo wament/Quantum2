@@ -1,89 +1,86 @@
-# TASK: C2a — Simulation Lab results bands in world units (PresentationLayout::simLabResultsLayout) + Enter re-runs the same seeded run
+# TASK: C3b — Replay deal-animation age comes from the stepped position (new `ReplayAnim::animAge`), so stepping and mid-shoe/mid-hand jumps never freeze or skip a tween
 
 ## Files in scope
-- include/PresentationLayout.hpp
-- include/SimLabSurface.hpp
-- src/SimLabSurface.cpp
-- src/GameRenderer.cpp
-- src/InputHandler.cpp
-- tests/test_sim_lab_surface.cpp
-- tools/visual_check/check_simulation_lab.py
+- include/Replay.hpp
+- src/Replay.cpp
+- src/ReplayView.cpp
+- tests/test_deal_timing.cpp
 - CMakeLists.txt
 - `.summaries/0.6/RESULT.md` (the handoff artifact — write your report there; it is exempt from `scope_respected`)
 
+Everything else is off-limits. `include/ReplayLayout.hpp` and `tests/test_replay_layout.cpp` were in the manifest's SCOPE and are **dropped**: this round writes neither, and `scope_complete` fails a declared literal file that is never changed.
+
 ## Read first
-Read ONLY these ranges, in this order. The prior attempt is a patch file, not applied code — the tree at `3d8a34f` is clean, so every line below is the ORIGINAL code.
-- `/home/william-ament/.cache/hetero_phase/halted/C2a-20261124-211149/work.patch` — **restore it, do not read it.** `cd /home/william-ament/Documents/Quantum2 && git apply /home/william-ament/.cache/hetero_phase/halted/C2a-20261124-211149/work.patch` puts 4 of 5 postchecks green in one command. Reading it whole costs ~11k tokens for zero new information.
-- include/SimLabSurface.hpp lines 105-187 — the surface API, the row/plot accessors, and the two band fractions you replace
-- src/SimLabSurface.cpp lines 130-232 — `rowGeometry()` / `slotYAt()` / `setupRowYAt()` / `plotFrame()`: the table the renderer, `--print-layout` and the test all index
-- include/PresentationLayout.hpp lines 1-60 — the world-units contract, `kDesignWorldHeight`, `RowBand`
-- include/PresentationLayout.hpp lines 300-345 — `rectsOverlap`, `rectInside`, `rowRect` (the test's overlap primitives)
-- include/PresentationLayout.hpp lines 345-460 — the C1a Leaks model (`kLeakRowMinPitch`, `LeakPanelLayout`, `leakLayout`): the shape your new model copies
-- include/PresentationLayout.hpp lines 596-626 — the end of `progressPanelLayout` and the namespace close: your insertion point
-- src/GameRenderer.cpp lines 2150-2318 — `drawSimulationLab` whole: every draw site and the footer text
-- src/InputHandler.cpp lines 254-330 — `processSimulationEvents`: the `!= Phase::Setup` swallow that kills Enter
-- tests/test_sim_lab_surface.cpp lines 1-100 — includes, `neutral_shoe`, `seat_persisting_human`, `drive_rounds`, `readWholeFile`, `rowFor`
-- tests/test_sim_lab_surface.cpp lines 370-456 — the byte-identical-profile case, the A5 overlap case, and the append point
-- tools/visual_check/check_simulation_lab.py lines 1-60 — the L1-L9 docstring and the non-vacuity recipe
-- tools/visual_check/check_simulation_lab.py lines 160-352 — `band`/`row_band`/`plot_band`/`lab_run`/`main` and the L8 size loop
-- include/Game.hpp lines 305-355 — the Lab's `*ForTest()` accessors (READ ONLY, do not edit)
-- include/Game.hpp lines 605-635 — the Lab's plain members incl. `simulationLabSummary_` (READ ONLY)
-- src/Game.cpp lines 605-745 — `simlabSeedFor`, `startSimulationLabSession`, `confirmSimulationLabSetup`, `advanceSimulationLab`, `finishSimulationLabSession`, `exitSimulationLabSession` (READ ONLY)
-- include/LayoutDump.hpp lines 140-160 — how the `simlab` rows are emitted BY NAME from `rowGeometry()` (READ ONLY)
-- tests/test_support.hpp lines 140-200 — `IsolatedHome` / `profilePath()` (READ ONLY)
-- tools/visual_check/harness.py lines 1-60 — `DISPLAY`, `BJ_BIN`, `KEY`, `seed_profile()` (READ ONLY)
-- `include/nlohmann/json.hpp`, `include/Game.hpp` whole, `src/GameRenderer.cpp` whole, `src/InputHandler.cpp` whole, `src/Game.cpp` whole, `.summaries/0.4/CONTEXT.md`, `.summaries/0.5/NEXT_STEPS.md`, `.summaries/0.4/IDEAS.md` — NEVER open. The last four are what killed the last round.
-- Budget: the ranges above total ~18,000 tokens. The last round read 107,606 and FAILED `read_budget` (hard at 75,744) — every byte is re-sent on every iteration.
+Read ONLY these ranges, in this order. The tree at `c65338e` contains **no prior C3b code** — the preserved cache `/home/william-ament/.cache/hetero_phase/halted/C3b-20261123-003309/MANIFEST.txt` records `tracked (in work.patch):` **empty** and one untracked file (`.summaries/0.6/NIGHT_REPORT_C3a.md`), and its verdict is `PREFLIGHT` (the driver halted on a dirty tree / healthcheck, twice, before dispatch). **Do not run its RESTORE commands** — there is nothing to restore, and `cp`-ing that report back re-dirties the tree that halted the last two passes. You are writing this from scratch.
+
+- include/Replay.hpp **whole** (339 lines, ~3,576 tok) — the class API; `replayClock()` / `dealerRevealAt()` / `playerRevealAt()` at :226-228; the private replay state + `replayDealClock_` / `dealerRevealAt_` / `playerRevealAt_` / `prevTotalCards_` at :298-340, which is where your two new members go
+- src/Replay.cpp lines 9-37 — `dealerRevealAt()` / `playerRevealAt()`: the deal-ordinal arithmetic you **reuse** (player ordinals first, dealer after)
+- src/Replay.cpp lines 187-216 — `loadShoe()`: the per-shoe reset points
+- src/Replay.cpp lines 495-560 — `buildStateAtStep()`: how the shown dealer/player card counts are derived for the current round (your `cardsShown` source)
+- src/Replay.cpp lines 656-730 — `stepForward`, `stepBackward`, `goToRound`, `skipHand`, `skipRound`: every jump path, all of which write `currentStepIndex`
+- src/Replay.cpp lines 1052-1089 — `update()`: the wall clock `replayDealClock_ += deltaTime` (:1088) and the count-drop clear (:1079-1087). This is the ONE place to detect a step change
+- src/ReplayView.cpp lines 1-25 — includes and `worldDrawSize` (the A3 world-unit basis; do not change it)
+- src/ReplayView.cpp lines 195-286 — `drawTable()` whole: the two defect sites, `tween.elapsed = std::max(0.f, replay.replayClock() - revealAt)` at **:217** (dealer) and **:261** (player), with their `revealAt` locals at :212 and :256
+- include/Graphics.hpp **whole** (54 lines, ~623 tok) — `CardDealTween{start,end,duration,elapsed}` and `progress()/position()`; `elapsed >= duration` ⇒ `position() == end` exactly
+- include/Constants.hpp lines 288-298 — `DEAL_SLIDE_SECONDS = 0.32f`, `DEAL_STAGGER_SECONDS = 0.07f` (pass them as arguments; add no include to Replay.hpp)
+- tests/test_deal_timing.cpp lines 1-18 — the TU's includes (add `#include "Replay.hpp"` here)
+- tests/test_deal_timing.cpp lines 196-235 — the `CardDealTween` progress/position cases: the settled-lands-exactly-on-slot assertion your new case mirrors
+- tests/test_deal_timing.cpp lines 255-310 — the reveal-staggering case and the anonymous-namespace fixture helpers (the shape to copy)
+- tests/test_deal_timing.cpp lines 380-409 — the end of the file: your append point
+- tests/test_replay_fork_mode.cpp lines 31-110 — `neutral_shoe()` / `make_study_shoe()`: a ShoeRecord built in the test (the recorded shoe you drive headlessly; `Replay` cannot be constructed in a test — it takes `sf::RenderWindow&/Texture&/Font&`, see tests/test_history_browser.cpp:13)
+- tests/test_support.hpp lines 60-130 — `make_card`, `seed_deck`, `settleRound`
+- CMakeLists.txt lines 225-240 — the test source list; `tests/test_deal_timing.cpp` is **already registered at :229** (no new TU)
+- .summaries/0.5/ideas/04-shoe-codes-daily-challenge.md lines 180-232 — the replay surface this defect sits on (the shoe-record replay path, "the replay fills the window today")
+- .summaries/0.5/ideas/_rules.md **whole** — the eight rules every change inherits
+- **NEVER open**: `include/nlohmann/json.hpp` (~56k tok, larger than the usable window → HTTP 400), `include/Game.hpp` whole, `src/Game.cpp`, `src/GameRenderer.cpp` (27,599 tok), `src/InputHandler.cpp`, `src/Replay.cpp` whole, `src/ReplayView.cpp` whole, `.summaries/0.4/CONTEXT.md`, `.summaries/0.5/NEXT_STEPS.md`, `.summaries/0.4/IDEAS.md`, `.summaries/0.6/LEDGER.md`, `.summaries/0.6/PHASE_LEDGER.md`
+- Budget: the ranges above total **~13,900 tokens** (~55,000 chars). The cap is 25,000 tok — a project rule, not a fraction of the window; every byte is re-sent on every iteration.
 
 ## Do exactly
-0. **Restore, then measure — do not re-derive.** Run the two `git apply` commands from the manifest (`/home/william-ament/.cache/hetero_phase/halted/C2a-20261124-211149/MANIFEST.txt`), then `cmake --build build -j8 && ctest --test-dir build -j8 --output-on-failure -E "Bench"`. The prior attempt is 44 KB and its verdict was `gate_passed,scope_complete,read_budget,coder_finished_clean` — the gate went red only because of **one misspelled token** and **one missing file**. Fix those two things; do not rewrite, reformat or "tidy" the restored model, tests, draw site, input handler or visual-check script.
-1. **Write the failing tests FIRST and confirm they are red.** If you restored first, the restored cases are already green — so prove red on a clean tree first (`git stash` the restore, write the cases, build, record the compiler output, `git stash pop`), and name them in RESULT.md. Required ids, exact prefixes so `-R` matches them:
-   - `SimLab:layout: simLabResultsLayout gives every result row a measured band at 1280x720`
-   - `SimLab:layout: simLabResultsLayout gives every result row a measured band at 1024x640`
-   - `SimLab:layout: no result band touches the plot frame, the seed line, the setup rows or the footer`
-   - `SimLab:layout: the drawn row table is simLabResultsLayout (one source of truth)`
-   - `SimLab:rerun: Enter on the results screen starts a second run with the same setup`
-   - `SimLab:rerun: the re-run prints the same seed with its result`
-   - `SimLab:rerun: the re-run leaves the saved profile byte-identical`
-   Red today, two forms: **compile red** — `PresentationLayout::simLabResultsLayout` does not exist, so the layout cases cannot build; **runtime red** — `src/InputHandler.cpp:293-298` returns for every non-Setup phase, so Enter on Results leaves the phase at `Results` and the three rerun cases fail on `REQUIRE(game.simulationLabPhaseForTest() == simlab::Phase::Running)`. Record the exact expansion. `SimLab:layout: every results string is SFML-safe ASCII` is green at baseline — label it as such, never claim it as red.
-2. **The pure symbol (milestone: POSTCHECK 1).** In `include/PresentationLayout.hpp`, insert `SimLabResultsLayout` + `inline SimLabResultsLayout simLabResultsLayout(float worldW, float worldH, int rowCount)` between `progressPanelLayout` and `} // namespace PresentationLayout` (the restored patch puts it at ~:484-670). Check the function's own line reads `inline SimLabResultsLayout simLabResultsLayout(...)` — the last round's gate died on `include/PresentationLayout.hpp:564:8: error: duplicate 'inline'`. `#include <vector>` is already at :29; do not add includes.
-3. **Milestone 2 — band geometry is a fraction of worldW/worldH plus measured world-unit line boxes; no window pixels.** The defect: the shipped table spreads 12 rows over `kResultsBandTopFrac..kResultsBandBottomFrac` (0.60–0.90), so the pitch is `(0.90-0.60)/11 * worldH` = 24.5 at 900, 19.6 at 720, **14.0 at 640** — under the 14 pt line box (1.362 × pt = 20 units rounded up). The model's floor is `kSimLabRowMinPitch = 22.f` (line box 20 + `simlab::kResultRowClearance` 2), solved from the footer hint (0.92·worldH) upward, with the plot frame taking the leftover between the header stack and the row block.
-4. **Milestone 3 — draw and test read the SAME row table.** `src/SimLabSurface.cpp`: `rowGeometry()` and `plotFrame()` call `PresentationLayout::simLabResultsLayout(...)` and convert the returned centres back to fractions of `kDesignWorldHeight` (that is what `Slot` stores and what `--print-layout` emits). Delete `kResultsBandTopFrac` / `kResultsBandBottomFrac` from `include/SimLabSurface.hpp` — their only consumers are `src/SimLabSurface.cpp:168-169` — and add `inline constexpr int kResultRowCount = 12;`. Keep the header's trailing newline.
-5. **Milestones 4 + 5 — Enter re-runs through the ONE session starter.** `src/InputHandler.cpp`: split the `!= Phase::Setup` swallow — `Phase::Running` returns for everything but Escape; `Phase::Results` on Enter/Space calls `game.startSimulationLabSession(game.simulationLabHandsForTest(), game.simulationLabDecksForTest(), game.simulationLabPolicyForTest(), game.simulationLabBankrollForTest())`. Not `confirmSimulationLabSetup()` (it early-returns outside Setup), not `exitSimulationLabSession()` (it zeroes the setup, so the re-run would silently run 0 hands). No new `Game` method, no new seed source, no second RNG: `simlabSeedFor` (src/Game.cpp:614) re-derives the same seed from the same setup, and `startSimulationLabSession` sets `persistsProgress(false)` before anything runs.
-6. **Milestone 6 — the footer text.** `src/GameRenderer.cpp` (last line of `drawSimulationLab`): the results footer currently reads `"Enter: run it again   Esc: main menu   results are not saved"`. Change it to `"Enter: re-run same seed   Esc: main menu   results are not saved"` — ASCII only. Record in RESULT.md that Enter re-runs **in place** (Results → Running), not via Setup, and that this footer string is the text that was changed.
-7. **The missing file — `CMakeLists.txt`.** The last round declared it and never touched it, so `scope_complete` FAILED (7/8) and the round was halted. `tests/test_sim_lab_surface.cpp` is already registered at `CMakeLists.txt:295`, so the honest edit is a one-line comment in the test-source list naming this round (e.g. `# C2a: the SimLab:layout: / SimLab:rerun: groups live in this TU`). Do NOT add a new TU, and do NOT leave the file untouched.
-8. **The on-screen check.** `tools/visual_check/check_simulation_lab.py` already contains `1280`/`1024` (postcheck 4 is green at baseline — do not "fix" it). Add the L10 legibility pass at **1024x640** (ink in EVERY result-row band resolved BY NAME; the band between two adjacent rows reads EMPTY) and L11 (Enter on the results screen → progress band has ink, seed band reads gold again), then run `DISPLAY=:97 python3 tools/visual_check/check_simulation_lab.py` — one script at a time, and record the measured counts.
-9. **Re-run the full suite** and record the numbers: `cmake --build build -j8 && ctest --test-dir build -j8 --output-on-failure -E "Bench"`, then `ctest --test-dir build -N | grep -c "Test *#"` (baseline 636), then `ctest --test-dir build -R "SimLab:layout:"` and `-R "SimLab:rerun:"` and record each `100% tests passed` line. Prove the new probes non-vacuous (stub `simlab::resultRows()` to `{}` → the row-ink checks go red; restore).
-10. Write RESULT.md: the red-first evidence, the measured on-screen counts, the Enter-in-place decision, the footer text changed, and the two defects repaired from the prior attempt.
+1. **Write the failing tests FIRST and confirm they are red.** Append to `tests/test_deal_timing.cpp` these cases, with these exact prefixes so `ctest -R "Replay:anim:"` matches them:
+   - `Replay:anim: card-by-card steps keep every shown card's age in [0, duration]`
+   - `Replay:anim: a forward jump to the middle of the shoe freezes nothing and skips nothing`
+   - `Replay:anim: a jump into the middle of a hand animates the landing hand's cards exactly once`
+   - `Replay:anim: a jump of N hands plays the landing hand's cards, not N hands' worth`
+   - `Replay:anim: a backward jump re-ages every shown card into range`
+   - `Replay:anim: the age is a pure function of the stepped position, not of a parked clock`
+   - `Replay:anim: a settled age lands the tween exactly on its slot`
+   Each case drives a recorded shoe **headlessly**: build the `ShoeRecord` in the TU (copy `make_study_shoe`'s shape — rounds with `dealerCards` + `playerHands[].cards`), derive the per-step shown-card count from the record's own cards, and call the pure helper `ReplayAnim::animAge(dealOrdinal, cardsShown, secondsSinceStep, Constants::DEAL_STAGGER_SECONDS, Constants::DEAL_SLIDE_SECONDS)` for every card on the table at that step, asserting `0 <= age <= DEAL_SLIDE_SECONDS`. Sweep `secondsSinceStep` over `{0, 0.05, 5.0}` (the step just landed / mid-sweep / parked a long time) — that third value is the parked-replay case the wall clock fails. On failure, print the offending `(step, card, age)` triples with `INFO`/`CAPTURE` and paste one sample into RESULT.md.
+   **Red form: compile red** — `ReplayAnim::animAge` does not exist, so the TU cannot build (`error: 'ReplayAnim' has not been declared`). Record the exact compiler output and the test ids in RESULT.md before writing any production code. Build: `cmake --build build -j8` then `ctest --test-dir build -R "Replay:anim:"`.
+2. **Milestone 2 — the age derives from the stepped position, not from a clock that runs while parked.** In `include/Replay.hpp`, above `class Replay`, add a header-only `namespace ReplayAnim` with `inline float animAge(int dealOrdinal, int cardsShown, float secondsSinceStep, float stagger, float duration)`: clamp `secondsSinceStep` and `(cardsShown - 1 - dealOrdinal) * stagger` each to `>= 0`, add them, clamp the sum to `<= duration`, return it. No SFML type, no `Game&`, no `Replay` state in the helper — that is what makes the test TU reach it.
+3. **Milestone 3 — one animation per card per step, at any jump distance.** In `include/Replay.hpp` (private, near :336) add `float stepAnimStart_ = 0.f;` and `int prevStepIndex_ = -2;`, and declare `float animAgeForDealer(int dealerIndex) const;`, `float animAgeForPlayer(int handIndex, int cardIndex) const;`, `float secondsSinceStep() const { return replayDealClock_ - stepAnimStart_; }`. In `src/Replay.cpp` define the two age methods reusing the **existing** ordinal arithmetic from :13-37 (player ordinal = sum of earlier hands' card counts + cardIndex; dealer ordinal = total player cards + dealer index), with `cardsShown` = the current round's total shown cards (player cards + dealer cards, read from `currentState`), each calling `ReplayAnim::animAge(ordinal, cardsShown, secondsSinceStep(), Constants::DEAL_STAGGER_SECONDS, Constants::DEAL_SLIDE_SECONDS)`.
+4. **Milestone 5 — no new clock.** In `Replay::update()` (src/Replay.cpp:1052-1089) add ONE detection: if `currentStepIndex != prevStepIndex_`, set `stepAnimStart_ = replayDealClock_;` and `prevStepIndex_ = currentStepIndex;`. That single site covers every jump path (stepForward, stepBackward, goToRound, skipHand, skipRound, the slider drag) — do not add a stamp to each navigator. `replayDealClock_ += deltaTime` stays as the only time source; add no accumulating float, no `std::chrono`, no second clock. In `loadShoe()` (src/Replay.cpp:187-216) reset `stepAnimStart_ = 0.f; prevStepIndex_ = -2;` next to the existing `currentStepIndex = -1;` resets.
+5. **The two draw sites.** In `src/ReplayView.cpp`, replace `tween.elapsed = std::max(0.f, replay.replayClock() - revealAt);` at :217 with `tween.elapsed = replay.animAgeForDealer(static_cast<int>(i));` and at :261 with `tween.elapsed = replay.animAgeForPlayer(static_cast<int>(h), static_cast<int>(c));`, and delete the now-unused `revealAt` locals at :212 and :256. **POSTCHECK 3 greps this file for the token `animAge` — the token may appear ONLY in those two code lines, never in a comment in this file.** Leave `replayClock()`, `dealerRevealAt()`, `playerRevealAt()`, the two reveal-time maps and the count-drop clear in `update()` in place (deleting them churns surface no gate asks for); record in RESULT.md that the tween sites no longer read them, and confirm with `grep -n "replayClock()" src/ReplayView.cpp` that no consumer remains.
+6. **Milestone 4 — card-by-card and mid-hand modes keep working; assert both, remove neither.** Card-by-card = one step at a time (the newest card's age is 0 and grows to `duration` while parked). Mid-hand = a jump whose landing step is inside a hand (a `skipHand()` / `goToRound()` / slider landing between a hand's cards). The chosen rule, to be recorded in RESULT.md: **the cards that arrive at the landing step animate; every card already on the table before the jump is shown settled on its slot.** Assert the count of cards with `age < duration` after a mid-hand jump equals the landing hand's newly-arrived card count, and after an N-hand jump equals the landing hand's card count — not N hands' worth.
+7. **`CMakeLists.txt`.** The TU is already registered at :229, so the honest edit is one comment line in the test-source list naming this round (e.g. `# C3b: the Replay:anim: sync cases live in this TU`). Do not add a TU, and do not leave the file untouched — the last round's `scope_complete` FAIL came from a declared file that was never written.
+8. **Re-run the full suite** and record the numbers: `cmake --build build -j8 && ctest --test-dir build -j8 --output-on-failure -E "Bench"`, then `ctest --test-dir build -N | grep -c "Test *#"` (baseline **644** discovered, measured this round), then `ctest --test-dir build -R "Replay:anim:" 2>&1 | tail -4` and quote the `100% tests passed` line. Prove the new probes non-vacuous: make `animAge` return `secondsSinceStep` alone (no stepped term, no clamp) → the mid-hand-jump and parked cases go red; restore and rebuild green.
+9. Write `.summaries/0.6/RESULT.md`: the red-first compiler output with the test ids, the printed triples, the mid-hand rule chosen, the measured counts before/after, the non-vacuity proof, and the note that the halted cache held no code.
 
 ## Acceptance
-- Both tagged groups went red first and are green: `ctest --test-dir build -R "SimLab:layout:"` and `-R "SimLab:rerun:"` each print `100% tests passed`.
-- `grep -q simLabResultsLayout include/PresentationLayout.hpp` matches, and the match is the function's code line — that token must appear **exactly once** in that file, never in a comment (POSTCHECK 1 is a grep; a comment mention is a fake green).
-- The results bands never overlap at 1280x720 and 1024x640: every consecutive pitch ≥ 22 world units, and no row band touches the plot frame, the seed line, the setup rows or the footer.
-- Enter on the results screen starts a second run with the same hands/decks/policy/bankroll, the same derived seed, printed with the result; the profile is byte-identical after the re-run (`persistsProgress()` is the gate); no second shoe record is appended.
-- The on-screen check runs on `:97` at a non-1600x900 size and prints PASS with measured counts.
-- Suite ≥ 636 (floor 608 at af48711), clean configure into a fresh dir exits 0, developer profile md5 unchanged, `git status --porcelain` shows only the declared scope.
-- Harness checks that must go green: `gate_passed`, `scope_complete` (**all 8 literal files delivered, CMakeLists.txt included**), `read_budget` (≤ 25,000 tok target, hard at 75,744), `whole_file_reads` (no whole read of an out-of-scope file), `reads_from_read_list`, `coder_finished_clean` (write code early; the last round died twice at the 2700 s leg wall with `no_run_result` and an empty RESULT.md).
+- The `Replay:anim:` cases went **red first** (compile red, recorded), printed the offending frozen/skipped triples, and are green: `ctest --test-dir build -R "Replay:anim:"` prints `100% tests passed`.
+- Every card's animation age is in `[0, DEAL_SLIDE_SECONDS]` after single-card steps, forward jumps, mid-hand jumps and backward jumps; no card frozen (negative age) and none skipped (age past duration) at any jump distance.
+- One animation per card per step: a jump of N hands plays the landing hand's cards, not N hands' worth.
+- Card-by-card and mid-hand modes both asserted and intact; a settled age lands `tween.position()` exactly on its slot.
+- No second clock: the age is derived from `currentStepIndex`'s shown-card count plus the existing `replayDealClock_` phase reset at the step change.
+- `grep -q animAge src/ReplayView.cpp` succeeds, and the token is code, not a comment.
+- Suite at or above the starting count (644 discovered; floor 608 at `af48711`), full gate exit 0, developer profile untouched, `git status --porcelain` shows only the declared scope plus the exempt `.summaries/0.6` harness artifacts.
+- RESULT.md names the mid-hand behaviour chosen.
 
 ## Guardrails
-- Gates RUN their cases: `ctest -R "<tag>"` + `100% tests passed`. Never count tests as the feature gate; the 608 floor is the harness's, measured at af48711, and is not a number you write.
-- WORLD UNITS, never window pixels: assert legibility at a size OTHER than 1600x900 (1280x720 and 1024x640).
-- ONE ENGINE, ONE RNG: headless `Game(true)`, seed via `Deck::shuffleWithSeed`, the re-run reuses the SAME derived seed and prints it. A session that must not touch the profile uses the ONE predicate `persistsProgress()`.
-- APPEND, never insert: `AppMode::Simulation` / `MenuOption::SimulationLab` are already appended — do not reorder any enum.
-- ASCII only into `sf::Text`. NEVER touch `~/.local/share/blackjack/saves/`. No per-test `$HOME` guard — `test_support::IsolatedHome` only.
-- A test that crosses a shoe boundary re-seeds the deck afterwards (B18/B20).
-- Do not paper over a presentation problem with a headless test: assert the pure helper AND measure the drawn result with the visual check, both halves.
-- A screenshot is evidence only if the script resolves rows BY NAME from `--print-layout`, crops in world units through the letterbox, and is proven non-vacuous by breaking the code. Run visual scripts one at a time.
-- Do not invent a number — measure it (`ctest -N`, `git rev-parse --short HEAD`). Run no harness command (`hetero_*.py`); the orchestrator runs those.
-- One item only: no other Part A / Part B item, no "while I'm here" change, no schema change (results stay ephemeral — no `simulations` array).
+- Gates RUN their cases: the feature gate is `ctest -R "Replay:anim:"` printing `100% tests passed`. The 608 floor COUNTS tests, is the harness's, is green at baseline by design, and is never a feature gate (trap 32) — never quote it as the feature.
+- Make exactly the 3 RED checks green and nothing else. Do not remove, narrow or weaken a POSTCHECK or a DO_NOT_TOUCH entry; do not "tidy" anything outside the two draw sites, the new helper/methods, the update() detection, the loadShoe reset, the test TU and the one CMakeLists comment.
+- One engine, one RNG: tests are headless (`Game(true)` / pure helpers), no window, no audio, no filesystem outside `test_support::IsolatedHome`, and **no per-test `$HOME` guard**.
+- World units, never window pixels: `worldDrawSize` / `ReplayLayout::geometryFor` in ReplayView.cpp are untouched by this round. ASCII only into `sf::Text`. Never touch `~/.local/share/blackjack/saves/`.
+- Append, never insert: no `AppMode` / `Tab` / `MenuOption` / `ShoeMode` change, no new enum value, no new profile field, no schema change, no new Game method, no new public surface beyond the three Replay methods.
+- Do not touch the live game's reveal clock in `src/GameRenderer.cpp` — the defect is the replay's, and the live path is not in scope.
+- Do not run the halted cache's restore commands; do not write `.summaries/0.4/*`, `.summaries/0.5/*` (except reading), `.summaries/0.6/LEDGER.md` or `PHASE_LEDGER.md`.
+- Do not invent a number: measure `ctest -N`, `git rev-parse --short HEAD` and the profile md5 before and after.
 
 ## Do NOT touch
-- include/Simulator.hpp
-- src/Simulator.cpp
-- include/BetPolicy.hpp
-- src/BetPolicy.cpp
+- src/GameRenderer.cpp
+- src/InputHandler.cpp
 - src/StatsDashboard.cpp
-- include/StatsDashboard.hpp
+- include/ShoeShare.hpp
+- src/ShoeShare.cpp
 - include/Game.hpp
 - src/PlayerProfile.cpp
 - include/Serialization.hpp
@@ -91,13 +88,11 @@ Read ONLY these ranges, in this order. The prior attempt is a patch file, not ap
 - .summaries/0.4/CONTEXT.md
 - .summaries/0.5/NEXT_STEPS.md
 - .summaries/0.5/LEDGER.md
-- (added by this plan, same rule) src/Game.cpp, include/InputHandler.hpp, include/LayoutDump.hpp, tests/test_support.hpp, tools/visual_check/harness.py — read-only for this round: the re-run needs no new `Game` method, no new accessor and no harness change.
 
 ## Carry over
-- Manifest amendments for this round (planner, recorded here because the planner writes no files): SCOPE widened with `tools/visual_check/check_simulation_lab.py` (postcheck 4 demands it; the prior round touched it and the manifest did not declare it) and `.summaries/0.6/RESULT.md`; TIMEOUT raised 4200 → 6300 (the prior round's two legs each hit the 2700 s wall, 7170 s total); no POSTCHECK and no DO_NOT_TOUCH entry removed or narrowed.
-- Repaired from the prior attempt (preserved at `/home/william-ament/.cache/hetero_phase/halted/C2a-20261124-211149`): (1) `duplicate 'inline'` at `include/PresentationLayout.hpp:564` — the model's only defect, and the reason the gate was red; (2) `CMakeLists.txt` declared and never written → `scope_complete` FAIL; (3) `read_budget` 107,606 tok — the ranges in 'Read first' are the fix; (4) `coder_finished_clean` — write code in the first leg, RESULT.md before the last.
-- `simlab::kResultsBandTopFrac` / `kResultsBandBottomFrac` (include/SimLabSurface.hpp:185-186) have exactly two consumers, `src/SimLabSurface.cpp:168-169`; deleting them without editing both breaks the build.
-- The A5 case `SimLab surface: no overlapping result rows at any world size` (tests/test_sim_lab_surface.cpp:411-456) scales the font WITH the world, which is why it never saw the defect — keep it green, do not "fix" it; the new `SimLab:layout:` cases use the UNSCALED 20-unit line box.
-- `include/InputHandler.hpp:66` already declares `processSimulationEvents` public and the test TU includes it at line 18 — no header edit is needed, and opening it is off-list.
-- The results footer string is the only interface text changed; the setup screen's `"Enter: run it"` line is untouched. Enter re-runs in place (Results → Running), not via Setup.
-- Next round: B4b's `simlab::fromResult(const SimResult&)` is the one seam left in `src/SimLabSurface.cpp`; nothing else in the surface moves.
+- The halted cache at `/home/william-ament/.cache/hetero_phase/halted/C3b-20261123-003309` contains **no code** (empty `work.patch`, one untracked report) — the two prior passes died at PREFLIGHT on a dirty tree, not on a defect; leave it alone.
+- Baseline measured this round: HEAD `c65338e`, 644 tests discovered, tree dirty only in `.summaries/0.6/LEDGER.md` + `PHASE_LEDGER.md` (harness artifacts, exempt).
+- `Replay` cannot be constructed in a test (needs `sf::RenderWindow&`, `sf::Texture&`, `sf::Font&`) — the headless half is the pure `ReplayAnim::animAge` over a test-built `ShoeRecord`; the on-screen half is the operator's, run no harness command.
+- After this round `replayClock()`, `dealerRevealAt()`, `playerRevealAt()`, `dealerRevealAt_`, `playerRevealAt_` and the count-drop clear in `Replay::update()` have no consumer in `src/ReplayView.cpp`; deleting them is a separate item, not this one.
+- The mid-hand rule chosen (animate the arriving cards, show the rest settled) is the answer to the OPEN_DECISIONS row at `.summaries/0.6/NEXT_STEPS.md:88` — record it in RESULT.md so the ledger can be struck.
+- `tests/test_deal_timing.cpp` is registered at `CMakeLists.txt:229`; the required edit there is a comment line, and leaving the file untouched is a `scope_complete` FAIL.

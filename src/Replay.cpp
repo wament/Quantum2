@@ -35,6 +35,41 @@ float Replay::playerRevealAt(int handIndex, int cardIndex)
     playerRevealAt_[key] = revealAt;
     return revealAt;
 }
+
+// C3b: the deal-animation AGE of a card slot, derived from the STEPPED POSITION -- the cards
+// the current step shows -- plus the time spent since that step landed. Reuses the ordinal
+// arithmetic above (player ordinals first, dealer after) and the same replayDealClock_;
+// ReplayAnim::animAge clamps into [0, DEAL_SLIDE_SECONDS] so a parked replay never skips a
+// tween and a jump never freezes one. Presentation-only: the step/tick logic is untouched.
+float Replay::animAgeForPlayer(int handIndex, int cardIndex) const
+{
+    int ordinal = 0;
+    for (int k = 0; k < handIndex; ++k)
+        ordinal += static_cast<int>(currentState.playerHands[k].cards.size());
+    ordinal += cardIndex;
+    return ReplayAnim::animAge(ordinal, shownCardCount(), secondsSinceStep(),
+                               Constants::DEAL_STAGGER_SECONDS, Constants::DEAL_SLIDE_SECONDS);
+}
+
+float Replay::animAgeForDealer(int dealerIndex) const
+{
+    int playerTotal = 0;
+    for (const auto &ph : currentState.playerHands)
+        playerTotal += static_cast<int>(ph.cards.size());
+    const int ordinal = playerTotal + dealerIndex; // every player card before the dealer's
+    return ReplayAnim::animAge(ordinal, shownCardCount(), secondsSinceStep(),
+                               Constants::DEAL_STAGGER_SECONDS, Constants::DEAL_SLIDE_SECONDS);
+}
+
+// The current round's shown-card count -- the same total the count-drop clear in update()
+// reads from currentState, so the sweep and the reset can never disagree.
+int Replay::shownCardCount() const
+{
+    int total = static_cast<int>(currentState.dealerHand.size());
+    for (const auto &ph : currentState.playerHands)
+        total += static_cast<int>(ph.cards.size());
+    return total;
+}
 #include "Constants.hpp"
 #include "BasicStrategy.hpp"
 #include "Graphics.hpp"
@@ -211,6 +246,11 @@ void Replay::loadShoe(const ShoeRecord &shoe, int shoeIndex)
     currentState = ReplayInternals::ReplayState();
     currentState.totalSteps = static_cast<int>(steps.size());
     currentState.totalRounds = static_cast<int>(shoe.rounds.size());
+
+    // C3b: the step-phase bookkeeping starts with the shoe, so the first step's cards animate
+    // from age 0 rather than inheriting a previous shoe's phase.
+    stepAnimStart_ = 0.f;
+    prevStepIndex_ = -2;
 
     mode = Mode::Playing;
 }
@@ -1086,6 +1126,16 @@ void Replay::update(float deltaTime)
     }
     prevTotalCards_ = std::max(prevTotalCards_, total);
     replayDealClock_ += deltaTime;
+
+    // C3b: ONE change detector for the deal-animation phase. currentStepIndex is written by
+    // every jump path (stepForward, stepBackward, goToRound, skipHand, skipRound and the
+    // slider drag), so stamping here covers all of them without touching any navigator, and
+    // replayDealClock_ above stays the only time source -- no second clock, no std::chrono.
+    if (currentStepIndex != prevStepIndex_)
+    {
+        stepAnimStart_ = replayDealClock_;
+        prevStepIndex_ = currentStepIndex;
+    }
 }
 
 void Replay::draw()
