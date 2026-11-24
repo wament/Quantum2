@@ -9,8 +9,10 @@ Started 2026-11-24T16:43:07Z   manifests: PHASE_C1a.md, PHASE_C1b.md, PHASE_C1c.
 | 0 | C1c | DONE | 5/5 | - | True | None | 0.2 |
 | 0 | C1d | FAIL | 1/8 | 636->636 | None | None | 1855.5 |
 | 0 | C2a | FAIL | 5/5 | 636->644 | False | None | 7170.5 |
+| 0 | C2b | PREFLIGHT | 0/0 | None | None | None | None |
 | 1 | C1d | FAIL | 8/8 | 636->645 | False | None | 7066.8 |
 | 1 | C2a | FAIL | 5/5 | 636->644 | True | 2f913ed | 3227.6 |
+| 1 | C2b | PREFLIGHT | 0/0 | None | None | None | None |
 
 - `PHASE_C1a.md` -> `.summaries/0.5/NIGHT_REPORT_C1a.md`
 - `PHASE_C1b.md` -> `.summaries/0.5/NIGHT_REPORT_C1b.md`
@@ -26,12 +28,14 @@ Started 2026-11-24T16:43:07Z   manifests: PHASE_C1a.md, PHASE_C1b.md, PHASE_C1c.
 
 ## NOT FINISHED
 
-**3 of 7 rows are neither DONE nor committed.**
+**5 of 9 rows are neither DONE nor committed.**
 
 | item | pass | verdict | commit | why |
 |---|---|---|---|---|
 | C1d | 0 | FAIL | PRESERVED | postcheck RED: bash -c 'grep -q smoothingMode src/StatsDashboard.cpp && echo "smoothi; postcheck RED: bash -c  |
 | C1d | 1 | FAIL | PRESERVED | gate is False, not True -- the suite is not green |
 | C2a | 0 | FAIL | PRESERVED | gate is False, not True -- the suite is not green |
+| C2b | 0 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching C2b: hetero_healthcheck.py exited 1 -- a round cannot start broken |
+| C2b | 1 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching C2b: hetero_healthcheck.py exited 1 -- a round cannot start broken |
 
 Resume: `python3 hetero_overnight.py --manifest <the manifests that did not finish> --cascade --retry-passes 1 --yes`
