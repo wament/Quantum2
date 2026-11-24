@@ -50,3 +50,4 @@
 - 2026-11-24 17:14Z C1d FAIL: tests 636->636, gate None, commit -, 1855.5s -- C1D-STALL: the planner transcript (1795538588906_lj3ko.messages.json) has not advanced in 720s -- clite is livelocked, the planner server is idle; orchestrator exit 137; no new rec
 - 2026-11-24 17:14Z C1d PRE-AUDIT: PARTIAL 1/8 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
 - 2026-11-24 19:11Z C1d FAIL: tests 636->645, gate False, commit -, 7066.8s -- orchestrator exit 1; gate red; acceptance FAIL: gate_passed,do_not_touch_clean,read_budget,coder_finished_clean
+- 2026-11-24 21:11Z C2a FAIL: tests 636->644, gate False, commit -, 7170.5s -- orchestrator exit 1; gate red; acceptance FAIL: gate_passed,scope_complete,read_budget,coder_finished_clean
