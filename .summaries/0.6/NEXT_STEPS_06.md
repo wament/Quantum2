@@ -97,12 +97,16 @@ Defaults live in the script as overridable env: `ITEM_TIMEOUT=13500 TOTAL_BUDGET
 
 **Why 13,500 s and not a bigger number.** Gate slack is a sawtooth: `rounds_fundable =
 (wall-900-leg)//leg`, cost `(1+rounds)*leg+900`, so a bigger wall funds more legs and
-re-consumes itself. 9 dispatch rows x 2 passes: at 19,800 s that is 99 h, so a 72 h cap
-cuts off late items; at 14,400 the 4,200 s rows cost the whole 13,500 s wall, slack 0
-(the queue prints `WILL RUN WITH NO GATE SLACK`); at **13,500** every row keeps >=900 s
-slack and 9x2 = 243,000 s = **67.5 h inside 72 h**. Control **(at)** locks this: a fatter
-`TIMEOUT` slate is rejected. Real gate measured at **307 s / 622 tests, 100% passed**
-(`ctest -j8 -E Bench`), so the 900 s reserve is honest. Never shorten a leg to buy slack.
+re-consumes itself. **8 dispatch rows** x 2 passes (re-measured 2026-11-24 after C3a landed
+at `11d6bea` and became a verify row — this line rots the day an item lands, so re-measure
+it): at 19,800 s that is 88 h, so a 72 h cap cuts off late items; at 14,400 the 4,200 s rows
+cost the whole 13,500 s wall, slack 0 (the queue prints `WILL RUN WITH NO GATE SLACK`); at
+**13,500** every row keeps >=900 s slack and 8x2 = 216,000 s = **60 h inside 72 h**, 12 h
+spare. The dispatch rows' `TIMEOUT`s sum to 48,600 s = 13.5 h of leg time; 2 passes = 27 h.
+Control **(at)** locks this: a fatter `TIMEOUT` slate is rejected. Real gate measured
+**166 s for 635 tests, 100% passed** (`ctest -j8 -E Bench`, 2026-11-24) on an incremental
+tree; a from-scratch `-j8` build is ~10 min, so the 900 s reserve is honest for the normal
+case and tight on a clean build. Never shorten a leg to buy slack.
 
 Watch: `tail -f /tmp/overnight.out` · `python3 hetero_overnight.py --status`.
 Stop: `./hetero_stop.sh`. Do not poll a live queue (trap 28).
