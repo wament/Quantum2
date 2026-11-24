@@ -7,7 +7,9 @@ Started 2026-11-24T11:21:47Z   manifests: PHASE_C1a.md, PHASE_C1b.md, PHASE_C1c.
 | 0 | C1a | DONE | 4/4 | - | True | None | 0.1 |
 | 0 | C1b | DONE | 4/4 | - | True | None | 0.1 |
 | 0 | C1c | FAIL | 5/5 | 623->630 | False | None | 4626.7 |
+| 0 | C1d | PREFLIGHT | 0/0 | None | None | None | None |
 | 1 | C1c | FAIL | 5/5 | 623->631 | True | 81e1303 | 4480.8 |
+| 1 | C1d | PREFLIGHT | 0/0 | None | None | None | None |
 
 - `PHASE_C1a.md` -> `.summaries/0.5/NIGHT_REPORT_C1a.md`
 - `PHASE_C1b.md` -> `.summaries/0.5/NIGHT_REPORT_C1b.md`
@@ -23,10 +25,12 @@ Started 2026-11-24T11:21:47Z   manifests: PHASE_C1a.md, PHASE_C1b.md, PHASE_C1c.
 
 ## NOT FINISHED
 
-**1 of 4 rows are neither DONE nor committed.**
+**3 of 6 rows are neither DONE nor committed.**
 
 | item | pass | verdict | commit | why |
 |---|---|---|---|---|
 | C1c | 0 | FAIL | PRESERVED | gate is False, not True -- the suite is not green |
+| C1d | 0 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching C1d: hetero_healthcheck.py exited 1 -- a round cannot start broken |
+| C1d | 1 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching C1d: hetero_healthcheck.py exited 1 -- a round cannot start broken |
 
 Resume: `python3 hetero_overnight.py --manifest <the manifests that did not finish> --cascade --retry-passes 1 --yes`
