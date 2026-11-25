@@ -13,6 +13,7 @@ Started 2026-11-24T16:43:07Z   manifests: PHASE_C1a.md, PHASE_C1b.md, PHASE_C1c.
 | 0 | C2c | PREFLIGHT | 0/0 | None | None | None | None |
 | 0 | C3a | DONE | 6/6 | - | True | None | 0.2 |
 | 0 | C3b | FAIL | 4/4 | 644->651 | True | acfa742 | 3599.3 |
+| 0 | C4a | DONE | 5/5 | 651->656 | True | 2c0e300 | 4302.2 |
 | 1 | C1d | FAIL | 8/8 | 636->645 | False | None | 7066.8 |
 | 1 | C2a | FAIL | 5/5 | 636->644 | True | 2f913ed | 3227.6 |
 | 1 | C2b | PREFLIGHT | 0/0 | None | None | None | None |
@@ -32,7 +33,7 @@ Started 2026-11-24T16:43:07Z   manifests: PHASE_C1a.md, PHASE_C1b.md, PHASE_C1c.
 
 ## NOT FINISHED
 
-**7 of 13 rows are neither DONE nor committed.**
+**7 of 14 rows are neither DONE nor committed.**
 
 | item | pass | verdict | commit | why |
 |---|---|---|---|---|
