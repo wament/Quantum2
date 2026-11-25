@@ -26,6 +26,12 @@
 // pure helper (rule 7) — the same table tests/test_sim_lab_surface.cpp asserts, so the
 // screen and the test cannot disagree — and shades the convergence plot through ChartPrimitives,
 // which gains its first live consumer here (StatsDashboard's is the only other one).
+// C4b: the tournament screen's slot geometry -- the ONE table the banner, the
+// leaderboard and the --print-layout dump read, so the harness resolves the
+// operator's next-stage control BY NAME and a slot cannot move without the dump
+// following it (rule 7).
+#include "LayoutDump.hpp"
+
 #include "SimLabSurface.hpp"
 #include "ChartPrimitives.hpp"
 
@@ -1181,7 +1187,8 @@ void GameRenderer::drawTournamentBanner(Game& g)
     if (!g.tournamentActive_ || !g.tournament || g.tournament->isComplete())
         return;
 
-    const float cx = g.window.getSize().x / 2.0f;
+    // The renderer's single coordinate basis: world units, never window pixels.
+    const float cx = worldSizeOf(g).x / 2.0f;
     auto center = [&](const std::string& label, int size, sf::Color color, float y)
     {
         sf::Text t(FontManager::get(), label, static_cast<unsigned int>(size));
@@ -1192,11 +1199,16 @@ void GameRenderer::drawTournamentBanner(Game& g)
         g.window.draw(t);
     };
 
-    center("TOURNAMENT", 22, sf::Color(255, 215, 0), 34.f);
-    center("Stage " + std::to_string(g.tournament->currentStage()) + " of " +
-               std::to_string(g.tournament->stages()) +
-               "   |   Stage min bet: " + std::to_string(g.activeMinBet()),
-           16, sf::Color(220, 220, 220), 54.f);
+    // The drawn strings come from Game's pure accessor -- the same source the tests
+    // and the --print-layout dump read -- and every y comes from the shared slot
+    // table in LayoutDump.hpp, so the screen, the dump and the tests cannot drift.
+    const std::vector<std::string> lines = g.tournamentScreenLines();
+    const float worldH = worldSizeOf(g).y;
+    const int sizes[] = {22, 16, 14};
+    const sf::Color colors[] = {sf::Color(255, 215, 0), sf::Color(220, 220, 220), sf::Color(200, 200, 200)};
+    const char* keys[] = {"banner", "stage", "nextstage"};
+    for (std::size_t i = 0; i < lines.size() && i < 3; ++i)
+        center(lines[i], sizes[i], colors[i], layoutdump::tournamentSlotYAt(keys[i], worldH));
 }
 
 // Daily Challenge banner. While the shoe runs: the date, the streak, and the fixed chips the run is
@@ -1265,7 +1277,10 @@ void GameRenderer::drawTournamentLeaderboard(Game& g)
     }
     const auto order = g.tournament->rankOrder(names, chips);
 
-    center("TOURNAMENT COMPLETE", 34, sf::Color(255, 215, 0), 70.f);
+    // The title sits at the shared slot table's y -- the same one the --print-layout
+    // dump emits under `leaderboard`, in world units.
+    center("TOURNAMENT COMPLETE", 34, sf::Color(255, 215, 0),
+           layoutdump::tournamentSlotYAt("leaderboard", worldSizeOf(g).y));
 
     float y = 120.f;
     for (std::size_t rank = 0; rank < order.size(); ++rank)

@@ -86,6 +86,24 @@ inline const char *pauseOptionName(PauseOption option)
 // viewport is letterboxed into the OS window by resizeView) -- NOT the OS window size. A caller that has
 // a window size must map world -> screen with the same viewport math resizeView applies; that transform
 // lives in tools/visual_check/harness.py:world_to_screen and is what the old harness got wrong.
+
+// The tournament screen's slots, in world units, as ONE table shared by the renderer
+// (GameRenderer::drawTournamentBanner / drawTournamentLeaderboard) and this dump. The
+// banner's three lines and the leaderboard's title are fractions of the view height, so
+// the screen reflows with the view -- never a pixel literal (U15's class).
+inline float tournamentSlotYAt(const std::string& key, float worldH)
+{
+    if (key == "banner")
+        return worldH * 0.0378f;   // 34 / 900 -- the "TOURNAMENT" title line
+    if (key == "stage")
+        return worldH * 0.06f;     // 54 / 900 -- "Stage X of N | Stage min bet"
+    if (key == "nextstage")
+        return worldH * 0.0822f;   // 74 / 900 -- the operator's next-stage control
+    if (key == "leaderboard")
+        return worldH * 0.0778f;   // 70 / 900 -- "TOURNAMENT COMPLETE" title
+    return 0.0f;
+}
+
 inline std::string dump(float worldW, float worldH)
 {
     std::ostringstream out;
@@ -154,6 +172,14 @@ inline std::string dump(float worldW, float worldH)
         out << "simlab\t-1\t" << slot.key << "\t" << simlab::slotYAt(slot.key, worldH) << '\n';
     for (const simlab::SetupRow& row : simlab::setupRows())
         out << "simlab\t-1\tsetup_" << row.key << "\t" << simlab::setupRowYAt(row.key, worldH) << '\n';
+
+    // C4b: the tournament screen. The banner's slots and the leaderboard's title
+    // are emitted BY NAME at the y GameRenderer draws them at, so a visual check
+    // resolves the operator's next-stage control by name and a slot cannot move
+    // without this table following it (rule 7). The y are fractions of the view
+    // height -- the same helper the renderer calls -- so the screen reflows.
+    for (const char* key : {"banner", "stage", "nextstage", "leaderboard"})
+        out << "tournament\t-1\t" << key << "\t" << tournamentSlotYAt(key, worldH) << '\n';
 
     return out.str();
 }

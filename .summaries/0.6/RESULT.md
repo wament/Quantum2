@@ -299,3 +299,18 @@ gmake: *** [Makefile:101: all] Error 2
 ## EVIDENCE[strings] - printed by the test at 1280x800 and 900x560
 
 Filled in below once the builder compiles; the dump is printed by the `Progress:meaning:` cases, never hand-written.
+---
+
+# RESULT: C4b - a finished tournament stage must start the next one (handoff copy)
+
+Same report as the repo-root RESULT.md (POSTCHECK 4 greps the root file; the C4a round wrote both, so this round does too). Summary of the load-bearing lines:
+
+STAGE-GATE: src/Game.cpp:2494-2503 (Game::dealerTurn) — `afterDraw` sets `GameState::LastHand` (src/Game.cpp:2350) at the cut card, dealerTurn assigns `gameState = GameState::GameOver` (:2557-2560) and calls `finishTournamentShoe(finishedShoe)` (:2585); the next-stage block at :2263-2272 advanced the machine but left the table parked, with no control bound to it (`processTournamentEvents` src/InputHandler.cpp:860-879 forwarded only into `processGameEvents`; the banner src/GameRenderer.cpp:1179-1199 named no key).
+
+OPEN_DECISION: auto-start at the shoe end PLUS the operator's `N` key re-firing the same seam from a parked table; the banner now draws `N: start the next stage`.
+
+Changed this round: only `tests/test_tournament_mode.cpp` (the 18 compile errors were all in that TU) — Suit casts :283/:286, deleted the private `setPlayerCount(2)` calls (the session already builds a 2-seat table, asserted via `playersForTest()`), removed the duplicated helper block (old :626-694) and hoisted `keyEvent` into the live namespace, decomposed the Catch2 `&&` at :435, `Catch::Approx` at :620, `shoeCardCount == 4*52+1` at :383, and the parked-table case now books the finished stage via `finishTournamentShoeForTest` before parking (:461-464).
+
+Counts: 656 discovered at baseline -> 663 discovered (the 7 new `Tournament:stage:` cases); full suite `100% tests passed, 0 tests failed out of 662`; gate `cmake --build build -j8 && ctest --test-dir build -j8 --output-on-failure -E "Bench"` exit code 0; `ctest --test-dir build -R "Tournament:stage:"` prints `100% tests passed, 0 tests failed out of 7`.
+
+Nothing still red. The pure machine, `src/SessionLifecycle.cpp`, `tests/test_session_lifecycle.cpp` and `CMakeLists.txt` were not touched.

@@ -182,6 +182,9 @@ class Game
     // without running a full deal/turn/settle cycle. Mirrors setGameSpeedForTest / setGameRulesForTest.
     void setRoundStateForTest(RoundState rs) { roundState = rs; }
     GameState gameStateForTest() const { return gameState; }
+    // The symmetric setter: park the table at the shoe end (what the pre-fix boundary
+    // left behind) so a test can drive a mode's own end-of-shoe key from there.
+    void setGameStateForTest(GameState gs) { gameState = gs; }
     size_t activePlayerIndexForTest() const { return activePlayerIndex; }
     void setActivePlayerIndexForTest(int idx) { activePlayerIndex = idx; }
     // expose the advisor verdict set by logStrategyDeviation (the source of the Book box color).
@@ -219,6 +222,15 @@ class Game
     // machine; this lets the boundary's OWN durable write -- commitTournamentShoe, the run's only one --
     // be asserted on its own. `finishedShoe` is what dealerTurn captures before resetting the record.
     void finishTournamentShoeForTest(const ShoeRecord& finishedShoe) { finishTournamentShoe(finishedShoe); }
+    // The stage seam's own hook: start the next stage from a parked table -- exactly what the operator's
+    // N key takes. Idempotent: while a stage is already live it deals no second shoe.
+    void startNextTournamentStageForTest() { startNextTournamentStage(); }
+    // Deterministic variant (B18): the same seam, but the stage shoe is built from `seed` through
+    // Deck::shuffleWithSeed so a test pins the order; production keeps the OS seed and never calls it.
+    void startNextTournamentStageWithSeedForTest(unsigned long long seed) { startNextTournamentStageWith(seed); }
+    // The banner's drawn strings, in draw order: the one source of truth the screen, the layout dump and
+    // the tests share. Pure -- no window, no SFML type, ASCII only (U13).
+    std::vector<std::string> tournamentScreenLines() const;
     // Deterministic variant (B18): builds the shoe exactly as startNewShoe() does — create + shuffle + shoe record +
     // resetShoeAnalytics — but shuffles from `seed` instead of the OS RNG. For tests that need a REAL shuffled shoe
     // (not an injected card list) with a reproducible order; production never calls it.
@@ -942,6 +954,15 @@ class Game
     // Tournament-only shoe boundary: advance to the next stage (reshuffling a fresh four-deck shoe and re-opening betting at
     // the higher stage minimum) when another remains, or mark the tournament complete once the final stage has run out. Called
     // from dealerTurn() after the last hand of a stage's shoe while tournamentActive_. Private; Game.cpp owns the logic.
+
+    // The stage seam: build the next stage's fresh shoe and re-open betting at that stage's minimum,
+    // so the table is NOT parked at GameOver between stages. finishTournamentShoe() calls this at the
+    // shoe end; the operator's N key re-fires the same entry point from a parked table. A no-op unless
+    // a stage remains, and idempotent while a stage is live. `startNextTournamentStageWith` is the
+    // shared body: an engaged seed builds the stage shoe through Deck::shuffleWithSeed (rule 3), the
+    // production path keeps the OS RNG.
+    void startNextTournamentStage();
+    void startNextTournamentStageWith(std::optional<unsigned long long> seed);
     void finishTournamentShoe(const ShoeRecord& finishedShoe);
 
     // Daily-only shoe boundary: book the run (net over the fixed starting bankroll) and stop. Unlike

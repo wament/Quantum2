@@ -856,7 +856,9 @@ void InputHandler::processReplayForkEvents(const sf::Event& event)
 // Drives tournament play through the SAME input path as an ordinary game (betting arrows + H/S/D/P/Y/side-bets), so a tournament
 // really plays like a normal shoe with the human seat making decisions -- only the rules differ (see Tournament). While the
 // tournament is running, processGameEvents handles everything including Escape-to-pause; once it is complete, only Escape does
-// anything (it leaves straight back to the main menu) so the leaderboard holds until the player quits.
+// anything (it leaves straight back to the main menu) so the leaderboard holds until the player quits. N starts the next
+// stage from a parked table -- the same seam the shoe end fires -- and is handled BEFORE the completion gate, so the
+// operator always has a visible way to start the next stage (the Daily's R-at-GameOver key is the precedent).
 void InputHandler::processTournamentEvents(const sf::Event& event)
 {
     // Escape always returns to the main menu -- exactly like the other four per-mode handlers (a single shared call instead of
@@ -866,6 +868,10 @@ void InputHandler::processTournamentEvents(const sf::Event& event)
     {
         if (pressed->code == sf::Keyboard::Key::Escape)
             returnToMainMenu(game, "tournament mode");
+        // Handled before the completion gate and before processGameEvents, so it works from the parked table
+        // the shoe end leaves behind and never collides with ordinary play's key set. One key, one case.
+        else if (pressed->code == sf::Keyboard::Key::N)
+            game.startNextTournamentStage();
         else if (!game.tournament || !game.tournament->isComplete())
             processGameEvents(event);   // a live stage: ordinary betting/decision input
         // once the final stage has run out, Escape is the only key handled here so the leaderboard holds.

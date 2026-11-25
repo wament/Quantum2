@@ -62,3 +62,5 @@
 - 2026-11-24 23:06Z C3b FAIL: tests 644->651, gate True, commit -, 3599.3s -- orchestrator exit 1; acceptance FAIL: scope_complete,coder_finished_clean
 - 2026-11-25 00:17Z C4a DONE: tests 651->656, gate True, commit 2c0e300, 4302.2s
 - 2026-11-25 02:05Z C4b FAIL: tests 656->663, gate False, commit -, 6457.0s -- orchestrator exit 1; gate red; acceptance FAIL: gate_passed,scope_complete,read_budget,coder_finished_clean
+- 2026-11-25 02:05Z C4b PRE-AUDIT: PARTIAL 2/5 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
+- 2026-11-25 02:52Z C4b FAIL: tests 656->663, gate True, commit -, 2813.3s -- orchestrator exit 1; acceptance FAIL: scope_complete,read_budget

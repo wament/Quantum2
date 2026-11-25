@@ -2259,17 +2259,77 @@ void Game::finishTournamentShoe(const ShoeRecord& finishedShoe)
         return;
     }
 
-    // Advance to the next stage: a fresh four-deck shoe (regardless of the table's normal deck count), analytics reset for
-    // recalibration, and betting re-opened at the higher stage minimum. resetShoeAnalytics() also restores GameState::Started,
-    // which lets play continue into the new stage rather than being parked at GameOver.
+    // A stage that remains is started here -- the named entry point the operator's
+    // key re-fires from a parked table (see InputHandler). The log line names the
+    // stage the machine just moved to.
     Logger::info() << "Tournament -> Stage " << stage << " of " << tournament->stages()
                    << " (min bet " << activeMinBet() << "). Fresh " << tournament->decksPerShoe() << "-deck shoe.";
-    resetShoeAnalytics();
+    startNextTournamentStage();
+}
+
+// The stage seam, as a named entry point. The shoe end calls it; the operator's key
+// re-fires the SAME call from a parked table, so a stage can never silently die and
+// the operator always has a visible way to start the next one. Idempotent: while a
+// stage is live it deals no second shoe, and once the run is complete it does nothing.
+void Game::startNextTournamentStage()
+{
+    startNextTournamentStageWith(std::nullopt);
+}
+
+// Shared body: an engaged `seed` builds the stage shoe through Deck::shuffleWithSeed
+// (rule 3, one RNG) so a test pins the order; production passes nothing and keeps the
+// OS RNG. The record's seed is what makes a stage shoe replayable (rule 1).
+void Game::startNextTournamentStageWith(std::optional<unsigned long long> seed)
+{
+    if (!tournamentActive_ || !tournament || tournament->isComplete())
+        return;
+    // A stage is live at the table: the seam must not deal a second shoe. It only
+    // ever fires from a parked one (the shoe end sets GameOver, and the operator's
+    // key re-fires it from exactly that state).
+    if (gameState == GameState::Started)
+        return;
+
     deck.create(tournament->decksPerShoe());
-    deck.shuffle();
+    if (seed)
+        deck.shuffleWithSeed(*seed);
+    else
+        deck.shuffle();
+
     currentShoeRecord = {};
-    currentShoeRecord.mode = ShoeMode::Tournament;   // every stage shoe routes to the tournament history
-    nextRound(); // begins the new betting round at the stage minimum bet
+    currentShoeRecord.shoeDecks = deck.shoeDecks();
+    currentShoeRecord.shuffleSeed = deck.shuffleSeed();
+    currentShoeRecord.shoeCardCount = static_cast<int>(deck.size());
+    // Stamped explicitly, never left to the default: this is what routes a stage shoe
+    // to the tournament history rather than the career (PlayerProfile::addShoeRecord).
+    currentShoeRecord.mode = ShoeMode::Tournament;
+
+    // The one shoe-boundary reset: analytics back to baseline, and GameState::Started
+    // restored -- that un-parking is the whole point, the table must not sit at GameOver.
+    resetShoeAnalytics();
+
+    // Re-open betting AT the new stage minimum -- the same round-opening path R takes
+    // between rounds, so the next hand is legal at once.
+    initialBet = activeMinBet();
+    nextRound();
+}
+
+// The banner's drawn strings, in draw order, from ONE pure accessor: the screen,
+// the --print-layout dump and the tests all read this, so none of them can drift
+// from another (rule 7). ASCII only (U13). Empty when no live stage is on screen,
+// which is exactly when GameRenderer draws the leaderboard instead.
+std::vector<std::string> Game::tournamentScreenLines() const
+{
+    if (!tournamentActive_ || !tournament || tournament->isComplete())
+        return {};
+
+    std::vector<std::string> lines;
+    lines.push_back("TOURNAMENT");
+    lines.push_back("Stage " + std::to_string(tournament->currentStage()) + " of " +
+                    std::to_string(tournament->stages()) +
+                    "   |   Stage min bet: " + std::to_string(activeMinBet()));
+    // The control the operator asked for: the key that starts the next stage.
+    lines.push_back("N: start the next stage");
+    return lines;
 }
 
 void Game::afterDraw(Card card)
