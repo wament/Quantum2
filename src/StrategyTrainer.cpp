@@ -1,10 +1,16 @@
 #include "StrategyTrainer.hpp"
 #include "BasicStrategy.hpp"
 #include "Constants.hpp"
+#include "DrillScorer.hpp"
 #include "FontManager.hpp"
 #include "Graphics.hpp"   // Graphics::makeCardSprite renders the real cards on screen (shared tilemap from game.cardTexture).
 
 #include <algorithm>
+
+// C4a: the Counting branch settles its practice stack from the edge the count implies on the
+// wager, through the landed BasicStrategy::estimateEdgePercent -- std::lround rounds that figure
+// to whole chips, so <cmath> is needed here.
+#include <cmath>
 
 // Draw a string centred horizontally at (cx, y) using the shared font. Centralises the origin/position boilerplate
 // label in draw() lines up consistently and draw() stays readable.
@@ -220,6 +226,37 @@ void StrategyTrainer::nextQuestion()
 
 void StrategyTrainer::update(float deltaTime)
 {
+    // C4a: the Counting branch's drill runs on this machine's own updater, BEFORE the session guard
+    // below -- a drill session has no trainer session and is not timed, so the guard would starve
+    // it. Nothing here touches deck / active / complete / stats / questionHand: the drill owns its
+    // shoe and its practice stack, and its wagers never go through Game::confirmBet (the thing that
+    // escrows career money). One round per fixed interval of frames, so the cadence is the machine's
+    // and not a wall-clock session timer.
+    if (branch == Branch::Counting && !chooserActive)
+    {
+        drillClock_ += deltaTime;
+        if (drillClock_ < DRILL_ROUND_SECONDS)
+            return; // not a round yet: the cadence is the machine's, so a frame cannot deal two
+        drillClock_ = 0.f;
+        drill::DrillScorer& live = drill::liveDrill();
+        if (live.shoeRemaining() <= 0)
+            return; // the drill's own shoe is done; the screen says so, nothing is re-dealt
+        const int tc = live.trueCount();
+        const int ideal = BasicStrategy::calculateRekoBet(static_cast<float>(tc), Constants::MINIMUM_BET,
+                                                         Constants::MINIMUM_BET, Constants::MAXIMUM_BET);
+        const int wager = live.placeWager(ideal);
+        live.recordRound(tc, wager, ideal);
+        live.dealRound();
+        live.dealRound();
+        // The round's result, as the edge the count implied on the wager the player placed -- the
+        // number the bet-to-edge drill exists to grade. Deterministic (no RNG, rule 3's one seam
+        // stays the shoe's), and it is what makes the practice stack move while the career's does
+        // not.
+        const double edgePercent = static_cast<double>(BasicStrategy::estimateEdgePercent(static_cast<float>(tc)));
+        live.settle(static_cast<int>(std::lround(static_cast<double>(wager) * edgePercent / 100.0)));
+        return;
+    }
+
     if (!active || !timed)
         return;
 
@@ -274,12 +311,23 @@ void StrategyTrainer::draw(sf::RenderWindow& window, const sf::Texture& cardText
         return;
     }
 
-    // B5a: the Counting branch is a labelled stub -- the branch is recorded, no shoe is dealt, and the
-    // screen says the drill arrives in B5b. It must never read as a working drill.
+    // C4a: the Counting branch is the drill B5b landed -- its own shoe, its own practice stack,
+    // its own grade. The lines come from the pure accessor (countingScreenLines(), rule 7), so the
+    // screen and the test share one source of truth; the positions come from the w/h parameters in
+    // the same world-unit shape chooserRowRects uses (:426-441), never window pixels.
     if (branch == Branch::Counting)
     {
-        centeredText(window, practice::countingArrivesInB5bLine(), 20, sf::Color(235, 235, 235), cx, h * 0.46f);
-        centeredText(window, "Esc: back to menu", 14, sf::Color(150, 150, 150), cx, h * 0.46f + 38.f);
+        const std::vector<std::string> lines = countingScreenLines();
+        const float bandTop = h * 0.30f;
+        const float lineStep = 34.f;
+        for (std::size_t i = 0; i < lines.size(); ++i)
+        {
+            const bool heading = (i == 0);
+            centeredText(window, lines[i], heading ? 24 : 15,
+                         heading ? sf::Color(255, 215, 0) : sf::Color(225, 225, 225),
+                         cx, bandTop + static_cast<float>(i) * lineStep);
+        }
+        centeredText(window, "Esc: back to menu", 14, sf::Color(150, 150, 150), cx, h * 0.86f);
         return;
     }
 
@@ -455,4 +503,49 @@ int StrategyTrainer::chooserIndexAt(float x, float y, float w, float h) const
             return i;
     }
     return -1;
+}
+
+// C4a: the Counting branch's drill screen, as the lines it shows. Pure -- no window, no Game&
+// (rule 7): the strings draw() renders and the test asserts come from ONE place, so they cannot
+// drift apart and the ASCII guard (U13) reaches them headlessly. Every number comes from the
+// landed drill's own read-out, so nothing here re-implements it (its shoe, its stack, its grade)
+// and nothing here reaches a *ForTest() accessor -- production names only.
+std::vector<std::string> StrategyTrainer::countingScreenLines()
+{
+    std::vector<std::string> lines;
+    drill::DrillScorer& live = drill::liveDrill();
+    lines.push_back(drill::drillTitleLine());
+    if (live.shoeRemaining() <= 0)
+    {
+        lines.push_back("The drill's shoe is done. Enter: start a new drill    Esc: back to menu");
+        return lines;
+    }
+    // The count, labelled with the scale it teaches -- a bare number would let a Reko count be
+    // read as a true count and graded against the wrong number (the idea's gotch).
+    lines.push_back(live.countLabel() + ": " + std::to_string(live.trueCount()) +
+                    "   (running " + std::to_string(live.runningCount()) + ")");
+    lines.push_back("Practice stack: " + std::to_string(live.practiceBankroll()) +
+                    "   Cards left: " + std::to_string(live.shoeRemaining()));
+    const drill::Score grade = live.score();
+    lines.push_back(drill::gradeLine());
+    // The running grade. `correlation` is only printed when it is defined -- an all-bets-identical
+    // series has a zero Pearson denominator, so a bare 1.0 would tell a flat bettor they bet the
+    // count perfectly, which is the exact lie this drill exists to prevent.
+    std::string running = "Samples: " + std::to_string(grade.sampleSize) +
+                          "   Mean error: " + std::to_string(grade.meanAbsoluteError);
+    if (grade.correlationDefined)
+        running += "   Correlation: " + std::to_string(grade.correlation);
+    else
+        running += "   Correlation: n/a";
+    lines.push_back(running);
+    lines.push_back(drill::notCareerPlayLine());
+    return lines;
+}
+
+// C4a: is the Counting branch's drill live? The drill is not a member of this machine -- it lives
+// in its own module and is reached through drill::liveDrill() -- so this seam only reports what
+// the branch is showing.
+bool StrategyTrainer::countingDrillActiveForTest() const
+{
+    return branch == Branch::Counting && !chooserActive && drill::liveDrill().shoeRemaining() > 0;
 }

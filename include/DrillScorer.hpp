@@ -100,6 +100,15 @@ namespace drill
 
         // The practice stack. Seeded fresh from Constants::GameConfig::STARTING_BANKROLL on every
         // reset; a stake is placed against it, and the round's result settles it (see settleForTest).
+        // C4a: the production names the Counting branch's screen and its cadence call. A session
+        // driven from the screen must not reach a *ForTest() accessor (the convention's rule), so
+        // every read-out below has a production name and the *ForTest() one delegates to it.
+        void dealRound();
+        void settle(int delta);
+        std::string countLabel() const;
+        int trueCount() const;
+        int runningCount() const;
+        int shoeRemaining() const;
         int practiceBankroll() const;
         void settleForTest(int delta);
         void setPracticeBankrollForTest(int value);

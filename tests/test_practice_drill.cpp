@@ -391,3 +391,75 @@ TEST_CASE("practice drill: the string 'Drill these' is not on screen anywhere (t
     CHECK(std::string(drill::drillTitleLine()).find("Drill these") == std::string::npos);
     CHECK(std::string(practice::rowSubtext(0)).find("Drill these") == std::string::npos);
 }
+
+// C4a (IDEAS.md #8): the drill is now reachable FROM THE SCREEN -- the mode's own update() deals
+// its rounds -- so the feature's one non-negotiable test (rule 5) has to be proven for that path,
+// not only for the drill driven directly. The recipe is the one at :114-194: career play first so a
+// real profile exists, the session says so with the ONE predicate, the run crosses the autosave
+// cadence AND a shoe boundary AND persistOnExit(), the file is byte-identical after, and the gate
+// is reversible on Escape.
+TEST_CASE("Practice:available: a drill run driven from the screen leaves the saved profile byte-identical", "[practiceDrill][rule5][C4a]")
+{
+    drill::liveDrill().reset(); // arm before asserting (the static is shared across the binary)
+
+    // Phase 1 -- ordinary career play, so a real career file exists with rounds in it.
+    test_support::IsolatedHome home("c4a-screen-identical");
+    const std::filesystem::path profilePath = home.profilePath();
+
+    Game game(true);
+    seat_persisting_human(game);
+    drive_rounds(game, static_cast<int>(Constants::AUTO_SAVE_EVERY_HANDS) + 1);
+    REQUIRE(game.testPlayer(0).saveWriteCount >= 1);
+    REQUIRE(std::filesystem::exists(profilePath));
+    const std::string before = read_whole_file(profilePath);
+    REQUIRE_FALSE(before.empty());
+    const int writesBefore = game.testPlayer(0).saveWriteCount;
+    const int careerBankroll = game.testPlayer(0).getBankroll();
+
+    // Phase 2 -- the Counting branch through the REAL events, then the SCREEN's own path.
+    PracticeTool tool(game);
+    REQUIRE(tool.input.practiceChooserActiveForTest());
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Down));
+    REQUIRE(tool.input.practiceChooserRowForTest() == practice::indexOf(practice::Branch::Counting));
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Enter));
+    REQUIRE(tool.input.practiceBranchForTest() == static_cast<int>(practice::Branch::Counting));
+
+    // The arm site says the session does not persist, with the ONE predicate (rule 5).
+    CHECK_FALSE(game.persistsProgress());
+
+    // The trainer's own deck is still empty -- the drill owns its shoe.
+    REQUIRE(tool.input.practiceSessionActiveForTest() == false);
+    REQUIRE(tool.input.practiceRemainingCardsForTest() == 0);
+
+    // The screen's path: the mode's updater deals the drill's rounds.
+    drill::DrillScorer& live = drill::liveDrill();
+    const int armedWith = live.shoeRemaining();
+    REQUIRE(armedWith == 313);
+    game.setAppModeForTest(AppMode::StrategyTrainer);
+    for (int frame = 0; frame < 12; ++frame)
+        game.update(1.5f);
+    CHECK(live.shoeRemainingForTest() < armedWith);
+    CHECK(live.sampleSizeForTest() >= 1);
+    CHECK(live.practiceBankroll() != GameConfig::STARTING_BANKROLL);
+    CHECK(game.testPlayer(0).getBankroll() == careerBankroll);
+    REQUIRE(tool.input.practiceSessionActiveForTest() == false);
+    REQUIRE(tool.input.practiceRemainingCardsForTest() == 0);
+
+    // The real shoe boundary and the exit choke point, both of which write when the gate is open.
+    game.startNewShoeWithSeedForTest(0xC0FFEEULL);
+    test_support::seed_deck(game, drill_shoe()); // re-seed after the boundary (B18/B20)
+    drive_rounds(game, static_cast<int>(Constants::AUTO_SAVE_EVERY_HANDS) + 1);
+    game.persistOnExit();
+
+    // The one non-negotiable claim: the saved profile is byte-identical, and nothing wrote.
+    CHECK(game.testPlayer(0).saveWriteCount == writesBefore);
+    CHECK(read_whole_file(profilePath) == before);
+
+    // The gate is reversible: Escape restores it, and the next ordinary session writes again.
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Escape));
+    CHECK(game.getAppModeForTest() == AppMode::MainMenu);
+    CHECK(game.persistsProgress());
+    drive_rounds(game, static_cast<int>(Constants::AUTO_SAVE_EVERY_HANDS) + 1);
+    CHECK(game.testPlayer(0).saveWriteCount > writesBefore);
+    CHECK(read_whole_file(profilePath) != before);
+}

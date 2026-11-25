@@ -130,7 +130,7 @@ namespace drill
 
     void DrillScorer::settleForTest(int delta)
     {
-        bankroll_ += delta;
+        settle(delta);
     }
 
     void DrillScorer::setPracticeBankrollForTest(int value)
@@ -151,37 +151,12 @@ namespace drill
         return i < best_.size() ? best_[i] : 0.0;
     }
 
-    int DrillScorer::sampleSizeForTest() const
-    {
-        return static_cast<int>(errors_.size());
-    }
-
-    int DrillScorer::runningCountForTest() const
-    {
-        return runningCount_;
-    }
-
-    int DrillScorer::trueCountForTest() const
-    {
-        // The count the drill teaches, as the number its own shoe produces. The scale decides the
-        // normalisation: Hi-Lo divides by decks remaining, Reko is unbalanced so the running count
-        // IS the betting count (the same contract Game::syncCounting uses).
-        if (scale_ == CountScale::Reko)
-            return runningCount_;
-        return static_cast<int>(BasicStrategy::computeTrueCount(runningCount_, cardsRemaining_));
-    }
-
-    std::string DrillScorer::countLabelForTest() const
-    {
-        return countScaleLabel(scale_);
-    }
-
-    int DrillScorer::shoeRemainingForTest() const
-    {
-        return cardsRemaining_;
-    }
-
-    void DrillScorer::dealCardForTest()
+    // --- C4a: the production names. The Counting branch of the Practice Tool drives a session from
+    // its own screen, so it may only call these -- a production caller never reaches a *ForTest()
+    // accessor. Every one of the read-outs below is the body the *ForTest() name used to have; the
+    // test accessor now delegates here, so tests/test_drill_scorer.cpp and tests/test_practice_drill
+    // .cpp stay green untouched and there is exactly one implementation of each number.
+    void DrillScorer::dealRound()
     {
         if (shoe_.size() == 0)
             return;
@@ -192,12 +167,72 @@ namespace drill
         cardsRemaining_ = static_cast<int>(shoe_.size());
     }
 
+    void DrillScorer::settle(int delta)
+    {
+        bankroll_ += delta;
+    }
+
+    std::string DrillScorer::countLabel() const
+    {
+        return countScaleLabel(scale_);
+    }
+
+    int DrillScorer::trueCount() const
+    {
+        // The count the drill teaches, as the number its own shoe produces. The scale decides the
+        // normalisation: Hi-Lo divides by decks remaining, Reko is unbalanced so the running count
+        // IS the betting count (the same contract Game::syncCounting uses).
+        if (scale_ == CountScale::Reko)
+            return runningCount_;
+        return static_cast<int>(BasicStrategy::computeTrueCount(runningCount_, cardsRemaining_));
+    }
+
+    int DrillScorer::runningCount() const
+    {
+        return runningCount_;
+    }
+
+    int DrillScorer::shoeRemaining() const
+    {
+        return cardsRemaining_;
+    }
+
+    int DrillScorer::sampleSizeForTest() const
+    {
+        return static_cast<int>(errors_.size());
+    }
+
+    int DrillScorer::runningCountForTest() const
+    {
+        return runningCount();
+    }
+
+    int DrillScorer::trueCountForTest() const
+    {
+        return trueCount();
+    }
+
+    std::string DrillScorer::countLabelForTest() const
+    {
+        return countLabel();
+    }
+
+    int DrillScorer::shoeRemainingForTest() const
+    {
+        return shoeRemaining();
+    }
+
+    void DrillScorer::dealCardForTest()
+    {
+        dealRound();
+    }
+
     void DrillScorer::dealShoeRoundsForTest(int rounds)
     {
         for (int r = 0; r < rounds; ++r)
         {
-            dealCardForTest();
-            dealCardForTest();
+            dealRound();
+            dealRound();
         }
     }
 }

@@ -166,13 +166,6 @@ namespace practice
         return "";
     }
 
-    // B5a ships the Counting branch as a labelled stub: the branch is recorded, no shoe is dealt, and the
-    // screen says the drill arrives in B5b. It must never read as a working drill.
-    inline std::string countingArrivesInB5bLine()
-    {
-        return "The Counting drill arrives in B5b. Nothing is dealt here yet.";
-    }
-
     // The chooser's hint line: Up/Down moves the selection, Enter/Space or a click confirms, Escape leaves.
     inline std::string chooserHintLine()
     {

@@ -17,6 +17,7 @@
 #include "StrategyTrainer.hpp"
 #include "PracticeChooser.hpp"
 #include "PresentationLayout.hpp"
+#include "DrillScorer.hpp"
 #include "test_support.hpp"
 
 #include <algorithm>
@@ -161,8 +162,11 @@ TEST_CASE("Practice Tool chooser: choosing Counting records the branch and deals
     CHECK(trainer.remainingCardsForTest() == 0);
     CHECK(trainer.sessionCompleteForTest() == false);
 
-    // The screen says the drill arrives in B5b, and that line is one of the module's strings.
-    CHECK(PresentationLayout::isSfmlSafeAscii(practice::countingArrivesInB5bLine()));
+    // C4a: the arrival line is gone -- the branch renders the landed drill instead, so what the
+    // screen shows now is the drill's own strings (DrillScorer.hpp). Asserted here because the
+    // ASCII guard (U13) must still reach them.
+    CHECK(PresentationLayout::isSfmlSafeAscii(drill::drillTitleLine()));
+    CHECK(PresentationLayout::isSfmlSafeAscii(drill::gradeLine()));
 
     // The input path: Up to the Counting row, Enter records it and starts nothing.
     ChooserUp up("b5a-counting");
@@ -279,7 +283,12 @@ TEST_CASE("Practice Tool chooser: every chooser label is ASCII", "[PracticeTool]
                                            practice::branchLabel(practice::Branch::BasicStrategy),
                                            practice::rowSubtext(0),
                                            practice::rowSubtext(1),
-                                           practice::countingArrivesInB5bLine(),
+                                           // C4a: the arrival line no longer exists -- the branch
+                                           // renders the drill, so the drill's own strings are the
+                                           // ones on screen and the ones the guard must reach.
+                                           drill::drillTitleLine(),
+                                           drill::gradeLine(),
+                                           drill::notCareerPlayLine(),
                                            practice::chooserHintLine(),
                                            practice::notCareerPlayLine() };
     for (const auto& label : labels)
@@ -294,4 +303,150 @@ TEST_CASE("Practice Tool chooser: every chooser label is ASCII", "[PracticeTool]
     // The in-tool title is the row's own name in the app's banner voice -- one name, two renderings, and
     // the screen cannot quietly disagree with the menu.
     REQUIRE(practice::inToolTitle() == "PRACTICE TOOL");
+}
+
+// C4a (IDEAS.md #8): the Counting branch's B5a stub gate in StrategyTrainer::draw hides a drill that
+// B5b already landed (src/DrillScorer.cpp, drill::liveDrill(), armed at src/InputHandler.cpp). These
+// cases drive the REAL path -- the menu row, the chooser's Down/Enter, then the mode's own update() --
+// and assert the drill deals, counts, wagers from its OWN stack and grades samples. Every case arms
+// liveDrill() first: it is a process-global static shared by the whole binary, so an un-armed read
+// would be order-dependent under -j8.
+TEST_CASE("Practice:available: the Counting branch deals -- the drill's shoe advances on the mode's own update", "[PracticeTool][C4a]")
+{
+    drill::liveDrill().reset(); // arm before asserting (the static is shared across the binary)
+
+    test_support::IsolatedHome home("c4a-counting-deals");
+    Game game(true);
+    InputHandler input(game);
+
+    // The real entry path: the menu row, then the chooser's Counting row, then confirm.
+    input.openPracticeToolForTest();
+    input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Down));
+    input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Enter));
+    REQUIRE(input.practiceBranchForTest() == static_cast<int>(practice::Branch::Counting));
+
+    // The drill is armed by that path with a 6-deck shoe (313 cards, cut card included).
+    drill::DrillScorer& live = drill::liveDrill();
+    const int armedWith = live.shoeRemainingForTest();
+    REQUIRE(armedWith == 313);
+
+    // The mode's own updater, headlessly (the shape tests/test_session_lifecycle.cpp:44-49 uses).
+    game.setAppModeForTest(AppMode::StrategyTrainer);
+    for (int frame = 0; frame < 8; ++frame)
+        game.update(1.5f);
+
+    // The shoe advanced: the drill really dealt through the mode's update().
+    CHECK(live.shoeRemainingForTest() < armedWith);
+    // The trainer's own deck is still the empty one B5a left behind -- the drill owns its shoe.
+    CHECK(input.practiceRemainingCardsForTest() == 0);
+    CHECK(input.practiceSessionActiveForTest() == false);
+}
+
+TEST_CASE("Practice:available: the Counting branch reports a count, wagers its own stack and grades samples", "[PracticeTool][C4a]")
+{
+    drill::liveDrill().reset(); // arm before asserting (the static is shared across the binary)
+
+    test_support::IsolatedHome home("c4a-counting-grade");
+    Game game(true);
+    InputHandler input(game);
+
+    input.openPracticeToolForTest();
+    input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Down));
+    input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Enter));
+    REQUIRE(input.practiceBranchForTest() == static_cast<int>(practice::Branch::Counting));
+
+    // A persisting seat so the case can tell the drill's stack from the career's.
+    test_support::seed_deck(game, {});
+    game.startTestRound();
+    game.testPlayer(0).setPersistable(true);
+    const int careerBankroll = game.testPlayer(0).getBankroll();
+
+    game.setAppModeForTest(AppMode::StrategyTrainer);
+    for (int frame = 0; frame < 8; ++frame)
+        game.update(1.5f);
+
+    drill::DrillScorer& live = drill::liveDrill();
+    // The count is reported through the drill's own read-outs, with its scale named.
+    CHECK_FALSE(live.countLabelForTest().empty());
+    // The scale follows the game's counting style (armed at src/InputHandler.cpp), so the case
+    // asserts the label is one of the module's two -- a bare number would let a Reko count be
+    // read as a true count, the idea's gotch.
+    CHECK((live.countLabelForTest() == practice::countScaleLabel(drill::CountScale::HiLo) ||
+           live.countLabelForTest() == practice::countScaleLabel(drill::CountScale::Reko)));
+    // The series has samples: the grade is real, not a stub.
+    CHECK(live.sampleSizeForTest() >= 1);
+    const drill::Score grade = live.score();
+    CHECK(grade.sampleSize >= 1);
+    CHECK((grade.correlationDefined == false || (grade.correlation >= -1.0 && grade.correlation <= 1.0)));
+    // The drill wagers through its OWN stack: it moved, the career seat did not.
+    CHECK(live.practiceBankroll() != GameConfig::STARTING_BANKROLL);
+    CHECK(game.testPlayer(0).getBankroll() == careerBankroll);
+}
+
+TEST_CASE("Practice:available: choosing Counting leaves the trainer's deck empty -- the drill owns its shoe", "[PracticeTool][C4a][B5a]")
+{
+    drill::liveDrill().reset(); // arm before asserting (the static is shared across the binary)
+
+    // The B5a deck-isolation contract, asserted rather than deleted: choosing Counting must keep
+    // starting no trainer session and leave the trainer's deck empty, before and after the drill
+    // runs -- the drill's shoe is the drill module's, never the trainer's deck.
+    StrategyTrainer trainer;
+    trainer.openChooser();
+    trainer.chooseBranch(practice::Branch::Counting);
+    CHECK(trainer.sessionActiveForTest() == false);
+    CHECK(trainer.remainingCardsForTest() == 0);
+
+    test_support::IsolatedHome home("c4a-counting-isolation");
+    Game game(true);
+    InputHandler input(game);
+    input.openPracticeToolForTest();
+    input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Down));
+    input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Enter));
+    REQUIRE(input.practiceBranchForTest() == static_cast<int>(practice::Branch::Counting));
+    CHECK(input.practiceSessionActiveForTest() == false);
+    CHECK(input.practiceRemainingCardsForTest() == 0);
+
+    game.setAppModeForTest(AppMode::StrategyTrainer);
+    for (int frame = 0; frame < 8; ++frame)
+        game.update(1.5f);
+
+    // The drill dealt, and the trainer's deck is STILL empty.
+    CHECK(drill::liveDrill().shoeRemainingForTest() < 313);
+    CHECK(input.practiceSessionActiveForTest() == false);
+    CHECK(input.practiceRemainingCardsForTest() == 0);
+    CHECK(trainer.sessionActiveForTest() == false);
+    CHECK(trainer.remainingCardsForTest() == 0);
+}
+
+TEST_CASE("Practice:available: the Counting screen draws the drill's lines and no arrival line", "[PracticeTool][C4a]")
+{
+    drill::liveDrill().reset(); // arm before asserting (the static is shared across the binary)
+    drill::liveDrill().beginDrill(drill::DrillType::BetToEdge, 6, 0xB5B5ULL, drill::CountScale::HiLo);
+
+    // The screen's lines come from the pure accessor (rule 7), so the ASCII guard reaches them and
+    // the screen cannot drift from what is asserted here.
+    const std::vector<std::string> lines = StrategyTrainer::countingScreenLines();
+    REQUIRE_FALSE(lines.empty());
+    for (const auto& line : lines)
+        REQUIRE(PresentationLayout::isSfmlSafeAscii(line));
+
+    // The drill's own strings are on the screen.
+    const std::vector<std::string> expected { drill::drillTitleLine(), drill::gradeLine(),
+                                             drill::notCareerPlayLine() };
+    for (const auto& wanted : expected)
+        REQUIRE(std::find(lines.begin(), lines.end(), wanted) != lines.end());
+    // The count is labelled with the scale it teaches, never a bare number.
+    bool labelled = false;
+    for (const auto& line : lines)
+        if (line.find(practice::countScaleLabel(drill::CountScale::HiLo)) != std::string::npos)
+            labelled = true;
+    REQUIRE(labelled);
+
+    // The arrival line is gone from the screen path: the string no longer exists in the module, and
+    // no line the screen builds says it.
+    for (const auto& line : lines)
+    {
+        REQUIRE(line.find("arrives in B5b") == std::string::npos);
+        REQUIRE(line.find("Nothing is dealt here yet") == std::string::npos);
+    }
 }

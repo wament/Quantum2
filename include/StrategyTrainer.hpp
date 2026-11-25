@@ -116,6 +116,10 @@ class StrategyTrainer
     // A timed session is complete once its wall-clock budget has elapsed; an untimed one never reports completion here.
     bool timedSessionCompleteForTest() const { return timed && elapsedSeconds >= static_cast<float>(secondsPerSession); }
     int remainingCardsForTest() const { return static_cast<int>(deck.size()); }
+    // C4a: is the Counting branch's drill live? The drill is not a member (it lives in DrillScorer
+    // and is reached through drill::liveDrill()), so this seam only reports what the branch is
+    // showing -- a test can tell a live drill from a chooser or from the Basic Strategy branch.
+    bool countingDrillActiveForTest() const;
     // Replace the session's shoe with an exact card order (deal order is back-to-front, matching Deck::draw).
     // Test seam: the shoe-exhaustion path in nextQuestion() is unreachable on demand with a shuffled shoe, so the
     // blackjack-rejection behaviour can only be pinned by injecting a shoe that runs out mid-retry.
@@ -143,6 +147,12 @@ class StrategyTrainer
 
     // B5a: the chooser's two rows given the size passed in, and the row under (x,y). The same size-parameterised
     // shape as buttonRects/buttonIndexAt -- world units derived from w/h, never window pixels read off a comment,
+    // C4a (IDEAS.md #8): the Counting branch's drill screen, as the lines it shows. Pure -- no window,
+    // no Game& (rule 7): the strings the screen draws and the test asserts come from ONE source, so
+    // they cannot drift apart, and the ASCII guard can reach them without a window. It reads the drill
+    // through drill::liveDrill(), the same door the branch uses at runtime.
+    static std::vector<std::string> countingScreenLines();
+
     // so the hit-test and what draw() renders agree exactly.
     std::vector<sf::Rect<float>> chooserRowRects(float w, float h) const;
     int chooserIndexAt(float x, float y, float w, float h) const;
@@ -152,6 +162,13 @@ class StrategyTrainer
     void startSessionWith(int deckCount_, int secondsPerSession_, std::optional<unsigned long long> seed);
 
     Deck deck;
+    // C4a: the Counting branch's cadence. The drill is a STATE inside this machine -- it owns its
+    // shoe and its practice stack (DrillScorer.hpp), so nothing here grows a deck, a session or a
+    // second RNG. drillClock_ accumulates the frames the branch is up; a round is dealt every
+    // DRILL_ROUND_SECONDS of them.
+    float drillClock_ = 0.f;
+    static constexpr float DRILL_ROUND_SECONDS = 0.5f;
+
     int deckCount = 6;
 
     bool active = false;   // a session is running (answers being graded)
