@@ -7,6 +7,14 @@
 # both stated here. Read the dry-run BEFORE the launch: a `WILL RUN WITH NO GATE SLACK`
 # line means the round will be funded, run, and killed mid-build for arithmetic.
 #
+# Gate 0 re-measures every READ_BUDGET claim in the slate from the tree before the
+# healthcheck runs. The probe BLOCKS a launch on an under-billed claim, and a claim goes
+# stale the day an item lands and grows a file a later manifest quotes (trap 40) -- so the
+# numbers are measured at launch, not transcribed by the planner and hoped for. Measured
+# 2026-11-24: run by hand at 17:40Z, re-rotted by 22:06Z, C2b + C2c PREFLIGHT-halted with
+# NO leg ever run. hetero_phase.py's preflight() runs the same cure per item, which is the
+# half that saves a queue MID-run, after item N lands and rots item N+1's manifest.
+#
 # Usage:  ./hetero_launch06.sh --check      # gates + dry-run plan only, launches nothing
 #         ./hetero_launch06.sh --go         # gates, then launch under systemd-inhibit
 set -uo pipefail
@@ -44,8 +52,9 @@ TOTAL_BUDGET="${TOTAL_BUDGET:-259200}"    # 72 h CAP. Measured 2026-11-24 after 
 MODE="${1:---check}"
 
 MANIFESTS=()
+SLATE=()
 for f in .summaries/0.6/PHASE_C*.md; do
-  [ -e "$f" ] && MANIFESTS+=(--manifest "$f")
+  [ -e "$f" ] && MANIFESTS+=(--manifest "$f") && SLATE+=("$f")
 done
 if [ ${#MANIFESTS[@]} -eq 0 ]; then
   echo "[launch06] NO 0.6 manifests found (.summaries/0.6/PHASE_C*.md) -- refusing."
@@ -53,17 +62,32 @@ if [ ${#MANIFESTS[@]} -eq 0 ]; then
 fi
 echo "[launch06] slate: ${MANIFESTS[*]}"
 
-echo "[launch06] gate 1/4  healthcheck"
+echo "[launch06] gate 0/5  re-measure every READ_BUDGET claim from the tree (trap 40)"
+# The read-budget probe BLOCKS the launch on an under-billed claim, and a claim rots the
+# day an item LANDS and grows a file a LATER manifest quotes. The numbers are bytes//4,
+# so they are measured here, not transcribed by the planner and hoped for. Measured
+# 2026-11-24: this cure was run BY HAND at 17:40Z, the slate re-rotted as items landed,
+# and by 22:06Z C2b and C2c were dying at PREFLIGHT in ~0.7 s each with NO leg ever run.
+# A cure the operator must remember is a cure that fires once a night, not one a launch
+# runs every time. Requote leaves an accurate manifest byte-identical, so this is a no-op
+# on a healthy slate.
+python3 hetero_requote.py "${SLATE[@]}" > /tmp/launch06_requote.txt 2>&1
+if [ $? -ne 0 ]; then echo "[launch06] HALT: READ_BUDGET claims could not be re-measured"; tail -20 /tmp/launch06_requote.txt; exit 1; fi
+grep -q 're-measured from the tree' /tmp/launch06_requote.txt \
+  && echo "           claims re-measured (see /tmp/launch06_requote.txt)" \
+  || echo "           all claims already matched the tree"
+
+echo "[launch06] gate 1/5  healthcheck"
 ./hetero_healthcheck.py > /tmp/launch06_health.txt 2>&1
 if [ $? -ne 0 ]; then echo "[launch06] HALT: healthcheck not ALL GREEN"; tail -20 /tmp/launch06_health.txt; exit 1; fi
 echo "           ALL GREEN"
 
-echo "[launch06] gate 2/4  the 0.5 slate is still landed (a 0.6 round must not un-land it)"
+echo "[launch06] gate 2/5  the 0.5 slate is still landed (a 0.6 round must not un-land it)"
 python3 hetero_replay.py --part-b --verify-rows --expect landed > /tmp/launch06_replay.txt 2>&1
 if [ $? -ne 0 ]; then echo "[launch06] HALT: a 0.5 verify row is red -- fix the state, never the gate"; tail -20 /tmp/launch06_replay.txt; exit 1; fi
 echo "           all verify rows green"
 
-echo "[launch06] gate 3/4  rule-0 honesty control (the audit names the UNBUILT item)"
+echo "[launch06] gate 3/5  rule-0 honesty control (the audit names the UNBUILT item)"
 # Audit THE SLATE BEING LAUNCHED, not --part-b. On a 0.6 launch the unbuilt work is
 # C1b..C4b; every 0.5 row is landed, so auditing 0.5 here printed "no UNBUILT item"
 # and the control ran vacuously -- a rule-0 gate that checks nothing is exactly the
@@ -88,7 +112,7 @@ else
   echo "           no UNBUILT item in the slate -- the control has nothing to control with"
 fi
 
-echo "[launch06] gate 4/4  funding slack (read this, do not skip it)"
+echo "[launch06] gate 4/5  funding slack (read this, do not skip it)"
 # The dry-run MUST be run at the SAME clock as the launch. hetero_overnight's default
 # --item-timeout is 12600, which is zero-slack for a TIMEOUT 3,600/5,400 item (trap 26), so a
 # dry-run at the default reports "WILL RUN WITH NO GATE SLACK" for a slate that launches fine

@@ -2477,6 +2477,7 @@ bad.append(("the UNSCOPED probe still sees the whole slate",
 _seen_cmd: dict = {}
 def _fake_run(cmd, **_kw):
     _seen_cmd["cmd"] = cmd
+    _seen_cmd.setdefault("cmds", []).append([str(a) for a in cmd])
     class _R:
         returncode = 0
     return _R()
@@ -2485,8 +2486,11 @@ P.subprocess.run, P.unexplained_dirt = _fake_run, lambda repo: []
 try:
     P.preflight(str(_HERE), "x/PHASE_Q.md")
     _fwd = list(_seen_cmd.get("cmd", []))[-2:]
+    _scoped_cmds = list(_seen_cmd.get("cmds", []))
+    _seen_cmd["cmds"] = []
     P.preflight(str(_HERE))
     _bare = _seen_cmd.get("cmd", [])
+    _bare_cmds = list(_seen_cmd.get("cmds", []))
 finally:
     P.subprocess.run, P.unexplained_dirt = _orig_run, _orig_dirt
 bad.append(("preflight() FORWARDS the item's manifest to the healthcheck",
@@ -2496,6 +2500,27 @@ bad.append(("preflight() FORWARDS the item's manifest to the healthcheck",
 bad.append(("preflight() with NO manifest invents no --manifest",
             "--manifest" not in _bare,
             "an empty scope would silently mean 'check nothing' at the operator's gate"))
+# The cure must run BEFORE the gate, per item. hetero_requote.py has existed since
+# 2026-11-24 and the operator ran it BY HAND at 17:40Z; the slate re-rotted as items
+# landed, and at 22:06Z C2b and C2c died at PREFLIGHT in ~0.7 s each with NO leg ever
+# run. A gate whose cure is a manual step halts the queue the gate is meant to protect.
+_is_rq = lambda c: len(c) >= 2 and c[1].endswith("hetero_requote.py")
+_is_hc = lambda c: len(c) >= 2 and c[1].endswith("hetero_healthcheck.py")
+_rq_scoped = [c for c in _scoped_cmds if _is_rq(c)]
+_hc_at = [i for i, c in enumerate(_scoped_cmds) if _is_hc(c)]
+bad.append(("preflight() re-measures the manifest's READ_BUDGET BEFORE the probe runs "
+            "(the cure is wired in, not remembered)",
+            len(_rq_scoped) == 1 and _rq_scoped[0][-1] == "x/PHASE_Q.md"
+            and bool(_hc_at) and _scoped_cmds.index(_rq_scoped[0]) < min(_hc_at),
+            f"{_scoped_cmds} -- requote after the probe is a fix the gate already "
+            "halted on; requote unscoped is a per-item preflight rewriting manifests "
+            "this round will never read"))
+_rq_bare = [c for c in _bare_cmds if _is_rq(c)]
+bad.append(("preflight() with NO manifest runs NO requote",
+            not _rq_bare,
+            f"{_rq_bare} -- requote with no arguments defaults to EVERY PHASE_*.md in "
+            "the tree, so a per-item preflight would rewrite the whole slate on every "
+            "dispatch, including manifests whose rows are landed history"))
 _scope_bad.unlink(missing_ok=True)
 _scope_good.unlink(missing_ok=True)
 (_scope_tmp / "PHASE_ZZ.md").unlink(missing_ok=True)
@@ -2982,6 +3007,30 @@ bad.append(("requote leaves an ALL-VERIFY manifest byte-identical (the real 0.5 
             "rewrote `CMakeLists.txt whole (8,986)` -> `(3,385)` in a landed 0.5 verify row; "
             "a single verify row inside a fixture is not the same shape as a manifest whose "
             "every row is verify -- that is the shape 0.5 actually is"))
+# The hand-written `Estimated read` total, raised to the floor it can PROVE and no
+# higher. A manifest whose estimate sits below the sum of its own declared whole-reads
+# tells the coder to buy a read its own file list forbids, and `read_budget` scores the
+# overspend only AFTER the round has spent it. Measured 2026-11-24: C1d 15,684 < 21,700,
+# C2a 12,446 < 17,301, C2b 12,060 < 16,049, C2c 7,757 < 13,336 -- and C4b scored FAIL on
+# `read_budget` with all 5 of its postchecks green, landing in NEEDS-REVIEW.
+_r2 = "include/Constants.hpp"
+_r2sz = len(Path(_r2).read_text(encoding="utf-8", errors="replace")) // 4
+_m5 = _rqman("PHASE_R5.md",
+             f"```step0\nITEM: T1\nREAD_BUDGET: {_rreal} whole ({_rsz:,}) and {_r2} "
+             f"whole ({_r2sz:,}). Estimated read 10 tok.\n```\n")
+_floor = RQ.whole_read_sum(HC.live_blocks(_m5)[0])
+bad.append(("requote raises an `Estimated read` under its own whole-read sum to the floor",
+            len([r for r in RQ.plan(_m5) if r.get("kind") == "estimate"]) == 1
+            and bool(RQ.rewrite(_m5)) and f"Estimated read {_floor:,} tok" in _m5.read_text(),
+            f"floor {_floor:,} vs the manifest's 10 -- the true total is the whole-read "
+            "set PLUS the prose range allowances, so the sum is a provable LOWER bound: "
+            "raising to it can only make the number less wrong, never an overstatement"))
+bad.append(("requote leaves an `Estimated read` AT the floor alone -- it never inflates",
+            RQ.plan(_m5) == [] and RQ.rewrite(_m5) == []
+            and f"Estimated read {_floor:,} tok" in _m5.read_text(),
+            "a tool that raises the budget every run has no budget: it inflates the "
+            "number until the round is licensed to read the whole window, which is "
+            "B6b's death (242,328 tok read, leg died mid-round, work discarded)"))
 shutil.rmtree(_rq, ignore_errors=True)
 
 # ---------------------------------------------------------------------------

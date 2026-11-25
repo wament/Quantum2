@@ -1032,6 +1032,40 @@ def unexplained_dirt(repo: str) -> list[str]:
             and p not in IGNORABLE_DIRT | HANDOFF_ARTIFACTS]
 
 
+def requote_manifest(repo: str, manifest: str) -> str:
+    """Re-measure the manifest's READ_BUDGET claims from the tree, then return a halt
+    reason ("" when it re-measured cleanly).
+
+    WHY THIS RUNS HERE. The read-budget probe BLOCKS a round on an under-billed claim,
+    and a claim goes stale the moment an earlier item lands and grows a file a LATER
+    manifest quotes (trap 40). The numbers are mechanically knowable -- bytes // 4 --
+    so they are measured at item start, not transcribed by the planner and hoped for.
+    hetero_requote.py is the cure the probe ships with, and running it by hand is what
+    left the 2026-11-24 slate broken twice in one night: it was applied at 17:40Z, the
+    queue re-rotted by 22:06Z, and C2b + C2c died at PREFLIGHT in ~0.7 s each with NO
+    leg ever run. A cure an operator has to remember is a cure that fires once a night,
+    not one a queue runs before every dispatch. This is the "at item start" half of the
+    policy hetero_requote.py's own docstring states.
+    """
+    if not manifest:
+        return ""
+    # getattr, not attribute access: the selftest's fake subprocess.run returns a stub
+    # carrying only `returncode`, and a control that crashes on a legal stub measures
+    # nothing (the class of selftest control (as)).
+    rq = subprocess.run([sys.executable, "hetero_requote.py", str(manifest)],
+                        cwd=repo, capture_output=True, text=True)
+    out = str(getattr(rq, "stdout", "") or "").strip()
+    if getattr(rq, "returncode", 0) != 0:
+        return ("hetero_requote.py exited "
+                f"{getattr(rq, 'returncode', '?')} on {manifest}: "
+                + (out or str(getattr(rq, "stderr", "") or "").strip())[:300])
+    if out:
+        print(f"[phase] re-measured {Path(manifest).name}'s READ_BUDGET from the tree:")
+        for line in out.splitlines():
+            print(f"          {line}")
+    return ""
+
+
 def preflight(repo: str, manifest: str = "") -> str | None:
     """Return a halt reason, or None when it is safe to launch a round.
 
@@ -1041,7 +1075,16 @@ def preflight(repo: str, manifest: str = "") -> str | None:
     the quote went 3,217 tok stale, and 10 items x 2 passes died at PREFLIGHT in ~1 s
     each with 144,582 s of budget idle. The block stays -- under-billing is the
     dangerous direction -- it is just aimed at the manifest that pays for it.
+
+    The manifest is re-measured BEFORE that scoped probe runs, so the probe judges the
+    numbers the round is about to read against the tree as it is now, not as the
+    planner last transcribed them. Requote leaves an accurate manifest byte-identical,
+    so this costs a stat per item and churns nothing.
     """
+    if manifest:
+        rq = requote_manifest(repo, manifest)
+        if rq:
+            return rq
     cmd = [sys.executable, "hetero_healthcheck.py"]
     if manifest:
         cmd += ["--manifest", str(manifest)]

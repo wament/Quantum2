@@ -26,11 +26,15 @@ WHAT IT REFUSES TO DO
     numbers (trap 18's family), and rewriting a landed manifest rewrites history.
   * Never invents a number for a path not in the tree: the probe calls those `missing`,
     and they are a manifest defect for a human, not a re-measure.
-  * Never rewrites the hand-written `Estimated read N tok.` line. That total is the
-    planner's arithmetic over whole-reads PLUS range allowances stated in prose
-    ("then +/-40 ... ~= 600 tok"), which is not mechanically recoverable. It REPORTS
-    when the estimate has fallen below the sum of the item's whole-read claims, so the
-    number gets a human, not a guess.
+  * Never INVENTS an `Estimated read N tok.` total. It raises one that has fallen below
+    the sum of the item's own whole-read claims up to that sum, and no higher. That
+    total is the whole-read set PLUS range allowances stated in prose ("then +/-40 ...
+    ~= 600 tok"), which no regex recovers -- so the true number is unknowable here and
+    the tool sets only the floor it can PROVE. A manifest whose estimate sits under its
+    own declared reads (measured 2026-11-24: C1d 15,684 < 21,700; C2b 12,060 < 16,049)
+    tells the coder to buy a read its own file list forbids, and the coder spends the
+    round discovering that -- which is the `read_budget` FAIL that put C4b in the
+    NEEDS-REVIEW column on 2026-11-24 with all 5 of its postchecks green.
 
 Usage:
   ./hetero_requote.py --check [files...]   # report; exit 1 if any live claim is stale
@@ -59,6 +63,28 @@ def _actual(path: Path) -> int:
     return len(path.read_text(encoding="utf-8", errors="replace")) // 4
 
 
+EST_RE = re.compile(r"Estimated read\s*~?([\d,]+)\s*tok")
+
+
+def whole_read_sum(blk: str) -> int:
+    """What the item's declared `whole` reads cost in the tree TODAY.
+
+    This is the honest predictor of the round's spend, and the floor of its own
+    estimate: the true `Estimated read` total is this set PLUS the prose range
+    allowances, so it is provably >= whole_read_sum. Only files that exist count --
+    a phantom path is the probe's `missing`, never a number to sum.
+    """
+    total = 0
+    for m in HC.RB_CLAIM_RE.finditer(blk):
+        head = blk[max(0, m.start()):m.end() + 12].lower()
+        if "whole" not in head:
+            continue
+        p = HERE / m.group(1)
+        if p.is_file():
+            total += _actual(p)
+    return total
+
+
 def plan(man: Path) -> list[dict]:
     """Every claim in a manifest's DISPATCHING rows that no longer matches the tree.
 
@@ -75,39 +101,44 @@ def plan(man: Path) -> list[dict]:
     blocks = HC.live_blocks(man)
     if not blocks:
         return []
-    live = "\n".join(blocks)
     out: list[dict] = []
-    for m in HC.RB_CLAIM_RE.finditer(live):
-        path, num, suffix = m.group(1), m.group(2).replace(",", ""), m.group(3)
-        claimed = int(num) * (1000 if suffix.lower() == "k"
-                              else 1000 * 1000 if suffix.lower() == "m" else 1)
-        p = HERE / path
-        if not p.is_file():
-            continue                    # `missing` is the probe's call, not ours
-        act = _actual(p)
-        if abs(act - claimed) / max(act, 1) > TOL:
-            out.append({"file": path, "claimed": claimed, "actual": act,
-                        "span": m.span(2), "suffix": suffix,
-                        "direction": "under" if act > claimed else "over"})
+    for blk in blocks:
+        for m in HC.RB_CLAIM_RE.finditer(blk):
+            path, num, suffix = m.group(1), m.group(2).replace(",", ""), m.group(3)
+            claimed = int(num) * (1000 if suffix.lower() == "k"
+                                  else 1000 * 1000 if suffix.lower() == "m" else 1)
+            p = HERE / path
+            if not p.is_file():
+                continue                    # `missing` is the probe's call, not ours
+            act = _actual(p)
+            if abs(act - claimed) / max(act, 1) > TOL:
+                out.append({"file": path, "claimed": claimed, "actual": act,
+                            "span": m.span(2), "suffix": suffix,
+                            "direction": "under" if act > claimed else "over"})
+        # The hand-written total, reported as an edit at its provable floor. Spans are
+        # per BLOCK, matching rewrite(): spans over a JOINED string do not address the
+        # file, and a plan whose spans lie about position is a plan rewrite() cannot use.
+        est = EST_RE.search(blk)
+        total = whole_read_sum(blk)
+        if est and total:
+            claimed = int(est.group(1).replace(",", ""))
+            if claimed < total:
+                out.append({"file": "Estimated read", "claimed": claimed, "actual": total,
+                            "span": est.span(1), "suffix": "",
+                            "direction": "under", "kind": "estimate"})
     return out
 
 
 def estimates(man: Path) -> list[dict]:
     """Hand-written `Estimated read N tok.` lines now BELOW the sum of the item's own
-    whole-read claims. Reported, never rewritten: the true total needs the planner's
-    prose range allowances, which no regex recovers honestly."""
-    text = man.read_text(encoding="utf-8")
+    whole-read claims. These ARE rewritten, up to that sum and no higher: the true total
+    is the whole-read set PLUS the planner's prose range allowances, so the sum is a
+    provable lower bound. The number can still be too low after the fix; it can no
+    longer contradict the manifest's own file list."""
     out = []
     for blk in HC.live_blocks(man):
-        total = 0
-        for m in HC.RB_CLAIM_RE.finditer(blk):
-            head = blk[max(0, m.start()):m.end() + 12].lower()
-            if "whole" not in head:
-                continue
-            p = HERE / m.group(1)
-            if p.is_file():
-                total += _actual(p)
-        est = re.search(r"Estimated read\s*~?([\d,]+)\s*tok", blk)
+        total = whole_read_sum(blk)
+        est = EST_RE.search(blk)
         if est and total:
             claimed = int(est.group(1).replace(",", ""))
             if claimed < total:
@@ -152,6 +183,20 @@ def rewrite(man: Path, *, apply: bool = True) -> list[dict]:
                 edits.append((off + s, off + e, new,
                               {"file": path, "claimed": claimed, "actual": act,
                                "direction": "under" if act > claimed else "over"}))
+        # The hand-written total, raised to the measured floor and no higher. The true
+        # total is this set PLUS the prose range allowances, so whole_read_sum() is a
+        # provable LOWER bound: raising to it can only make the number less wrong, and
+        # it can never overstate what the round will read.
+        est = EST_RE.search(blk)
+        total = whole_read_sum(blk)
+        if est and total:
+            claimed = int(est.group(1).replace(",", ""))
+            if claimed < total:
+                s, e = est.span(1)
+                edits.append((off + s, off + e, f"{total:,}",
+                              {"file": "Estimated read", "claimed": claimed,
+                               "actual": total, "direction": "under",
+                               "kind": "estimate"}))
     if not edits:
         return []
     if apply:
@@ -206,10 +251,11 @@ def main() -> int:
         for e in estimates(man):
             ests.append({"manifest": str(man.relative_to(HERE)), **e})
     if ests:
-        print("[requote] NOTE: hand-written `Estimated read` line(s) now BELOW the sum of")
-        print("          that item's own whole-read claims. Reported, never rewritten: the")
-        print("          true total is the planner's arithmetic over prose range")
-        print("          allowances, which no regex recovers honestly.")
+        print("[requote] NOTE: hand-written `Estimated read` line(s) were BELOW the sum of")
+        print("          that item's own whole-read claims, and are raised to that floor:")
+        print("          the true total is the whole-read set PLUS the planner's prose")
+        print("          range allowances, so the floor is a provable lower bound -- the")
+        print("          number can still be too low, it can no longer be self-contradictory.")
         for e in ests:
             print(f"          {e['manifest']:34} estimated {e['claimed']:,} < whole-reads"
                   f" {e['whole_sum']:,} tok")
