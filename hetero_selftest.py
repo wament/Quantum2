@@ -2598,6 +2598,27 @@ bad.append(("the planner is told to declare the FRAGMENT, not the shared file",
             "RESULT_<ITEM>.md" in _src_p,
             "if the planner keeps declaring repo-root RESULT.md in SCOPE, scope_complete "
             "demands the round rewrite the shared file -- the mechanism this replaces"))
+# The fragment is written by the ROUND and consumed by the HARNESS, so it must read as
+# bookkeeping -- and the boundary is the whole point. Found only by running the mechanism:
+# `is_phase_bookkeeping('.summaries/0.6/RESULT_C1a.md')` returned False, so a FAILING round
+# left the fragment in the tree and the NEXT item's preflight halted on the queue's own
+# record mechanism. That is the 2026-11-23 failure `unexplained_dirt`'s docstring describes,
+# re-created by the fix.
+bad.append(("the fragment is NOT dirt -- a failing round must not halt the next item with it",
+            P.is_phase_bookkeeping(".summaries/0.6/RESULT_C1a.md")
+            and P.is_phase_bookkeeping(".summaries/0.6/RESULT_C4b.md"),
+            "the round writes it, the harness folds it -- same shape as NIGHT_REPORT_*.md. "
+            "As dirt it halts the next preflight, and the queue cites its own record "
+            "mechanism as the reason"))
+for _dirt in (".summaries/0.6/notes.md", "RESULT.md", "src/Game.cpp",
+              ".summaries/0.4/RESULT_C1a.md", ".summaries/0.6/RESULT_.md",
+              ".summaries/0.6/RESULT_C1a.md.bak"):
+    bad.append((f"the exemption stays narrow: {_dirt!r} is STILL dirt",
+                not P.is_phase_bookkeeping(_dirt),
+                "control (ii)'s boundary in the other direction -- a coder's work must never "
+                "be exempted by the rule that exempts the harness's own, and a pattern wide "
+                "enough to swallow `RESULT_*.md` anywhere is a licence to hide dirt in "
+                "`.summaries/`"))
 
 
 # ---------------------------------------------------------------------------

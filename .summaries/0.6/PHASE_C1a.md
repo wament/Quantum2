@@ -26,6 +26,7 @@ SCOPE:
   - tests/test_leak_report.cpp
   - tools/visual_check/check_leak_legibility.py
   - CMakeLists.txt
+  - .summaries/0.6/RESULT_C1a.md
 DO_NOT_TOUCH:
   - src/ActionEV.cpp
   - include/ActionEV.hpp
@@ -46,7 +47,7 @@ MILESTONES:
   - 3. The panel draws from leakLayout -- one source of truth for draw and test.
   - 4. POSTCHECK 1 greps PresentationLayout.hpp for `leakLayout`: do not write that token in a comment there.
   - 5. No leak semantics change here -- C1b owns the data.
-OPEN_DECISIONS: Record in RESULT.md the row pitch in world units and the truncation marker, so C1d reuses them instead of inventing a second spacing rule.
+OPEN_DECISIONS: Record in .summaries/0.6/RESULT_C1a.md the row pitch in world units and the truncation marker, so C1d reuses them instead of inventing a second spacing rule.
 POSTCHECK:
   # RED TODAY: PresentationLayout.hpp has no leakLayout symbol (grep -n Leak in that file finds none)
   - bash -c 'grep -q leakLayout include/PresentationLayout.hpp && echo "leak layout is a pure testable symbol"'
@@ -56,7 +57,7 @@ POSTCHECK:
   - bash -c 'ctest --test-dir build -R "Leaks:legibility:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "legibility cases GREEN, not merely registered"'
   # FLOOR, NOT THE FEATURE GATE: this counts tests and is green at baseline by design; the feature gate is the `-R "<tag>"` check above, which RUNS the cases (trap 32). The floor is the harness's, measured at af48711, never written by the coder.
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 608 at af48711)"; test "$n" -ge 608'
-DONE_WHEN: The tagged cases went red first and are green; leakLayout bands never overlap at 1280x720 and 1024x640; the panel draws from it; the on-screen check runs on :97 at a non-1600x900 size; suite >= baseline. Proof in RESULT.md -- run no harness command.
+DONE_WHEN: The tagged cases went red first and are green; leakLayout bands never overlap at 1280x720 and 1024x640; the panel draws from it; the on-screen check runs on :97 at a non-1600x900 size; suite >= baseline. Proof in .summaries/0.6/RESULT_C1a.md -- run no harness command. Write the report at `.summaries/0.6/RESULT_C1a.md` -- the harness folds that file into the repo-root RESULT.md after the leg and BEFORE the postchecks, so every POSTCHECK grepping root RESULT.md for this item's token sees it. Do NOT rewrite the repo-root RESULT.md: it is one shared file, and a round that rewrites it can erase its predecessors' reports (on this slate C4a's round destroyed C2a's and C3b's).
 COMMIT: fix(C1a): Leaks tab world-unit layout -- measured row pitch, no overlapping text
 DRIVER: verify
 # VERIFIED LANDED 2026-11-23, not hand-marked: the round ran 4,883 s, tests 608->614, and its

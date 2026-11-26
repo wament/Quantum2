@@ -25,6 +25,7 @@ SCOPE:
   - tests/test_deal_timing.cpp
   - tests/test_replay_layout.cpp
   - CMakeLists.txt
+  - .summaries/0.6/RESULT_C3b.md
 DO_NOT_TOUCH:
   - src/GameRenderer.cpp
   - src/InputHandler.cpp
@@ -40,7 +41,7 @@ DO_NOT_TOUCH:
   - .summaries/0.5/LEDGER.md
 TIMEOUT: 4800  # medium-large round
 READ_BUDGET: include/Replay.hpp whole (4,205 tok) -- replayClock() :209 is the clock under test. src/Replay.cpp BY RANGE ONLY (file 10,528 tok): grep -n 'replayDealClock_|revealAt|stepForward|jumpTo' then +/-30, four anchors ~= 1,200 tok. src/ReplayView.cpp BY RANGE ONLY (file 8,339 tok): grep -n 'tween.elapsed|revealAt' then +/-30 (anchors :209-217 :253-261) ~= 700 tok. include/ReplayLayout.hpp whole (2,423). tests/test_deal_timing.cpp BY RANGE ONLY (file 9,810 tok): grep -n 'TEST|elapsed' then +/-25, twice ~= 900 tok. tests/test_replay_layout.cpp whole (2,314). NEVER open src/Replay.cpp whole, src/ReplayView.cpp whole, src/GameRenderer.cpp (27,599), include/Game.hpp (16,703), include/nlohmann/json.hpp (230,000 tok -- LARGER THAN THE CODER'S WHOLE 131,072-tok WINDOW: opening it dies with HTTP 400), .summaries/0.4/CONTEXT.md. Estimated read 10,865 tok.
-FIRST_RED_TEST: tests/test_deal_timing.cpp, red first, tagged `Replay:anim:`. Drive a recorded shoe headlessly and assert, per step, that every card revealed at that step has an animation age in [0, duration] -- never negative (frozen) and never > duration (skipped) -- after (a) stepping one card at a time, (b) jumping forward to the middle of a shoe, (c) jumping into the middle of a hand, (d) jumping backward. Print the offending (step, card, elapsed) triples into RESULT.md. A settled frame (elapsed >= duration) must land exactly on its slot, matching the pre-animation layout.
+FIRST_RED_TEST: tests/test_deal_timing.cpp, red first, tagged `Replay:anim:`. Drive a recorded shoe headlessly and assert, per step, that every card revealed at that step has an animation age in [0, duration] -- never negative (frozen) and never > duration (skipped) -- after (a) stepping one card at a time, (b) jumping forward to the middle of a shoe, (c) jumping into the middle of a hand, (d) jumping backward. Print the offending (step, card, elapsed) triples into .summaries/0.6/RESULT_C3b.md. A settled frame (elapsed >= duration) must land exactly on its slot, matching the pre-animation layout.
 MILESTONES:
   - 1. The test is red and prints the frozen/skipped triples.
   - 2. The animation age derives from the stepped replay position, not from a wall clock that keeps running while the replay is parked.
@@ -48,7 +49,7 @@ MILESTONES:
   - 4. Card-by-card and mid-hand modes keep working -- assert both, do not remove them.
   - 5. No new clock: the fix reuses the replay's own step counter; no second time source.
   - 6. POSTCHECK 3 greps ReplayView.cpp for `animAge`: do not write that token in a comment there.
-OPEN_DECISIONS: Record in RESULT.md the behaviour chosen for a jump that lands mid-hand (animate the remaining cards of that hand, or show the hand settled and animate from the next card) -- the operator asked for sync, not for a specific rule.
+OPEN_DECISIONS: Record in .summaries/0.6/RESULT_C3b.md the behaviour chosen for a jump that lands mid-hand (animate the remaining cards of that hand, or show the hand settled and animate from the next card) -- the operator asked for sync, not for a specific rule.
 POSTCHECK:
   # RED TODAY: the tween age is computed from the wall clock at src/ReplayView.cpp:217 (grep -n 'tween.elapsed' shows the subtraction, no stepped-position helper)
   - bash -c 'grep -q animAge src/ReplayView.cpp && echo "the tween age comes from the stepped replay position"'
@@ -58,6 +59,6 @@ POSTCHECK:
   - bash -c 'grep -q "Replay:anim:" tests/test_deal_timing.cpp && echo "the sync cases are tagged and named"'
   # FLOOR, NOT THE FEATURE GATE: this counts tests and is green at baseline by design; the feature gate is the `-R "<tag>"` check above, which RUNS the cases (trap 32). The floor is the harness's, measured at af48711, never written by the coder.
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 608 at af48711)"; test "$n" -ge 608'
-DONE_WHEN: The tagged cases went red first, printed the offending triples, and are green; every card's animation age is in range after single-card steps, forward jumps, mid-hand jumps and backward jumps; one animation per card per step; card-by-card and mid-hand modes intact; no second clock; suite >= baseline. Proof in RESULT.md -- run no harness command.
+DONE_WHEN: The tagged cases went red first, printed the offending triples, and are green; every card's animation age is in range after single-card steps, forward jumps, mid-hand jumps and backward jumps; one animation per card per step; card-by-card and mid-hand modes intact; no second clock; suite >= baseline. Proof in .summaries/0.6/RESULT_C3b.md -- run no harness command. Write the report at `.summaries/0.6/RESULT_C3b.md` -- the harness folds that file into the repo-root RESULT.md after the leg and BEFORE the postchecks, so every POSTCHECK grepping root RESULT.md for this item's token sees it. Do NOT rewrite the repo-root RESULT.md: it is one shared file, and a round that rewrites it can erase its predecessors' reports (on this slate C4a's round destroyed C2a's and C3b's).
 COMMIT: fix(C3b): replay deal animation ages from the stepped position -- jumps no longer freeze or skip tweens
 ```

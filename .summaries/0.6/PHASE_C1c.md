@@ -25,6 +25,7 @@ SCOPE:
   - tests/test_progress_tab.cpp
   - tools/visual_check/check_progress_legibility.py
   - CMakeLists.txt
+  - .summaries/0.6/RESULT_C1c.md
 DO_NOT_TOUCH:
   - src/ChartPrimitives.cpp
   - src/GameRenderer.cpp
@@ -37,14 +38,14 @@ DO_NOT_TOUCH:
   - .summaries/0.5/LEDGER.md
 TIMEOUT: 4200  # investigation round
 READ_BUDGET: src/StatsDashboard.cpp BY RANGE ONLY (file 14,136 tok): grep -n 'drawProgressTab' then +/-60 (anchor :685) and the hint-text block near :664 +/-20 ~= 350 tok. include/StatsDashboard.hpp whole (4,557) -- the two-axis Progress contract is documented in its header comment near :62. include/ChartPrimitives.hpp whole (1,417). tests/test_progress_tab.cpp whole (6,014). include/PresentationLayout.hpp whole (7,836). NEVER open src/GameRenderer.cpp (27,599), include/Game.hpp (16,703), include/nlohmann/json.hpp (230,000 tok -- LARGER THAN THE CODER'S WHOLE 131,072-tok WINDOW: opening it dies with HTTP 400), .summaries/0.4/CONTEXT.md. Estimated read 11,467 tok.
-FIRST_RED_TEST: tests/test_progress_tab.cpp, red first, tagged `Progress:meaning:`. A pure builder returns, for every chart the tab draws, its title, y-axis quantity, unit and x range; assert each is a non-empty ASCII string and that NO chart is drawn without a title. Print the full list of drawn strings into RESULT.md so the operator reads the tab's own vocabulary. A chart with nothing to say is reported as a removal candidate, not silently kept.
+FIRST_RED_TEST: tests/test_progress_tab.cpp, red first, tagged `Progress:meaning:`. A pure builder returns, for every chart the tab draws, its title, y-axis quantity, unit and x range; assert each is a non-empty ASCII string and that NO chart is drawn without a title. Print the full list of drawn strings into .summaries/0.6/RESULT_C1c.md so the operator reads the tab's own vocabulary. A chart with nothing to say is reported as a removal candidate, not silently kept.
 MILESTONES:
   - 1. The test is red and prints the unlabelled chart list.
-  - 2. RESULT.md names each chart: what it plots, over what range, verdict LABEL / RELABEL / REMOVE with the reason.
+  - 2. .summaries/0.6/RESULT_C1c.md names each chart: what it plots, over what range, verdict LABEL / RELABEL / REMOVE with the reason.
   - 3. The two axes (SOURCE = which recorded history; the second axis per the header comment at :62) are stated in plain words ON SCREEN, not only in code.
   - 4. Labels are world-unit positioned and pass isSfmlSafeAscii.
   - 5. POSTCHECK 1 greps StatsDashboard.cpp for `progressChartSpec`: do not write that token in a comment there.
-OPEN_DECISIONS: Operator's words: "maybe we can remove them unless you can explain what they mean." Record the label-vs-remove call in RESULT.md with the per-chart evidence and let the operator confirm. Do NOT delete a chart in this item unless the evidence is that it plots nothing.
+OPEN_DECISIONS: Operator's words: "maybe we can remove them unless you can explain what they mean." Record the label-vs-remove call in .summaries/0.6/RESULT_C1c.md with the per-chart evidence and let the operator confirm. Do NOT delete a chart in this item unless the evidence is that it plots nothing.
 POSTCHECK:
   # RED TODAY: no pure spec builder exists to name the charts (grep -n progressChartSpec src/StatsDashboard.cpp is empty)
   - bash -c 'grep -q progressChartSpec src/StatsDashboard.cpp && echo "every chart is named by a testable spec"'
@@ -56,7 +57,7 @@ POSTCHECK:
   - bash -c 'test -f tools/visual_check/check_progress_legibility.py && echo "on-screen check ships with the fix"'
   # FLOOR, NOT THE FEATURE GATE: this counts tests and is green at baseline by design; the feature gate is the `-R "<tag>"` check above, which RUNS the cases (trap 32). The floor is the harness's, measured at af48711, never written by the coder.
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 608 at af48711)"; test "$n" -ge 608'
-DONE_WHEN: The tagged cases went red first and are green; every drawn chart carries a title, quantity, unit and range; RESULT.md carries the PROGRESS-MEANING table with a per-chart LABEL/RELABEL/REMOVE verdict; the on-screen check runs on :97 at a non-1600x900 size; suite >= baseline. Proof in RESULT.md -- run no harness command.
+DONE_WHEN: The tagged cases went red first and are green; every drawn chart carries a title, quantity, unit and range; .summaries/0.6/RESULT_C1c.md carries the PROGRESS-MEANING table with a per-chart LABEL/RELABEL/REMOVE verdict; the on-screen check runs on :97 at a non-1600x900 size; suite >= baseline. Proof in .summaries/0.6/RESULT_C1c.md -- run no harness command. Write the report at `.summaries/0.6/RESULT_C1c.md` -- the harness folds that file into the repo-root RESULT.md after the leg and BEFORE the postchecks, so every POSTCHECK grepping root RESULT.md for this item's token sees it. Do NOT rewrite the repo-root RESULT.md: it is one shared file, and a round that rewrites it can erase its predecessors' reports (on this slate C4a's round destroyed C2a's and C3b's).
 COMMIT: fix(C1c): Progress tab -- name every chart, label it, record the remove verdict
 DRIVER: verify
 ```

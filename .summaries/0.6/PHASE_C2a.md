@@ -26,6 +26,7 @@ SCOPE:
   - src/InputHandler.cpp
   - tests/test_sim_lab_surface.cpp
   - CMakeLists.txt
+  - .summaries/0.6/RESULT_C2a.md
 DO_NOT_TOUCH:
   - include/Simulator.hpp
   - src/Simulator.cpp
@@ -50,7 +51,7 @@ MILESTONES:
   - 4. Enter re-runs through the existing session starter; no second RNG engine, no new seed source.
   - 5. The re-run does not append a second shoe record to the profile.
   - 6. POSTCHECK 1 greps PresentationLayout.hpp for `simLabResultsLayout`: do not write that token in a comment there.
-OPEN_DECISIONS: Record in RESULT.md whether Enter on the results screen re-runs in place or returns to Setup first -- the operator asked only for "re-run by pressing enter again"; note the interface text currently promises something else, and say which text was changed.
+OPEN_DECISIONS: Record in .summaries/0.6/RESULT_C2a.md whether Enter on the results screen re-runs in place or returns to Setup first -- the operator asked only for "re-run by pressing enter again"; note the interface text currently promises something else, and say which text was changed.
 POSTCHECK:
   # RED TODAY: PresentationLayout.hpp has no simLabResultsLayout symbol
   - bash -c 'grep -q simLabResultsLayout include/PresentationLayout.hpp && echo "results layout is a pure testable symbol"'
@@ -62,6 +63,6 @@ POSTCHECK:
   - bash -c 'grep -qE "1280|1024" tools/visual_check/check_simulation_lab.py && echo "the Lab check measures a size other than 1600x900"'
   # FLOOR, NOT THE FEATURE GATE: this counts tests and is green at baseline by design; the feature gate is the `-R "<tag>"` check above, which RUNS the cases (trap 32). The floor is the harness's, measured at af48711, never written by the coder.
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 608 at af48711)"; test "$n" -ge 608'
-DONE_WHEN: Both tagged groups went red first and are green; the results bands never overlap at 1280x720 and 1024x640; Enter re-runs with the same seed and prints it; the profile is byte-identical; the on-screen check runs on :97 at a non-1600x900 size; suite >= baseline. Proof in RESULT.md -- run no harness command.
+DONE_WHEN: Both tagged groups went red first and are green; the results bands never overlap at 1280x720 and 1024x640; Enter re-runs with the same seed and prints it; the profile is byte-identical; the on-screen check runs on :97 at a non-1600x900 size; suite >= baseline. Proof in .summaries/0.6/RESULT_C2a.md -- run no harness command. Write the report at `.summaries/0.6/RESULT_C2a.md` -- the harness folds that file into the repo-root RESULT.md after the leg and BEFORE the postchecks, so every POSTCHECK grepping root RESULT.md for this item's token sees it. Do NOT rewrite the repo-root RESULT.md: it is one shared file, and a round that rewrites it can erase its predecessors' reports (on this slate C4a's round destroyed C2a's and C3b's).
 COMMIT: fix(C2a): Simulation Lab results bands in world units + Enter re-runs the same seeded run
 ```

@@ -31,6 +31,7 @@ SCOPE:
   - tests/test_shoe_code.cpp
   - tools/visual_check/check_shoe_share.py
   - CMakeLists.txt
+  - .summaries/0.6/RESULT_C3a.md
 DO_NOT_TOUCH:
   - include/Deck.hpp
   - src/Deck.cpp
@@ -54,7 +55,7 @@ MILESTONES:
   - 4. The paste button writes into the entry field only; parsing is the existing untrusted-input path, capped, never truncating into a load.
   - 5. A Daily shoe still refuses to encode (rule 8) -- assert that refusal survives both copy paths.
   - 6. POSTCHECK 1 greps ShoeShare.hpp for `seedOnly`: do not write that token in a comment there.
-OPEN_DECISIONS: Record in RESULT.md the seed-only string's exact format (decimal / hex, prefix) and the key or button that triggers each copy action -- the operator asked for two copies and one paste button, not for the bindings.
+OPEN_DECISIONS: Record in .summaries/0.6/RESULT_C3a.md the seed-only string's exact format (decimal / hex, prefix) and the key or button that triggers each copy action -- the operator asked for two copies and one paste button, not for the bindings.
 POSTCHECK:
   # RED TODAY: ShoeShare.hpp has no seedOnly producer (grep -n seedOnly include/ShoeShare.hpp is empty)
   - bash -c 'grep -q seedOnly include/ShoeShare.hpp && echo "the seed-only copy is a named, pure producer"'
@@ -68,7 +69,7 @@ POSTCHECK:
   - bash -c 'grep -qi "paste" src/GameRenderer.cpp && echo "the Load Shoe Code screen offers a paste action"'
   # FLOOR, NOT THE FEATURE GATE: this counts tests and is green at baseline by design; the feature gate is the `-R "<tag>"` check above, which RUNS the cases (trap 32). The floor is the harness's, measured at af48711, never written by the coder.
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 608 at af48711)"; test "$n" -ge 608'
-DONE_WHEN: All three tagged groups went red first and are green; the two copy strings are distinct producers with distinct names on screen; the seed-only string carries the seed and nothing else and is not a valid shoe code; the paste button exists on Load Shoe Code and a truncated paste is refused with the profile byte-identical; the Daily refusal survives; suite >= baseline. Proof in RESULT.md -- run no harness command.
+DONE_WHEN: All three tagged groups went red first and are green; the two copy strings are distinct producers with distinct names on screen; the seed-only string carries the seed and nothing else and is not a valid shoe code; the paste button exists on Load Shoe Code and a truncated paste is refused with the profile byte-identical; the Daily refusal survives; suite >= baseline. Proof in .summaries/0.6/RESULT_C3a.md -- run no harness command. Write the report at `.summaries/0.6/RESULT_C3a.md` -- the harness folds that file into the repo-root RESULT.md after the leg and BEFORE the postchecks, so every POSTCHECK grepping root RESULT.md for this item's token sees it. Do NOT rewrite the repo-root RESULT.md: it is one shared file, and a round that rewrites it can erase its predecessors' reports (on this slate C4a's round destroyed C2a's and C3b's).
 COMMIT: feat(C3a): replay share -- full-replay copy, seed-only copy, paste button on Load Shoe Code
 DRIVER: verify
 ```

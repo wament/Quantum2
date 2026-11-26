@@ -189,8 +189,16 @@ def is_phase_bookkeeping(p: str) -> bool:
     if len(parts) != 3:
         return False
     name = parts[2]
+    # `RESULT_<ITEM>.md` joins this set, and the boundary is the point: the round WRITES the
+    # fragment, and the HARNESS consumes it (fold_result_fragment appends it into the canonical
+    # record), exactly as it consumes NIGHT_REPORT_*.md. Without this the fragment is dirt, so
+    # a round that FAILS leaves it in the tree and the NEXT item's preflight halts on the
+    # queue's own record mechanism -- the 2026-11-23 failure this docstring already describes.
+    # The pattern is narrow: `RESULT_` + an item id + `.md`, in a live `0.N` directory, at
+    # exactly three components. `.summaries/0.6/notes.md`, `src/Game.cpp` and a bare
+    # `RESULT.md` stay dirt, and control (ii) pins that in both directions.
     return name in HANDOFF_NAMES or bool(re.fullmatch(
-        r"(PHASE|NIGHT_)[A-Za-z0-9_]*\.(md|jsonl)", name))
+        r"((PHASE|NIGHT_)[A-Za-z0-9_]*|RESULT_[A-Za-z0-9_]+)\.(md|jsonl)", name))
 
 SCALAR_KEYS = ("ORDER", "ITEM", "TITLE", "HANDOFF_DIR", "BRIEF", "GOAL", "CHECK_CMD",
                "VISION", "COMMIT", "FIRST_RED_TEST", "OPEN_DECISIONS", "DONE_WHEN",

@@ -27,6 +27,7 @@ SCOPE:
   - tests/test_practice_chooser.cpp
   - tests/test_practice_drill.cpp
   - CMakeLists.txt
+  - .summaries/0.6/RESULT_C4a.md
 DO_NOT_TOUCH:
   - src/GameRenderer.cpp
   - src/InputHandler.cpp
@@ -40,15 +41,15 @@ DO_NOT_TOUCH:
   - .summaries/0.5/LEDGER.md
 TIMEOUT: 4200  # investigation round
 READ_BUDGET: include/PracticeChooser.hpp whole (1,942 tok) -- Branch :24, rows() :54-58, labelFor :136, countingArrivesInB5bLine :171. include/StrategyTrainer.hpp whole (2,576). src/StrategyTrainer.cpp BY RANGE ONLY (file 6,109 tok): grep -n 'Branch::Counting|countingArrivesInB5bLine|DrillScorer' then +/-40 (anchor :279-284) ~= 400 tok. include/DrillScorer.hpp whole (2,135) -- the landed drill's API. src/DrillScorer.cpp BY RANGE ONLY (file 1,793 tok): grep -n 'dealCard|CountScale' then +/-30, twice ~= 500 tok. tests/test_practice_chooser.cpp BY RANGE ONLY (file 6,200 tok): grep -n 'countingArrivesInB5bLine|Branch::Counting' then +/-30 (anchors :165 :282) ~= 500 tok. tests/test_practice_drill.cpp BY RANGE ONLY (file 5,817 tok): grep -n 'TEST' then +/-25, twice ~= 800 tok. NEVER open src/GameRenderer.cpp (27,599), src/InputHandler.cpp (17,697), include/Game.hpp (16,703), include/nlohmann/json.hpp (230,000 tok -- LARGER THAN THE CODER'S WHOLE 131,072-tok WINDOW: opening it dies with HTTP 400), .summaries/0.4/CONTEXT.md. Estimated read 13,154 tok.
-FIRST_RED_TEST: tests/test_practice_chooser.cpp, red first, tagged `Practice:available:`. Drive the chooser headlessly: select Branch::Counting and a CountScale, and assert the drill DEALS -- the scorer's shoe advances, a card count is reported, and the screen's row set contains no "arrives in B5b" string. PRINT into RESULT.md the exact code path taken (the branch, the line that returned) so the gate is named by evidence, not by guess. Assert the existing B5a guarantee still holds: choosing Counting leaves the TRAINER's deck empty (test_practice_chooser.cpp:282's contract) -- the drill owns its own shoe.
+FIRST_RED_TEST: tests/test_practice_chooser.cpp, red first, tagged `Practice:available:`. Drive the chooser headlessly: select Branch::Counting and a CountScale, and assert the drill DEALS -- the scorer's shoe advances, a card count is reported, and the screen's row set contains no "arrives in B5b" string. PRINT into .summaries/0.6/RESULT_C4a.md the exact code path taken (the branch, the line that returned) so the gate is named by evidence, not by guess. Assert the existing B5a guarantee still holds: choosing Counting leaves the TRAINER's deck empty (test_practice_chooser.cpp:282's contract) -- the drill owns its own shoe.
 MILESTONES:
   - 1. The test is red and prints the gate: the file:line that returns before dealing.
-  - 2. RESULT.md carries a GATE: line naming that line and saying plainly that the feature is landed and the gate is the stub.
+  - 2. .summaries/0.6/RESULT_C4a.md carries a GATE: line naming that line and saying plainly that the feature is landed and the gate is the stub.
   - 3. The stub branch is replaced by the landed DrillScorer -- no new drill engine, no re-implementation.
   - 4. The arrival string is gone from the screen; the B5a deck-isolation contract is asserted, not deleted.
   - 5. The drill's session does not write the profile: persistsProgress() is the ONE predicate.
   - 6. POSTCHECK 2 greps StrategyTrainer.cpp for `DrillScorer`: do not write that token in a comment there.
-OPEN_DECISIONS: Record in RESULT.md which of the three sub-drills (running count / true count / bet-to-edge) is reachable first and whether the CountScale picker (Reko vs Hi-Lo, PracticeChooser.hpp:28) is shown at selection time -- the operator asked only that the drill be reachable.
+OPEN_DECISIONS: Record in .summaries/0.6/RESULT_C4a.md which of the three sub-drills (running count / true count / bet-to-edge) is reachable first and whether the CountScale picker (Reko vs Hi-Lo, PracticeChooser.hpp:28) is shown at selection time -- the operator asked only that the drill be reachable.
 POSTCHECK:
   # RED TODAY: StrategyTrainer.cpp:279-284 returns after drawing the arrival line, so the drill is unreachable
   - bash -c '! grep -q countingArrivesInB5bLine src/StrategyTrainer.cpp && echo "the stub gate is gone from the screen path"'
@@ -60,6 +61,6 @@ POSTCHECK:
   - bash -c 'grep -q "^GATE:" RESULT.md && echo "the gate is named on the record with its file:line"'
   # FLOOR, NOT THE FEATURE GATE: this counts tests and is green at baseline by design; the feature gate is the `-R "<tag>"` check above, which RUNS the cases (trap 32). The floor is the harness's, measured at af48711, never written by the coder.
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 608 at af48711)"; test "$n" -ge 608'
-DONE_WHEN: The tagged cases went red first, printed the gate, and are green; RESULT.md carries a GATE: line naming the file:line that hid a landed feature; the Counting branch deals through the landed DrillScorer; the arrival string is gone from the screen path; the B5a deck-isolation contract still passes; the drill session leaves the profile byte-identical via persistsProgress(); suite >= baseline. Proof in RESULT.md -- run no harness command.
+DONE_WHEN: The tagged cases went red first, printed the gate, and are green; .summaries/0.6/RESULT_C4a.md carries a GATE: line naming the file:line that hid a landed feature; the Counting branch deals through the landed DrillScorer; the arrival string is gone from the screen path; the B5a deck-isolation contract still passes; the drill session leaves the profile byte-identical via persistsProgress(); suite >= baseline. Proof in .summaries/0.6/RESULT_C4a.md -- run no harness command. Write the report at `.summaries/0.6/RESULT_C4a.md` -- the harness folds that file into the repo-root RESULT.md after the leg and BEFORE the postchecks, so every POSTCHECK grepping root RESULT.md for this item's token sees it. Do NOT rewrite the repo-root RESULT.md: it is one shared file, and a round that rewrites it can erase its predecessors' reports (on this slate C4a's round destroyed C2a's and C3b's).
 COMMIT: fix(C4a): counting drill reachable -- remove the B5a stub gate, wire the landed DrillScorer
 ```

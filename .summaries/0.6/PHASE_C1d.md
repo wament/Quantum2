@@ -26,6 +26,7 @@ SCOPE:
   - tests/test_stats_batching.cpp
   - tools/visual_check/check_dashboard_hands.py
   - CMakeLists.txt
+  - .summaries/0.6/RESULT_C1d.md
 DO_NOT_TOUCH:
   - src/ChartPrimitives.cpp
   - src/ActionEV.cpp
@@ -49,7 +50,7 @@ MILESTONES:
   - 5. Overview enumerates stats from the record's own fields -- no hand-typed list that can drift.
   - 6. Append, never insert: Tab's last value is `Leaks`; do not reorder.
   - 7. POSTCHECK 1 greps StatsDashboard.cpp for `smoothingMode`: do not write that token in a comment there.
-OPEN_DECISIONS: Record in RESULT.md the smoothing algorithm/window chosen, and the list of stats deliberately NOT shown on Overview with the reason. The operator said Profits "is okay for now" beyond smoothing -- do not redesign it.
+OPEN_DECISIONS: Record in .summaries/0.6/RESULT_C1d.md the smoothing algorithm/window chosen, and the list of stats deliberately NOT shown on Overview with the reason. The operator said Profits "is okay for now" beyond smoothing -- do not redesign it.
 POSTCHECK:
   # RED TODAY: no smoothing symbol exists (grep -n smoothingMode src/StatsDashboard.cpp is empty)
   - bash -c 'grep -q smoothingMode src/StatsDashboard.cpp && echo "smoothing is a pure testable symbol"'
@@ -67,6 +68,6 @@ POSTCHECK:
   - bash -c 'test -f tools/visual_check/check_dashboard_hands.py && echo "on-screen check ships with the fix"'
   # FLOOR, NOT THE FEATURE GATE: this counts tests and is green at baseline by design; the feature gate is the `-R "<tag>"` check above, which RUNS the cases (trap 32). The floor is the harness's, measured at af48711, never written by the coder.
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 608 at af48711)"; test "$n" -ge 608'
-DONE_WHEN: All three tagged groups went red first and are green; smoothing toggles on pane click and is pure; Hands shows 5 winners, 5 losers and both streaks with bet sums; Overview lists every carried stat with omissions recorded; rows come from one pure builder; world units throughout; on-screen check on :97 at a non-1600x900 size; suite >= baseline. Proof in RESULT.md -- run no harness command.
+DONE_WHEN: All three tagged groups went red first and are green; smoothing toggles on pane click and is pure; Hands shows 5 winners, 5 losers and both streaks with bet sums; Overview lists every carried stat with omissions recorded; rows come from one pure builder; world units throughout; on-screen check on :97 at a non-1600x900 size; suite >= baseline. Proof in .summaries/0.6/RESULT_C1d.md -- run no harness command. Write the report at `.summaries/0.6/RESULT_C1d.md` -- the harness folds that file into the repo-root RESULT.md after the leg and BEFORE the postchecks, so every POSTCHECK grepping root RESULT.md for this item's token sees it. Do NOT rewrite the repo-root RESULT.md: it is one shared file, and a round that rewrites it can erase its predecessors' reports (on this slate C4a's round destroyed C2a's and C3b's).
 COMMIT: feat(C1d): Profits smoothing, Hands top5/bottom5/streak-bet-sum, Overview completeness
 ```

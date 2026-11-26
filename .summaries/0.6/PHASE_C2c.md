@@ -25,6 +25,7 @@ SCOPE:
   - include/GameRules.hpp
   - tests/test_rules_panel_editing.cpp
   - CMakeLists.txt
+  - .summaries/0.6/RESULT_C2c.md
 DO_NOT_TOUCH:
   - src/StatsDashboard.cpp
   - include/StatsDashboard.hpp
@@ -46,7 +47,7 @@ MILESTONES:
   - 3. Text stays left-aligned: assert a single shared left x for all rows.
   - 4. Editing behaviour is unchanged -- this item moves geometry only.
   - 5. POSTCHECK 3 greps PresentationLayout.hpp for `leftX`: do not write that token in a comment there except as the field name.
-OPEN_DECISIONS: Record in RESULT.md the centring basis (widest label, widest label+value, or a fixed fraction of worldW) -- the operator asked for "look centred", which is optical, not geometric.
+OPEN_DECISIONS: Record in .summaries/0.6/RESULT_C2c.md the centring basis (widest label, widest label+value, or a fixed fraction of worldW) -- the operator asked for "look centred", which is optical, not geometric.
 POSTCHECK:
   # RED TODAY: gameRulesLayout has no block-centring contract (its comment at :244-247 describes fractional startY + fixed 46 spacing)
   - bash -c 'grep -A24 "gameRulesLayout" include/PresentationLayout.hpp | grep -q "leftX" && echo "the rules list is laid out from a computed block left edge"'
@@ -56,6 +57,6 @@ POSTCHECK:
   - bash -c 'grep -q "Rules:centring:" tests/test_rules_panel_editing.cpp && echo "the centring cases are tagged and named"'
   # FLOOR, NOT THE FEATURE GATE: this counts tests and is green at baseline by design; the feature gate is the `-R "<tag>"` check above, which RUNS the cases (trap 32). The floor is the harness's, measured at af48711, never written by the coder.
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 608 at af48711)"; test "$n" -ge 608'
-DONE_WHEN: The tagged cases went red first and are green; the rules block is optically centred with one shared left x at 1280x720 and 1024x640; no row overlaps the instruction line or footer; editing behaviour unchanged; suite >= baseline. Proof in RESULT.md -- run no harness command.
+DONE_WHEN: The tagged cases went red first and are green; the rules block is optically centred with one shared left x at 1280x720 and 1024x640; no row overlaps the instruction line or footer; editing behaviour unchanged; suite >= baseline. Proof in .summaries/0.6/RESULT_C2c.md -- run no harness command. Write the report at `.summaries/0.6/RESULT_C2c.md` -- the harness folds that file into the repo-root RESULT.md after the leg and BEFORE the postchecks, so every POSTCHECK grepping root RESULT.md for this item's token sees it. Do NOT rewrite the repo-root RESULT.md: it is one shared file, and a round that rewrites it can erase its predecessors' reports (on this slate C4a's round destroyed C2a's and C3b's).
 COMMIT: fix(C2c): custom rules list -- computed block centring with left-aligned text
 ```
