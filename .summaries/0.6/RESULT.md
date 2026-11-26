@@ -337,3 +337,40 @@ Authored 2026-11-25 by the operator's agent, **not** by the round: the C3b coder
 - **DERIVED**: the mid-hand rule (animate the landing hand's cards) is read off the code and
   tests #207/#208, not from the coder's words.
 
+---
+
+# RESULT: C2a — Simulation Lab results bands in world units (PresentationLayout::simLabResultsLayout) + Enter re-runs the same seeded run (handoff pointer)
+
+> **PROVENANCE — recovered 2026-11-25.** This is the round's own report, **verbatim**.
+> The C2a coder (pass 1, commit `2f913ed`) wrote it into the shared handoff `RESULT.md`, and
+> it was **destroyed when C4a's round overwrote that file** — root `RESULT.md` carried **zero**
+> occurrences of `simLabResultsLayout` before this restore, and the file's first section is
+> C4a's. Recovered from `~/.cache/hetero_phase/20261124-211149/C2a.RESULT.md` (md5 `f8cef4e241d3728dd39bb9c9ca693caf`,
+> byte-identical to the copy the C3b round snapshotted at `20261124-220607/C3b.RESULT.md`).
+> Not one line edited. Line numbers inside have drifted where later rounds touched the same
+> files — the footer it cites at `src/GameRenderer.cpp:2319` sits at `:2334` today.
+> The `## ACCEPTANCE` section at the end is mine, added 2026-11-25, and is labelled as such.
+
+Full report is in the repo-root `RESULT.md`. Load-bearing lines, for a coder who must not
+re-do this work:
+
+- `include/PresentationLayout.hpp` — `SimLabResultsLayout` + `simLabResultsLayout(worldW,
+  worldH, rowCount)`; ONE source of truth for renderer, `--print-layout` and the test.
+  `grep -c simLabResultsLayout` = 1, and the match is the code line, not a comment.
+- `src/SimLabSurface.cpp` — `rowGeometry()` calls the layout and converts centres back to
+  fractions of `kDesignWorldHeight`; `plotFrame()` reads the model's leftover.
+- `src/InputHandler.cpp` — `Phase::Results` on Enter/Space calls
+  `startSimulationLabSession(...)` (re-derives the SAME seed); `Phase::Running` returns for
+  everything but Escape. Do NOT route Enter through Setup, and do NOT use
+  `exitSimulationLabSession()` — it zeroes the setup, so the re-run silently runs 0 hands.
+- `src/GameRenderer.cpp` — the results footer reads `Enter: re-run same seed ...`.
+- `tests/test_sim_lab_surface.cpp` — the tagged groups `SimLab:layout:` (5) and
+  `SimLab:rerun:` (3). **8/8 green today.**
+- `tools/visual_check/check_simulation_lab.py` — L10/L10b/L11 measure at **1024x640**, and
+  the gap-band probe counts **CORE** glyph pixels (luma > 0.8), not any luma > 0.6 pixel:
+  the 2-unit clearance is ~1.4 screen px there, so antialiasing fringe always crosses the
+  seam. Keep that predicate; weakening it makes L10b vacuous.
+- Profile is byte-identical after the re-run (`persistsProgress(false)`), 2,060,404 bytes.
+
+**Do not re-do this item.** Its only acceptance FAIL is `read_budget`, and that is
+structural — see the ACCEPTANCE section in the root file.
