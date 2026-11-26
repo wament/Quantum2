@@ -61,4 +61,5 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 608 at af48711)"; test "$n" -ge 608'
 DONE_WHEN: The tagged cases went red first, printed the offending triples, and are green; every card's animation age is in range after single-card steps, forward jumps, mid-hand jumps and backward jumps; one animation per card per step; card-by-card and mid-hand modes intact; no second clock; suite >= baseline. Proof in .summaries/0.6/RESULT_C3b.md -- run no harness command. Write the report at `.summaries/0.6/RESULT_C3b.md` -- the harness folds that file into the repo-root RESULT.md after the leg and BEFORE the postchecks, so every POSTCHECK grepping root RESULT.md for this item's token sees it. Do NOT rewrite the repo-root RESULT.md: it is one shared file, and a round that rewrites it can erase its predecessors' reports (on this slate C4a's round destroyed C2a's and C3b's).
 COMMIT: fix(C3b): replay deal animation ages from the stepped position -- jumps no longer freeze or skip tweens
+DRIVER: verify
 ```
