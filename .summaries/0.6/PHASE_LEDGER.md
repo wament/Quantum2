@@ -23,3 +23,4 @@
 - 2026-11-26 11:48Z C2a PRE-AUDIT: 5/5 postchecks green in 0.9s BEFORE dispatch -- the tree already contains this item. No round dispatched. C2a: DRIVER: verify written into PHASE_C2a.md -- commit it: every later run costs 0.1s, not ~1h
 - 2026-11-26 11:48Z C2b PRE-AUDIT: PARTIAL 2/5 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
 - 2026-11-26 11:51Z C2b FAIL: tests 673->673, gate None, commit -, 187.5s -- orchestrator exit 2; no new record in /home/william-ament/Documents/Quantum2/.summaries/0.6/METRICS.jsonl -- this round produced no measurement; postcheck failed: bash -c 'grep -q 
+- 2026-11-26 11:51Z C2b PRE-AUDIT: PARTIAL 2/5 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
