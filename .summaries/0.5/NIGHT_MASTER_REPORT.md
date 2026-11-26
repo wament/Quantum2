@@ -5,6 +5,7 @@ Started 2026-11-26T16:20:57Z   manifests: PHASE_C1a.md, PHASE_C1b.md, PHASE_C1c.
 | pass | item | verdict | postchecks | tests | gate | commit | secs |
 |---|---|---|---|---|---|---|---|
 | 0 | C1a | DONE | 4/4 | - | True | None | 0.2 |
+| 0 | C1b | DONE | 4/4 | - | True | None | 0.1 |
 
 - `PHASE_C1a.md` -> `.summaries/0.5/NIGHT_REPORT_C1a.md`
 - `PHASE_C1b.md` -> `.summaries/0.5/NIGHT_REPORT_C1b.md`
