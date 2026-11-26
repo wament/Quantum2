@@ -14,6 +14,7 @@ Started 2026-11-26T12:12:41Z   manifests: PHASE_C1a.md, PHASE_C1b.md, PHASE_C1c.
 | 0 | C3a | DONE | 6/6 | - | True | None | 0.2 |
 | 0 | C3b | DONE | 4/4 | - | True | None | 0.2 |
 | 0 | C4a | DONE | 5/5 | - | True | None | 0.5 |
+| 0 | C4b | DONE | 5/5 | - | True | None | 0.6 |
 | 1 | C2b | FAIL | 3/5 | 673->673 | None | None | 3115.9 |
 | 1 | C2c | DONE | 4/4 | 673->680 | True | 162121a | 2092.5 |
 
@@ -31,7 +32,7 @@ Started 2026-11-26T12:12:41Z   manifests: PHASE_C1a.md, PHASE_C1b.md, PHASE_C1c.
 
 ## NOT FINISHED
 
-**3 of 12 rows are neither DONE nor committed.**
+**3 of 13 rows are neither DONE nor committed.**
 
 | item | pass | verdict | commit | why |
 |---|---|---|---|---|
