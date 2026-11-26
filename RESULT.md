@@ -559,15 +559,30 @@ Everything else was green: `gate_passed`; `scope_respected` (8 touched, **0 outs
 `scope_complete` **9/9 delivered**; `do_not_touch_clean` **18/18**; `coder_finished_clean`
 (completed).
 
-**That FAIL is structural, not the coder's doing.** This item's SCOPE contains
-`src/GameRenderer.cpp` (27,599 tok) and `src/InputHandler.cpp` (17,697 tok), and its
-READ_BUDGET says in terms: *"NEVER open src/GameRenderer.cpp whole, src/InputHandler.cpp
-whole."* The round read both whole — 113,915 and 77,349 chars. `whole_file_reads` scored
-**ok** on it, reporting *"10 whole read(s) inside scope, allowed"*, because that metric tests
-SCOPE membership and not the whole-vs-range rule the manifest draws. The "NEVER open whole"
-instruction is therefore enforced by **nothing**, and a 25,000-tok `read_budget` is
-**unsatisfiable by construction** for any item whose SCOPE contains a 28k-tok file. C2a, C4b
-and C1d all have that shape, which is why all three landed in NEEDS-REVIEW.
+**That FAIL is real coder over-spend, and the plan was satisfiable.** This item's own
+READ_BUDGET bills whole-reads summing to **17,301 tok**, and its hand-written
+`Estimated read` line says **17,301 tok** — so the 25,000-tok target was reachable exactly as
+planned. The leg spent **93,245 tok = 5.4x its own bill**. `src/GameRenderer.cpp` (27,599 tok)
+and `src/InputHandler.cpp` (17,697 tok) are in SCOPE, and READ_BUDGET says in terms: *"NEVER
+open src/GameRenderer.cpp whole, src/InputHandler.cpp whole."* The round read both whole —
+113,915 and 77,349 chars.
+
+**The enforcement gap is real, and narrower than it first looks.** `whole_file_reads` counts
+whole reads only OUTSIDE the declared scope, so the manifest's *"NEVER open X whole"* is
+enforced by **nothing** for an in-scope file. C2a's metric printed **ok**: *"4/14 whole-file
+read(s) are OUTSIDE the declared scope = 4,157 tok; 10 whole read(s) inside scope, allowed."*
+The sharpest case is C4b pass 1: **8 files, all in scope, read whole = 117,366 tok = 93% of
+the window**, and `whole_file_reads` printed **ok** — *"0/8 outside scope; 8 whole reads inside
+scope, allowed."* A round can spend 93% of the window on reads its own manifest forbade and
+the shape metric says nothing.
+
+**CORRECTION (2026-11-26).** An earlier revision of this section asserted the 25,000-tok
+target was *"unsatisfiable by construction for any item whose SCOPE contains a 28k-tok file."*
+That is **false**, and it is retracted here. The manifests bill those large files **BY RANGE
+ONLY**, so the plan never pays for them whole: measured whole-read bills across the 0.6 slate
+are **6,979–21,700 tok**, every one under the target. The gate is measuring real behaviour;
+the coders over-read. Slate-wide: C1c 130,389 and 157,840 tok (**103% and 125% of the whole
+window**), C4b 186,363 (148%), C1d 120,211 (95%), C2a 107,606 and 93,245 (85%, 74%).
 
 Secondary contributor, named by the project's own rule: the round wrote `--print-layout`
 output to `/tmp/pl.txt` and `/tmp/pl2.txt` and read both copies back (1,762 + 1,760 tok). A
