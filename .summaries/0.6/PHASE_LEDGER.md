@@ -53,3 +53,4 @@
 - 2026-11-26 16:20Z C2a VERIFY: 5/5 postchecks green in 0.4s -- the shipped work holds, no round dispatched
 - 2026-11-26 16:20Z C2b PRE-AUDIT: PARTIAL 2/5 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
 - 2026-11-26 17:34Z C2b FAIL: tests 680->686, gate True, commit -, 4437.7s -- orchestrator exit 1; acceptance FAIL: scope_complete,read_budget,coder_finished_clean
+- 2026-11-26 17:34Z C2c PRE-AUDIT: 4/4 postchecks green in 0.1s BEFORE dispatch -- the tree already contains this item. No round dispatched. C2c: DRIVER: verify written into PHASE_C2c.md -- commit it: every later run costs 0.1s, not ~1h

@@ -59,4 +59,5 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 608 at af48711)"; test "$n" -ge 608'
 DONE_WHEN: The tagged cases went red first and are green; the rules block is optically centred with one shared left x at 1280x720 and 1024x640; no row overlaps the instruction line or footer; editing behaviour unchanged; suite >= baseline. Proof in .summaries/0.6/RESULT_C2c.md -- run no harness command. Write the report at `.summaries/0.6/RESULT_C2c.md` -- the harness folds that file into the repo-root RESULT.md after the leg and BEFORE the postchecks, so every POSTCHECK grepping root RESULT.md for this item's token sees it. Do NOT rewrite the repo-root RESULT.md: it is one shared file, and a round that rewrites it can erase its predecessors' reports (on this slate C4a's round destroyed C2a's and C3b's).
 COMMIT: fix(C2c): custom rules list -- computed block centring with left-aligned text
+DRIVER: verify
 ```
