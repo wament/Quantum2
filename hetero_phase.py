@@ -686,6 +686,13 @@ def goal_text(item: dict, manifest_rel: str, seed: str = "") -> str:
         "literal file that is never changed), copy its 'Do NOT touch' list verbatim, put its "
         "milestones in 'Do exactly' in order, make its FIRST_RED_TEST step 1 (write the test, "
         "confirm it is red, name it), and put its DONE_WHEN in 'Acceptance'.",
+        "A drop goes in its OWN labelled block AFTER the scope bullets, headed exactly "
+        "'**DROPPED from the manifest's SCOPE**', one bullet per dropped file with its reason. "
+        "The scope parser STOPS at that heading, so a dropped file cannot become a delivery "
+        "obligation; a drop left inline among the bullets is graded as a file the round was "
+        "required to change. Measured on C4b: 5 drops read as demands, scope_complete scored "
+        "7/12 with the drops listed as SKIPPED, and a round with green postchecks, 0 files "
+        "outside scope and 12/12 do-not-touch clean landed in NEEDS-REVIEW.",
         f"Open decisions to answer in the opening report: {item['OPEN_DECISIONS'] or 'none'}.",
         "Post-round checks that MUST pass: " + " | ".join(item["postchecks"]) + ".",
         "One item only: do not start any other Part A or Part B item, and write nothing "

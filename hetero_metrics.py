@@ -170,8 +170,21 @@ READ_BUDGET_HARD_FRAC = float(os.environ.get("HETERO_READ_BUDGET_HARD_FRAC", "0.
 # the current handoff's RESULT.md look like an out-of-scope edit.
 
 # A bullet that names files to stay OUT of. See hazard 1.
+# The drop vocabulary is not decoration. The harness PROMPTS the planner to drop scope files
+# it will not write ("DROP any file this round will not write ... scope_complete fails a
+# declared file that is never changed"), and the planner obeys in the planner's own words:
+# "read-only reference", "this round adds no new TU", "no case added there", "the pure machine
+# is not rewritten". Measured on C4b's real TASK.md (20261125-020528), the original vocabulary
+# (off-limits / do-not-touch / never touch / forbidden) matched NONE of those, so
+# `scope_from_task` returned 12 literal paths for a 7-file scope, `scope_complete` scored
+# 7/12 with the 5 dropped files listed as SKIPPED, and C4b landed in NEEDS-REVIEW for a
+# parser that read a drop as a demand. C2a's round answered the same FAIL by writing a
+# COMMENT-ONLY diff to CMakeLists.txt -- a gate that demands an edit to a file the round has
+# no reason to touch manufactures a no-op commit, and the coder said so in its own report.
 NEGATIVE = re.compile(
-    r"(off-?limits?|everything else|do not touch|don't touch|never touch|forbidden)", re.I)
+    r"(off-?limits?|everything else|do not touch|don't touch|never touch|forbidden"
+    r"|dropped|will\s*not\s*write|won't\s*write|read-?\s*only|reference\s*only"
+    r"|no\s+new\s+tu|not\s+rewritten|no\s+case\s+added)", re.I)
 
 # `path:12-30` -> ("path", True). The range flag is what keeps hazard 2 from failing a good
 # round.
@@ -346,6 +359,14 @@ def _norm_path(tok: str) -> tuple[str, bool] | None:
         return None
     if not (t.endswith(EXTS) or t.endswith("/") or t.endswith("**") or "/" in t):
         return None
+    # `**` is a recursive glob ONLY in the form `dir/**`. PATHISH allows `*` anywhere, and the
+    # guard above accepts any token ending in `**`, so markdown bold survives it: on C4b's real
+    # TASK.md the scope parser returned `**not**`, `**root**`, `**SCOPE**`, `**TU**` and
+    # `**name**` as paths. They land in `open_ended` (they contain `*`), so they never show as
+    # SKIPPED -- they sit live in `scope_respected` and `whole_file_reads` as fnmatch patterns.
+    # A `**` token is legitimate exactly when it is preceded by `/`.
+    if "**" in t and not t.endswith("/**"):
+        return None
     return t, ranged
 
 
@@ -405,10 +426,27 @@ def scope_parse_gaps(task_md: str) -> list[str]:
     return gaps
 
 
+# A `DROPPED ...` line inside `## Files in scope` ends the scope. The planner is told to drop
+# files it will not write and does so in a labelled sub-block; everything after that marker is
+# a record of what is OUT, not a list of what is IN. Wording-based filtering (NEGATIVE) is the
+# safety net; this is the structural stop, so a drop phrased in words nobody enumerated still
+# cannot become a delivery obligation.
+DROP_MARKER = re.compile(r"^\s*(?:\*\*)?\s*(?:DROPPED|EXCLUDED|REMOVED)\b", re.I)
+
+
 def scope_from_task(task_md: str) -> list[str]:
-    """Allowed path patterns from `## Files in scope`, minus its off-limits bullets."""
+    """Allowed path patterns from `## Files in scope`, minus its off-limits bullets.
+
+    Two things this MUST keep doing, both measured on C4b's real TASK.md. It must stop at a
+    `DROPPED` marker: the planner dropped 5 files exactly as the harness prompt instructs, the
+    parser read those bullets as demands, and `scope_complete` scored 7/12 with the drops
+    listed as SKIPPED. And it must not accept markdown bold as a path: the same file yielded
+    `**not**`, `**root**`, `**SCOPE**`, `**TU**`, `**name**` as scope patterns.
+    """
     allowed: list[str] = []
     for line in _section(task_md, "Files in scope").splitlines():
+        if DROP_MARKER.match(line):
+            break
         if not re.match(r"\s*([-*]|\d+\.)\s", line):
             continue
         if NEGATIVE.search(line):

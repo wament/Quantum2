@@ -265,7 +265,7 @@ evidence the coder cannot write its way into:
 | `gate_passed` | **hard** | the gate's exit code |
 | `test_count_not_lower` | **hard** | `ctest -N` before/after, in the dir `--check-cmd` tests |
 | `scope_respected` | **hard** | `git status --porcelain` **delta**, vs the plan's `## Files in scope` |
-| `scope_complete` | **hard** | content hash of every **literal** path in `## Files in scope` vs the baseline — did the promised files actually change |
+| `scope_complete` | **hard** | content hash of every **literal** path in `## Files in scope` vs the baseline — did the promised files actually change (a `**DROPPED …**` block ends the scope; a drop is not a demand) |
 | `do_not_touch_clean` | **hard** | `git diff --quiet -- <path>` for every `## Do NOT touch` entry |
 | `no_forbidden_reads` | **hard** | the coder's session log: did it open `CONTEXT.md` |
 | `scope_declared` | soft | did the plan parse at all (a vacuous scope check is a rubber stamp) |
@@ -296,6 +296,24 @@ delta**, because a target that was already dirty when the round started and is e
 never enters the delta — scoring that as a skip would punish real work. Globs and directory
 entries (`tests/**`, `src/`) are promises about a *set*, so they are satisfied by any
 matching edit and never demanded by name.
+
+**A drop is not a demand.** The planner is told to drop scope files the round will not write,
+and the parser must read that as a drop. Two mechanisms, and both are load-bearing: the scope
+bullets **stop** at a `**DROPPED from the manifest's SCOPE**` heading (`DROP_MARKER`), and
+`NEGATIVE` skips bullets phrased as drops (`dropped`, `will not write`, `read-only`,
+`reference only`, `no new TU`, `not rewritten`, `no case added`). On C4b neither existed: the
+planner dropped 5 files exactly as the prompt instructs, the parser harvested them as
+obligations, `scope_complete` scored **7/12 with the drops listed as SKIPPED**, and a round
+with green postchecks, 0 files outside scope and 12/12 do-not-touch clean went to
+NEEDS-REVIEW. The failure mode is **manufactured work**: C2a pass 0 met the same FAIL and
+answered it with a comment-only diff to `CMakeLists.txt` — two comment lines, no functional
+change — because the gate demanded an edit to a file the round had no reason to touch.
+
+The same TASK.md also yielded `**not**`, `**root**`, `**SCOPE**`, `**TU**`, `**name**` as scope
+patterns: `PATHISH` allows `*` and the `endswith("**")` guard accepted any token ending in
+markdown bold. They land in `open_ended` (they contain `*`), so they never appear as SKIPPED —
+they sit live as `fnmatch` patterns in `scope_respected` and `whole_file_reads`. A `**` token
+is now a path only when it ends `/**`, so `src/**` lives and bold dies.
 
 `--strict` makes a failed check change the exit code. Off by default, so adding measurement
 cannot by itself break a CI chain: the gate stays the authority. `--build-dir` overrides

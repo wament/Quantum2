@@ -2341,6 +2341,103 @@ bad.append(("the acceptance row declares the do-not-touch guard's DENOMINATOR",
             "way to see that it watches nothing, and it must be printed, not implied"))
 
 # ---------------------------------------------------------------------------
+# (jj2) the scope parser must read a DROP as a drop. The harness PROMPTS the planner to
+# drop scope files it will not write ("DROP any file this round will not write ...
+# scope_complete fails a declared file that is never changed"), and on C4b the planner
+# obeyed -- it wrote a labelled `**DROPPED from the manifest's SCOPE**` block naming 5
+# files with their reasons. The parser harvested those bullets as demands, so
+# `scope_complete` scored 7/12 with the 5 drops listed as SKIPPED, and C4b landed in
+# NEEDS-REVIEW for a gate that read a drop as an obligation. The same FAIL, met by C2a
+# pass 0, was answered by a COMMENT-ONLY diff to CMakeLists.txt (commit 2f913ed, two
+# comment lines, no functional change) -- a gate that demands an edit to a file the round
+# has no reason to touch manufactures a no-op commit, and the coder said so in its report.
+# The same TASK.md also yielded `**not**`, `**root**`, `**SCOPE**`, `**TU**`, `**name**`
+# as scope patterns: PATHISH allows `*`, and the `endswith("**")` guard accepts any token
+# ending in bold. Six halves, including the one that stops the fix banning real globs.
+_DROP_TASK = """# TASK: C9y -- fixture
+## Files in scope
+- `src/Game.cpp` -- the seam
+- `include/Game.hpp` -- the declarations
+- `include/LayoutDump.hpp` -- the row table
+- `src/**` -- recursive glob, must survive
+- `tests/*` -- single-star glob, must survive
+**DROPPED from the manifest's SCOPE** (declared-literal files this round will NOT write):
+- `include/Tournament.hpp`, `src/Tournament.cpp` -- the pure machine is **not** rewritten; read-only reference
+- `src/SessionLifecycle.cpp` -- read-only reference
+- `tests/test_session_lifecycle.cpp` -- no case added there
+- `CMakeLists.txt` -- the TU is already registered; this round adds **no new TU**
+## Do exactly
+1. do the thing
+"""
+_dt = M.scope_from_task(_DROP_TASK)
+bad.append(("a `**DROPPED ...**` block inside Files in scope ENDS the scope (red without the fix)",
+            "include/Tournament.hpp" not in _dt and "src/Tournament.cpp" not in _dt
+            and "src/SessionLifecycle.cpp" not in _dt
+            and "tests/test_session_lifecycle.cpp" not in _dt
+            and "CMakeLists.txt" not in _dt,
+            f"parsed {sorted(_dt)} -- C4b declared 7 and was graded on 12, scoring 7/12 "
+            "with its own drops listed as SKIPPED"))
+bad.append(("the drops stay out when phrased in prose, with NO DROPPED marker to stop on",
+            not [p for p in M.scope_from_task(
+                "## Files in scope\n- `src/A.cpp` -- the seam\n"
+                "- `src/B.cpp` -- read-only reference\n"
+                "- `src/C.cpp` -- this round adds no new TU\n"
+                "- `tests/test_d.cpp` -- no case added there\n"
+                "- `src/E.cpp` -- the machine is not rewritten\n")
+                if p in ("src/B.cpp", "src/C.cpp", "tests/test_d.cpp", "src/E.cpp")],
+            "the marker is the structural stop; NEGATIVE is the net for a drop phrased in "
+            "words nobody enumerated -- the planner's own words were read-only reference, "
+            "no new TU, no case added, not rewritten"))
+# The two mechanisms are redundant on C4b's wording, and a mutation test PROVED the
+# redundancy is load-bearing in one direction only: deleting the `DROP_MARKER` stop fired
+# ZERO controls, because every bullet in that block also matches NEGATIVE. So the marker
+# needs a control that NEGATIVE cannot cover -- a drop phrased in words the vocabulary does
+# not know. Without the marker this parses `src/Zed.cpp` as a demand; with it, it does not.
+_MARKER_ONLY_TASK = """# TASK: C9x -- fixture
+## Files in scope
+- `src/A.cpp` -- the seam
+**DROPPED from the manifest's SCOPE** (the planner's own heading):
+- `src/Zed.cpp` -- kept for reference
+- `src/Quux.cpp` -- unchanged by this round
+## Do exactly
+1. do the thing
+"""
+_mt = M.scope_from_task(_MARKER_ONLY_TASK)
+bad.append(("the DROPPED marker ALONE excludes a drop NEGATIVE has no words for",
+            "src/Zed.cpp" not in _mt and "src/Quux.cpp" not in _mt and "src/A.cpp" in _mt,
+            f"parsed {sorted(_mt)} -- deleting the marker stop fires no other control, so "
+            "without this half the structural stop is untested and a novel drop phrasing "
+            "silently becomes a delivery obligation again (C4b's 7/12)"))
+bad.append(("markdown bold is NOT a path: `**not**` / `**SCOPE**` / `**TU**` rejected",
+            M._norm_path("**not**") is None and M._norm_path("**SCOPE**") is None
+            and M._norm_path("**TU**") is None
+            and not [p for p in _dt if "**" in p and not p.endswith("/**")],
+            "PATHISH allows `*` and the endswith('**') guard accepts any bold token, so five "
+            "bold fragments became live fnmatch patterns in scope_respected and "
+            "whole_file_reads -- invisible, because a token with `*` lands in open_ended "
+            "and is never demanded by name"))
+bad.append(("a real recursive glob `src/**` and a single-star `tests/*` SURVIVE (opposite half)",
+            M._norm_path("src/**") is not None and M._norm_path("tests/*") is not None
+            and "src/**" in _dt and "tests/*" in _dt,
+            "the fix bans BOLD, not globs; a parser that rejects `dir/**` shrinks scope and "
+            "fails a good round -- the exact class C1a died in"))
+_c4b_task = Path.home() / ".cache/hetero_phase/20261125-020528/C4b.TASK.md"
+if _c4b_task.is_file():
+    _c4b_lit, _c4b_glob = M.scope_required(str(Path(__file__).resolve().parent),
+                                          _c4b_task.read_text(encoding="utf-8"))
+    bad.append(("C4b's REAL TASK.md parses to the 7 files it declared, not 12",
+                len(_c4b_lit) == 7 and "include/Tournament.hpp" not in _c4b_lit
+                and "CMakeLists.txt" not in _c4b_lit
+                and not [p for p in _c4b_lit + _c4b_glob
+                         if "**" in p and not p.endswith("/**")],
+                f"parsed {len(_c4b_lit)}: {sorted(_c4b_lit)} -- this is the measured "
+                "7/12 that put a green, in-scope, do-not-touch-clean round in NEEDS-REVIEW"))
+else:
+    print(f"  [skip] C4b TASK.md fixture absent ({_c4b_task}) -- the round cache is not "
+          "portable; the two fixture halves above carry the rule")
+
+
+# ---------------------------------------------------------------------------
 # (kk) the READ_BUDGET honesty probe. A manifest's READ_BUDGET is the coder's map of
 # what a file costs, and the coder TRUSTS it: it decides what to open whole, what to
 # read by range, and what never to open. The numbers are transcribed once by the
