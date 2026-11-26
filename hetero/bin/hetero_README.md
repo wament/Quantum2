@@ -401,7 +401,8 @@ So your terminal is fine. The gap is **non-login *and* non-interactive**: cron, 
 
 ```bash
 $ env -i HOME=$HOME PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-      python3 -c "import hetero_lib as H; print(H.resolve_cline())"
+      python3 -c "import sys; sys.path.insert(0,'hetero/lib'); \
+                  import hetero_lib as H; print(H.resolve_cline())"
 /home/william-ament/.local/bin/clite
 ```
 

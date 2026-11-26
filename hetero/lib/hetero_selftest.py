@@ -27,16 +27,18 @@ import hetero_lib as H
 
 REPO = str(Path(__file__).resolve().parents[2])   # the REPO ROOT, not hetero/lib
 
-# The harness sources live HERE, not at REPO: the repo root now holds 1.6 KB forwarding stubs
-# (the 0.6 manifests cite the old root paths 72 times, so the stubs have to exist). A control
-# that reads harness SOURCE through REPO therefore reads a stub, and a `.index()` on it raises
-# -- which is exactly how this suite died on 2026-11-26 (`ValueError: substring not found` at
-# the STATUS-before-DRIVER precedence control, a real trap, silently disarmed). Use _src().
+# The harness sources live HERE, not at REPO: the repo root holds NO harness files at all
+# (they all moved under hetero/{bin,lib} on 2026-11-26, and the ten forwarding stubs that
+# briefly stayed behind are gone). A control that reads harness SOURCE through REPO therefore
+# reads a file that does not exist, and a `.index()` on it raises -- which is exactly how this
+# suite died on 2026-11-26, when the root still held 1.6 KB stubs (`ValueError: substring not
+# found` at the STATUS-before-DRIVER precedence control, a real trap, silently disarmed).
+# Use _src(). Section xx pins the root-clean invariant so the layout cannot rot back.
 _SRCDIR = Path(__file__).resolve().parent
 
 
 def _src(name: str) -> str:
-    """The REAL harness source, by file name (never a repo-root stub)."""
+    """The REAL harness source, by file name (the repo root has none)."""
     p = _SRCDIR / name
     if not p.is_file():
         raise AssertionError(f"selftest: harness source missing: {p}")
@@ -458,13 +460,16 @@ bad.append(("healthy coder tolerated", c11["ok"], c11["detail"]))
 #     rots the moment a round writes the file it probes. Here one declared file's baseline
 #     hash is pinned to its CURRENT bytes (provably untouched) and the other's to a wrong
 #     value (provably delivered), so the control measures the checker, not the tree.
-# Pinned on files that EXIST at the repo root. They were `hetero_lib.py` / `hetero_trace.py`
+# Pinned on files that EXIST as real repo paths. They were `hetero_lib.py` / `hetero_trace.py`
 # until the 2026-11-26 move: those two modules are cited 0 times in the manifests, so they got
 # NO root stub and moved clean -- the fixture then pinned a path that does not exist,
 # `delivered_check` returned state="missing", and a control that proves under-delivery is
-# CAUGHT went red for a reason that had nothing to do with the check. Pin a stub name (the 10
-# cited modules), which is guaranteed to exist at the root while the stubs exist.
-PIN_SKIP, PIN_WRITE = "hetero_metrics.py", "hetero_phase.py"
+# CAUGHT went red for a reason that had nothing to do with the check. They were then pinned on
+# two repo-root STUB names, which the 2026-11-26 root cleanup deleted. Pin the real paths under
+# hetero/lib: they are the modules themselves, they are repo-relative, and they are not going
+# anywhere. A pin that resolves to a stub, a moved file, or nothing is a pin that proves
+# nothing -- see the "missing" trap in control (m).
+PIN_SKIP, PIN_WRITE = "hetero/lib/hetero_metrics.py", "hetero/lib/hetero_phase.py"
 two_task = ("# TASK: two declared files\n\n## Files in scope\n"
             f"- `{PIN_SKIP}`\n- `{PIN_WRITE}`\n\n"
             "## Do NOT touch\n- `CMakeLists.txt`\n")
@@ -3480,14 +3485,16 @@ bad.append(("the sample is taken at the KILL, not at leg start (the point of the
             "is the one moment that proves nothing -- the whole value is the instant of death"))
 
 # ---------------------------------------------------------------------------
-# (xx) the harness layout must RESOLVE. The harness moved into hetero/{bin,lib} on
-# 2026-11-26, and the 0.6 manifests cite the OLD root paths 72 times -- in prose a coder
-# reads and in POSTCHECK commands that run verbatim. Ten stubs at the repo root forward to
-# hetero/lib/. That contract is only real while every cited name resolves: a manifest that
-# cites a path that does not exist sends a coder leg hunting for a file mid-round, on its
-# read budget -- the exact failure the stubs exist to prevent. The suite dying of
-# `ValueError: substring not found` on its first run after the move is the proof that this
-# class of break is real and that reading harness SOURCE through REPO reads a stub.
+# (xx) the harness layout must RESOLVE, and the repo root must be CLEAN of harness files.
+# The harness moved into hetero/{bin,lib} on 2026-11-26. The 0.6 record cites the old root
+# paths 72 times -- in prose a coder reads and in POSTCHECK commands that run verbatim -- so
+# the citations must keep resolving after the move. They resolve by FILE NAME in hetero/lib
+# (or hetero/bin for a script), not by the literal path written in the prose, which is what
+# lets a historical ledger line stay true while the file moves under it.
+# The suite dying of `ValueError: substring not found` on its first run after the move is the
+# proof that this class of break is real: a control reading harness SOURCE from the root read a
+# 1.6 KB stub. Ten stubs bridged that gap for one commit and are now deleted, so the root is
+# clean and THIS section pins it clean, red half included.
 _LIBDIR = Path(REPO) / "hetero" / "lib"
 _BINDIR = Path(REPO) / "hetero" / "bin"
 _CITE_RE = re.compile(r"hetero_([a-z_]+)\.(py|sh)")
@@ -3504,15 +3511,16 @@ def _citations(files):
 
 
 def _resolves(cname):
-    """A cited harness path resolves if the repo-root original is there, the real file is in
-    hetero/lib (or hetero/bin for a script), or a stub forwards to it."""
-    return ((Path(REPO) / cname).is_file()
-            or (_LIBDIR / cname).is_file() or (_BINDIR / cname).is_file())
+    """A cited harness path resolves if the real file is in hetero/lib, or hetero/bin for a
+    script. There is deliberately NO repo-root branch: the root holds no harness files, and a
+    resolver that accepted one would silently bless a file that reappears there -- the layout
+    control below is what owns that rule now."""
+    return (_LIBDIR / cname).is_file() or (_BINDIR / cname).is_file()
 
 
 _cited = _citations(_live_manifests)
 _unresolved = sorted({c for c, _ in _cited if not _resolves(c)})
-bad.append(("every harness path the 0.6 manifests cite RESOLVES after the move",
+bad.append(("every harness path the 0.6 record cites RESOLVES under hetero/",
             bool(_cited) and not _unresolved,
             f"{len(_cited)} citations, unresolved: {_unresolved} -- a manifest citing a "
             "missing path sends a coder leg hunting for a file mid-round, on its read budget"))
@@ -3520,17 +3528,37 @@ bad.append(("the citation scan is NON-VACUOUS: it really reads the manifests",
             len(_cited) >= 40 and any(n == "hetero_healthcheck.py" for n, _ in _cited),
             f"scanned {len(_cited)} citations -- a scan that finds nothing reports a clean "
             "layout for a tree it never looked at (the 0/0 gate, in a new costume)"))
-_stub_targets = re.findall(r'_TARGET = Path\(__file__\)\.resolve\(\)\.parent / "hetero" / "lib" / "(hetero_[a-z_]+\.py)"',
-                           "\n".join((Path(REPO) / f"hetero_{s}.py").read_text(encoding="utf-8")
-                                     for s in ("healthcheck", "overnight", "phase", "orch",
-                                               "selftest", "requote", "setup", "compact",
-                                               "replay", "metrics")
-                                     if (Path(REPO) / f"hetero_{s}.py").is_file()))
-bad.append(("every root stub forwards to a module that EXISTS",
-            len(_stub_targets) == 10 and all((_LIBDIR / t).is_file() for t in _stub_targets),
-            f"{len(_stub_targets)} stub targets found -- a stub whose target moved again "
-            "execs a missing file, and the caller sees a python traceback it reads as its "
-            "own failure"))
+
+
+def _root_harness_files():
+    """Every harness-named .py sitting at the repo root. Must be empty."""
+    return sorted(p.name for p in Path(REPO).glob("hetero_*.py"))
+
+
+bad.append(("the repo root holds NO harness files (everything is under hetero/)",
+            not _root_harness_files(),
+            f"found at root: {_root_harness_files()} -- a split layout is the worst version of "
+            "this: two copies of a module, one of them stale, and a control that reads one "
+            "while the queue runs the other. The 2026-11-26 move proved the cost -- five "
+            "controls were silently disarmed by reading a root stub instead of the module"))
+
+
+def _root_clean_red_half():
+    """Put a harness-named file at the root and confirm the control names exactly that one.
+    A def, not a lambda: the harness lint probe (`_undefined_attr_roots`) does not treat a
+    lambda parameter as a binding, so `tmp.` reads as an undefined reference."""
+    tmp = Path(REPO) / "hetero_ZZrootclean.py"
+    tmp.write_text("# selftest fixture, deleted in the same breath\n", encoding="utf-8")
+    try:
+        return _root_harness_files() == ["hetero_ZZrootclean.py"]
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+bad.append(("a harness file reappearing at the root IS caught (the red half)",
+            _root_clean_red_half(),
+            "the control must fire on a real break; a layout gate that only ever prints ok is "
+            "the zero-denominator failure this project keeps dying of"))
 def _cite_red_half():
     """Write a manifest that cites a module that exists nowhere, and confirm the scan names
     exactly that one. A def, not a lambda: the harness lint probe (`_undefined_attr_roots`)

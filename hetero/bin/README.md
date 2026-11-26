@@ -98,17 +98,17 @@ dead leg is not the same fact as a red-postcheck FAIL from a finished one.
 
 ```
 hetero/
-  README.md          ← you are here. Start with this.
-  hetero_README.md   ← the deep operator guide: every break, cause, and fix. 465 lines.
-  hetero_EXAMPLES.md ← worked command examples, copy-pasteable.
-  hetero_quickstartprompt.md
-                       ← the prompt you paste to start an agent inside this framework.
   .hetero.env        ← role config: which model, which port, which provider. Sourced by
                        every launcher. One line here is the whole change when a port moves.
-  bin/               ← THE OPERATOR'S FOLDER. Everything you run.
-    hetero_launch06.sh   the 0.6 queue: 5 gates, then launch.  --check rehearses.
-    hetero_launch.sh     the 0.5 slate launcher (same gates, hard-coded slate).
-    hetero_stop.sh       stops a running queue AND every coder leg's own session.
+  bin/               ← THE OPERATOR'S FOLDER. Everything you run. START HERE.
+    README.md              ← you are here. The operator's guide to the framework.
+    hetero_README.md       ← the deep history: every break, cause, and fix.
+    hetero_EXAMPLES.md     ← worked command examples, copy-pasteable.
+    hetero_quickstartprompt.md
+                           ← the prompt you paste to start an agent inside this framework.
+    hetero_launch06.sh     the 0.6 queue: 5 gates, then launch.  --check rehearses.
+    hetero_launch.sh       the 0.5 slate launcher (same gates, hard-coded slate).
+    hetero_stop.sh         stops a running queue AND every coder leg's own session.
   lib/               ← THE MACHINERY. What the agent runs; you rarely do.
     hetero_phase.py, hetero_orch.py, hetero_metrics.py, hetero_overnight.py,
     hetero_healthcheck.py, hetero_requote.py, hetero_replay.py, hetero_selftest.py,
@@ -116,13 +116,23 @@ hetero/
     hetero_coder_ctx.py, hetero_ideas_split.py
 ```
 
-**Why there are `hetero_*.py` stubs at the repo root.** The 0.6 manifests cite harness paths
-in the prose a coder reads and in POSTCHECK commands that run verbatim — 72 citations,
-`hetero_healthcheck.py` alone 25 times. Moving the harness without stubs sends a coder leg
-hunting for a file that is not there, mid-round, on its read budget. So ten stubs stay at the
-root and forward to `hetero/lib/`. They re-exec as a command (so exit codes and stdout are the
-real script's) and proxy the real module when imported (so `import hetero_phase` from the repo
-root keeps working). Delete a stub only when every citation to the old path is gone.
+**The repo root holds NO harness files.** Everything lives under `hetero/`. Run a module by
+its path: `python3 hetero/lib/hetero_healthcheck.py`.
+
+The harness moved out of the root on 2026-11-26, and for one commit ten 39-line forwarding
+stubs stayed behind because the 0.6 record cites the old root paths — 72 citations,
+`hetero_healthcheck.py` alone 25 times, in prose a coder reads and in POSTCHECK commands that
+run verbatim. They are gone now, and the invariant is pinned by a control
+(`hetero_selftest.py`, section xx): **the root must contain no `hetero_*.py`**, and the red half
+proves the control fires when one appears.
+
+What makes the citations safe without stubs is that the citation gate resolves a cited name by
+**file name in `hetero/lib/` or `hetero/bin/`**, not by the literal path written in the prose.
+So a ledger line that says "`hetero_healthcheck.py` exited 1" still resolves. The live
+manifests, which are instructions to a coder rather than a record of the past, name the real
+path: `hetero/lib/hetero_replay.py`. Historical documents — the 0.5 runbooks, the ledgers, the
+night reports — keep the paths as they were written, because they are evidence of what
+happened, not directions for what to do.
 
 ---
 
@@ -166,10 +176,10 @@ The launcher refuses to launch on a red gate. That is the point.
 
 | Gate | Runs | What it catches |
 |---|---|---|
-| **0** | `hetero_requote.py --check` | A `READ_BUDGET` claim that no longer matches the tree. A claim goes stale the day an item lands and grows a file a later manifest quotes. Measured: re-measured by hand at 17:40Z, re-rotted by 22:06Z, two items PREFLIGHT-halted with **no leg ever run**. |
-| **1** | `hetero_healthcheck.py` | Servers unreachable, a model id that does not match, a dirty tree with unexplained files, and — the important one — **a check whose denominator is zero**. A guard watching nothing prints `ok` forever. |
-| **2** | `hetero_replay.py --verify-rows --expect landed` | That "landed" is real. It re-runs each landed item's **own** POSTCHECK blocks. A row that says landed and fails its own checks is a lie in the ledger. |
-| **3** | `hetero_replay.py --item <unbuilt> --expect unlanded` | **Rule 0: can the gate go red at all?** It takes an item the audit says is *unbuilt* and demands its checks fail. An unbuilt item whose checks pass is a gate that passes everything. The item is derived from the slate, never hard-coded, so it cannot rot. |
+| **0** | `hetero/lib/hetero_requote.py --check` | A `READ_BUDGET` claim that no longer matches the tree. A claim goes stale the day an item lands and grows a file a later manifest quotes. Measured: re-measured by hand at 17:40Z, re-rotted by 22:06Z, two items PREFLIGHT-halted with **no leg ever run**. |
+| **1** | `hetero/lib/hetero_healthcheck.py` | Servers unreachable, a model id that does not match, a dirty tree with unexplained files, and — the important one — **a check whose denominator is zero**. A guard watching nothing prints `ok` forever. |
+| **2** | `hetero/lib/hetero_replay.py --verify-rows --expect landed` | That "landed" is real. It re-runs each landed item's **own** POSTCHECK blocks. A row that says landed and fails its own checks is a lie in the ledger. |
+| **3** | `hetero/lib/hetero_replay.py --item <unbuilt> --expect unlanded` | **Rule 0: can the gate go red at all?** It takes an item the audit says is *unbuilt* and demands its checks fail. An unbuilt item whose checks pass is a gate that passes everything. The item is derived from the slate, never hard-coded, so it cannot rot. |
 | **4** | `--dry-run` funding slack | Arithmetic that funds a round it cannot finish. `rounds_fundable = (wall-900-leg)//leg`, so **raising** the item wall funds more legs, which re-consumes the wall. A `WILL RUN WITH NO GATE SLACK` line means the round will be funded, run, and killed mid-build. |
 
 Gate 4 is the one that bites at launch time, and it is why `--check` is not optional.
