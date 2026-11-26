@@ -65,4 +65,5 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 608 at af48711)"; test "$n" -ge 608'
 DONE_WHEN: The tagged cases went red first, printed the failing condition, and are green; a seeded headless tournament reaches stage 2 with the escalated minimum bet and is not parked at GameOver; the final stage ends the run with the leaderboard; one shoe record per stage in tournament history with career stats unmoved; the pure machine's existing cases untouched; suite >= baseline. Proof in .summaries/0.6/RESULT_C4b.md -- run no harness command. Write the report at `.summaries/0.6/RESULT_C4b.md` -- the harness folds that file into the repo-root RESULT.md after the leg and BEFORE the postchecks, so every POSTCHECK grepping root RESULT.md for this item's token sees it. Do NOT rewrite the repo-root RESULT.md: it is one shared file, and a round that rewrites it can erase its predecessors' reports (on this slate C4a's round destroyed C2a's and C3b's).
 COMMIT: fix(C4b): tournament stages advance at the shoe end, with a discoverable next-stage control
+DRIVER: verify
 ```

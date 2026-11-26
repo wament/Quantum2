@@ -1259,8 +1259,16 @@ bad.append(("queue blocks an unfundable launch at launch",
 #     same. A model cannot budget a window it is lied to about.
 _rules = O.CODER_RULES
 _stale = ("65,536-token window" in _rules) or ("60.7k" in _rules)
+# The format call must pass EVERY placeholder CODER_RULES carries. The -j sizing work added
+# {build_jobs}/{test_jobs} to the template (hetero_orch.py:341) and updated the PRODUCTION
+# call site (hetero_orch.py:495) but not this one, so `python3 hetero/lib/hetero_selftest.py`
+# died right here with `KeyError: 'build_jobs'` -- and a selftest that dies at line 1262 runs
+# NOTHING after it: controls (x), (y), (z) and every stop-script control silently stopped
+# running, with a traceback where the verdict should be. Measured 2026-11-26. Mirror the
+# production kwargs, derived the same way, so the two call sites cannot drift again.
 _fmt = _rules.format(task_rel='T.md', result_rel='R.md',
-                     coder_window='131,072', coder_room='126,241')
+                     coder_window='131,072', coder_room='126,241',
+                     build_jobs=H.build_jobs(), test_jobs=H.test_jobs())
 bad.append(("CODER_RULES carries no stale window", not _stale,
             "the literal 65,536 / 60.7k wording is back in the coder's own prompt"))
 bad.append(("CODER_RULES quotes the live window",
@@ -1304,7 +1312,8 @@ bad.append(("PLANNER read cap is derived, not a constant",
 #     HALF ONE: the rule exists in the RENDERED prompt. HALF TWO: the rule is ENFORCEABLE --
 #     the audit bills the copy, so the number exists and the rule is not a dead string.
 _fmt_rules = O.CODER_RULES.format(task_rel="T.md", result_rel="R.md",
-                                  coder_window="131,072", coder_room="126,241")
+                                  coder_window="131,072", coder_room="126,241",
+                                  build_jobs=H.build_jobs(), test_jobs=H.test_jobs())
 bad.append(("CODER_RULES bans copying a doc out to read it",
             "NEVER copy a document out of the repo" in _fmt_rules,
             "rule 11 is gone -- the /tmp loophole is open again"))
@@ -3714,6 +3723,46 @@ bad.append(("the launchers anchor the repo from their own location, not from cwd
             "a launcher that cds to its own directory lands in hetero/bin, which is not a git "
             "root, has no .summaries and no CMakeLists -- every gate would run in the wrong "
             "tree, and a green gate would mean nothing"))
+# ---- control (kk): a bash script run by a POSIX sh must still RUN ----
+# The 2026-11-26 report: `sh hetero_stop.sh` printed
+#     hetero_stop.sh: 66: set: Illegal option -o pipefail
+# and stopped NOTHING. /bin/sh on this box is dash, and a failed builtin in dash is NOT
+# fatal -- the script kept going and died later at `declare -A`, so the operator read one
+# error line over a leg that was still generating tokens. That is the same reported
+# failure (controls y, z) reached by a different door: not a wrong kill set, a script
+# that never ran. The sibling launcher took the same hit (`sh launch-both.sh`, line 53),
+# where the half-run died at `EXTRA=()` having started and stopped nothing.
+#
+# Locked both ways. Static: the re-exec guard must exist AND must PRECEDE the first
+# `set -o pipefail` -- dash parses one command at a time, so a guard written after the
+# bash-only line is decoration, it never executes. Dynamic: a real `sh` invocation of the
+# stop script must reach its VERDICT line with no "Illegal option" anywhere, because a
+# stop tool that reports silence is a stop tool that lies.
+for _kn in ("hetero_stop.sh", "hetero_launch.sh", "hetero_launch06.sh"):
+    _ksrc = (_BINDIR / _kn).read_text(encoding="utf-8")
+    _kguard = re.search(r'if \[ -z "\$\{BASH_VERSION:-\}" \]; then', _ksrc)
+    _kset = re.search(r"^set -\S+ pipefail", _ksrc, re.M)
+    bad.append((f"{_kn} re-execs under bash when a POSIX sh runs it",
+                _kguard is not None and _kset is not None
+                and _kguard.start() < _kset.start()
+                and 'exec bash "$0" "$@"' in _ksrc,
+                "the script is bash-only (set -o pipefail, mapfile, declare -A, arrays, "
+                "${BASH_SOURCE[0]}) and /bin/sh is dash: dash dies at the first of them, "
+                "and a failed builtin there is non-fatal, so the script half-runs. The "
+                "guard must sit BEFORE that line -- dash parses one command at a time, "
+                "and `exec` replaces the shell before it reaches bash syntax"))
+if _running:
+    print("  SKIP  control (kk) dynamic: a real queue is running -- a stop test would kill it")
+else:
+    _kout = subprocess.run(["sh", str(_BINDIR / "hetero_stop.sh")], text=True,
+                           capture_output=True, timeout=200)
+    _kboth = _kout.stdout + _kout.stderr
+    bad.append(("`sh hetero_stop.sh` reaches the VERDICT (the reported failure)",
+                _kout.returncode == 0 and "VERDICT:" in _kout.stdout
+                and "Illegal option" not in _kboth,
+                f"rc={_kout.returncode} {_kboth.splitlines()[:2]} -- the operator's `sh` "
+                "invocation has to stop the run, not print a dash error and leave the leg "
+                "streaming tokens from the GPU server"))
 bad.append(("no control reads harness SOURCE through REPO (a stub is 1.6 KB, not the module)",
             not re.search(r'Path\(REPO[,)]\s*[,/]\s*[\'"]hetero_[a-z_]+\.(py|sh)[\'"]',
                           _src("hetero_selftest.py")),
