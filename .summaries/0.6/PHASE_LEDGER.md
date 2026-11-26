@@ -28,3 +28,4 @@
 - 2026-11-26 11:51Z C2c PRE-AUDIT: PARTIAL 1/4 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
 - 2026-11-26 11:51Z C3a VERIFY: 6/6 postchecks green in 0.2s -- the shipped work holds, no round dispatched
 - 2026-11-26 11:51Z C3b PRE-AUDIT: 4/4 postchecks green in 0.2s BEFORE dispatch -- the tree already contains this item. No round dispatched. C3b: DRIVER: verify written into PHASE_C3b.md -- commit it: every later run costs 0.1s, not ~1h
+- 2026-11-26 11:51Z C4a PRE-AUDIT: 5/5 postchecks green in 0.5s BEFORE dispatch -- the tree already contains this item. No round dispatched. C4a: DRIVER: verify written into PHASE_C4a.md -- commit it: every later run costs 0.1s, not ~1h

@@ -13,6 +13,7 @@ Started 2026-11-26T10:33:17Z   manifests: PHASE_C1a.md, PHASE_C1b.md, PHASE_C1c.
 | 0 | C2c | PREFLIGHT | 0/0 | None | None | None | None |
 | 0 | C3a | DONE | 6/6 | - | True | None | 0.2 |
 | 0 | C3b | DONE | 4/4 | - | True | None | 0.2 |
+| 0 | C4a | DONE | 5/5 | - | True | None | 0.5 |
 | 1 | C2b | PREFLIGHT | 0/0 | None | None | None | None |
 | 1 | C2c | PREFLIGHT | 0/0 | None | None | None | None |
 
@@ -30,7 +31,7 @@ Started 2026-11-26T10:33:17Z   manifests: PHASE_C1a.md, PHASE_C1b.md, PHASE_C1c.
 
 ## NOT FINISHED
 
-**4 of 11 rows are neither DONE nor committed.**
+**4 of 12 rows are neither DONE nor committed.**
 
 | item | pass | verdict | commit | why |
 |---|---|---|---|---|

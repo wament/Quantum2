@@ -63,4 +63,5 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 608 at af48711)"; test "$n" -ge 608'
 DONE_WHEN: The tagged cases went red first, printed the gate, and are green; .summaries/0.6/RESULT_C4a.md carries a GATE: line naming the file:line that hid a landed feature; the Counting branch deals through the landed DrillScorer; the arrival string is gone from the screen path; the B5a deck-isolation contract still passes; the drill session leaves the profile byte-identical via persistsProgress(); suite >= baseline. Proof in .summaries/0.6/RESULT_C4a.md -- run no harness command. Write the report at `.summaries/0.6/RESULT_C4a.md` -- the harness folds that file into the repo-root RESULT.md after the leg and BEFORE the postchecks, so every POSTCHECK grepping root RESULT.md for this item's token sees it. Do NOT rewrite the repo-root RESULT.md: it is one shared file, and a round that rewrites it can erase its predecessors' reports (on this slate C4a's round destroyed C2a's and C3b's).
 COMMIT: fix(C4a): counting drill reachable -- remove the B5a stub gate, wire the landed DrillScorer
+DRIVER: verify
 ```
