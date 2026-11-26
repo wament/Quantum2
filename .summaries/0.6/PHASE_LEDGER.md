@@ -24,3 +24,4 @@
 - 2026-11-26 11:48Z C2b PRE-AUDIT: PARTIAL 2/5 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
 - 2026-11-26 11:51Z C2b FAIL: tests 673->673, gate None, commit -, 187.5s -- orchestrator exit 2; no new record in /home/william-ament/Documents/Quantum2/.summaries/0.6/METRICS.jsonl -- this round produced no measurement; postcheck failed: bash -c 'grep -q 
 - 2026-11-26 11:51Z C2b PRE-AUDIT: PARTIAL 2/5 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
+- 2026-11-26 11:51Z C2c PRE-AUDIT: PARTIAL 1/4 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
