@@ -34,3 +34,4 @@
 - 2026-11-26 12:12Z C1b VERIFY: 4/4 postchecks green in 0.1s -- the shipped work holds, no round dispatched
 - 2026-11-26 12:12Z C1c VERIFY: 5/5 postchecks green in 0.2s -- the shipped work holds, no round dispatched
 - 2026-11-26 12:12Z C1d PRE-AUDIT: 8/8 postchecks green in 0.3s BEFORE dispatch -- the tree already contains this item. No round dispatched. C1d: DRIVER: verify written into PHASE_C1d.md -- commit it: every later run costs 0.1s, not ~1h
+- 2026-11-26 12:12Z C2a VERIFY: 5/5 postchecks green in 0.5s -- the shipped work holds, no round dispatched
