@@ -48,3 +48,4 @@
 - 2026-11-26 14:34Z C4b VERIFY: 5/5 postchecks green in 0.6s -- the shipped work holds, no round dispatched
 - 2026-11-26 16:20Z C1a VERIFY: 4/4 postchecks green in 0.2s -- the shipped work holds, no round dispatched
 - 2026-11-26 16:20Z C1b VERIFY: 4/4 postchecks green in 0.1s -- the shipped work holds, no round dispatched
+- 2026-11-26 16:20Z C1c VERIFY: 5/5 postchecks green in 0.2s -- the shipped work holds, no round dispatched
