@@ -43,3 +43,4 @@
 - 2026-11-26 13:58Z C2c PRE-AUDIT: PARTIAL 2/4 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
 - 2026-11-26 14:34Z C2c DONE: tests 673->680, gate True, commit 162121a, 2092.5s
 - 2026-11-26 14:34Z C3a VERIFY: 6/6 postchecks green in 0.2s -- the shipped work holds, no round dispatched
+- 2026-11-26 14:34Z C3b VERIFY: 4/4 postchecks green in 0.2s -- the shipped work holds, no round dispatched
