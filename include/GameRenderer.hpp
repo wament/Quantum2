@@ -217,6 +217,10 @@ public:
     float pauseMenuRowYForTest(int index, const sf::Vector2f &worldSize) const;
     float gameRulesRowYForTest(int index, const sf::Vector2f &worldSize) const;
 
+    // C2c -- the ONE left x every rules row's text starts at, from the same layout the rows' y comes from.
+    // Mirrors gameRulesRowYForTest so a test can assert the drawn x and the hover band share one basis.
+    float gameRulesRowLeftXForTest(int index, const sf::Vector2f &worldSize) const;
+
     // The Lab's setup rows: the same pure hit-test/row-centre pair every other screen
     // exposes, so InputHandler's click path and drawSimulationLab() share one basis
     // (U11). These live in the public presentation seam because InputHandler.cpp calls

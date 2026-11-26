@@ -40,3 +40,4 @@
 - 2026-11-26 13:04Z C2b FAIL: tests 673->673, gate None, commit -, 3115.9s -- C2B-STALL: the coder transcript (1795696630955_k9lod.messages.json) has not advanced in 720s -- clite is livelocked, the coder server is idle  [RAM avail 3.76 GB, swap in use 7.16 
 - 2026-11-26 13:04Z C2c PRE-AUDIT: PARTIAL 1/4 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
 - 2026-11-26 13:58Z C2c FAIL: tests 673->680, gate None, commit -, 3229.2s -- orchestrator exit -15; no new record in /home/william-ament/Documents/Quantum2/.summaries/0.6/METRICS.jsonl -- this round produced no measurement
+- 2026-11-26 13:58Z C2c PRE-AUDIT: PARTIAL 2/4 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH

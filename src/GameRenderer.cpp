@@ -1432,6 +1432,17 @@ float GameRenderer::gameRulesRowYForTest(int index, const sf::Vector2f& worldSiz
     return L.startRowY + static_cast<float>(index) * L.rowHeight;
 }
 
+// C2c -- the ONE left x every rules row is drawn at: the block's left edge, derived from the widest row
+// (see PresentationLayout's width table), never from a per-row measurement and never a fixed offset.
+float GameRenderer::gameRulesRowLeftXForTest(int index, const sf::Vector2f& worldSize) const
+{
+    const int n = static_cast<int>(gameRuleRows().size());
+    if (index < 0 || index >= n)
+        return -1.f;
+    const ListLayout L = gameRulesLayout(worldSize.x, worldSize.y, n);
+    return L.leftX;
+}
+
 int GameRenderer::hoveredMainRowAt(const sf::Vector2f& worldCursor, const sf::Vector2f& worldSize) const
 {
     const int n = static_cast<int>(mainMenuItems().size());
@@ -1462,11 +1473,11 @@ int GameRenderer::hoveredRulesRowAt(const sf::Vector2f& worldCursor, const sf::V
     std::vector<RowBand> bands;
     bands.reserve(static_cast<std::size_t>(n));
     for (int i = 0; i < n; ++i)
-        // Half the row spacing keeps adjacent rows unambiguous. The band is wider than the main menu's because
-        // rules rows also carry a longer description column.
-        bands.push_back(RowBand{L.startRowY + static_cast<float>(i) * L.rowHeight, L.rowHeight / 2.f, 420.f});
+        // C2c: the band is the BLOCK, not a literal 420 around the world centre -- the rows moved left, so
+        // their hover target must move with them. Half the row spacing keeps adjacent rows unambiguous.
+        bands.push_back(RowBand{L.startRowY + static_cast<float>(i) * L.rowHeight, L.rowHeight / 2.f, 0.5f * L.blockWidth});
 
-    return hitTestRowBand(worldCursor, worldSize.x / 2.f, bands);
+    return hitTestRowBand(worldCursor, L.leftX + 0.5f * L.blockWidth, bands);
 }
 
 
@@ -1962,7 +1973,10 @@ void GameRenderer::drawGameRules(Game& game)
         std::string lineText = std::string(selected ? "> " : "  ") + rows[i].label + "   " + gameRuleDescription(game.gameRules_, rows[i].id);
         sf::Text line(FontManager::get(), lineText, 24);
         line.setFillColor(selected ? sf::Color(255, 255, 255) : sf::Color(200, 200, 200));
-        line.setPosition(sf::Vector2f(cx, L.startRowY + static_cast<float>(i) * L.rowHeight));
+        // C2c: the row's text keeps its default (0,0) origin, so its LEFT edge is the position -- one shared
+        // x for every row (left-aligned), derived from the widest row. The old defect drew at cx, which put
+        // the text's left edge on the world centre and read the whole panel off to the right.
+        line.setPosition(sf::Vector2f(L.leftX, L.startRowY + static_cast<float>(i) * L.rowHeight));
         game.window.draw(line);
     }
 

@@ -204,6 +204,12 @@ struct ListLayout
     float footerY = 0.f;
     int visibleRows = 0;  // rows that fit above the footer; the renderer draws at most this many
     bool fits = true;     // rowCount <= visibleRows
+
+    // C2c -- the horizontal block the list draws into. Both default to 0 so every existing consumer
+    // (achievementListLayout and its callers) keeps compiling and keeps its values; a layout that owns
+    // its x sets them from the widest row, never from a hard-coded pixel offset.
+    float leftX = 0.f;      // the ONE left x every row's text starts at (left-aligned, not per-row centred)
+    float blockWidth = 0.f; // the widest row's total width: marker + label column + gap + value column
 };
 
 // The breathing room both list layouts promise between the LAST drawn row and their footer line.
@@ -241,9 +247,53 @@ inline ListLayout achievementListLayout(float worldW, float worldH, int rowCount
     return L;
 }
 
+// ---------------------------------------------------------------------------
+// C2c -- the rules block's width table
+// ---------------------------------------------------------------------------
+//
+// The rules rows are drawn as ONE string, "  <label>   <value>", at 24 pt, so the block's width is the
+// widest row's width. These numbers are MEASURED from assets/fonts/noto/NotoSans-Regular.ttf at 24 pt
+// (advance * size / unitsPerEm), NOT estimated from a character count (that is off by ~10%). They are a
+// table keyed to the 7 shipped labels/values: if a future round adds a longer label or value, re-measure
+// it from the font -- the centring will drift otherwise.
+
+// The two-space marker column ("  " unselected, "> " selected) at 24 pt.
+inline constexpr float kRulesMarkerWidth = 12.5f;
+// The three-space gap between the label column and the value column at 24 pt.
+inline constexpr float kRulesLabelValueGap = 18.7f;
+
+// The widest shipped label is "Double After Split" (18 glyphs) at 24 pt.
+inline float rulesLabelColumnWidth(int rowCount)
+{
+    (rowCount);
+    return 198.5f;
+}
+
+// The widest value the panel can EVER draw is the flipped form "Dealer stands on soft 17" (26 glyphs) at 24
+// pt = 273.6 world units; the unflipped "Dealer hits soft 17 (H17)" is narrower at 270.3, so the honest
+// column width is the flipped one -- centring on the narrower value would leave the block visibly off-centre
+// when the rule is toggled.
+inline float rulesValueColumnWidth(int rowCount)
+{
+    (rowCount);
+    return 273.6f;
+}
+
+// One row's full width: marker + label column + gap + value column (503.3 world units for the shipped table).
+inline float rulesBlockWidth(int rowCount)
+{
+    const int n = std::max(0, rowCount);
+    if (n == 0)
+        return 0.f;
+    return kRulesMarkerWidth + rulesLabelColumnWidth(n) + kRulesLabelValueGap + rulesValueColumnWidth(n);
+}
+
 // Custom Game Rules panel. Previously: startY = h*0.30 (fractional) with spacing = 46 fixed and the instruction
 // line at h*0.78 -- at a squashed world the instruction line landed inside the last rule row (rows ran to 444
 // while the instruction sat at 436.8). Spacing is now derived from the space between the first row and footer.
+// C2c: the block's x is derived from the WIDEST ROW (widest label + widest value, measured from the shipped
+// font at 24 pt), never a fixed fraction of the world, so the block's centre lands on worldW/2 while every
+// row's text stays left-aligned at one shared x.
 inline ListLayout gameRulesLayout(float worldW, float worldH, int rowCount)
 {
     constexpr float kTitleFrac = 0.12f;
@@ -259,6 +309,11 @@ inline ListLayout gameRulesLayout(float worldW, float worldH, int rowCount)
 
     const float available = L.footerY - kListFooterGap - L.startRowY;
     const int n = std::max(0, rowCount);
+
+    // C2c -- the block's width comes from the widest row and its left edge is derived from that width, so
+    // the block's centre is the world's centre. No hard-coded pixel offset: this is a function of worldW.
+    L.blockWidth = rulesBlockWidth(n);
+    L.leftX = worldW * 0.5f - 0.5f * L.blockWidth;
 
     float spacing = (n > 0) ? available / static_cast<float>(n) : kMaxSpacing;
     spacing = std::min(kMaxSpacing, std::max(kMinSpacing, spacing));
