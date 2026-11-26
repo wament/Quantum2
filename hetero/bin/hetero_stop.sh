@@ -75,7 +75,16 @@ HARD=0
 # it is pinned to (hetero_orch.py:117 passes --config/--data-dir, and the node wrapper's
 # spawnSync child inherits the same argv, so the real Bun binary that holds the GPU is matched
 # by the same pattern as its wrapper).
-SWEEP='python3? (hetero_overnight|hetero_phase|hetero_orch)\.py|--config [^ ]*\.cline-(worker|planner)'
+#
+# `[^ ]*` between the interpreter and the module name is NOT decoration -- it is the whole
+# match. The launchers invoke `python3 "$LIB/hetero_overnight.py"`, so the command line is
+# `python3 /abs/path/hetero/lib/hetero_overnight.py`. The pre-2026-11-26 signature
+# `python3? (hetero_overnight|...)\.py` demanded the bare name right after the space, so after
+# the move it matched NOTHING: the operator ran the stop script, it reported no queue, and the
+# queue kept running on the GPU. A safety tool that silently stops matching is worse than no
+# safety tool, because the operator believes they stopped it. Pinned by a control in
+# hetero_selftest.py that feeds this pattern the invocation the launcher really emits.
+SWEEP='python3? [^ ]*(hetero_overnight|hetero_phase|hetero_orch)\.py|--config [^ ]*\.cline-(worker|planner)'
 
 # The sweep, as pids. `pgrep -f` self-excludes, so the pattern cannot match its own search --
 # the ledger's other self-match (a hand-written `pkill -f 'python3 hetero/lib/hetero_overnight.py
@@ -91,7 +100,8 @@ sweep() {
 }
 
 # ---- the live queue, as the roots of a tree ------------------------------------------------
-mapfile -t QROOTS < <(pgrep -f 'python3 hetero_overnight\.py' 2>/dev/null | while read -r p; do
+# Same `[^ ]*` rule as SWEEP: the queue runs from hetero/lib, not from the repo root.
+mapfile -t QROOTS < <(pgrep -f 'python3 [^ ]*hetero_overnight\.py' 2>/dev/null | while read -r p; do
   c=$(ps -o cmd= -p "$p" 2>/dev/null)
   # A `--status` / `--dry-run` invocation matches the same pattern, and its process group is the
   # operator's INTERACTIVE SHELL. Terminating that group kills their terminal, not the queue.

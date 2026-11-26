@@ -1102,7 +1102,8 @@ por0 = subprocess.run(["git", "status", "--porcelain"], cwd=REPO,
 # (151 s solo, ~1,000 s when the two model servers are at 311%/46% CPU). A control whose timeout
 # is shorter than the thing it observes is a control that destroys the run it belongs to, so the
 # number is set from the measured audit wall, not from convenience.
-dr = subprocess.run([sys.executable, "hetero_overnight.py", "--part-b", "--dry-run"],
+dr = subprocess.run([sys.executable, str(_SRCDIR / "hetero_overnight.py"),
+                     "--part-b", "--dry-run"],
                     cwd=REPO, text=True, capture_output=True, timeout=900)
 head1 = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO,
                        text=True, capture_output=True).stdout.strip()
@@ -1245,7 +1246,7 @@ bad.append(("legs_for_item counts planner+coder", H.legs_for_item(3) == 4,
 # ...and the queue must say so AT LAUNCH, not in a 04:00 morning report.
 # timeout=900: this call had NONE, so a hung audit would hang the whole selftest forever. The
 # dry-run's audit replays each item's own postchecks, and one of those RUNS ctest (B4b's 6th).
-_dr = subprocess.run([sys.executable, "hetero_overnight.py", "--manifest",
+_dr = subprocess.run([sys.executable, str(_SRCDIR / "hetero_overnight.py"), "--manifest",
                       ".summaries/0.5/PHASE_B2.md", "--item-timeout", "10800", "--dry-run"],
                      cwd=REPO, text=True, capture_output=True, timeout=900)
 bad.append(("queue blocks an unfundable launch at launch",
@@ -3559,6 +3560,68 @@ bad.append(("a harness file reappearing at the root IS caught (the red half)",
             _root_clean_red_half(),
             "the control must fire on a real break; a layout gate that only ever prints ok is "
             "the zero-denominator failure this project keeps dying of"))
+
+
+# ---- the signature/invocation coupling -------------------------------------------------
+# The move broke hetero_stop.sh SILENTLY. Its sweep signature was
+#   `python3? (hetero_overnight|hetero_phase|hetero_orch)\.py`
+# which demands the bare module name immediately after the interpreter. The launchers invoke
+# `python3 "$LIB/hetero_overnight.py"`, so the real command line is
+# `python3 /abs/hetero/lib/hetero_overnight.py` and the signature matched NOTHING. Measured
+# here: old pattern 0 hits, fixed pattern 1 hit, on the launcher's own invocation. The operator
+# would have run the stop script, been told there was no queue, and the queue would have kept
+# running on the GPU -- a safety tool that silently stops matching is worse than none, because
+# the operator believes the machine is stopped. The existing stop controls (it walks the tree,
+# it signals the leg's own group, it leaves the servers alone, it kills inference for real) all
+# passed, because they spawn their own fixture process. Nothing coupled the signature to the
+# command line the launchers EMIT. That is the gap this closes: derive the invocation from the
+# launcher source, never hard-code it, so the coupling cannot rot.
+_DRIVERS = ("hetero_overnight.py", "hetero_phase.py", "hetero_orch.py")
+
+
+def _stop_sweep_regex():
+    m = re.search(r"^SWEEP='(.+)'$",
+                  (_BINDIR / "hetero_stop.sh").read_text(encoding="utf-8"), re.M)
+    return m.group(1) if m else ""
+
+
+def _launcher_invocations():
+    """The driver command lines the launchers actually emit, rebuilt from their own source."""
+    out = []
+    for name in ("hetero_launch06.sh", "hetero_launch.sh"):
+        for line in (_BINDIR / name).read_text(encoding="utf-8").splitlines():
+            m = re.match(r'\s*python3 "\$LIB/(hetero_[a-z_]+\.py)"', line)
+            if m and m.group(1) in _DRIVERS:
+                out.append(f"python3 {REPO}/hetero/lib/{m.group(1)} --manifest x --cascade")
+    return out
+
+
+_sweep_re = _stop_sweep_regex()
+_inv = _launcher_invocations()
+bad.append(("hetero_stop.sh's SWEEP matches the driver command lines the launchers EMIT",
+            bool(_sweep_re) and len(_inv) >= 3 and all(re.search(_sweep_re, c) for c in _inv),
+            f"regex={_sweep_re[:60]!r} invocations={len(_inv)} -- the operator's stop tool "
+            "must find the queue the launcher starts, or the queue runs after a 'successful' stop"))
+bad.append(("the `[^ ]*` in SWEEP is load-bearing: the bare-only signature matches NOTHING (red half)",
+            bool(_inv) and not any(
+                re.search(r"python3? (hetero_overnight|hetero_phase|hetero_orch)\.py", c)
+                for c in _inv),
+            "this is the exact pre-2026-11-26 pattern; if it ever matches the launcher's "
+            "invocation again the coupling control has gone vacuous and is reporting a "
+            "safety tool it never tested"))
+bad.append(("SWEEP's own exclusions are present and name the right targets",
+            # The exclusions are PROCEDURAL, not regex: the sweep reads each pid's cmd and
+            # `case`-skips it. Asserting the regex excludes them would be asserting a rule the
+            # script does not implement -- `python3 .../hetero_overnight.py --status` DOES match
+            # SWEEP, and is dropped by the case, which is what protects the operator's shell.
+            all(pat in (_BINDIR / "hetero_stop.sh").read_text(encoding="utf-8")
+                for pat in ("*serve/server.py*", "*--status*", "*--dry-run*", "*hetero_stop.sh*"))
+            # ...and the regex itself must never reach the servers or the script by name.
+            and not re.search(_sweep_re, f"python3 {REPO}/hetero/lib/hetero_stop.sh")
+            and not re.search(_sweep_re, "python3 /x/serve/server.py --serve"),
+            "signalling serve/server.py kills the models; terminating a --status probe's "
+            "process group kills the operator's terminal -- the ledger records exactly that "
+            "self-kill from a hand-written pkill"))
 def _cite_red_half():
     """Write a manifest that cites a module that exists nowhere, and confirm the scan names
     exactly that one. A def, not a lambda: the harness lint probe (`_undefined_attr_roots`)
