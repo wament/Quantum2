@@ -9,6 +9,8 @@ Started 2026-11-26T12:12:41Z   manifests: PHASE_C1a.md, PHASE_C1b.md, PHASE_C1c.
 | 0 | C1c | DONE | 5/5 | - | True | None | 0.2 |
 | 0 | C1d | DONE | 8/8 | - | True | None | 0.3 |
 | 0 | C2a | DONE | 5/5 | - | True | None | 0.5 |
+| 0 | C2b | PREFLIGHT | 0/0 | None | None | None | None |
+| 1 | C2b | FAIL | 3/5 | 673->673 | None | None | 3115.9 |
 
 - `PHASE_C1a.md` -> `.summaries/0.5/NIGHT_REPORT_C1a.md`
 - `PHASE_C1b.md` -> `.summaries/0.5/NIGHT_REPORT_C1b.md`
@@ -22,7 +24,13 @@ Started 2026-11-26T12:12:41Z   manifests: PHASE_C1a.md, PHASE_C1b.md, PHASE_C1c.
 - `PHASE_C4a.md` -> `.summaries/0.5/NIGHT_REPORT_C4a.md`
 - `PHASE_C4b.md` -> `.summaries/0.5/NIGHT_REPORT_C4b.md`
 
-## QUEUE FINISHED
+## NOT FINISHED
 
-Every queued item reached DONE or was rescued and committed.
-Verify: `./hetero_selftest.py && ./hetero_healthcheck.py`
+**2 of 7 rows are neither DONE nor committed.**
+
+| item | pass | verdict | commit | why |
+|---|---|---|---|---|
+| C2b | 0 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching C2b: tree is not clean at this item's start: .summaries/0.4/pre_dirty_pro |
+| C2b | 1 | FAIL | PRESERVED | postcheck RED: bash -c 'ctest --test-dir build -R "Achievements:room:" 2>&1 | tail -4; postcheck RED: bash -c  |
+
+Resume: `python3 hetero/lib/hetero_overnight.py --manifest <the manifests that did not finish> --cascade --retry-passes 1 --yes`
