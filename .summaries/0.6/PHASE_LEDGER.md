@@ -44,3 +44,4 @@
 - 2026-11-26 14:34Z C2c DONE: tests 673->680, gate True, commit 162121a, 2092.5s
 - 2026-11-26 14:34Z C3a VERIFY: 6/6 postchecks green in 0.2s -- the shipped work holds, no round dispatched
 - 2026-11-26 14:34Z C3b VERIFY: 4/4 postchecks green in 0.2s -- the shipped work holds, no round dispatched
+- 2026-11-26 14:34Z C4a VERIFY: 5/5 postchecks green in 0.5s -- the shipped work holds, no round dispatched
