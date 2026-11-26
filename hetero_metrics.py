@@ -465,6 +465,49 @@ def not_touch_from_task(task_md: str) -> tuple[list[str], list[str]]:
     return sorted(set(hard)), sorted(set(partial))
 
 
+# ---------------------------------------------------------------------------
+# The read-shape ban list: files the manifest forbids reading WHOLE.
+#
+# `whole_file_reads` bills a whole read only when the path is OUTSIDE the declared scope,
+# and that is right for its own question ("did the coder wander off?"). It leaves the
+# manifest's own read-shape rule with NO enforcement: a file can be in scope, billed BY
+# RANGE ONLY, and read whole at full price, and the metric prints "N whole read(s) inside
+# scope, allowed". Measured on C4b pass 1: 8 files, all in scope, read whole = 117,366 tok
+# = 93% of the 126,241-tok window, and `whole_file_reads` printed **ok** ("0/8 outside
+# scope; 8 whole reads inside scope, allowed"). C2a likewise: "4/14 outside = 4,157 tok;
+# 10 whole reads inside scope, allowed" while reading src/GameRenderer.cpp (113,915 ch) and
+# src/InputHandler.cpp (77,349 ch) whole against a manifest that says NEVER open them whole.
+# The round then spent 5.4x its own billed read total.
+#
+# Three shapes are in real use, all measured on the shipped TASK.md files:
+#   A  `- \`src/Game.cpp\` **BY RANGE ONLY** (file 26,752 tok -- NEVER open whole), ~3,270 tok:`
+#   B  `- **NEVER open**: \`include/nlohmann/json.hpp\` (~230,000 tok), \`src/Game.cpp\` whole, ...`
+#   C  `- \`a.hpp\`, \`include/Game.hpp\` whole, \`src/GameRenderer.cpp\` whole, ... -- **NEVER open.**`
+# A and B are the same rule in two wordings; C is C2a's, where the label trails the list.
+# An entry with no `whole` marker on a NEVER-open line is a ban on opening the file AT ALL,
+# which strictly contains "not whole" -- so it counts here too, and `no_forbidden_reads`
+# keeps its own narrower job (it watches CONTEXT.md specifically).
+RANGE_ONLY_RE = re.compile(r"BY\s+RANGE\s+ONLY", re.I)
+NEVER_OPEN_RE = re.compile(r"NEVER\s+open", re.I)
+
+
+def whole_ban_from_task(task_md: str) -> list[str]:
+    """Paths the manifest forbids reading whole -- scope membership is not a defence.
+
+    A path named on a `BY RANGE ONLY` line, and every path on a `NEVER open` line (a total
+    ban contains a whole ban). Backticked tokens only: these lines are dense with prose,
+    sizes and ranges, and bare parsing here would invent paths, which is the expensive
+    direction for a ban list -- a phantom entry fails a good round.
+    """
+    banned: list[str] = []
+    for line in task_md.splitlines():
+        if not (RANGE_ONLY_RE.search(line) or NEVER_OPEN_RE.search(line)):
+            continue
+        banned.extend(p for p, _ in _paths_in(line, bare=False))
+    return sorted(set(banned))
+
+
+
 def _matches(path: str, patterns: list[str]) -> bool:
     for pat in patterns:
         if path == pat or fnmatch.fnmatch(path, pat):
@@ -1069,6 +1112,22 @@ def acceptance(repo: str, base: dict, task_md: str, build_dir: str,
            if len(whole) > len(out_whole) else "")
         + (f"; biggest: {wbig}" if wbig else ""),
         hard=wtok > READ_BUDGET_HARD_FRAC * CODER_ROOM)
+    # FORBIDDEN WHOLE READS -- the manifest's own read-shape rule, ENFORCED. The row above
+    # asks "did the coder read whole OUTSIDE scope?"; this asks "did the coder read whole
+    # something the manifest told it to read by range?" Scope membership is not a defence
+    # here, which is the whole point: the expensive in-scope whole reads are exactly the
+    # ones the row above waves through. See `whole_ban_from_task` for the measurement.
+    ban = whole_ban_from_task(task_md)
+    hits = [w for w in whole if isinstance(w, dict) and w.get("path")
+            and _matches(w["path"], ban)]
+    ftok = sum(int(w.get("chars") or 0) for w in hits) // 4
+    fbig = "; ".join(f"{w['path']} {int(w['chars']):,}" for w in hits[:3])
+    add("forbidden_whole_reads", not hits,
+        f"{len(ban)} path(s) banned whole by the manifest (BY RANGE ONLY / NEVER open): "
+        + (f"{len(hits)} read WHOLE = {ftok:,} tok; {fbig}" if hits
+           else "none of them read whole")
+        + ("" if ban else " -- NO read-shape ban declared, so this gate watches nothing"),
+        hard=ftok > READ_BUDGET_HARD_FRAC * CODER_ROOM)
     read_list = read_list_from_task(task_md)
     if read_list:
         allow = set(read_list) | set(allowed) | {Path(p).name for p in ALWAYS_ALLOWED}

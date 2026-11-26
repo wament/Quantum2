@@ -2436,6 +2436,82 @@ else:
     print(f"  [skip] C4b TASK.md fixture absent ({_c4b_task}) -- the round cache is not "
           "portable; the two fixture halves above carry the rule")
 
+# ---------------------------------------------------------------------------
+# (jj3) `forbidden_whole_reads`: the manifest's own read-shape ban, ENFORCED.
+# `whole_file_reads` bills a whole read only OUTSIDE the declared scope, so a file that is
+# in scope, billed BY RANGE ONLY, and read whole at full price scores "N whole read(s)
+# inside scope, allowed". Measured on the shipped rounds: C4b pass 0 read 9 banned files
+# whole = 128,439 tok (GameRenderer.cpp 114,899 ch, Game.cpp 110,044 ch, InputHandler.cpp
+# 77,913 ch, Game.hpp 68,516 ch, test_analytics.cpp 47,610 ch, test_daily_challenge.cpp
+# 32,956 ch) and the row printed ok; C4b pass 1 read 8 in-scope files whole = 117,366 tok
+# = 93% of the 126,241-tok window and the row printed "0/8 outside scope; 8 whole reads
+# inside scope, allowed". C2a read GameRenderer.cpp (113,915 ch) + InputHandler.cpp
+# (77,349 ch) whole against "NEVER open them whole" and spent 5.4x its own 17,301-tok bill.
+# C3b, the control case, scores ZERO hits -- the gate is not a blanket accuser.
+_WHOLEBAN_TASK = """# TASK: C9w -- fixture
+## Read first
+- `src/Range.cpp` **BY RANGE ONLY** (file 26,752 tok -- NEVER open whole), ~3,270 tok: **10-20**
+- `src/Range2.cpp` **BY RANGE ONLY** (file 7,596 tok), ~760 tok: **45-90**
+- `tests/test_OK.cpp` **whole, post-apply** (634 lines, ~6,666 tok) -- authorized whole
+- **NEVER open**: `include/nlohmann/json.hpp` (~230,000 tok), `src/Head.hpp` whole, `src/Total.cpp`
+- `src/Trailing.cpp` whole, `src/Trailing2.hpp` whole -- **NEVER open.** The last is what killed the round.
+- BY RANGE ONLY: read src/Prose.cpp by range, never src/AlsoProse.hpp whole
+## Do exactly
+1. do the thing
+"""
+_wb = M.whole_ban_from_task(_WHOLEBAN_TASK)
+bad.append(("shape A: a `BY RANGE ONLY` line bans its file whole (with and without the words)",
+            "src/Range.cpp" in _wb and "src/Range2.cpp" in _wb,
+            f"banned {sorted(_wb)} -- C4b bills 6 files BY RANGE ONLY and pass 1 read 8 "
+            "in-scope files whole = 93% of the window while whole_file_reads printed ok"))
+bad.append(("shape B: a `NEVER open:` list bans every entry, whole-marked or absolute",
+            "include/nlohmann/json.hpp" in _wb and "src/Head.hpp" in _wb
+            and "src/Total.cpp" in _wb,
+            "a ban on opening a file AT ALL strictly contains a ban on opening it whole, so "
+            "an unmarked entry counts here too; no_forbidden_reads keeps its narrower job")
+           )
+bad.append(("shape C: a list whose `NEVER open.` label TRAILS it still bans (C2a's wording)",
+            "src/Trailing.cpp" in _wb and "src/Trailing2.hpp" in _wb,
+            f"banned {sorted(_wb)} -- C2a writes the list first and the label last, and a "
+            "parser that only reads a leading label misses all of it"))
+bad.append(("a file AUTHORIZED whole is not banned (opposite half -- the expensive direction)",
+            "tests/test_OK.cpp" not in _wb,
+            "the manifests authorize whole reads of small in-scope files in so many words "
+            "(`tests/test_tournament_mode.cpp` **whole, post-apply**); banning those fails a "
+            "good round, which is the false-FAIL class this module has been burned by"))
+bad.append(("the ban list parses BACKTICKED tokens only -- prose and sizes are not paths",
+            not [p for p in _wb if "tok" in p or "lines" in p or "post-apply" in p],
+            f"banned {sorted(_wb)} -- these lines are dense with sizes and ranges; a phantom "
+            "entry in a ban list fails a good round"))
+bad.append(("an UNBACKTICKED path in prose is NOT banned -- the backtick is the ban list's gate",
+            "src/Prose.cpp" not in _wb and "src/AlsoProse.hpp" not in _wb,
+            "measured: bare parsing on that line harvests BOTH (src/Prose.cpp, "
+            "src/AlsoProse.hpp); a phantom entry in a BAN list fails a good round, the same "
+            "expensive direction as a phantom do-not-touch path, so this list keeps the "
+            "backtick as its gate -- the scope list opts into bare, this one may not"))
+bad.append(("the metric is WIRED, not just the parser",
+            'add("forbidden_whole_reads"' in Path(__file__).with_name(
+                "hetero_metrics.py").read_text(encoding="utf-8"),
+            "a parser no acceptance row calls is a parser that grades nothing -- this is "
+            "exactly how the trap-40 cure died: it existed and was wired into nothing"))
+bad.append(("a manifest with NO read-shape ban says so in the row, silently passing is not enough",
+            "NO read-shape ban declared" in Path(__file__).with_name(
+                "hetero_metrics.py").read_text(encoding="utf-8"),
+            "the vacuity denominator again: `do_not_touch_clean 0/0 ... ok` over ten declared "
+            "files is the failure mode, and a gate that watches nothing must name itself"))
+if _c4b_task.is_file():
+    _c4b_ban = M.whole_ban_from_task(_c4b_task.read_text(encoding="utf-8"))
+    bad.append(("C4b's REAL TASK.md bans the files it bills BY RANGE ONLY, and not the one it authorizes",
+                all(x in _c4b_ban for x in ("src/Game.cpp", "src/GameRenderer.cpp",
+                                            "src/InputHandler.cpp", "include/Game.hpp",
+                                            "include/LayoutDump.hpp"))
+                and "tests/test_tournament_mode.cpp" not in _c4b_ban,
+                f"banned {len(_c4b_ban)}: {sorted(_c4b_ban)} -- pass 0 read 9 of these whole "
+                "= 128,439 tok and pass 1 read 8 in-scope files whole = 117,366 tok = 93% "
+                "of the window, both scored ok by whole_file_reads"))
+else:
+    print(f"  [skip] C4b TASK.md fixture absent ({_c4b_task}) -- fixture halves above carry it")
+
 
 # ---------------------------------------------------------------------------
 # (kk) the READ_BUDGET honesty probe. A manifest's READ_BUDGET is the coder's map of

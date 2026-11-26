@@ -268,6 +268,9 @@ evidence the coder cannot write its way into:
 | `scope_complete` | **hard** | content hash of every **literal** path in `## Files in scope` vs the baseline — did the promised files actually change (a `**DROPPED …**` block ends the scope; a drop is not a demand) |
 | `do_not_touch_clean` | **hard** | `git diff --quiet -- <path>` for every `## Do NOT touch` entry |
 | `no_forbidden_reads` | **hard** | the coder's session log: did it open `CONTEXT.md` |
+| `read_budget` | soft→hard | tokens of window content the coder read (`wc -c / 4`); soft over the target, **hard** over 60% of the window. The target is a project rule, and the manifests' own whole-read bills (6,979–21,700 tok) sit under it, so it is satisfiable — a FAIL is real over-spend, not a bad plan |
+| `whole_file_reads` | soft→hard | whole-file reads **outside** the declared scope — "did the coder wander off?" It deliberately does **not** police in-scope whole reads, which is why `forbidden_whole_reads` exists |
+| `forbidden_whole_reads` | soft→hard | whole-file reads of files the manifest bills **BY RANGE ONLY** or lists under **NEVER open** — scope membership is not a defence. Without it the read-shape rule is enforced by nothing: C4b pass 1 read 8 in-scope files whole = 117,366 tok = 93% of the window and `whole_file_reads` printed ok |
 | `scope_declared` | soft | did the plan parse at all (a vacuous scope check is a rubber stamp) |
 | `do_not_touch_observable` | soft | can every `## Do NOT touch` path actually be seen — a guard pointing at nothing watches nothing |
 | `test_count_measured` | soft | was the count readable (unconfigured build dir ⇒ `None`) |
