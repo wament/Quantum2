@@ -458,7 +458,13 @@ bad.append(("healthy coder tolerated", c11["ok"], c11["detail"]))
 #     rots the moment a round writes the file it probes. Here one declared file's baseline
 #     hash is pinned to its CURRENT bytes (provably untouched) and the other's to a wrong
 #     value (provably delivered), so the control measures the checker, not the tree.
-PIN_SKIP, PIN_WRITE = "hetero_lib.py", "hetero_trace.py"
+# Pinned on files that EXIST at the repo root. They were `hetero_lib.py` / `hetero_trace.py`
+# until the 2026-11-26 move: those two modules are cited 0 times in the manifests, so they got
+# NO root stub and moved clean -- the fixture then pinned a path that does not exist,
+# `delivered_check` returned state="missing", and a control that proves under-delivery is
+# CAUGHT went red for a reason that had nothing to do with the check. Pin a stub name (the 10
+# cited modules), which is guaranteed to exist at the root while the stubs exist.
+PIN_SKIP, PIN_WRITE = "hetero_metrics.py", "hetero_phase.py"
 two_task = ("# TASK: two declared files\n\n## Files in scope\n"
             f"- `{PIN_SKIP}`\n- `{PIN_WRITE}`\n\n"
             "## Do NOT touch\n- `CMakeLists.txt`\n")
@@ -488,9 +494,10 @@ bad.append(("delivered file tolerated", c13["ok"], c13["detail"]))
 #     instead of diffing porcelain: an in-scope target that was ALREADY dirty when the round
 #     started and is edited again never enters `after.porcelain - base.porcelain`. A
 #     completeness check built on the porcelain diff would call that real work a skip.
-pre_task = ("# TASK: edit a pre-dirty file\n\n## Files in scope\n- `hetero_lib.py`\n\n"
+pre_task = ("# TASK: edit a pre-dirty file\n\n## Files in scope\n"
+            f"- `{PIN_WRITE}`\n\n"
             "## Do NOT touch\n- `CMakeLists.txt`\n")
-b14 = dict(base, porcelain=list(base["porcelain"]), watch={**base["watch"], "hetero_lib.py": "deadbeef"})
+b14 = dict(base, porcelain=list(base["porcelain"]), watch={**base["watch"], PIN_WRITE: "deadbeef"})
 a14 = M.acceptance(REPO, b14, pre_task, "build", gate, reads)
 c14 = [c for c in a14["checks"] if c["name"] == "scope_complete"][0]
 bad.append(("pre-dirty re-edit counts as delivered",
@@ -499,11 +506,21 @@ bad.append(("pre-dirty re-edit counts as delivered",
 
 # (m) ...and its inverse, which is the whole point: a pre-dirty in-scope file left
 #     byte-identical IS a skip, even though the tree looks dirty and the touched list is empty.
-now_hl = M.file_hash(str(_SRCDIR / "hetero_lib.py"))
-b15 = dict(base, porcelain=list(base["porcelain"]), watch={**base["watch"], "hetero_lib.py": now_hl})
+# Pin the SAME file pre_task declares, and pin it to its CURRENT root hash, so the state is
+# "untouched". Pinning a path that does not exist yields state="missing", which also makes
+# scope_complete fail -- the control passes, for a reason that has nothing to do with the trap.
+# That is why the assertion names the file: a pass must be the pass it claims to be.
+now_hl = M.file_hash(str(Path(REPO) / PIN_WRITE))
+b15 = dict(base, porcelain=list(base["porcelain"]),
+           watch={**base["watch"], PIN_WRITE: now_hl})
 a15 = M.acceptance(REPO, b15, pre_task, "build", gate, reads)
 c15 = [c for c in a15["checks"] if c["name"] == "scope_complete"][0]
-bad.append(("pre-dirty skip caught", (not a15["ok"]) and not c15["ok"], c15["detail"]))
+bad.append(("pre-dirty skip caught",
+            (not a15["ok"]) and not c15["ok"] and PIN_WRITE in c15["detail"]
+            and now_hl is not None,
+            f"complete ok={c15['ok']} baseline_hash={str(now_hl)[:8]} :: {c15['detail']} -- "
+            "a baseline hash of None means the pinned path is absent, so the state is "
+            "'missing' and this control proves nothing"))
 
 # (n) an open-ended scope entry is a promise about a SET, not about one file: `tests/**` is
 #     satisfied by any matching edit and must never be demanded by name.
@@ -1757,7 +1774,7 @@ bad.append(("the pre-dispatch audit is gated on a prior attempt",
             "the audit is not gated on history, so a fresh item pays to measure a tree with "
             "no prior work in it"))
 bad.append(("the audit's history has two sources (metrics + halted/)",
-            "item_id in hist or bool(P.halted_dir" in Path("hetero_replay.py").read_text(),
+            "item_id in hist or bool(P.halted_dir" in _src("hetero_replay.py"),
             "B4b ran twice and never scored, so it wrote NO metrics record -- with only the "
             "metrics as evidence its prior work is invisible and gets rebuilt"))
 # A preserved dir is NOT automatically prior work: --cascade preserves a round that touched
