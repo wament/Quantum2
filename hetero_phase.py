@@ -693,6 +693,15 @@ def goal_text(item: dict, manifest_rel: str, seed: str = "") -> str:
         "required to change. Measured on C4b: 5 drops read as demands, scope_complete scored "
         "7/12 with the drops listed as SKIPPED, and a round with green postchecks, 0 files "
         "outside scope and 12/12 do-not-touch clean landed in NEEDS-REVIEW.",
+        "The round's report goes in its OWN file, '<manifest dir>/RESULT_<ITEM>.md' (e.g. "
+        "'.summaries/0.6/RESULT_C4b.md') -- declare THAT path in 'Files in scope', not the "
+        "repo-root RESULT.md, and tell the coder to write there. The harness appends that "
+        "fragment into the repo-root RESULT.md after the leg and BEFORE the postchecks, so a "
+        "POSTCHECK that greps root RESULT.md for the round's token still works. Do NOT tell "
+        "the coder to rewrite root RESULT.md: it is ONE shared file and every round that "
+        "rewrote it could erase its predecessors. On the 0.6 slate one did -- C4a's round "
+        "destroyed C2a's and C3b's reports, C2a's survives only because a cache copy "
+        "happened to be taken mid-flight, and C3b's red-first evidence is gone for good.",
         f"Open decisions to answer in the opening report: {item['OPEN_DECISIONS'] or 'none'}.",
         "Post-round checks that MUST pass: " + " | ".join(item["postchecks"]) + ".",
         "One item only: do not start any other Part A or Part B item, and write nothing "
@@ -1281,6 +1290,61 @@ def snapshot_trail(log_root: Path, handoff: str | Path, item_id: str,
     return out
 
 
+def result_fragment_path(manifest: str | Path, item_id: str) -> Path:
+    """Where a round writes its OWN report: `<manifest dir>/RESULT_<ITEM>.md`."""
+    return Path(manifest).parent / f"RESULT_{item_id}.md"
+
+
+def fold_result_fragment(repo: str | Path, item_id: str, manifest: str | Path,
+                         result_name: str = "RESULT.md") -> str:
+    """Append the round's report fragment into the canonical record, preserving history.
+
+    WHY THIS EXISTS. `RESULT.md` is ONE shared file per repo, and every round rewrites it,
+    so a report survives only if the next round chooses to inherit it -- and inheritance is
+    a courtesy, not a mechanism. Measured on the 0.6 slate: root RESULT.md's section order
+    is C4a, C1b, C1c, C4b, which is NOT the round order (C1b, C1c, C1d, C2a, C3b, C4a, C4b)
+    -- the fingerprint of rounds that preserved their predecessors and rounds that did not.
+    C4a's round destroyed C2a's and C3b's sections. C2a's report is readable today only
+    because `snapshot_trail` happened to copy the shared file mid-flight; C3b's was never
+    written at all, and its red-first evidence is gone for good. Every acceptance check on
+    those rounds could pass over a destroyed record, and did.
+
+    So the round does not own the canonical file. It writes a fragment named for itself,
+    which it cannot collide with, and the HARNESS appends it. POSTCHECKs keep grepping the
+    root file, because this runs after the leg and BEFORE `run_postchecks`.
+
+    Idempotent by content: a fragment already inside the canonical file is not appended
+    twice, so a re-run (`--from <ITEM>`) cannot duplicate a report.
+    """
+    frag = result_fragment_path(manifest, item_id)
+    canon = Path(repo) / result_name
+    if not frag.is_file():
+        return (f"no report fragment at {frag} -- the round wrote the canonical file "
+                "directly (legacy) or wrote no report at all")
+    try:
+        body = frag.read_text(encoding="utf-8").strip()
+    except OSError as e:
+        return f"fragment {frag} unreadable: {e}"
+    if not body:
+        return f"fragment {frag} is empty -- nothing to fold"
+    prev = ""
+    if canon.is_file():
+        try:
+            prev = canon.read_text(encoding="utf-8")
+        except OSError as e:
+            return f"canonical {canon} unreadable, refusing to overwrite it: {e}"
+        if body in prev:
+            return f"fragment already folded into {result_name} (idempotent, not appended)"
+    try:
+        canon.write_text((prev.rstrip("\n") + "\n\n---\n\n" + body + "\n") if prev
+                         else body + "\n", encoding="utf-8")
+    except OSError as e:
+        return f"could not append into {canon}: {e}"
+    n_prev = len(re.findall(r"(?m)^#\s*RESULT\b", prev))
+    return (f"folded {frag.name} into {result_name} "
+            f"(+{len(body):,} chars; {n_prev} prior section(s) kept)")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(
         description="Run a sequence of hetero_orch.py rounds defined by a phase manifest "
@@ -1677,6 +1741,12 @@ def main() -> int:
                                   stall_seconds=args.stall_minutes * 60,
                                   label=item["ITEM"])
         snapshot_trail(log_root, handoff, item["ITEM"])
+        # Fold the round's own report fragment into the canonical record BEFORE the
+        # postchecks, so a POSTCHECK that greps RESULT.md for this round's token sees it,
+        # and so no round can overwrite a predecessor's report: the round writes
+        # `RESULT_<ITEM>.md`, the harness appends. See fold_result_fragment.
+        fold_note = fold_result_fragment(repo, item["ITEM"], args.manifest)
+        print(f"[phase] record: {fold_note}")
         rec = read_new_record(mpath, before)
         posts = run_postchecks(item, repo)
         reasons = verdict_of(rc, rec, posts, mpath)

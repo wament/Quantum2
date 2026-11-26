@@ -306,6 +306,31 @@ def task_fingerprint(task_md: str) -> str:
     return hashlib.sha256((task_md.rstrip() + "\n").encode("utf-8")).hexdigest()[:12]
 
 
+# One report section per round, in the canonical record.
+RESULT_HEAD_RE = re.compile(r"^#\s*RESULT\b.*$", re.M)
+
+
+def result_sections(repo: str, name: str = "RESULT.md") -> list[str]:
+    """The `# RESULT:` headings in the canonical record, sorted.
+
+    The tripwire's unit. `RESULT.md` is ONE shared file per repo, and every round rewrites
+    it, so a report survives only if the next round chooses to inherit it. Measured on the
+    0.6 slate: root RESULT.md's section order is C4a, C1b, C1c, C4b -- NOT the round order
+    (C1b, C1c, C1d, C2a, C3b, C4a, C4b) -- which is the fingerprint of rounds that preserved
+    their predecessors and rounds that did not. C4a's round dropped C2a's and C3b's sections;
+    C2a's was recovered from the round cache, C3b's was never written. Counting headings is
+    cheap, and losing one is the exact event worth naming.
+    """
+    p = Path(repo) / name
+    if not p.is_file():
+        return []
+    try:
+        return sorted(set(RESULT_HEAD_RE.findall(
+            p.read_text(encoding="utf-8", errors="replace"))))
+    except OSError:
+        return []
+
+
 def baseline(repo: str, build_dir: str, watch: list[str] | None = None,
              task_md: str | None = None) -> dict:
     """Snapshot the tree at a point in time.
@@ -315,11 +340,15 @@ def baseline(repo: str, build_dir: str, watch: list[str] | None = None,
     academic: `.summaries/0.4/CONTEXT.md` is routinely dirty before a round starts (the
     planner's own ledger), so a HEAD-based cleanliness check blames the coder for dirt it
     never made -- and CONTEXT.md is precisely the file a doc round must leave alone.
+
+    `result_sections` is the canonical record's section list at baseline, for the same
+    reason: the loss to detect is a section that was there when the round started.
     """
     return {"ts": _now(), "tests": test_count(repo, build_dir), "md5": profile_md5(),
             "head": head_sha(repo),
             "task_md_hash": task_fingerprint(task_md) if task_md is not None else None,
             "porcelain": sorted(porcelain(repo)),
+            "result_sections": result_sections(repo),
             "watch": {p: file_hash(str(Path(repo) / p)) for p in (watch or [])}}
 
 
@@ -1034,6 +1063,24 @@ def acceptance(repo: str, base: dict, task_md: str, build_dir: str,
         + (f"; {len(unobs_dnt)} UNOBSERVABLE (path exists nowhere, guard is vacuous): {unobs_dnt}"
            if unobs_dnt else "")
         + (f"; {len(partial_dnt)} ranged entries not machine-checkable" if partial_dnt else ""))
+    # THE RECORD TRIPWIRE. `RESULT.md` is one shared file that every round rewrites, so a
+    # report survives only if the next round inherits it -- and on the 0.6 slate it did not:
+    # C4a's round destroyed C2a's and C3b's sections, and the only reason C2a's is readable
+    # today is that `snapshot_trail` copied the shared file mid-flight. The structural fix is
+    # the harness appending each round's own fragment (see `fold_result_fragment` in
+    # hetero_phase.py), which makes loss impossible for the common path. This row is the
+    # tripwire for what that does not cover: a round that rewrites the canonical file
+    # directly, or a section lost to anything other than the harness's own append. HARD --
+    # a destroyed report is the loss this whole module exists to prevent, and it is silent:
+    # every other check can pass over it, as they did for C2a and C3b.
+    base_secs = (base or {}).get("result_sections") or []
+    now_secs = result_sections(repo)
+    lost_secs = [s for s in base_secs if s not in now_secs]
+    add("result_history_preserved", not lost_secs,
+        f"{len(base_secs)} `# RESULT:` section(s) at baseline, {len(now_secs)} now"
+        + (f"; LOST: {lost_secs[:3]}" + (f" (+{len(lost_secs) - 3} more)"
+           if len(lost_secs) > 3 else "") if lost_secs else "")
+        + ("" if base_secs else " -- no prior sections in the canonical record, nothing to preserve"))
     # The twin of `scope_declared`, and the one that was missing. C1a's TASK.md declares TEN
     # do-not-touch files; the backtick-only parser returned an empty set, and the row above
     # printed `0/0 unchanged since baseline` and said **ok**. `scope_declared` existed and

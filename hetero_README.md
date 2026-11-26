@@ -266,6 +266,7 @@ evidence the coder cannot write its way into:
 | `test_count_not_lower` | **hard** | `ctest -N` before/after, in the dir `--check-cmd` tests |
 | `scope_respected` | **hard** | `git status --porcelain` **delta**, vs the plan's `## Files in scope` |
 | `scope_complete` | **hard** | content hash of every **literal** path in `## Files in scope` vs the baseline — did the promised files actually change (a `**DROPPED …**` block ends the scope; a drop is not a demand) |
+| `result_history_preserved` | **hard** | every `# RESULT:` section present at baseline is still in the canonical `RESULT.md` — a round must not be able to destroy its predecessors' reports |
 | `do_not_touch_clean` | **hard** | `git diff --quiet -- <path>` for every `## Do NOT touch` entry |
 | `no_forbidden_reads` | **hard** | the coder's session log: did it open `CONTEXT.md` |
 | `read_budget` | soft→hard | tokens of window content the coder read (`wc -c / 4`); soft over the target, **hard** over 60% of the window. The target is a project rule, and the manifests' own whole-read bills (6,979–21,700 tok) sit under it, so it is satisfiable — a FAIL is real over-spend, not a bad plan |
@@ -317,6 +318,22 @@ patterns: `PATHISH` allows `*` and the `endswith("**")` guard accepted any token
 markdown bold. They land in `open_ended` (they contain `*`), so they never appear as SKIPPED —
 they sit live as `fnmatch` patterns in `scope_respected` and `whole_file_reads`. A `**` token
 is now a path only when it ends `/**`, so `src/**` lives and bold dies.
+
+**A round may not destroy the record.** `RESULT.md` is one shared file, and every round
+rewrote it, so a report survived only if the next round chose to inherit it. On the 0.6 slate
+it did not: root `RESULT.md`'s section order is C4a, C1b, C1c, C4b — not the round order
+(C1b, C1c, C1d, C2a, C3b, C4a, C4b) — and C4a's round destroyed C2a's and C3b's reports. C2a's
+is readable today only because `snapshot_trail` happened to copy the shared file mid-flight;
+C3b's was never written, and its red-first evidence is gone for good. Every acceptance check
+on those rounds could pass over a destroyed record, and did. Two halves fix it. **Structural:**
+the round writes its own fragment, `<manifest dir>/RESULT_<ITEM>.md`, declares *that* in
+`Files in scope`, and `fold_result_fragment` appends it into root `RESULT.md` after the leg and
+**before** the postchecks — so a POSTCHECK grepping root `RESULT.md` for the round's token
+still works, `scope_complete` sees the fragment as `created`, and no round owns the canonical
+file. The fold is idempotent by content, so `--from <ITEM>` cannot duplicate a report, and a
+missing or empty fragment is named rather than silently folded. **Tripwire:**
+`result_history_preserved` compares the `# RESULT:` headings at baseline against now and
+**hard**-fails on any lost section — the loss is silent, and every other row can pass over it.
 
 `--strict` makes a failed check change the exit code. Off by default, so adding measurement
 cannot by itself break a CI chain: the gate stays the authority. `--build-dir` overrides

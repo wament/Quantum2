@@ -2512,6 +2512,93 @@ if _c4b_task.is_file():
 else:
     print(f"  [skip] C4b TASK.md fixture absent ({_c4b_task}) -- fixture halves above carry it")
 
+# ---------------------------------------------------------------------------
+# (jj4) the record must not be destructible by a round. `RESULT.md` is ONE shared file per
+# repo and every round rewrites it, so a report survives only if the next round inherits it
+# -- and inheritance was a courtesy, not a mechanism. Measured on the 0.6 slate: root
+# RESULT.md's section order is C4a, C1b, C1c, C4b, which is NOT the round order (C1b, C1c,
+# C1d, C2a, C3b, C4a, C4b). C4a's round destroyed C2a's and C3b's reports. C2a's is readable
+# today only because snapshot_trail happened to copy the shared file mid-flight; C3b's was
+# never written, and its red-first evidence is gone for good. Every acceptance check on those
+# rounds could pass over a destroyed record, and did. The fix is two halves: the harness
+# APPENDS each round's own fragment, and `result_history_preserved` is the tripwire.
+with tempfile.TemporaryDirectory() as _td:
+    _repo = Path(_td)
+    _man = _repo / ".summaries" / "0.6"
+    _man.mkdir(parents=True)
+    (_repo / "RESULT.md").write_text(
+        "# RESULT: C1b - first report\n\nbody one\n\n---\n\n"
+        "# RESULT: C1c - second report\n\nbody two\n", encoding="utf-8")
+    _frag = P.result_fragment_path(_man / "PHASE_C4d.md", "C4d")
+    _frag.write_text("# RESULT: C4d - third report\n\nSTAGE-GATE: the seam is at src/X.cpp:9\n",
+                     encoding="utf-8")
+    _before = (_repo / "RESULT.md").read_text(encoding="utf-8")
+    _n1 = P.fold_result_fragment(_repo, "C4d", _man / "PHASE_C4d.md")
+    _canon = (_repo / "RESULT.md").read_text(encoding="utf-8")
+    bad.append(("the harness FOLDS the round's fragment into the canonical record",
+                "C4d - third report" in _canon and "STAGE-GATE:" in _canon,
+                f"note: {_n1} -- a POSTCHECK greps root RESULT.md for the round's token, so "
+                "if the fold does not land before the postchecks the gate goes red on real work"))
+    bad.append(("folding PRESERVES every prior section (the loss this exists to prevent)",
+                "# RESULT: C1b - first report" in _canon
+                and "# RESULT: C1c - second report" in _canon
+                and _canon.startswith(_before),
+                f"canonical now:\n{_canon[:200]} -- C4a's round dropped C2a's and C3b's "
+                "sections and every check on that round passed"))
+    _n2 = P.fold_result_fragment(_repo, "C4d", _man / "PHASE_C4d.md")
+    _canon2 = (_repo / "RESULT.md").read_text(encoding="utf-8")
+    bad.append(("the fold is IDEMPOTENT -- a re-run cannot duplicate a report",
+                _canon2.count("# RESULT: C4d") == 1 and "idempotent" in _n2,
+                f"count={_canon2.count('# RESULT: C4d')} note: {_n2} -- `--from <ITEM>` "
+                "re-runs a round, and a fold that appends twice corrupts the record"))
+    _n3 = P.fold_result_fragment(_repo, "C4e", _man / "PHASE_C4e.md")
+    bad.append(("a round that wrote NO fragment is named, and the canonical file is untouched",
+                "no report fragment" in _n3
+                and (_repo / "RESULT.md").read_text(encoding="utf-8") == _canon2,
+                f"note: {_n3} -- C3b's leg died and wrote nothing; the record must say so "
+                "rather than silently keep the previous round's text"))
+    (_man / "RESULT_C4f.md").write_text("   \n", encoding="utf-8")
+    _n4 = P.fold_result_fragment(_repo, "C4f", _man / "PHASE_C4f.md")
+    bad.append(("an EMPTY fragment folds nothing (a stub report is not a report)",
+                "empty" in _n4
+                and (_repo / "RESULT.md").read_text(encoding="utf-8") == _canon2,
+                f"note: {_n4}"))
+    _secs = M.result_sections(str(_repo))
+    bad.append(("result_sections counts the canonical record's sections",
+                len(_secs) == 3 and all(s.startswith("# RESULT:") for s in _secs),
+                f"got {len(_secs)}: {_secs} -- the tripwire's unit; a count that reads a "
+                "heading in prose or misses one is a tripwire that fires on every round"))
+    _destroyed = Path(_td) / "destroyed"
+    _destroyed.mkdir()
+    (_destroyed / "RESULT.md").write_text("# RESULT: C4d - third report\n\nonly the new one\n",
+                                          encoding="utf-8")
+    _lost = [s for s in M.result_sections(str(_repo))
+             if s not in M.result_sections(str(_destroyed))]
+    bad.append(("a DESTROYED section is detected: C4a's exact event, scored",
+                len(_lost) == 2 and any("C1b" in s for s in _lost)
+                and any("C1c" in s for s in _lost),
+                f"lost={_lost} -- this is precisely what C4a's round did to C2a and C3b, and "
+                "no check on that round named it"))
+_src_m = Path(__file__).with_name("hetero_metrics.py").read_text(encoding="utf-8")
+_src_p = Path(__file__).with_name("hetero_phase.py").read_text(encoding="utf-8")
+bad.append(("the tripwire is WIRED into acceptance, not just implemented",
+            'add("result_history_preserved"' in _src_m,
+            "a check no acceptance row calls grades nothing -- the trap-40 cure died exactly "
+            "this way: it existed and was wired into nothing"))
+bad.append(("the fold is WIRED into the round loop, BEFORE the postchecks",
+            "fold_result_fragment(repo" in _src_p
+            and _src_p.index("fold_result_fragment(repo") < _src_p.index("posts = run_postchecks"),
+            "after the postchecks is too late: the POSTCHECK that greps RESULT.md for the "
+            "round's token would go red on a round that wrote the token correctly"))
+bad.append(("the baseline records the section list needed to detect loss",
+            '"result_sections": result_sections(repo)' in _src_m,
+            "the loss to detect is a section present when the round started; a baseline that "
+            "records only hashes cannot name WHICH section vanished"))
+bad.append(("the planner is told to declare the FRAGMENT, not the shared file",
+            "RESULT_<ITEM>.md" in _src_p,
+            "if the planner keeps declaring repo-root RESULT.md in SCOPE, scope_complete "
+            "demands the round rewrite the shared file -- the mechanism this replaces"))
+
 
 # ---------------------------------------------------------------------------
 # (kk) the READ_BUDGET honesty probe. A manifest's READ_BUDGET is the coder's map of
