@@ -15,12 +15,23 @@
 # NO leg ever run. hetero_phase.py's preflight() runs the same cure per item, which is the
 # half that saves a queue MID-run, after item N lands and rots item N+1's manifest.
 #
-# Usage:  ./hetero_launch06.sh --check      # gates + dry-run plan only, launches nothing
-#         ./hetero_launch06.sh --go         # gates, then launch under systemd-inhibit
+# Usage (from the repo root):
+#         hetero/bin/hetero_launch06.sh --check   # gates + dry-run plan only, launches nothing
+#         hetero/bin/hetero_launch06.sh --go      # gates, then launch under systemd-inhibit
+# It works from any cwd: the script resolves the repo root from its own location.
 set -uo pipefail
-cd "$(dirname "$0")"
+# REPO ANCHOR. The harness moved into hetero/{bin,lib} on 2026-11-26, and this script lives in
+# hetero/bin -- so `cd "$(dirname "$0")"` (the original line) now lands in hetero/bin, which is
+# not a git root, has no .summaries, and no CMakeLists. Every path below is resolved from REPO,
+# so the launcher works from any cwd. LIB is exported for the python heredocs, whose quoted
+# delimiters deliberately do not expand shell variables.
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="$(cd "$SELF_DIR/../.." && pwd)"
+LIB="$REPO/hetero/lib"
+export HETERO_LIB="$LIB"
+cd "$REPO" || { echo "[launch06] HALT: cannot cd to repo root $REPO"; exit 1; }
 export PATH="$HOME/.local/bin:$PATH"
-set -a; source .hetero.env; set +a
+set -a; source "$REPO/hetero/.hetero.env"; set +a
 
 # MEASURED, not guessed. The largest TIMEOUT in the 0.6 slate is 5,400 (C1d, C4b), and a
 # THE CLOCK AND THE BUDGET, measured 2026-11-23 against this slate (9 dispatch rows,
@@ -71,19 +82,19 @@ echo "[launch06] gate 0/5  re-measure every READ_BUDGET claim from the tree (tra
 # A cure the operator must remember is a cure that fires once a night, not one a launch
 # runs every time. Requote leaves an accurate manifest byte-identical, so this is a no-op
 # on a healthy slate.
-python3 hetero_requote.py "${SLATE[@]}" > /tmp/launch06_requote.txt 2>&1
+python3 "$LIB/hetero_requote.py" "${SLATE[@]}" > /tmp/launch06_requote.txt 2>&1
 if [ $? -ne 0 ]; then echo "[launch06] HALT: READ_BUDGET claims could not be re-measured"; tail -20 /tmp/launch06_requote.txt; exit 1; fi
 grep -q 're-measured from the tree' /tmp/launch06_requote.txt \
   && echo "           claims re-measured (see /tmp/launch06_requote.txt)" \
   || echo "           all claims already matched the tree"
 
 echo "[launch06] gate 1/5  healthcheck"
-./hetero_healthcheck.py > /tmp/launch06_health.txt 2>&1
+python3 "$LIB/hetero_healthcheck.py" > /tmp/launch06_health.txt 2>&1
 if [ $? -ne 0 ]; then echo "[launch06] HALT: healthcheck not ALL GREEN"; tail -20 /tmp/launch06_health.txt; exit 1; fi
 echo "           ALL GREEN"
 
 echo "[launch06] gate 2/5  the 0.5 slate is still landed (a 0.6 round must not un-land it)"
-python3 hetero_replay.py --part-b --verify-rows --expect landed > /tmp/launch06_replay.txt 2>&1
+python3 "$LIB/hetero_replay.py" --part-b --verify-rows --expect landed > /tmp/launch06_replay.txt 2>&1
 if [ $? -ne 0 ]; then echo "[launch06] HALT: a 0.5 verify row is red -- fix the state, never the gate"; tail -20 /tmp/launch06_replay.txt; exit 1; fi
 echo "           all verify rows green"
 
@@ -94,18 +105,19 @@ echo "[launch06] gate 3/5  rule-0 honesty control (the audit names the UNBUILT i
 # defect trap 39 names. The item is DERIVED from the audit, never hard-coded: a brief
 # that names one rots the day it lands.
 UNBUILT=$(python3 - "${MANIFESTS[@]}" <<'PY'
-import re, subprocess, sys
+import re, subprocess, sys, os
 argv = sys.argv[1:]
 if not argv:
     argv = ["--part-b"]
-out = subprocess.run([sys.executable, "hetero_replay.py", *argv, "--audit"],
+out = subprocess.run([sys.executable, os.environ["HETERO_LIB"] + "/hetero_replay.py",
+                      *argv, "--audit"],
                      capture_output=True, text=True).stdout
 ids = re.findall(r"^\s*([A-Z]\d*[a-z]?)\s+UNBUILT", out, re.M)
 print(ids[0] if ids else "")
 PY
 )
 if [ -n "$UNBUILT" ]; then
-  python3 hetero_replay.py "${MANIFESTS[@]}" --item "$UNBUILT" --expect unlanded > /tmp/launch06_ctl.txt 2>&1
+  python3 "$LIB/hetero_replay.py" "${MANIFESTS[@]}" --item "$UNBUILT" --expect unlanded > /tmp/launch06_ctl.txt 2>&1
   if [ $? -ne 0 ]; then echo "[launch06] HALT: $UNBUILT reads GREEN -- an unbuilt item whose checks pass is rule 0 broken"; tail -12 /tmp/launch06_ctl.txt; exit 1; fi
   echo "           $UNBUILT (derived from this slate, not hard-coded) reads red as it must"
 else
@@ -118,7 +130,7 @@ echo "[launch06] gate 4/5  funding slack (read this, do not skip it)"
 # dry-run at the default reports "WILL RUN WITH NO GATE SLACK" for a slate that launches fine
 # at 16200 -- a gate that cries wolf at the moment of launch is a gate an operator routes
 # around. Pass the real number.
-python3 hetero_overnight.py "${MANIFESTS[@]}" --cascade --retry-passes 1 \
+python3 "$LIB/hetero_overnight.py" "${MANIFESTS[@]}" --cascade --retry-passes 1 \
     --item-timeout "$ITEM_TIMEOUT" --total-budget "$TOTAL_BUDGET" \
     --dry-run > /tmp/launch06_dry.txt 2>&1
 grep -E 'WILL RUN WITH NO GATE SLACK|SLACK|WILL NOT RUN' /tmp/launch06_dry.txt || echo "           no slack warning"
@@ -149,7 +161,7 @@ ln -sf "$LOG" /tmp/overnight.out
 # context, which is the cure for a round that burned its own context on a dead end.
 setsid nohup systemd-inhibit --what=idle:sleep --who=hetero-overnight \
     --why="phase 0.6 rounds" \
-  python3 hetero_overnight.py "${MANIFESTS[@]}" \
+  python3 "$LIB/hetero_overnight.py" "${MANIFESTS[@]}" \
     --cascade --retry-passes 1 \
     --xvfb --item-timeout "$ITEM_TIMEOUT" --total-budget "$TOTAL_BUDGET" --yes \
   > "$LOG" 2>&1 < /dev/null &
@@ -157,5 +169,5 @@ disown
 sleep 3
 echo "[launch06] launched. Log: $LOG  (also /tmp/overnight.out)"
 echo "[launch06] watch:  tail -f $LOG"
-echo "[launch06]        python3 hetero_overnight.py --status"
-echo "[launch06] stop:  ./hetero_stop.sh"
+echo "[launch06]        python3 $LIB/hetero_overnight.py --status"
+echo "[launch06] stop:  $REPO/hetero/bin/hetero_stop.sh"

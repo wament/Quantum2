@@ -10,7 +10,7 @@ build preset are real, so you can paste these. For the architecture and the *why
 ```bash
 cd ~/Documents/Quantum2
 export PATH="$HOME/.local/bin:$PATH"     # clite lives here (see hetero_README.md)
-set -a; source .hetero.env; set +a       # pins both roles: -P/-m/URL per role
+set -a; source hetero/.hetero.env; set +a       # pins both roles: -P/-m/URL per role
 ```
 
 `source` is what stops `-m` from drifting when a model id changes. `hetero_setup.py` rewrites it.
@@ -31,7 +31,7 @@ every iteration and crowds out the source files the coder reads. Rough sizing:
 ## 1. Preflight — always, before a round
 
 ```bash
-./hetero_healthcheck.py
+hetero/lib/hetero_healthcheck.py
 ```
 
 Exits non-zero on: missing `clite`, a dead server, a providers.json whose **key** is not a
@@ -40,13 +40,13 @@ registered provider id, a context ceiling too small for Cline, or a `.clineignor
 start into a silent misconfiguration:
 
 ```bash
-./hetero_healthcheck.py && ./hetero_orch.py "B9: flush the logger per record"
+hetero/lib/hetero_healthcheck.py && hetero/lib/hetero_orch.py "B9: flush the logger per record"
 ```
 
 ## 2. The smallest useful round (defect work)
 
 ```bash
-./hetero_orch.py "B9: make Logger flush per record so a crash cannot lose the last log lines"
+hetero/lib/hetero_orch.py "B9: make Logger flush per record so a crash cannot lose the last log lines"
 ```
 
 Flow: planner reads `handoff_prompt.md` + `CONTEXT.md` §11/§5 + the `B9` section of
@@ -56,7 +56,7 @@ No gate, so it stops after the coder. Add `--verify` to run the gate.
 ## 3. The round you will run most (with the gate)
 
 ```bash
-./hetero_orch.py "B9: flush the logger per record" --verify \
+hetero/lib/hetero_orch.py "B9: flush the logger per record" --verify \
   --check-cmd "cmake --build 'out/build/GCC 13.3.0 x86_64-linux-gnu' -j8 && ctest --test-dir 'out/build/GCC 13.3.0 x86_64-linux-gnu' -j8 --output-on-failure"
 ```
 
@@ -84,8 +84,8 @@ gate is for the loop, the full gate is for the commit.
 `handoff_prompt.md` is the **defect** brief. For a feature, swap the standing brief:
 
 ```bash
-./hetero_orch.py "Build idea #1, Decision Fork" --brief ideas_handoff_prompt.md --verify
-./hetero_orch.py "Build idea #2, the Simulation Lab" --brief ideas_handoff_prompt.md --verify
+hetero/lib/hetero_orch.py "Build idea #1, Decision Fork" --brief ideas_handoff_prompt.md --verify
+hetero/lib/hetero_orch.py "Build idea #2, the Simulation Lab" --brief ideas_handoff_prompt.md --verify
 ```
 
 `ideas_handoff_prompt.md` adds the Step 0 prefill and the per-idea table (rules inherited,
@@ -101,13 +101,13 @@ collects the PNGs it produces, and hands them to the **planner** only. The plann
 what it sees into **text** inside `TASK.md`, because the coder cannot open an image.
 
 ```bash
-DISPLAY=:97 ./hetero_orch.py "U13: non-ASCII text reaching SFML renders as tofu" \
+DISPLAY=:97 hetero/lib/hetero_orch.py "U13: non-ASCII text reaching SFML renders as tofu" \
     --vision "DISPLAY=:97 python3 tools/visual_check/check_u3_u11.py" --verify
 
-DISPLAY=:97 ./hetero_orch.py "#4 shoe-code entry row renders wrong" \
+DISPLAY=:97 hetero/lib/hetero_orch.py "#4 shoe-code entry row renders wrong" \
     --vision "DISPLAY=:97 python3 tools/visual_check/check_shoe_code.py" --verify
 
-DISPLAY=:97 ./hetero_orch.py "the Daily's one-and-done summary screen" \
+DISPLAY=:97 hetero/lib/hetero_orch.py "the Daily's one-and-done summary screen" \
     --vision "DISPLAY=:97 python3 tools/visual_check/check_daily_summary.py" --verify
 ```
 
@@ -127,8 +127,8 @@ Two rules from the 0.4 brief that this design enforces:
 The handoff is files, so a round is resumable and auditable:
 
 ```bash
-./hetero_orch.py "..." --skip-plan                 # dispatch the TASK.md already on disk
-./hetero_orch.py "..." --skip-plan --verify        # re-run the gate only
+hetero/lib/hetero_orch.py "..." --skip-plan                 # dispatch the TASK.md already on disk
+hetero/lib/hetero_orch.py "..." --skip-plan --verify        # re-run the gate only
 $EDITOR .summaries/0.4/TASK.md                     # tighten it, then --skip-plan
 cat .summaries/0.4/RESULT.md                       # what the coder claims it did
 tail -5 .summaries/0.4/LEDGER.md                   # the round log
@@ -143,7 +143,7 @@ much richer `TASK.md` by hand (up to ~6k tokens) and get real value from `--skip
 ## 8. Parallel coders (use sparingly)
 
 ```bash
-./hetero_orch.py "T1 and T2, tech debt" --workers 2
+hetero/lib/hetero_orch.py "T1 and T2, tech debt" --workers 2
 ```
 
 This only splits if `TASK.md` contains explicit `## Chunk 1` / `## Chunk 2` headings —
@@ -165,12 +165,12 @@ Keep `--workers 1` by default. The coder is one server on a GPU at ~95% full
 ## 10. Diagnostics when a round misbehaves
 
 ```bash
-./hetero_healthcheck.py                            # start here
-./hetero_trace.py coder --tools                    # the tool calls the coder ACTUALLY made
-./hetero_trace.py planner                          # what the planner read before deciding
+hetero/lib/hetero_healthcheck.py                            # start here
+hetero/lib/hetero_trace.py coder --tools                    # the tool calls the coder ACTUALLY made
+hetero/lib/hetero_trace.py planner                          # what the planner read before deciding
 curl -s localhost:8787/v1/models                   # coder n_ctx + modalities
 tail -20 ~/Documents/strata/Strata/strata-coder-iq1_m.log   # per-iteration prompt sizes
-./hetero_coder_ctx.py --dry-run                    # context ceiling headroom
+hetero/lib/hetero_coder_ctx.py --dry-run                    # context ceiling headroom
 ```
 
 `hetero_trace.py` reads Cline's own session log at
@@ -199,7 +199,7 @@ Reading the server log is the fastest way to see the truth. A healthy coder clim
 ## 12. A real transcript (verified on this machine)
 
 ```
-$ ./hetero_orch.py "Add tests/test_hetero_smoke.cpp and register it in CMakeLists.txt" \
+$ hetero/lib/hetero_orch.py "Add tests/test_hetero_smoke.cpp and register it in CMakeLists.txt" \
       --skip-plan --verify --max-rounds 2 \
       --check-cmd "cmake -B build -S . >/dev/null && cmake --build build -j4 && ctest --test-dir build --output-on-failure"
 

@@ -1,7 +1,13 @@
 # Hetero orchestrator — operator guide
 
+> Start with **`README.md`** in this folder: the framework, every file, and how to run it.
 > Worked command examples: **`hetero_EXAMPLES.md`**. What an agent actually did:
-> **`./hetero_trace.py coder --tools`**.
+> **`hetero/lib/hetero_trace.py coder --tools`**.
+>
+> **Layout (2026-11-26):** the harness lives in `hetero/bin/` (the launchers and these docs —
+> what you run) and `hetero/lib/` (the Python machinery — what the agent runs). Ten
+> `hetero_*.py` stubs remain at the repo root because the 0.6 manifests cite those paths in
+> prose a coder reads and in POSTCHECK commands that run verbatim; they forward to `lib/`.
 
 Two local models, one loop. A **vision-capable reasoner** decides what to do; a **text-only
 coder** does it. They never talk to each other. They talk through **markdown files**, which
@@ -29,12 +35,12 @@ run-level overrides and Cline has no per-agent model switch inside a single CLI 
 
 ```bash
 export PATH="$HOME/.local/bin:$PATH"        # clite lives here; NOT in a non-login shell's PATH
-set -a; source .hetero.env; set +a
+set -a; source hetero/.hetero.env; set +a
 
-./hetero_setup.py            # resolve live model ids, write both role configs, sync .hetero.env
-./hetero_requote.py --check  # re-measure every READ_BUDGET claim in the slate from the tree
-./hetero_healthcheck.py      # preflight: servers, configs, provider keys, context, .clineignore
-./hetero_orch.py "Fix B9: Logger flush on the summary overlay" --verify
+hetero/lib/hetero_setup.py            # resolve live model ids, write both role configs, sync .hetero.env
+hetero/lib/hetero_requote.py --check  # re-measure every READ_BUDGET claim in the slate from the tree
+hetero/lib/hetero_healthcheck.py      # preflight: servers, configs, provider keys, context, .clineignore
+hetero/lib/hetero_orch.py "Fix B9: Logger flush on the summary overlay" --verify
 ```
 
 Useful flags:
@@ -121,7 +127,7 @@ The KV recipe that makes 65,536 fit on a 16 GiB card already at ~95%:
 
 History: `fp16` → `int8` at 32768 → `q4_0` at 65536. The planner runs `int8 --kv-resident 32768`
 at 262144. With 96 GB of DDR5, moving K/V into RAM is how you buy context on a GPU that has
-none left. `./hetero_coder_ctx.py --dry-run` shows the current numbers.
+none left. `hetero/lib/hetero_coder_ctx.py --dry-run` shows the current numbers.
 
 **What the extra room changed in the design.** The planner's job was *compression* — cramming
 everything into 3.3k tokens. It is now *selection*: `TASK.md` carries the decision, the
@@ -168,7 +174,7 @@ Four fixes, all measured:
    documents by name and token count, and bans `grep -n '' FILE | sed -n 'A,Bp'` — the
    numbered-line dump that cost 5–8k tokens a shot, five times, in that round.
 
-**Watch the write-call count, not the thinking.** `./hetero_trace.py coder --tools` on a real
+**Watch the write-call count, not the thinking.** `hetero/lib/hetero_trace.py coder --tools` on a real
 round: A1's coder made 12 `run_commands`, 10 `read_files`, **0 writes**. That is the drift
 signal; thinking of 1–150 tokens before a tool call is normal.
 
@@ -210,7 +216,7 @@ Plus: the worker was wired to LM Studio `:1234` (not your coder on `:8787`), `he
 wrote `~/.vine-*` while the orchestrator read `~/.cline-*`, and `verify_loop` overflowed the
 coder's window with the full test log.
 
-`./hetero_healthcheck.py` now checks all of it and exits non-zero, so a round cannot start
+`hetero/lib/hetero_healthcheck.py` now checks all of it and exits non-zero, so a round cannot start
 into a silent misconfiguration.
 
 ## The fifth break: a good plan, thrown away (fixed 2026-11-16)
@@ -363,12 +369,12 @@ regex that cannot match a space. Every section parsed to nothing, so the checker
 and the pattern is DOTALL. The `scope_declared` check exists so that failure mode can never
 be silent again.
 
-**Measured on the real B9 round** (`./hetero_selftest.py`, 8 negative controls, all
+**Measured on the real B9 round** (`hetero/lib/hetero_selftest.py`, 8 negative controls, all
 detected): `acceptance PASS: tests 458->461, 1 file(s) touched, do-not-touch 10/10 clean`,
 `0 hard / 0 soft forbidden reads of 31 tool calls` — the coder never opened `CONTEXT.md`,
 `NEXT_STEPS.md` or `IDEAS.md`, which is now a measurement and not a hope.
 
-**Run `./hetero_selftest.py` after touching `hetero_metrics.py`.** It scores the shipped
+**Run `hetero/lib/hetero_selftest.py` after touching `hetero_metrics.py`.** It scores the shipped
 B9 round and then proves each check can go red. Write the controls against paths that are
 *actually dirty*: the first version of that file removed clean paths from the baseline, so
 two controls "passed" as no-ops and the checker's own parsing bug survived — `re.escape()`
@@ -440,6 +446,10 @@ Passing the role root to `--config` loads zero providers and you get
 `Unknown or disabled provider ...` — the original bug.
 
 ## Files
+
+Paths below are relative to `hetero/lib/` for the `.py` modules and `hetero/bin/` for the
+`.sh` scripts and docs (moved 2026-11-26; the root stubs forward to them). For a plain-language
+guide to each, see `README.md`.
 
 | File | Purpose |
 |---|---|

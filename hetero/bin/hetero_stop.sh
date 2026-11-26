@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # hetero_stop.sh -- end the run EARLY, without wrecking the tree.
 #
-#   ./hetero_stop.sh          # TERM everything, escalate to KILL only on survivors
-#   ./hetero_stop.sh --hard   # KILL at once (a leg wedged in a write will not take TERM)
+#   hetero/bin/hetero_stop.sh          # TERM everything, escalate to KILL only on survivors
+#   hetero/bin/hetero_stop.sh --hard   # KILL at once (a leg wedged in a write will not take TERM)
 #
 # WHY A SCRIPT AND NOT `kill $PID`: the queue spawns a driver, which spawns `clite` legs, and
 # hetero_phase.py:758 spawns every leg with start_new_session=True -- so each leg is a SESSION
@@ -22,13 +22,13 @@
 # v3 (2026-11-22) -- the operator's "it failed to stop all of the agents AGAIN" report,
 # reproduced on this box against the real topology (queue -> driver -> leg, leg spawned with
 # start_new_session=True). v2 derived its kill set from exactly ONE source: the descendant tree
-# of a LIVE `python3 hetero_overnight.py`. Two holes, both fatal, both measured here:
+# of a LIVE `python3 hetero/lib/hetero_overnight.py`. Two holes, both fatal, both measured here:
 #
 #   1. THE EARLY EXIT. With no live queue matched, v2 printed "no queue running." and `exit 0`
 #      -- WITHOUT ever looking for a leg. That is precisely the state in which a leg is
 #      guaranteed to be standing alone: the queue parent is dead, so the leg is reparented to
 #      init and is a session leader in its own group, invisible to the queue pattern. The
-#      reproduction on this box: kill the queue parent, run `./hetero_stop.sh --hard`, and it
+#      reproduction on this box: kill the queue parent, run `hetero/bin/hetero_stop.sh --hard`, and it
 #      printed "no queue running." and exited 0 while the leg kept streaming tokens. The header
 #      of this file warns that after the queue dies the legs are reparented to init and the
 #      parent chain is gone -- and the early-exit path then did exactly the thing the header
@@ -78,7 +78,7 @@ HARD=0
 SWEEP='python3? (hetero_overnight|hetero_phase|hetero_orch)\.py|--config [^ ]*\.cline-(worker|planner)'
 
 # The sweep, as pids. `pgrep -f` self-excludes, so the pattern cannot match its own search --
-# the ledger's other self-match (a hand-written `pkill -f 'python3 hetero_overnight.py
+# the ledger's other self-match (a hand-written `pkill -f 'python3 hetero/lib/hetero_overnight.py
 # --status'` killed the shell that ran it) is why this is a function and not an inline pkill.
 sweep() {
   pgrep -f "$SWEEP" 2>/dev/null | while read -r p; do
@@ -235,7 +235,7 @@ done
 
 echo
 echo "=== survivors. CHECK THE LEGS, NOT THE PARENT ==="
-# The first version of this script checked only `pgrep -f python3 hetero_overnight.py`. The
+# The first version of this script checked only `pgrep -f python3 hetero/lib/hetero_overnight.py`. The
 # parent died in 5s, the script printed "queue gone after 5s", and the leg ran on generating
 # tokens. A stop that verifies the parent is a stop that reports a clean halt while inference
 # is still burning GPU -- so the check has to name the legs, and has to name them by their OWN
@@ -286,7 +286,7 @@ item that had landed 5/6 green was dispatched to rebuild all 6. The harness now 
 TREE instead of trusting the score:
 
   1. See what is built, and what a relaunch would burn:
-       python3 hetero_replay.py --part-b --audit
+       python3 "$LIB/hetero_replay.py" --part-b --audit
      LANDED         all green AND a prior attempt proves the checks could go red -> mark it
      VACUOUS-GREEN  all green, never dispatched -> MUST dispatch; those greens are guards
      PARTIAL        some green + a prior attempt on record -> seeded, not rebuilt
@@ -296,7 +296,7 @@ TREE instead of trusting the score:
      feature (rule 0). B6b shows 4/7 green and has never been dispatched.
 
   2. Mark the proven ones -- writes `DRIVER: verify` into the step0 block, fence-safe:
-       python3 hetero_replay.py --part-b --mark --yes
+       python3 "$LIB/hetero_replay.py" --part-b --mark --yes
      Never add `STATUS: landed`: hetero_phase.py tests STATUS BEFORE DRIVER, so STATUS
      short-circuits to an unmeasured DONE and prints postchecks it never runs.
 

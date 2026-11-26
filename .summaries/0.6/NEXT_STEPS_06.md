@@ -21,7 +21,8 @@ manifest is opened without paying for three unrelated items.
 ## SOURCE OF TRUTH
 - Operator's words: `.summaries/0.6/critiques.MD` (3,079 B, ~770 tok) -- read whole. Line refs are
   in every manifest header.
-- Format exemplar: `.summaries/0.5/PHASE_B4.md`. Manifest keys: `hetero_README.md`.
+- Format exemplar: `.summaries/0.5/PHASE_B4.md`. Manifest keys: `hetero/bin/hetero_README.md`
+  (framework guide: `hetero/bin/README.md`).
 - OPEN, DO NOT OPEN: `.summaries/0.4/CONTEXT.md` exceeds the coder window (HTTP 400) -- every
   manifest lists it under DO_NOT_TOUCH. Also closed: `.summaries/0.4/IDEAS.md`,
   `.summaries/0.5/NEXT_STEPS.md`, `.summaries/0.5/LEDGER.md`, anything under `build/`.
@@ -32,7 +33,7 @@ manifest is opened without paying for three unrelated items.
    matches nothing is RED, not green. `ctest --test-dir build -N` reads what the build dir
    DISCOVERED, so a stale build dir reports a stale count (measured 2026-11-22: the build dir
    said 612 while the mainline tree has 608, left over from the `wip/B4b-simulator` build).
-   `hetero_phase.py` re-syncs the build in every item's preflight; a manual replay does not.
+   `hetero/lib/hetero_phase.py` re-syncs the build in every item's preflight; a manual replay does not.
 2. The suite floor is `-ge 608`, measured by the harness at `af48711`, and it is a FLOOR, not
    the feature gate: it counts tests. The gate that RUNS the cases is each manifest's
    `ctest --test-dir build -R "<tag>"` check (trap 32). The floor is deliberately NOT a number
@@ -91,7 +92,7 @@ manifest is opened without paying for three unrelated items.
 - C1b: if the recording path is at fault, the schema fix is its own item.
 
 ## HOW TO LAUNCH (measured 2026-11-23)
-`./hetero_launch06.sh --check` runs the four gates and the dry-run, launching nothing.
+`hetero/bin/hetero_launch06.sh --check` runs the five gates and the dry-run, launching nothing.
 `--go` launches under `systemd-inhibit` with `--cascade --retry-passes 1 --xvfb`.
 Defaults live in the script as overridable env: `ITEM_TIMEOUT=13500 TOTAL_BUDGET=259200`.
 
@@ -108,5 +109,5 @@ Control **(at)** locks this: a fatter `TIMEOUT` slate is rejected. Real gate mea
 tree; a from-scratch `-j8` build is ~10 min, so the 900 s reserve is honest for the normal
 case and tight on a clean build. Never shorten a leg to buy slack.
 
-Watch: `tail -f /tmp/overnight.out` · `python3 hetero_overnight.py --status`.
-Stop: `./hetero_stop.sh`. Do not poll a live queue (trap 28).
+Watch: `tail -f /tmp/overnight.out` · `python3 hetero/lib/hetero_overnight.py --status`.
+Stop: `hetero/bin/hetero_stop.sh`. Do not poll a live queue (trap 28).

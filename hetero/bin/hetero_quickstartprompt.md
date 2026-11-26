@@ -15,7 +15,7 @@
 ```bash
 cd ~/Documents/Quantum2
 export PATH="$HOME/.local/bin:$PATH"          # clite is NOT on a non-login shell's PATH
-set -a; source .hetero.env; set +a
+set -a; source hetero/.hetero.env; set +a
 ```
 
 Two servers must be up: **planner** `localhost:8080` (vision, 262,144 ctx) and **coder**
@@ -31,24 +31,24 @@ visual-check harness.
 
 ```bash
 cd ~/Documents/Quantum2
-export PATH="$HOME/.local/bin:$PATH"; set -a; source .hetero.env; set +a
+export PATH="$HOME/.local/bin:$PATH"; set -a; source hetero/.hetero.env; set +a
 
 git --no-pager log --oneline -5; git status --porcelain
-./hetero_healthcheck.py; echo "healthcheck exit=$?"
-python3 hetero_replay.py --part-b --verify-rows --expect landed | tail -8
-python3 hetero_replay.py --part-b --item B2c --expect unlanded | tail -4
-python3 hetero_overnight.py --part-b --dry-run | grep -E '^  B'
+hetero/lib/hetero_healthcheck.py; echo "healthcheck exit=$?"
+python3 hetero/lib/hetero_replay.py --part-b --verify-rows --expect landed | tail -8
+python3 hetero/lib/hetero_replay.py --part-b --item B2c --expect unlanded | tail -4
+python3 hetero/lib/hetero_overnight.py --part-b --dry-run | grep -E '^  B'
 ctest --test-dir build -N 2>/dev/null | tail -1
 md5sum ~/.local/share/blackjack/saves/player_profile.json
 ps -eo pid,pgid,etime,pcpu,cmd | grep -Ei 'hetero|clite' | grep -v grep
-setsid nohup ./hetero_selftest.py > /tmp/selftest.txt 2>&1 < /dev/null & disown   # ~4 min
+setsid nohup hetero/lib/hetero_selftest.py > /tmp/selftest.txt 2>&1 < /dev/null & disown   # ~4 min
 ```
 
 ### 1b. Launch the whole slate, unattended
 
 ```bash
-./hetero_launch.sh 10          # REHEARSE: runs every gate, prints the command, launches nothing
-./hetero_launch.sh 10 --go     # LAUNCH a ~10 h dispatch window
+hetero/bin/hetero_launch.sh 10          # REHEARSE: runs every gate, prints the command, launches nothing
+hetero/bin/hetero_launch.sh 10 --go     # LAUNCH a ~10 h dispatch window
 ```
 
 The script runs the gates **in front of** the launch and refuses on a red one: healthcheck,
@@ -59,8 +59,8 @@ survives the terminal closing, and prints the log path, the watch commands, and 
 ### 1c. Launch phase 0.6 (the `PHASE_C*` slate)
 
 ```bash
-./hetero_launch06.sh --check   # REHEARSE: four gates + the plan, launches NOTHING
-./hetero_launch06.sh --go      # LAUNCH the 11-item 0.6 slate (42 h budget, 5.5 h per item)
+hetero/bin/hetero_launch06.sh --check   # REHEARSE: four gates + the plan, launches NOTHING
+hetero/bin/hetero_launch06.sh --go      # LAUNCH the 11-item 0.6 slate (42 h budget, 5.5 h per item)
 ```
 
 `hetero_launch.sh` is **0.5's** slate and 0.5's clock; `hetero_launch06.sh` is 0.6's. The clock
@@ -77,16 +77,16 @@ Watch it (the operator's job, not the maintainer's — trap 28):
 
 ```bash
 tail -f /tmp/overnight_06.out
-python3 hetero_overnight.py --status
+python3 hetero/lib/hetero_overnight.py --status
 ls -la --time-style=+%H:%M:%S ~/.cache/hetero_phase/<ts>/
-./hetero_stop.sh                    # safe stop; --hard sweeps every process group
+hetero/bin/hetero_stop.sh                    # safe stop; --hard sweeps every process group
 ```
 
 What it runs, if you want to run it by hand:
 
 ```bash
 systemd-inhibit --what=idle:sleep --who=hetero-overnight --why="Part B slate" \
-  python3 hetero_overnight.py --part-b \
+  python3 hetero/lib/hetero_overnight.py --part-b \
     --cascade --retry-passes 1 --xvfb \
     --item-timeout 12600 --total-budget 36000 --yes \
     > /tmp/overnight.out 2>&1 &
@@ -106,12 +106,12 @@ it this launch re-dispatches committed work at ~4,000 s a pop.
 
 ```bash
 # a prefix (no operator-token items, no open product decisions):
-python3 hetero_overnight.py --manifest .summaries/0.5/PHASE_B3.md \
+python3 hetero/lib/hetero_overnight.py --manifest .summaries/0.5/PHASE_B3.md \
   --manifest .summaries/0.5/PHASE_B4.md --only B3,B4a,B4b,B4c \
   --cascade --xvfb --item-timeout 12600 --total-budget 21600 --yes
 
 # resume from an item: --from takes ONE manifest, not several (several + --from exits 1)
-python3 hetero_phase.py --manifest .summaries/0.5/PHASE_B4.md --from B4b --dry-run
+python3 hetero/lib/hetero_phase.py --manifest .summaries/0.5/PHASE_B4.md --from B4b --dry-run
 ```
 
 ### 1c-bis. Resume after a partial night — the audit does this now
@@ -125,16 +125,16 @@ That is now automatic, in three places:
 
 ```bash
 # ASK: what is built, and what would a relaunch burn? (no agent legs; ~2-3 min)
-python3 hetero_replay.py --part-b --audit
+python3 hetero/lib/hetero_replay.py --part-b --audit
 
 # MARK: write DRIVER: verify into every item the audit PROVED landed
-python3 hetero_replay.py --part-b --mark          # dry run, prints what it would do
-python3 hetero_replay.py --part-b --mark --yes    # writes it; then commit the manifests
+python3 hetero/lib/hetero_replay.py --part-b --mark          # dry run, prints what it would do
+python3 hetero/lib/hetero_replay.py --part-b --mark --yes    # writes it; then commit the manifests
 
 # LAUNCH: hetero_launch.sh runs the audit as gate 4/4, and hetero_overnight.py prints the
 # same table at launch. The driver also audits each item with a prior attempt BEFORE
 # dispatching it, and marks it itself.
-./hetero_launch.sh 10 --go
+hetero/bin/hetero_launch.sh 10 --go
 ```
 
 **The six classes, and why each one matters:**
@@ -167,8 +167,8 @@ Green under its own postchecks **+ a FAIL score = the checker was wrong, not the
 ### 1d. Watch it live
 
 ```bash
-python3 hetero_overnight.py --status          # where it got to, no dispatch
-python3 hetero_trace.py coder --tools -n 40   # what the coder ACTUALLY did
+python3 hetero/lib/hetero_overnight.py --status          # where it got to, no dispatch
+python3 hetero/lib/hetero_trace.py coder --tools -n 40   # what the coder ACTUALLY did
 ls -lat ~/.cache/hetero_phase/ | head         # newest round's dir
 ```
 
@@ -185,17 +185,17 @@ call count, the newest ledger line, and the report path.
 ### 1e. Stop it cleanly — end the run early
 
 ```bash
-./hetero_stop.sh
+hetero/bin/hetero_stop.sh
 ```
 
 It walks the queue's **whole descendant tree** *and* sweeps every harness process **by its own
 name**, signals **every group and every recorded pid**, then verifies the **legs** are gone,
 shows the tree, lists what `--cascade` preserved under `~/.cache/hetero_phase/halted/`, and
-**prints the resume recipe**. `./hetero_stop.sh --hard` skips the TERM grace — it does **not**
+**prints the resume recipe**. `hetero/bin/hetero_stop.sh --hard` skips the TERM grace — it does **not**
 skip the verification, and it exits **non-zero** naming every survivor. Read the `VERDICT:` line.
 
 **Why a sweep and not only the tree (v3, 2026-11-22):** the tree walk needs a **live** queue.
-Kill the queue parent and `pgrep -f 'python3 hetero_overnight.py'` matches nothing, so v2 printed
+Kill the queue parent and `pgrep -f 'python3 hetero/lib/hetero_overnight.py'` matches nothing, so v2 printed
 *"no queue running."* and **exited 0** — with the leg, reparented to init and a session leader in
 its own group, still generating tokens. The sweep matches the three drivers by argv and a **leg by
 the role config dir it is pinned to** (`--config …/.cline-worker` / `.cline-planner`), so an
@@ -211,7 +211,7 @@ to init and the parent chain is gone, so they cannot be found afterwards. The fi
 this script killed only the queue's group, printed *"queue gone after 5s"*, and left the leg
 generating tokens — the operator had to close the LLM by hand.
 
-**Why a script and not `pkill`:** `pkill -f 'python3 hetero_overnight.py'` matches its **own**
+**Why a script and not `pkill`:** `pkill -f 'python3 hetero/lib/hetero_overnight.py'` matches its **own**
 command line, and a `--status` / `--dry-run` invocation matches the pattern with the operator's
 **interactive shell** as its process group. Both have happened on this box: a hand-written
 `pkill --status` killed the shell that ran it, and a `pkill` placed in the **same command line as
@@ -238,8 +238,8 @@ kernel released it when the holder died. Do not delete it as a "fix".
 ### 1f. One item, by hand, with a human in the loop
 
 ```bash
-python3 hetero_phase.py --manifest .summaries/0.5/PHASE_B2.md --only B2c --no-commit --dry-run
-python3 hetero_phase.py --manifest .summaries/0.5/PHASE_B2.md --only B2c --no-commit --xvfb
+python3 hetero/lib/hetero_phase.py --manifest .summaries/0.5/PHASE_B2.md --only B2c --no-commit --dry-run
+python3 hetero/lib/hetero_phase.py --manifest .summaries/0.5/PHASE_B2.md --only B2c --no-commit --xvfb
 ```
 
 `--no-commit` runs **one** item and stops, leaving the work for you to inspect.
@@ -247,7 +247,7 @@ python3 hetero_phase.py --manifest .summaries/0.5/PHASE_B2.md --only B2c --no-co
 ### 1g. One round, no manifest (a single goal, planner + coder)
 
 ```bash
-./hetero_orch.py "<one-line goal>" --repo . --brief handoff_prompt.md \
+hetero/lib/hetero_orch.py "<one-line goal>" --repo . --brief handoff_prompt.md \
   --verify --strict \
   --check-cmd "cmake --build build -j8 && ctest --test-dir build -j8 --output-on-failure"
 ```
@@ -257,10 +257,10 @@ The driver's own default gate is exactly that `--check-cmd` string.
 ### 1h. Triage a round that scored FAIL
 
 ```bash
-python3 hetero_replay.py --part-b --item <ID> --expect landed   # is the feature real? (exit 1 = not built)
-python3 hetero_trace.py coder --tools -n 60                     # what it ACTUALLY did
-python3 hetero_trace.py planner --tools -n 40
-python3 hetero_overnight.py --status                            # per-item score + postcheck tally
+python3 hetero/lib/hetero_replay.py --part-b --item <ID> --expect landed   # is the feature real? (exit 1 = not built)
+python3 hetero/lib/hetero_trace.py coder --tools -n 60                     # what it ACTUALLY did
+python3 hetero/lib/hetero_trace.py planner --tools -n 40
+python3 hetero/lib/hetero_overnight.py --status                            # per-item score + postcheck tally
 ls -lat ~/.cache/hetero_phase/ | head -5                        # newest round dir, and halted/
 cat ~/.cache/hetero_phase/<ts>/<ITEM>.log                       # the round's own log
 ls ~/.cache/hetero_phase/halted/                                # <ITEM>-<ts> = work --cascade preserved
@@ -276,8 +276,8 @@ working code to satisfy a broken check.
 
 ```bash
 python3 -m py_compile hetero_*.py && echo 'compile OK'
-./hetero_healthcheck.py            # ALL GREEN, exit 0; lints every hetero_*.py
-./hetero_selftest.py               # ALL CONTROLS PASS (~4 min)
+hetero/lib/hetero_healthcheck.py            # ALL GREEN, exit 0; lints every hetero_*.py
+hetero/lib/hetero_selftest.py               # ALL CONTROLS PASS (~4 min)
 ```
 
 ---
@@ -381,7 +381,7 @@ which blocks the launch on purpose.
 
 ### `hetero_orch.py` — ONE round (planner → coder → gate)
 
-`./hetero_orch.py "<the goal>" [flags]` — the positional `task` is required and goes to the
+`hetero/lib/hetero_orch.py "<the goal>" [flags]` — the positional `task` is required and goes to the
 planner.
 
 | Flag | What it does | The bite |
@@ -455,19 +455,19 @@ CHECK_CMD VISION COMMIT FIRST_RED_TEST OPEN_DECISIONS DONE_WHEN READ_BUDGET DRIV
 
 | Gate | Command | Blocks |
 |---|---|---|
-| Preflight | `./hetero_healthcheck.py` (exit 0 = ALL GREEN) | clite missing, a server down, config/ctx headroom, `.clineignore` blinding the handoff, **an unfilled operator token in any manifest**, lint of every `hetero_*.py` |
+| Preflight | `hetero/lib/hetero_healthcheck.py` (exit 0 = ALL GREEN) | clite missing, a server down, config/ctx headroom, `.clineignore` blinding the handoff, **an unfilled operator token in any manifest**, lint of every `hetero_*.py` |
 | Per-item preflight | the same, run by `hetero_phase.py` for **every item** | a round starting broken |
-| Controls | `./hetero_selftest.py` → ALL CONTROLS PASS | any check that can no longer go red |
-| Landed-ness | `python3 hetero_replay.py --part-b --verify-rows --expect landed` | a "landed" item whose own checks are red/missing |
-| Honesty control | `python3 hetero_replay.py --part-b --item B4b --expect unlanded` | an unbuilt item whose checks are green (rule 0) |
-| Funding slack | `python3 hetero_overnight.py --manifest <m> --dry-run` → no `WILL RUN WITH NO GATE SLACK` | a round funded with 0 s for its gate (killed mid-build → NO-MEASUREMENT) |
+| Controls | `hetero/lib/hetero_selftest.py` → ALL CONTROLS PASS | any check that can no longer go red |
+| Landed-ness | `python3 hetero/lib/hetero_replay.py --part-b --verify-rows --expect landed` | a "landed" item whose own checks are red/missing |
+| Honesty control | `python3 hetero/lib/hetero_replay.py --part-b --item B4b --expect unlanded` | an unbuilt item whose checks are green (rule 0) |
+| Funding slack | `python3 hetero/lib/hetero_overnight.py --manifest <m> --dry-run` → no `WILL RUN WITH NO GATE SLACK` | a round funded with 0 s for its gate (killed mid-build → NO-MEASUREMENT) |
 | Read shape | `whole_file_reads` in the acceptance row | a round that reads its declared scope **whole** (B6b: 98 % of its read) |
 | Queue | refuses to run without `systemd-inhibit` | a laptop that sleeps mid-slate |
 
 A gate that blocks a launch is the gate **working**. Fix the state, never the gate.
 
 **While a queue runs, the operator watches and the maintainer does not.** `tail -f /tmp/overnight.out`,
-`python3 hetero_overnight.py --status`, `ls -la --time-style=+%H:%M:%S ~/.cache/hetero_phase/<ts>/`.
+`python3 hetero/lib/hetero_overnight.py --status`, `ls -la --time-style=+%H:%M:%S ~/.cache/hetero_phase/<ts>/`.
 Do **not** run `hetero_selftest.py` / `ctest` / `hetero_replay.py` / `hetero_trace.py` beside a live
 round: they contend with the two local model servers for CPU/RAM, which evicts a 240k-token prefill
 and makes the round pay for the watching. A maintainer launches only for a diagnostic under 5 min;

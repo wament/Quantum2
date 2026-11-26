@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # hetero_launch.sh -- tonight's Part B launch, with every gate in front of it.
 #
-#   ./hetero_launch.sh              # REHEARSE: run all gates, print the exact command, launch nothing
-#   ./hetero_launch.sh 10 --go      # LAUNCH a ~10-hour dispatch window, unattended
+#   hetero/bin/hetero_launch.sh              # REHEARSE: run all gates, print the exact command, launch nothing
+#   hetero/bin/hetero_launch.sh 10 --go      # LAUNCH a ~10-hour dispatch window, unattended
 #
 # It refuses to launch on a red gate. That is the point: hetero_phase.py runs the healthcheck in
 # every item's preflight, so a launch that starts broken dies item by item hours in, when the
@@ -12,14 +12,19 @@
 #   --total-budget is a DISPATCH GATE, not a clock. It is checked before each dispatch and never
 #   interrupts a running item. So a 10 h window can run up to --item-timeout (12,600 s = 3.5 h)
 #   past the 10th hour, worst case. Size it to clear the last item you want, and stop it by hand
-#   with ./hetero_stop.sh if you want a hard end.
+#   with hetero/bin/hetero_stop.sh if you want a hard end.
 #   --item-timeout 12600 is the MINIMUM that funds the slate: B4b's TIMEOUT 5400 needs
 #   2*5400 + 900 gate reserve + 900 kill margin = 12600. Lower it and B4b prints WILL NOT RUN.
 set -euo pipefail
 
 HOURS="${1:-10}"
 GO="${2:-}"
-REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# REPO ANCHOR: this script moved into hetero/bin on 2026-11-26, so its own directory is NOT
+# the repo. Resolve two levels up, and export LIB for any python that runs under this shell.
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="$(cd "$SELF_DIR/../.." && pwd)"
+LIB="$REPO/hetero/lib"
+export HETERO_LIB="$LIB"
 BUDGET=$(( HOURS * 3600 ))
 STAMP="$(date -u +%Y%m%d-%H%M%SZ)"
 PLAN="/tmp/partb_plan_${STAMP}.txt"
@@ -28,19 +33,19 @@ LINKED_LOG="/tmp/overnight.out"
 
 cd "$REPO"
 export PATH="$HOME/.local/bin:$PATH"          # clite is NOT on a non-login shell's PATH
-set -a; source .hetero.env; set +a
+set -a; source "$REPO/hetero/.hetero.env"; set +a
 
 echo "== 0/5 re-measure every READ_BUDGET claim from the tree (trap 40) =="
 # The read-budget probe BLOCKS a launch on an under-billed claim, and a claim rots the day
 # an item lands and grows a file a later manifest quotes. The numbers are bytes//4, so they
 # are measured here. hetero_phase.py's preflight() runs the same cure per item.
-python3 hetero_requote.py
+python3 "$LIB/hetero_requote.py"
 echo
 echo "== 1/5 preflight gate =="
-./hetero_healthcheck.py
+python3 "$LIB/hetero_healthcheck.py"
 echo
 echo "== 2/5 is 'landed' real? (replay the items' OWN postchecks) =="
-python3 hetero_replay.py --part-b --verify-rows --expect landed | tail -8
+python3 "$LIB/hetero_replay.py" --part-b --verify-rows --expect landed | tail -8
 echo
 echo "== 3/5 can the gate go red? (rule-0 control on an item the audit says is UNBUILT) =="
 # The control item must be derived, not hard-coded. It used to be B2c; B2c landed, and a control
@@ -48,10 +53,10 @@ echo "== 3/5 can the gate go red? (rule-0 control on an item the audit says is U
 # nothing. Ask the audit for an item with no feature check green and control with that one. When
 # the slate is fully landed there is nothing to control with, and the gate says so out loud
 # rather than silently passing.
-UNBUILT=$(python3 hetero_replay.py --part-b --audit 2>/dev/null | awk '$2=="UNBUILT"{print $1; exit}')
+UNBUILT=$(python3 "$LIB/hetero_replay.py" --part-b --audit 2>/dev/null | awk '$2=="UNBUILT"{print $1; exit}')
 if [ -n "$UNBUILT" ]; then
   echo "  control item: $UNBUILT (audit class UNBUILT)"
-  python3 hetero_replay.py --part-b --item "$UNBUILT" --expect unlanded | tail -3
+  python3 "$LIB/hetero_replay.py" --part-b --item "$UNBUILT" --expect unlanded | tail -3
 else
   echo "  NO unbuilt item in the slate -- every item has at least one feature check green, so"
   echo "  this gate has nothing to prove. If that is not what you expect, the audit is lying."
@@ -61,10 +66,10 @@ echo "== 4/5 the landed audit: what is already built, and what a relaunch would 
 # The queue knows what a round SCORED, never what the tree CONTAINS. One night ended with
 # 6.0h of landed work (B3, B4a, B5a) still declared as full rounds. This is the moment that
 # can still change the plan -- before any leg runs.
-python3 hetero_replay.py --part-b --audit | tail -22
+python3 "$LIB/hetero_replay.py" --part-b --audit | tail -22
 echo
 echo "== the plan it will run =="
-python3 hetero_overnight.py --part-b --dry-run > "$PLAN" 2>&1
+python3 "$LIB/hetero_overnight.py" --part-b --dry-run > "$PLAN" 2>&1
 grep -E '^  B' "$PLAN"
 V=$(grep -cE '^  B[0-9]+[a-z]?: verify' "$PLAN" || true)
 R=$(grep -cE '^  B[0-9]+[a-z]?: round' "$PLAN" || true)
@@ -77,14 +82,14 @@ if grep -q 'WILL NOT RUN' "$PLAN"; then
   grep 'WILL NOT RUN' "$PLAN"
   exit 1
 fi
-if ! python3 hetero_overnight.py --status 2>/dev/null | head -1 | grep -q 'NOT RUNNING'; then
+if ! python3 "$LIB/hetero_overnight.py" --status 2>/dev/null | head -1 | grep -q 'NOT RUNNING'; then
   echo
-  echo "REFUSING: a queue is already running. Watch it with --status, or stop it with ./hetero_stop.sh"
+  echo "REFUSING: a queue is already running. Watch it with --status, or stop it with hetero/bin/hetero_stop.sh"
   exit 1
 fi
 
 CMD=(systemd-inhibit --what=idle:sleep --who=hetero-overnight --why="Part B ${HOURS}h slate"
-     python3 hetero_overnight.py --part-b
+     python3 "$LIB/hetero_overnight.py" --part-b
      --cascade --retry-passes 1 --xvfb
      --item-timeout 12600 --total-budget "$BUDGET" --yes)
 
@@ -94,12 +99,12 @@ printf '  '; printf '%q ' "${CMD[@]}"; printf '> %s 2>&1 &\n' "$LOG"
 echo
 echo "Dispatch window: ${HOURS} h (${BUDGET} s). Worst-case tail: +12,600 s (3.5 h) for the last item."
 echo "Watch:  tail -f $LINKED_LOG"
-echo "        python3 hetero_overnight.py --status"
-echo "Stop:   ./hetero_stop.sh        # walks the tree: the queue AND every clite leg's own session"
+echo "        python3 hetero/lib/hetero_overnight.py --status"
+echo "Stop:   hetero/bin/hetero_stop.sh        # walks the tree: the queue AND every clite leg's own session"
 
 if [ "$GO" != "--go" ]; then
   echo
-  echo "REHEARSAL ONLY -- nothing launched. Re-run with: ./hetero_launch.sh $HOURS --go"
+  echo "REHEARSAL ONLY -- nothing launched. Re-run with: hetero/bin/hetero_launch.sh $HOURS --go"
   exit 0
 fi
 
@@ -110,9 +115,9 @@ setsid nohup "${CMD[@]}" > "$LOG" 2>&1 < /dev/null &
 sleep 3
 ln -sf "$LOG" "$LINKED_LOG"
 echo "launched -> $LOG"
-python3 hetero_overnight.py --status 2>/dev/null | head -4 || true
+python3 "$LIB/hetero_overnight.py" --status 2>/dev/null | head -4 || true
 ps -eo pid,pgid,etime,pcpu,cmd | grep -E 'hetero_overnight\.py' | grep -v grep || true
 echo
-echo "Stop safely any time with: ./hetero_stop.sh   (--hard = KILL at once)"
+echo "Stop safely any time with: hetero/bin/hetero_stop.sh   (--hard = KILL at once)"
 echo "  A leg is a session leader in its OWN group (hetero_phase.py:760), so killing the queue's"
 echo "  group alone leaves it generating tokens. The script walks the whole tree and checks the legs."
