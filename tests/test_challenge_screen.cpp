@@ -22,6 +22,7 @@
 #include "PlayerProfile.hpp"     // the profile's challenge fields (rides on PlayerProfile's own json include)
 
 #include <cstdint>
+#include <algorithm>            // C2b: std::min over the visible-row clip
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -29,6 +30,29 @@
 #include "test_support.hpp"
 
 namespace fs = std::filesystem;
+
+// C2b: the layout cases compare world-unit geometry, so they need Catch's tolerant
+// comparator -- the same using-directive tests/test_layout_dump.cpp:29 uses.
+using Catch::Approx;
+
+// C2b -- a synthetic KeyPressed(<key>) event, built from an SFML 3 tagged subtype
+// exactly like tests/test_input_return_to_main_menu.cpp does for Escape, so the
+// switcher cases deliver one real event to the real handler.
+static sf::Event keyEvent(sf::Keyboard::Key key)
+{
+    sf::Event::KeyPressed kp;
+    kp.code = key;
+    return sf::Event(kp);
+}
+
+// A TextEntered event -- the "a key that is not a switch key" control: it must
+// reach the handler and change nothing.
+static sf::Event textEvent(char16_t ch)
+{
+    sf::Event::TextEntered te;
+    te.unicode = ch;
+    return sf::Event(te);
+}
 
 // All seven fields a Constraint may overlay, compared field by field (GameRules has no operator==,
 // and adding one to a read-only header is not this round's to do).
@@ -305,4 +329,229 @@ TEST_CASE("[ChallengeScreen] a Daily run with a challenge armed leaves the saved
     daily.startDailySession("2026-11-21", false);
     CHECK(daily.activeChallengeForTest() == -1); // cleared on the other entry, not leaked
     CHECK(challengeStateOf(path) == beforeChallenge); // the challenge wrote nothing
+}
+
+// ===========================================================================
+// C2b (critiques.MD:9) -- the Achievements screen's CHALLENGES section has no
+// room: it lived in the leftover sliver between the last achievement row and the
+// footer, at a 13 window-pixel floor. And there is no way to reach one section
+// without the other. Two tagged groups, both red before this round's code:
+//
+//   `Achievements:room:`      -- a PURE PresentationLayout::achievementsLayout
+//                                (worldW, worldH, rowCount, section) gives BOTH
+//                                sections the whole list band: a pitch at or
+//                                above the new 26-unit WORLD-UNIT floor (not the
+//                                13 px one), no overlap between the two sections'
+//                                bands and the footer, and a band at least half
+//                                the list height. Asserted at 1280x720 AND
+//                                1024x640 -- never at 1600x900, where window
+//                                pixels and world units coincide and a pixel bug
+//                                hides.
+//
+//   `Achievements:switcher:`  -- the section is STATE INSIDE AppMode::Achievements:
+//                                a pure two-value state on InputHandler that Left/Right
+//                                (Tab also accepted) cycles, that is remembered
+//                                while inside the screen, that resets on menu entry,
+//                                and that never becomes a new AppMode value.
+//
+// RED BEFORE THE CODE: PresentationLayout::achievementsLayout,
+// PresentationLayout::AchievementsSection and InputHandler::achievementsSection
+// do not exist, so this TU does not compile -- the compile failure naming the
+// missing layout symbol IS the red, and `ctest -R "Achievements:room:"` /
+// `-R "Achievements:switcher:"` match nothing.
+// ===========================================================================
+
+// The two bands of one screen as rects, for the overlap predicates.
+static sf::Rect<float> bandRect(const PresentationLayout::AchievementsLayout &L)
+{
+    return sf::Rect<float>(sf::Vector2f(0.f, L.bandTop),
+                           sf::Vector2f(L.nameX + 600.f, L.bandBottom - L.bandTop));
+}
+
+TEST_CASE("Achievements:room: the challenges band owns the whole list band at 1280x720",
+          "[C2b][Achievements][room][layout]")
+{
+    // World units, never window pixels: 1280x720 is a size OTHER than the 1600x900
+    // default, so a fixed-pitch bug cannot hide behind a letterbox.
+    const float w = 1280.f, h = 720.f;
+    const int chCount = static_cast<int>(Challenge::table().size());
+
+    const PresentationLayout::AchievementsLayout ach =
+        PresentationLayout::achievementsLayout(w, h, 12, PresentationLayout::AchievementsSection::Achievements);
+    const PresentationLayout::AchievementsLayout ch =
+        PresentationLayout::achievementsLayout(w, h, chCount, PresentationLayout::AchievementsSection::Challenges);
+
+    // The band is the WHOLE list band -- the challenges are no longer the leftover
+    // sliver under the achievement rows -- and it ends above the footer line by the
+    // gap the layout promises.
+    CHECK(ch.bandTop == Approx(ach.bandTop).margin(0.01f));
+    CHECK(ch.bandBottom == Approx(ach.bandBottom).margin(0.01f));
+    CHECK(ch.bandBottom < ch.footerY);
+    CHECK(ch.footerY - ch.bandBottom >= PresentationLayout::kListFooterGap);
+
+    // Every row the renderer would draw clears the footer by the promised gap.
+    const int drawn = std::min(chCount, ch.visibleRows);
+    REQUIRE(drawn >= 2);
+    const float lastRowY = ch.startRowY + static_cast<float>(drawn - 1) * ch.rowHeight;
+    CHECK(ch.footerY - lastRowY >= PresentationLayout::kListFooterGap);
+
+    // The band stays inside the world.
+    CHECK(PresentationLayout::rectInside(bandRect(ch), sf::Rect<float>(sf::Vector2f(0.f, 0.f), sf::Vector2f(w, h))));
+}
+
+TEST_CASE("Achievements:room: the challenges pitch clears the 26-unit floor at 1024x640",
+          "[C2b][Achievements][room][layout]")
+{
+    const float w = 1024.f, h = 640.f;
+    const int chCount = static_cast<int>(Challenge::table().size());
+
+    const PresentationLayout::AchievementsLayout ch =
+        PresentationLayout::achievementsLayout(w, h, chCount, PresentationLayout::AchievementsSection::Challenges);
+
+    // The new floor, in WORLD units, replaces the renderer's 13 px kMinChallengeLine.
+    CHECK(ch.rowHeight >= PresentationLayout::kAchievementsMinLineHeight);
+    CHECK(ch.rowHeight <= PresentationLayout::kAchievementsMaxLineHeight);
+    CHECK(ch.rowHeight > 13.f); // the old floor, stated as a number so the claim cannot pass vacuously
+
+    // The same promise on the achievements section, and the pitch is DERIVED: a
+    // taller world gives a taller row until the ceiling is reached.
+    const PresentationLayout::AchievementsLayout tall =
+        PresentationLayout::achievementsLayout(w, 1200.f, chCount, PresentationLayout::AchievementsSection::Challenges);
+    CHECK(tall.rowHeight >= ch.rowHeight);
+
+    const PresentationLayout::AchievementsLayout ach =
+        PresentationLayout::achievementsLayout(w, h, 12, PresentationLayout::AchievementsSection::Achievements);
+    CHECK(ach.rowHeight >= PresentationLayout::kAchievementsMinLineHeight);
+    CHECK(ach.visibleRows >= 1);
+    CHECK(ach.fits);
+}
+
+TEST_CASE("Achievements:room: the challenges band is at least half the list height and overlaps no band",
+          "[C2b][Achievements][room][layout]")
+{
+    // Both sizes the acceptance names; the room must hold at each.
+    const float sizes[][2] = {{1280.f, 720.f}, {1024.f, 640.f}};
+    const int chCount = static_cast<int>(Challenge::table().size());
+
+    for (const float *s : sizes)
+    {
+        const float w = s[0], h = s[1];
+        const PresentationLayout::AchievementsLayout ach =
+            PresentationLayout::achievementsLayout(w, h, 12, PresentationLayout::AchievementsSection::Achievements);
+        const PresentationLayout::AchievementsLayout ch =
+            PresentationLayout::achievementsLayout(w, h, chCount, PresentationLayout::AchievementsSection::Challenges);
+
+        // The challenges band is the whole list band, so it is never a minority of
+        // it -- the old leftover sliver was, which is exactly what this catches.
+        CHECK(ch.bandBottom - ch.bandTop >= 0.5f * ach.listHeight);
+        CHECK(ch.listHeight >= PresentationLayout::kAchievementsMinLineHeight * 2.f);
+
+        // One screen, two sections: the bands are the SAME band, so neither can
+        // collide with the other or with the footer line.
+        CHECK(!PresentationLayout::rectsOverlap(bandRect(ach), sf::Rect<float>(sf::Vector2f(0.f, ch.footerY), sf::Vector2f(w, 24.f))));
+        CHECK(!PresentationLayout::rectsOverlap(bandRect(ch), sf::Rect<float>(sf::Vector2f(0.f, ch.footerY), sf::Vector2f(w, 24.f))));
+        CHECK(ch.bandBottom <= ach.bandBottom + 0.01f);
+    }
+}
+
+TEST_CASE("Achievements:switcher: Left/Right cycles Achievements -> Challenges -> Achievements",
+          "[C2b][Achievements][switcher]")
+{
+    test_support::IsolatedHome home("c2b_switcher_cycle");
+    Game game(true); // headless
+    InputHandler input(game);
+
+    CHECK(input.achievementsSection() == PresentationLayout::AchievementsSection::Achievements);
+
+    // The key the on-screen harness can actually press (its KEY table has Left/Right,
+    // not Tab) moves the section, and the label the screen draws follows it.
+    input.processAchievementEvents(keyEvent(sf::Keyboard::Key::Right));
+    CHECK(input.achievementsSection() == PresentationLayout::AchievementsSection::Challenges);
+    CHECK(std::string(PresentationLayout::achievementsSectionLabel(input.achievementsSection())) == "Challenges");
+
+    input.processAchievementEvents(keyEvent(sf::Keyboard::Key::Left));
+    CHECK(input.achievementsSection() == PresentationLayout::AchievementsSection::Achievements);
+    CHECK(std::string(PresentationLayout::achievementsSectionLabel(input.achievementsSection())) == "Achievements");
+
+    // Tab is accepted too, for keyboard users whose layout has no Left/Right habit
+    // here -- the same two-value cycle, so it cannot drift from the arrow keys.
+    input.processAchievementEvents(keyEvent(sf::Keyboard::Key::Tab));
+    CHECK(input.achievementsSection() == PresentationLayout::AchievementsSection::Challenges);
+    input.processAchievementEvents(keyEvent(sf::Keyboard::Key::Tab));
+    CHECK(input.achievementsSection() == PresentationLayout::AchievementsSection::Achievements);
+
+    // The pure cycle itself, with no Game involved.
+    const auto a = PresentationLayout::AchievementsSection::Achievements;
+    const auto c = PresentationLayout::AchievementsSection::Challenges;
+    CHECK(PresentationLayout::nextAchievementsSection(a) == c);
+    CHECK(PresentationLayout::nextAchievementsSection(c) == a);
+    CHECK(PresentationLayout::prevAchievementsSection(a) == c);
+    CHECK(PresentationLayout::prevAchievementsSection(c) == a);
+}
+
+TEST_CASE("Achievements:switcher: the section is sticky inside the screen and resets on entry",
+          "[C2b][Achievements][switcher]")
+{
+    test_support::IsolatedHome home("c2b_switcher_sticky");
+    Game game(true);
+    InputHandler input(game);
+
+    input.processAchievementEvents(keyEvent(sf::Keyboard::Key::Right));
+    CHECK(input.achievementsSection() == PresentationLayout::AchievementsSection::Challenges);
+
+    // A key that is not a switch key must not disturb the section -- the state is
+    // sticky inside the screen, not recomputed per frame.
+    input.processAchievementEvents(keyEvent(sf::Keyboard::Key::Up));
+    input.processAchievementEvents(keyEvent(sf::Keyboard::Key::Down));
+    input.processAchievementEvents(keyEvent(sf::Keyboard::Key::Enter));
+    input.processAchievementEvents(textEvent('x'));
+    CHECK(input.achievementsSection() == PresentationLayout::AchievementsSection::Challenges);
+
+    // Escape still leaves the screen the shared way.
+    input.processAchievementEvents(keyEvent(sf::Keyboard::Key::Escape));
+    CHECK(game.getAppModeForTest() == AppMode::MainMenu);
+    CHECK(game.menuSelectionForTest() == MenuOption::PlayGame);
+
+    // Re-entering the screen from the main menu starts on Achievements, so the
+    // section is a per-visit state and never leaks across visits.
+    input.setAchievementsSectionForTest(PresentationLayout::AchievementsSection::Challenges);
+    CHECK(input.achievementsSectionForTest() == PresentationLayout::AchievementsSection::Challenges);
+    game.setAppModeForTest(AppMode::MainMenu);
+    game.setMenuSelectionForTest(MenuOption::Achievements);
+    input.openAchievementsForTest();
+    CHECK(game.getAppModeForTest() == AppMode::Achievements);
+    CHECK(input.achievementsSection() == PresentationLayout::AchievementsSection::Achievements);
+}
+
+TEST_CASE("Achievements:switcher: both sections live on ONE screen and AppMode gains no value",
+          "[C2b][Achievements][switcher]")
+{
+    // Appended, never inserted: Simulation stays the LAST AppMode, so the switcher
+    // added no mode -- the two sections are STATE inside AppMode::Achievements.
+    CHECK(static_cast<int>(AppMode::Simulation) == static_cast<int>(AppMode::ReplayFork) + 1);
+    CHECK(static_cast<int>(AppMode::Achievements) < static_cast<int>(AppMode::Simulation));
+
+    // The label table the switcher draws from is ASCII, and names the two sections
+    // that already exist -- it does not invent a third screen.
+    CHECK(PresentationLayout::isSfmlSafeAscii(PresentationLayout::achievementsSectionLabel(
+        PresentationLayout::AchievementsSection::Achievements)));
+    CHECK(PresentationLayout::isSfmlSafeAscii(PresentationLayout::achievementsSectionLabel(
+        PresentationLayout::AchievementsSection::Challenges)));
+    CHECK(std::string(PresentationLayout::achievementsSectionLabel(PresentationLayout::AchievementsSection::Achievements)) !=
+          std::string(PresentationLayout::achievementsSectionLabel(PresentationLayout::AchievementsSection::Challenges)));
+
+    // One screen: entering it is the existing main-menu row, and switching inside
+    // it never changes appMode.
+    test_support::IsolatedHome home("c2b_one_screen");
+    Game game(true);
+    InputHandler input(game);
+    game.setAppModeForTest(AppMode::MainMenu);
+    game.setMenuSelectionForTest(MenuOption::Achievements);
+    input.openAchievementsForTest();
+    CHECK(game.getAppModeForTest() == AppMode::Achievements);
+    input.processAchievementEvents(keyEvent(sf::Keyboard::Key::Right));
+    CHECK(game.getAppModeForTest() == AppMode::Achievements);
+    input.processAchievementEvents(keyEvent(sf::Keyboard::Key::Left));
+    CHECK(game.getAppModeForTest() == AppMode::Achievements);
+    CHECK(input.achievementsSection() == PresentationLayout::AchievementsSection::Achievements);
 }

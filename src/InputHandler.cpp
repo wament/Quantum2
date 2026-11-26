@@ -68,6 +68,16 @@ void InputHandler::openPracticeToolForTest()
     activateMainMenuOption(game, MenuOption::StrategyTrainer);
 }
 
+// C2b: the Achievements screen's entry through the REAL main-menu path, mirroring
+// openPracticeToolForTest(). The prior attempt declared this and never defined it,
+// which is why that round could not link. A headless test drives the entry the app
+// takes -- activateMainMenuOption's `case MenuOption::Achievements:` -- rather than
+// hand-building the state, which is what lets it assert the section is reset there.
+void InputHandler::openAchievementsForTest()
+{
+    activateMainMenuOption(game, MenuOption::Achievements);
+}
+
 // B5a: the chooser's read-outs. The chooser is a STATE inside StrategyTrainer's machine, so it has no AppMode
 // and no Game accessor of its own (include/Game.hpp is untouched by this round); InputHandler is a friend of
 // Game, so these are the *ForTest() read-out side for that one member. Every one is nullptr-safe -- no
@@ -212,6 +222,11 @@ void InputHandler::activateMainMenuOption(Game &game, MenuOption option)
     {
         Logger::info() << "Entering achievements.";
         game.appMode = AppMode::Achievements;
+        // C2b: entering the screen starts it on Achievements, so a visit never
+        // inherits the section the last visit left behind. The switcher is state
+        // inside this one mode; nothing about AppMode changes. This is InputHandler's
+        // own member, so it is written directly -- no Game accessor, no new AppMode.
+        achievementsSection_ = PresentationLayout::AchievementsSection::Achievements;
         break;
     }
     case MenuOption::GameRules:
@@ -1359,8 +1374,12 @@ void InputHandler::processDailyHistoryEvents(const sf::Event& event)
     game.setDailyHistoryScroll(scroll);
 }
 
-// the achievements list is a read-only view. There are no live controls beyond returning to
-// the main menu with Escape, so this mirrors processTrainerEvents()'s escape path only.
+// The achievements list is a read-only view, and C2b gives it one more control: an
+// in-screen switcher between its two SECTIONS (Achievements / Challenges). Escape
+// still leaves the screen the shared way; Left/Right (and Tab, for keyboard users)
+// move the section. No other key moves it -- the state is sticky inside the screen,
+// not recomputed per frame, and it is NOT a new AppMode (AppMode is append-only and
+// the dispatch table at GameRenderer.cpp:123-145 keys off its last value).
 void InputHandler::processAchievementEvents(const sf::Event& event)
 {
     if (auto pressed = event.getIf<sf::Event::KeyPressed>())
@@ -1368,6 +1387,23 @@ void InputHandler::processAchievementEvents(const sf::Event& event)
         if (pressed->code == sf::Keyboard::Key::Escape)
         {
             returnToMainMenu(game, "achievements list");
+            return;
+        }
+        // SWITCHER-KEY: Left/Right (Tab also accepted) -- harness.py:20-25's KEY table
+        // has no Tab, so Left/Right is the only key the on-screen check can press.
+        if (pressed->code == sf::Keyboard::Key::Right || pressed->code == sf::Keyboard::Key::Tab)
+        {
+            achievementsSection_ = PresentationLayout::nextAchievementsSection(achievementsSection_);
+            Logger::info() << "Achievements screen: switched to the "
+                           << PresentationLayout::achievementsSectionLabel(achievementsSection_)
+                           << " section.";
+        }
+        else if (pressed->code == sf::Keyboard::Key::Left)
+        {
+            achievementsSection_ = PresentationLayout::prevAchievementsSection(achievementsSection_);
+            Logger::info() << "Achievements screen: switched to the "
+                           << PresentationLayout::achievementsSectionLabel(achievementsSection_)
+                           << " section.";
         }
     }
 }

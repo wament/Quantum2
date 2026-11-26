@@ -248,6 +248,138 @@ inline ListLayout achievementListLayout(float worldW, float worldH, int rowCount
 }
 
 // ---------------------------------------------------------------------------
+// C2b (critiques.MD:9) -- the Achievements screen's two SECTIONS.
+//
+// The challenges block used to be squeezed into whatever sliver remained between
+// the last achievement row and the footer, at a 13 window-pixel floor -- a number
+// on a 1600x900 world, so it was neither roomy nor legible once the window was
+// resized. The fix is structural: BOTH sections get the WHOLE list band, and the
+// row pitch is derived from that band with a floor stated in WORLD units (26),
+// not pixels. The two sections are STATE inside AppMode::Achievements -- one
+// screen, two views, no new AppMode value (AppMode is append-only and untouched
+// here).
+//
+// This is the pure half: no SFML runtime type, no window, no font, so a test
+// asserts the no-overlap invariant at 1280x720 AND 1024x640 -- never at 1600x900,
+// where window pixels and world units coincide and a pixel bug hides.
+//
+// Hard rule: the Achievements view's geometry MUST equal the list above verbatim
+// at EVERY size, so the function below CALLS it rather than re-deriving from a
+// design-size fraction -- the `ach` dump rows, tests/test_layout_dump.cpp and
+// check_u3_u11.py read that geometry at 900x560 and 420x300.
+// ---------------------------------------------------------------------------
+
+// The two views of the one Achievements screen.
+enum class AchievementsSection
+{
+    Achievements = 0,
+    Challenges = 1
+};
+
+// The readable floor and the ceiling, in WORLD units. The floor replaces the
+// renderer's `constexpr float kMinChallengeLine = 13.f`, which was a window-pixel
+// number on a 1600x900 world -- half of this floor, and meaningless at any other
+// size. The ceiling is the pitch the list above already caps itself at.
+inline constexpr float kAchievementsMinLineHeight = 26.f;
+inline constexpr float kAchievementsMaxLineHeight = 60.f;
+
+// The two-value cycle the switcher drives: Left/Right (and Tab, for keyboard
+// users) moves between the sections. Kept as two named steps rather than one
+// shared helper so a future three-value section list does not silently alias
+// prev into next.
+inline AchievementsSection nextAchievementsSection(AchievementsSection section)
+{
+    return (section == AchievementsSection::Achievements) ? AchievementsSection::Challenges
+                                                          : AchievementsSection::Achievements;
+}
+
+inline AchievementsSection prevAchievementsSection(AchievementsSection section)
+{
+    // Two values only, so prev and next are the same step today -- kept separate
+    // so widening the enum cannot make a backwards step mean forwards.
+    return (section == AchievementsSection::Achievements) ? AchievementsSection::Challenges
+                                                          : AchievementsSection::Achievements;
+}
+
+// The section's on-screen label. ASCII only -- it goes straight into sf::Text,
+// and the label test asserts isSfmlSafeAscii() on both halves.
+inline const char *achievementsSectionLabel(AchievementsSection section)
+{
+    return (section == AchievementsSection::Achievements) ? "Achievements" : "Challenges";
+}
+
+// The band one section is drawn into, plus the row grid inside it. Every y is
+// whatever the list above says, every x a fraction of worldW -- never a window
+// pixel, never a `cx - 224.f` literal.
+struct AchievementsLayout
+{
+    float titleY = 0.f;
+    float startRowY = 0.f;
+    float footerY = 0.f;
+    float rowHeight = 0.f;
+    float bandTop = 0.f;    // the section owns the WHOLE list band
+    float bandBottom = 0.f; // footerY - kListFooterGap
+    float listHeight = 0.f; // bandBottom - bandTop
+    float leftX = 0.f;      // the marker column
+    float nameX = 0.f;      // the name / description column
+    int visibleRows = 0;    // the clip the renderer obeys
+    bool fits = true;       // rowCount <= visibleRows
+};
+
+// The one layout BOTH the draw code and the tests read (milestone 3: one source
+// of truth). The section argument decides what is drawn into the band, never how
+// big the band is -- both views own the whole of it, which is the room the
+// operator asked for.
+inline AchievementsLayout achievementsLayout(float worldW, float worldH, int rowCount,
+                                             AchievementsSection section)
+{
+    // The Achievements view IS the list above -- call it, do not re-derive it,
+    // or the `ach` dump, tests/test_layout_dump.cpp and check_u3_u11.py start
+    // lying at 900x560 / 420x300.
+    const ListLayout base = achievementListLayout(worldW, worldH, rowCount);
+
+    AchievementsLayout L;
+    L.titleY = base.titleY;
+    L.startRowY = base.startRowY;
+    L.footerY = base.footerY;
+    L.rowHeight = base.rowHeight;
+    L.visibleRows = base.visibleRows;
+    L.fits = base.fits;
+
+    // The marker and name columns as fractions of the world. At the 1600-wide
+    // design size these are exactly the columns the screen has always drawn at
+    // (cx - 224 and cx - 184), which is why no window-pixel literal survives in
+    // the renderer.
+    constexpr float kDesignWorldWidth = 1600.f;
+    L.leftX = 576.f * worldW / kDesignWorldWidth;
+    L.nameX = 616.f * worldW / kDesignWorldWidth;
+
+    // Both sections own the whole band -- that IS the room. The section argument
+    // does not shrink it; it decides what is drawn into it.
+    L.bandTop = L.startRowY;
+    L.bandBottom = L.footerY - kListFooterGap;
+    L.listHeight = L.bandBottom - L.bandTop;
+
+    const float available = L.listHeight > 0.f ? L.listHeight : 0.f;
+    const int n = std::max(0, rowCount);
+
+    // The Challenges view re-derives its pitch from the WHOLE band with the
+    // world-unit floor above -- four rows no longer sit at the list's pitch
+    // because the list happens to be twelve deep. The Achievements view keeps
+    // the list's own pitch, which is the same clamp over the same band, so the
+    // two views agree by construction rather than by coincidence.
+    if (section == AchievementsSection::Challenges)
+    {
+        float rowH = (n > 0) ? available / static_cast<float>(n) : kAchievementsMaxLineHeight;
+        rowH = std::min(kAchievementsMaxLineHeight, std::max(kAchievementsMinLineHeight, rowH));
+        L.rowHeight = rowH;
+        L.visibleRows = (rowH > 0.f) ? static_cast<int>(available / rowH) : 0;
+        L.fits = (n <= L.visibleRows);
+    }
+    return L;
+}
+
+// ---------------------------------------------------------------------------
 // C2c -- the rules block's width table
 // ---------------------------------------------------------------------------
 //

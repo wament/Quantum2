@@ -51,3 +51,5 @@
 - 2026-11-26 16:20Z C1c VERIFY: 5/5 postchecks green in 0.2s -- the shipped work holds, no round dispatched
 - 2026-11-26 16:20Z C1d VERIFY: 8/8 postchecks green in 0.3s -- the shipped work holds, no round dispatched
 - 2026-11-26 16:20Z C2a VERIFY: 5/5 postchecks green in 0.4s -- the shipped work holds, no round dispatched
+- 2026-11-26 16:20Z C2b PRE-AUDIT: PARTIAL 2/5 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
+- 2026-11-26 17:34Z C2b FAIL: tests 680->686, gate True, commit -, 4437.7s -- orchestrator exit 1; acceptance FAIL: scope_complete,read_budget,coder_finished_clean

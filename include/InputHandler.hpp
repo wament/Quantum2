@@ -2,6 +2,12 @@
 
 #include <SFML/Graphics.hpp>
 
+// C2b: the Achievements screen's two SECTIONS are state inside AppMode::Achievements,
+// and the pure two-value type + the next/prev step live in the presentation layout
+// header (one source of truth for the screen, the switcher and the tests). That
+// header is pure geometry -- no SFML runtime type -- so this stays headless-testable.
+#include "PresentationLayout.hpp"
+
 class Game;
 enum class MenuOption;
 enum class PauseOption;
@@ -79,8 +85,41 @@ public:
     void processAchievementEvents(const sf::Event& event);
     void processRulesEvents(const sf::Event& event);
 
+    // C2b (critiques.MD:9): the Achievements screen's SECTIONS -- "the challenges
+    // and achievements to be together", one screen, no new AppMode. The state is
+    // held HERE, not on Game (include/Game.hpp is off-limits this round) and not on
+    // HUDState (a per-frame sticky field would need an A5 reset case): InputHandler
+    // already owns the per-screen input state and is a friend of Game, so
+    // GameRenderer reads it through `game.inputHandler` with no Game.hpp edit.
+    PresentationLayout::AchievementsSection achievementsSection() const
+    {
+        return achievementsSection_;
+    }
+    // The *ForTest() side of the same member, so a headless test can seed a section
+    // and read what one synthetic event did -- the convention every other per-mode
+    // handler in this class already follows.
+    PresentationLayout::AchievementsSection achievementsSectionForTest() const
+    {
+        return achievementsSection_;
+    }
+    void setAchievementsSectionForTest(PresentationLayout::AchievementsSection section)
+    {
+        achievementsSection_ = section;
+    }
+    // The screen's entry through the REAL main-menu path (activateMainMenuOption's
+    // `case MenuOption::Achievements:`), mirroring openPracticeToolForTest(): a
+    // headless test drives the entry the app takes rather than hand-building the
+    // state, which is what lets it assert the section is reset on entry.
+    void openAchievementsForTest();
+
 private:
     Game& game;
+    // The section the Achievements screen is showing. Sticky inside the screen --
+    // only the switch keys move it -- and reset to Achievements on menu entry so a
+    // visit never inherits the last one. It is NOT profile state: a visit books
+    // nothing, and persistsProgress() stays the one profile predicate.
+    PresentationLayout::AchievementsSection achievementsSection_ =
+        PresentationLayout::AchievementsSection::Achievements;
     // Debounce for the rules-config mouse-wheel rate limit (see processRulesEvents and processEvents). Seconds remaining
     // before the next scroll is allowed through; decays by real elapsed time once per frame in processEvents().
     float scrollCooldown_ = 0.f;

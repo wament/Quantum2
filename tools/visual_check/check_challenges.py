@@ -24,8 +24,11 @@ Checks:
       reached from the EXISTING row -- no new MenuOption, no new AppMode)
   C2  clicking that row (by name) opens the Achievements screen -- baseline-ink
       guard first (the title band carries ink), then the row slot changed
-  C3  the Challenges section has ink: the band from the LAST `ach` row's slot to
-      `ach/-1/footer` (the header, one row and the note line live there)
+  C3  pressing Right (the C2b switch key) reaches the CHALLENGES section, which
+      owns the WHOLE list band -- `ach` row 0's y down to `ach/-1/footer`, the
+      same band the achievement rows own -- and carries ink there. The old C3
+      measured the sliver below the last row, which is empty BY DESIGN now: the
+      script, not the renderer, was what measured the room.
   C4  the phrase -- gold-pixel count >= 1 in the LEFT half (world x 40..760) of
       the `ach/-1/footer` band, gold = r>0.9, g>0.8, b<0.35
   C5  drift control: the same left-footer band on the main menu reads 0 gold
@@ -34,11 +37,21 @@ Checks:
       the same content at every size (a size OTHER than 1600x900 is measured)
   C8  the developer's real saved profile is byte-identical (temp HOME via
       harness.seed_profile())
+  C9  the switch is real, not an animation: the TITLE band changes when Right is
+      pressed (AE > 0 -- the label the renderer draws is the section's own), and
+      pressing Right again returns to the Achievements section, whose title band
+      then diffs AE 0 against the original capture. That second half is the
+      non-vacuity control: a two-value cycle, so a probe that reports "the screen
+      always changed" cannot pass.
 
 PROVE IT NON-VACUOUS: comment out the phrase line in
 src/GameRenderer.cpp::drawAchievementList (the `Challenges never run inside the
-Daily` draw), rebuild, and C4 reads 0 gold while C1/C2/C3/C5/C6/C7/C8 stay green
--- the probe measures the phrase's own glyphs, not the footer band's backdrop.
+Daily` draw), rebuild, and C4 reads 0 gold while C1/C2/C3/C5/C6/C7/C8/C9 stay
+green -- the probe measures the phrase's own glyphs, not the footer band's
+backdrop. Separately, comment out the Left/Right branch in
+src/InputHandler.cpp::processAchievementEvents, rebuild, and C3/C9a go RED while
+C1/C2/C4/C5/C6/C7/C8/C9b stay green -- the switch key is what moves the section,
+and the check presses it rather than assuming the screen shows one thing.
 Restore it and it goes green again. That red run IS this half's red proof.
 
 OBEYS THE README TRAPS: run ONE script at a time (every shot is the ROOT window,
@@ -158,6 +171,18 @@ def section_bounds(rows):
     return max(drawn), ys[1] - ys[0], foot
 
 
+def list_band(rows):
+    """(first_row_y, footer_y) -- the WHOLE list band, resolved BY NAME from the
+    dump. C2b gives BOTH sections of the Achievements screen this band, so this is
+    the band the challenges are drawn into; the old `last ach row + pitch ->
+    footer` sliver is empty by design and measuring it would be a lie."""
+    ys = sorted([y for (s, i, _k, y) in rows if s == "ach" and i >= 0])
+    foot = V.row_y(rows, "ach", "footer")
+    if not ys:
+        raise AssertionError("the dump carries no `ach` row")
+    return ys[0], foot
+
+
 def launch(extra_args=()):
     env = dict(os.environ)
     env["HOME"] = V.home
@@ -208,14 +233,14 @@ def click_xy(rows, Wp, Hp, key_name):
 
 def measure_open(ROWS, ox, oy, Wp, Hp, tag):
     """C2/C3/C4 at one window size: returns (title_ink, section_ink, gold_left, bands...)."""
-    last_y, pitch, foot = section_bounds(ROWS)
+    first_row_y, foot = list_band(ROWS)
     title_y = V.row_y(ROWS, "ach", "title")
     title = band_geom(ox, oy, Wp, Hp, V.WORLD_W / 2.0 - 300.0, title_y - 6.0,
                       V.WORLD_W / 2.0 + 300.0, title_y + 40.0)
-    # The section band: from where the row GRID ends (last row's y + one pitch) to
-    # the footer line. The renderer derives its header from the same ListLayout, so
-    # this is the band the section is drawn into at every size.
-    section = band_geom(ox, oy, Wp, Hp, V.WORLD_W / 2.0 - 250.0, last_y + pitch,
+    # C2b: the section band IS the whole list band -- `ach` row 0's y down to the
+    # footer line -- the same band the achievement rows own. Both sections get the
+    # whole of it; the section argument decides what is drawn into it.
+    section = band_geom(ox, oy, Wp, Hp, V.WORLD_W / 2.0 - 250.0, first_row_y,
                         V.WORLD_W / 2.0 + 250.0, foot)
     # The phrase band: the footer line's own text height, LEFT half only.
     phrase = band_geom(ox, oy, Wp, Hp, 40.0, foot - 4.0, 760.0, min(V.WORLD_H - 2.0, foot + 22.0))
@@ -266,24 +291,67 @@ def main():
           "title-band ink px=%d over %s ; row-slot AE=%d" % (t_ink, title, ae_num(menu, opened, row_slot)))
 
     # ---- C3: the Challenges section has ink in the band the layout derives --
-    check("C3 the Challenges section has ink (band from the last ach row's slot to the footer)",
-          s_ink > 20, "section-band ink px=%d over %s" % (s_ink, section))
+    check("C3a the Achievements section carries ink in the WHOLE list band (the view the screen opens on)",
+          s_ink > 20, "whole-list-band ink px=%d over %s" % (s_ink, section))
 
     # ---- C4: the phrase, as a gold-pixel COUNT in the left footer half -----
-    check("C4 the phrase is on screen (gold-pixel count >= 1, never band luma)",
+    check("C4a the phrase is on screen on the Achievements view (gold-pixel count >= 1, never band luma)",
           g_left >= 1, "gold pixels=%d (need >= 1) over %s" % (g_left, phrase))
 
     # ---- C6: stability control -- a no-input re-capture of the section ------
     again = V.shot("ch_3_section_recapture")
     stab = ae_num(opened, again, section)
-    check("C6 stability control: a no-input re-capture of the section band diffs 0",
+    check("C6a stability control: a no-input re-capture of the Achievements band diffs 0",
           stab == 0, "AE=%d over %s" % (stab, section))
+
+    # ---- C3 (C2b): press the switch key and measure the WHOLE list band -----
+    # The section is state inside AppMode::Achievements, so the way to reach it is
+    # the key the screen answers -- Right (Left goes back; Tab is accepted too but
+    # is not in harness.py's KEY table, so Right is the only key this check can
+    # press). The band measured here is the whole list band, which is what the
+    # challenges now own.
+    V.key(w, "Right")
+    time.sleep(0.8)
+    t3, s3, g3, title3, section3, phrase3, switched = measure_open(ROWS, ox, oy, Wp, Hp, "challenges")
+    check("C3 pressing Right reaches the Challenges section, which owns the WHOLE list band (ink there)",
+          s3 > 20, "whole-list-band ink px=%d over %s" % (s3, section3))
+
+    # ---- C4b: the phrase on the Challenges view -----------------------------
+    # The rule keeps its place on the footer line in BOTH sections, so the room
+    # the challenges were given must not have cost it. g3 is the count from the
+    # shot taken right after the switch.
+    check("C4b the phrase is on screen on the Challenges view (gold-pixel count >= 1, never band luma)",
+          g3 >= 1, "gold pixels=%d (need >= 1) over %s" % (g3, phrase3))
+
+    # ---- C6b: stability control -- a no-input re-capture of the Challenges band
+    # Still on the Challenges view here, so a frozen window and a view that merely
+    # animates cannot pass.
+    again = V.shot("ch_3_section_recapture")
+    stab = ae_num(switched, again, section3)
+    check("C6b stability control: a no-input re-capture of the Challenges band diffs 0",
+          stab == 0, "AE=%d over %s" % (stab, section3))
+
+    # ---- C9: the switch is real, not an animation ---------------------------
+    # The title band is where the section's own label is drawn, so it MUST change
+    # when the section does -- and pressing Right again returns to the Achievements
+    # section, whose title band then matches the ORIGINAL capture exactly (AE 0).
+    # That second half is the non-vacuity control: a two-value cycle, so a probe
+    # that reports "the screen always changed" cannot pass.
+    flip = ae_num(opened, switched, title3)
+    check("C9a the section title band changes on the switch (AE > 0 -- the label is the section's own)",
+          flip > 0, "title-band AE=%d over %s" % (flip, title3))
+    V.key(w, "Right")
+    time.sleep(0.8)
+    back_to_ach = V.shot("ch_5_back_to_achievements")
+    check("C9b pressing Right again returns to the Achievements section (title band AE 0 vs the original)",
+          ae_num(opened, back_to_ach, title3) == 0,
+          "title-band AE=%d over %s" % (ae_num(opened, back_to_ach, title3), title3))
 
     # ---- C5: drift control -- the SAME left-footer band on the main menu ----
     V.key(w, "Escape")
     time.sleep(0.6)
     back = V.shot("ch_4_back_to_menu")
-    g_menu = gold_count(back, phrase)
+    g_menu = gold_count(back, phrase3)
     check("C5 drift control: the same left-footer band on the main menu reads 0 gold",
           g_menu == 0, "gold pixels on the main menu=%d over %s" % (g_menu, phrase))
 
@@ -304,6 +372,10 @@ def main():
         Wp, Hp = V.win_size(w)
         V.click(w, *click_xy(ROWS, Wp, Hp, "Achievements"))
         time.sleep(1.2)
+        # C2b: the challenges section is reached by the switch key, so the size
+        # sweep measures the SAME path the C3 check does -- open, then Right.
+        V.key(w, "Right")
+        time.sleep(0.8)
         t2, s2, g2, _t, sec2, ph2, _shot = measure_open(ROWS, ox, oy, Wp, Hp, "size")
         check("C7 the section and the phrase survive %dx%d (world-unit bands land on the content)" % spec,
               s2 > 20 and g2 >= 1,

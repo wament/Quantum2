@@ -225,15 +225,26 @@ void GameRenderer::drawAchievementList(Game& game)
     const sf::Vector2f world = worldSizeOf(game);
     const float cx = world.x / 2.0f;
 
-    // U3: this screen used to read two coordinate spaces at once -- rows at absolute y=96 with a fixed 60px
-    // pitch, and the footer at window-pixel h-28. Twelve rows of 60 from 96 run to 816, so at a squashed world
-    // the footer (532) landed in the middle of the list and rows ran off the bottom. Row pitch is now derived
-    // from the space between header and footer, and the list is clipped to the rows that actually fit, so
-    // overlap is impossible by construction at any window size.
-    const int rowCount = static_cast<int>(defs.size());
-    const ListLayout L = achievementListLayout(world.x, world.y, rowCount);
+    // U3 + C2b: this screen reads ONE space -- the world rect from worldSizeOf().
+    // Row pitch is derived from the space between header and footer, and the list is
+    // clipped to the rows that actually fit, so overlap is impossible by construction
+    // at any window size. C2b adds the second half: the screen has two SECTIONS, and
+    // BOTH own the whole list band -- the challenges are no longer the leftover sliver
+    // under the achievement rows. The section is state inside AppMode::Achievements
+    // (InputHandler owns it; AppMode itself is append-only and gains no value), and
+    // the geometry comes from the SAME achievementsLayout the tests read -- one source
+    // of truth (milestone 3). For the Achievements section that function IS
+    // achievementListLayout verbatim, so the `ach` dump rows do not move.
+    const auto& chDefs = Challenge::table();
+    const AchievementsSection section = game.inputHandler.achievementsSection();
+    const int rowCount = (section == AchievementsSection::Achievements)
+                            ? static_cast<int>(defs.size())
+                            : static_cast<int>(chDefs.size());
+    const AchievementsLayout L = achievementsLayout(world.x, world.y, rowCount, section);
 
-    sf::Text title(FontManager::get(), "ACHIEVEMENTS", 34);
+    // The title names the section the screen is showing -- the same label the switcher
+    // logs and the tests read, so the on-screen check can prove the switch happened.
+    sf::Text title(FontManager::get(), achievementsSectionLabel(section), 34);
     title.setFillColor(sf::Color(255, 215, 0));
     const auto tb = title.getLocalBounds();
     title.setOrigin(sf::Vector2f(tb.size.x / 2.0f, 0));
@@ -246,95 +257,58 @@ void GameRenderer::drawAchievementList(Game& game)
     const int nameFont  = std::max(12, static_cast<int>(rowH * 0.33f));
     const int descFont  = std::max(10, static_cast<int>(rowH * 0.23f));
 
-    float y = L.startRowY;
-    int drawn = 0;
-    for (const auto& def : defs)
+    // The Achievements section: the twelve rows, unchanged in content, drawn from the
+    // layout's own columns (L.leftX / L.nameX) instead of the cx - 224 / cx - 184
+    // window-pixel literals, and clipped to L.visibleRows.
+    if (section == AchievementsSection::Achievements)
     {
-        if (drawn >= L.visibleRows)
-            break;  // the rest would collide with the footer
-
-        sf::Text state(FontManager::get(), def.unlocked ? "[X]" : "[ ]", stateFont);
-        state.setFillColor(def.unlocked ? sf::Color(103, 255, 103) : sf::Color(160, 160, 160));
-        state.setPosition(sf::Vector2f(cx - 224.f, y));
-        game.window.draw(state);
-
-        sf::Text name(FontManager::get(), def.name, nameFont);
-        name.setFillColor(def.unlocked ? sf::Color::White : sf::Color(190, 190, 190));
-        name.setPosition(sf::Vector2f(cx - 184.f, y));
-        game.window.draw(name);
-
-        sf::Text desc(FontManager::get(), def.description, descFont);
-        desc.setFillColor(sf::Color(160, 160, 160));
-        desc.setPosition(sf::Vector2f(cx - 184.f, y + rowH * 0.43f));
-        game.window.draw(desc);
-
-        y += rowH;
-        ++drawn;
-    }
-
-    // -----------------------------------------------------------------------
-    // B6b (IDEAS.md #7, milestones 5 + 6) -- the challenge section, in the band
-    // between the LAST achievement row and the footer line.
-    //
-    // The band is derived from the SAME ListLayout the achievement rows use: its
-    // top is where the row grid ends (L.startRowY + L.visibleRows * L.rowHeight),
-    // its bottom is the footer line minus the layout's own footer gap
-    // (L.footerY - PresentationLayout::kListFooterGap). Nothing here hard-codes a
-    // y, so the section follows the list through every world size.
-    //
-    // The rowCount argument to achievementListLayout is deliberately UNCHANGED:
-    // the --print-layout dump, tests/test_layout_dump.cpp and check_u3_u11.py all
-    // read the 12-row achievement pitch, and widening it would move every `ach`
-    // row on screen. The challenge rows live in the leftover band instead, and
-    // clip to whatever actually fits -- at a squashed world that means fewer
-    // rows, never an overlap.
-    //
-    // The readouts come from the manager's own accessors -- currentStreak()/bestStreak()
-    // -- never from a second counter, which is the one contract the screen must not
-    // break. The Daily is not a row here: a challenge never runs inside the Daily,
-    // and the section's note line says so in the exact locked words.
-    const float sectionTop = L.startRowY + static_cast<float>(L.visibleRows) * L.rowHeight;
-    const float sectionBottom = L.footerY - PresentationLayout::kListFooterGap;
-    const float sectionH = sectionBottom - sectionTop;
-
-    const auto& chDefs = Challenge::table();
-    const int activeId = game.challengeManager_.active();
-
-    if (sectionH > 0.f && !chDefs.empty())
-    {
-        // The band is short by construction (the achievement rows already own the
-        // list), so the pitch is the band divided by what actually FITS rather than
-        // by every definition: header + as many rows as the band can carry + the
-        // note line. A row is never squeezed below kMinChallengeLine, so a squashed
-        // world draws fewer rows rather than an unreadable wall of type.
-        // The floor is the layout's own readable minimum (achievementListLayout's
-        // kMinRowH, 26) halved: a challenge row is a single line, not a name +
-        // description pair, so half of that is the same legibility promise.
-        constexpr float kMinChallengeLine = 13.f;
-        const int total = static_cast<int>(chDefs.size());
-        int rowsToDraw = 0;
-        // header + rows + note line must all fit at a readable pitch.
-        while (rowsToDraw + 1 <= total &&
-               sectionH / static_cast<float>(rowsToDraw + 3) >= kMinChallengeLine)
+        float y = L.startRowY;
+        int drawn = 0;
+        for (const auto& def : defs)
         {
-            ++rowsToDraw;
+            if (drawn >= L.visibleRows)
+                break;  // the rest would collide with the footer
+
+            sf::Text state(FontManager::get(), def.unlocked ? "[X]" : "[ ]", stateFont);
+            state.setFillColor(def.unlocked ? sf::Color(103, 255, 103) : sf::Color(160, 160, 160));
+            state.setPosition(sf::Vector2f(L.leftX, y));
+            game.window.draw(state);
+
+            sf::Text name(FontManager::get(), def.name, nameFont);
+            name.setFillColor(def.unlocked ? sf::Color::White : sf::Color(190, 190, 190));
+            name.setPosition(sf::Vector2f(L.nameX, y));
+            game.window.draw(name);
+
+            sf::Text desc(FontManager::get(), def.description, descFont);
+            desc.setFillColor(sf::Color(160, 160, 160));
+            desc.setPosition(sf::Vector2f(L.nameX, y + rowH * 0.43f));
+            game.window.draw(desc);
+
+            y += rowH;
+            ++drawn;
         }
-        const int lines = rowsToDraw + 2;  // header + rows + note line
-        const float lineH = sectionH / static_cast<float>(lines);
-        const int headFont = std::max(8, static_cast<int>(lineH * 0.62f));
-        const int nameFont = std::max(8, static_cast<int>(lineH * 0.55f));
-        const int descFont = std::max(7, static_cast<int>(lineH * 0.42f));
+    }
+    // C2b -- the CHALLENGES section, drawn into the WHOLE list band (the same
+    // bandTop/bandBottom/listHeight the Achievements rows own), at the layout's
+    // own L.rowHeight, which is clamped to the 26-world-unit floor -- the old
+    // 13-window-pixel kMinChallengeLine and the sectionTop/sectionBottom/sectionH
+    // sliver math are gone, and the row pitch no longer depends on how many
+    // achievement rows happen to exist. The readouts still come from the
+    // manager's own accessors -- active()/met()/currentStreak()/bestStreak() --
+    // never a second counter, which is the one contract the screen must not break.
+    if (section == AchievementsSection::Challenges)
+    {
+        const int activeId = game.challengeManager_.active();
+        const float lineH = L.rowHeight;
+        const int headFont = std::max(10, static_cast<int>(lineH * 0.40f));
+        const int nameFont = std::max(10, static_cast<int>(lineH * 0.36f));
+        const int descFont = std::max(9, static_cast<int>(lineH * 0.26f));
 
-        sf::Text chHead(FontManager::get(), "CHALLENGES", headFont);
-        chHead.setFillColor(sf::Color(180, 180, 255));
-        chHead.setPosition(sf::Vector2f(cx - 224.f, sectionTop));
-        game.window.draw(chHead);
-
-        float cy = sectionTop + lineH;
+        float cy = L.bandTop;
         int chDrawn = 0;
         for (const auto& def : chDefs)
         {
-            if (chDrawn >= rowsToDraw)
+            if (chDrawn >= L.visibleRows)
                 break;  // the rest would collide with the footer
 
             const int id = def.id;
@@ -345,36 +319,37 @@ void GameRenderer::drawAchievementList(Game& game)
             const std::string marker = met ? std::string("[X]") : (armed ? std::string(">  ") : std::string("[ ]"));
             sf::Text chState(FontManager::get(), marker, headFont);
             chState.setFillColor(armed ? sf::Color(255, 215, 0) : (met ? sf::Color(103, 255, 103) : sf::Color(160, 160, 160)));
-            chState.setPosition(sf::Vector2f(cx - 224.f, cy));
+            chState.setPosition(sf::Vector2f(L.leftX, cy));
             game.window.draw(chState);
 
             sf::Text chName(FontManager::get(), def.name, nameFont);
             chName.setFillColor(armed ? sf::Color(255, 215, 0) : sf::Color(190, 190, 190));
-            chName.setPosition(sf::Vector2f(cx - 184.f, cy));
+            chName.setPosition(sf::Vector2f(L.nameX, cy));
             game.window.draw(chName);
-            
+
             sf::Text chDesc(FontManager::get(), def.description, descFont);
             chDesc.setFillColor(sf::Color(160, 160, 160));
-            chDesc.setPosition(sf::Vector2f(cx - 184.f, cy + lineH * 0.30f));
+            chDesc.setPosition(sf::Vector2f(L.nameX, cy + lineH * 0.43f));
             game.window.draw(chDesc);
-            
+
             // The streak readout is the manager's own -- never a second counter.
             const std::string streak = std::string("streak ") + std::to_string(game.challengeManager_.currentStreak(id)) +
                                        std::string(" / best ") + std::to_string(game.challengeManager_.bestStreak(id));
             sf::Text chStreak(FontManager::get(), streak, descFont);
             chStreak.setFillColor(sf::Color(160, 160, 160));
-            chStreak.setPosition(sf::Vector2f(cx - 184.f, cy + lineH * 0.62f));
+            chStreak.setPosition(sf::Vector2f(L.nameX, cy + lineH * 0.70f));
             game.window.draw(chStreak);
             cy += lineH;
             ++chDrawn;
         }
 
-        // The section's note line: the tag rule, in the same band.
-        if (cy + lineH <= sectionBottom)
+        // The section's note line: the tag rule, in the same band, only if it fits
+        // above the footer gap.
+        if (cy + lineH <= L.bandBottom)
         {
             sf::Text chNote(FontManager::get(), "A constrained shoe is tagged in its career history.", descFont);
             chNote.setFillColor(sf::Color(140, 140, 140));
-            chNote.setPosition(sf::Vector2f(cx - 224.f, cy));
+            chNote.setPosition(sf::Vector2f(L.leftX, cy));
             game.window.draw(chNote);
         }
     }
@@ -393,6 +368,16 @@ void GameRenderer::drawAchievementList(Game& game)
     hint.setFillColor(sf::Color(140, 140, 140));
     hint.setPosition(sf::Vector2f(cx, L.footerY));
     game.window.draw(hint);
+
+    // C2b -- the switcher has to be findable on screen: the hint names the keys
+    // the switcher actually answers (Left/Right, Tab also accepted), sits on the
+    // same footer line to the right of the centred "Esc: back" hint, and is ASCII
+    // only. It is drawn in BOTH sections, so neither view is a dead end.
+    sf::Text switchHint(FontManager::get(), "Left/Right: switch between Achievements and Challenges", 14);
+    switchHint.setFillColor(sf::Color(140, 140, 140));
+    switchHint.setPosition(sf::Vector2f(world.x - 40.f, L.footerY));
+    switchHint.setOrigin(sf::Vector2f(switchHint.getLocalBounds().size.x, 0));
+    game.window.draw(switchHint);
 }
 
 
