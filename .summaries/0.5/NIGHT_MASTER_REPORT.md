@@ -11,6 +11,7 @@ Started 2026-11-26T16:20:57Z   manifests: PHASE_C1a.md, PHASE_C1b.md, PHASE_C1c.
 | 0 | C2a | DONE | 5/5 | - | True | None | 0.4 |
 | 0 | C2b | FAIL | 5/5 | 680->686 | True | 5751d58 | 4437.7 |
 | 0 | C2c | DONE | 4/4 | - | True | None | 0.1 |
+| 0 | C3a | DONE | 6/6 | - | True | None | 0.2 |
 
 - `PHASE_C1a.md` -> `.summaries/0.5/NIGHT_REPORT_C1a.md`
 - `PHASE_C1b.md` -> `.summaries/0.5/NIGHT_REPORT_C1b.md`
