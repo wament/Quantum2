@@ -148,7 +148,7 @@ def print_audit(rows: list[dict]) -> float:
               f"{('yes' if r['history'] else 'no'):8} {cost:16} {r['title'][:34]}")
     print("-" * 96)
     print(f"landed-but-unmarked work a naive relaunch would REDO: {redo / 3600:.1f} hours"
-          + ("   -> mark it: python3 hetero_replay.py --part-b --mark --yes" if redo else ""))
+          + ("   -> mark it: python3 hetero/lib/hetero_replay.py --part-b --mark --yes" if redo else ""))
     return redo
 
 

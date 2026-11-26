@@ -783,7 +783,7 @@ def main() -> int:
               "BASELINE -- and the baseline is taken\n               after the planner leg. A "
               "stale TASK.md from an earlier round passes it green,\n               which is "
               "exactly how C1c built C3a (see the comment above).")
-        print("               Diagnose the planner leg with: python3 hetero_trace.py planner "
+        print("               Diagnose the planner leg with: python3 hetero/lib/hetero_trace.py planner "
               "--tools")
         ledger(repo, f"round aborted: TASK.md declares {_g}, the dispatched item is {_w}")
         return 2

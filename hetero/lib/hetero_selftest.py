@@ -3622,6 +3622,59 @@ bad.append(("SWEEP's own exclusions are present and name the right targets",
             "signalling serve/server.py kills the models; terminating a --status probe's "
             "process group kills the operator's terminal -- the ledger records exactly that "
             "self-kill from a hand-written pkill"))
+
+
+# ---- every inter-module dispatch must point at a file that EXISTS ----------------------
+# THE LAUNCH THAT DIED IN 3 SECONDS. After the root cleanup deleted the stubs, the queue
+# dispatched all 11 items x 2 passes in ~3 s and every row read
+# `NO-MEASUREMENT -- the driver exited 2 in 0.0s, appended no record ... and printed no cause
+# line`. The models never received a request -- which is why the operator saw an idle GPU and
+# asked. Cause, at hetero_overnight.py: `cmd = [sys.executable, "hetero_phase.py", ...]`: a
+# BARE name, resolved against the queue's cwd, which is the repo root, where the file no
+# longer exists. Python exits 2 on a missing script, and exit 2 with no output is exactly the
+# signature the queue reports. Six sites had it: the queue's driver dispatch, the driver's
+# CODER dispatch (hetero_phase.py:761), the driver's preflight gate (:1166), its requote call
+# (:1133), an orch --help probe (:631), and two process signatures.
+# WHY NOTHING CAUGHT IT: the suite's stop controls spawn their own fixture; the citation gate
+# resolves names in prose, not argv; and the launcher's gates never exec the driver, because
+# the launcher stops at --dry-run. The one path that runs the real dispatch chain is a real
+# launch -- which is where it surfaced. This control closes that: it reads every module's
+# SOURCE and demands that any harness module handed to an interpreter is built from a module
+# directory, not a bare name.
+_BARE_DISPATCH = re.compile(r"sys\.executable,\s*[\"'](hetero_[a-z_]+\.(?:py|sh))[\"']")
+_bare = sorted({(f.name, i, n)
+                for f in _LIBDIR.glob("*.py")
+                for i, l in enumerate(f.read_text(encoding="utf-8").splitlines(), 1)
+                for n in _BARE_DISPATCH.findall(l)
+                # a fixture that runs in a temp dir with its own decoy file is legitimate
+                if "cwd=str(_" not in l})
+bad.append(("no harness module dispatches a BARE harness filename (the 3-second-death bug)",
+            not _bare,
+            f"{len(_bare)} bare dispatch site(s): {_bare[:6]} -- a bare name resolves against "
+            "the CALLER's cwd. After the root cleanup that file does not exist, python exits 2 "
+            "with no output, and the queue reports NO-MEASUREMENT for every item in 0.0s while "
+            "the models sit idle. Build the path from the module dir (HERE / LIBDIR)."))
+
+
+def _bare_dispatch_red_half():
+    """Write a scratch module in lib/ containing a bare dispatch, and confirm the scan names
+    exactly it. A def, not a lambda: the harness lint probe (`_undefined_attr_roots`) does not
+    treat a lambda parameter as a binding, so `tmp.` reads as an undefined reference."""
+    tmp = _LIBDIR / "hetero_ZZbareshape.py"
+    tmp.write_text("import sys, subprocess\nsubprocess.run([sys.executable, \"hetero_phase.py\"])\n",
+                   encoding="utf-8")
+    try:
+        found = [n for l in tmp.read_text(encoding="utf-8").splitlines()
+                 for n in _BARE_DISPATCH.findall(l)]
+        return found == ["hetero_phase.py"]
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+bad.append(("a bare dispatch introduced anywhere in lib IS caught (the red half)",
+            _bare_dispatch_red_half(),
+            "the scan must fire on a real break; a layout gate that only ever prints ok is the "
+            "zero-denominator failure this project keeps dying of"))
 def _cite_red_half():
     """Write a manifest that cites a module that exists nowhere, and confirm the scan names
     exactly that one. A def, not a lambda: the harness lint probe (`_undefined_attr_roots`)

@@ -24,7 +24,7 @@ command in the report header) and the queue refuses to start if the inhibitor is
 
 Usage:
     systemd-inhibit --what=idle:sleep --who=hetero-overnight \
-        --why="Part A rounds" python3 hetero_overnight.py --from A5 --yes
+        --why="Part A rounds" python3 hetero/lib/hetero_overnight.py --from A5 --yes
 
 `--what=idle:sleep` is the valid specification. `idle:sleep:suspend` is REJECTED by
 systemd-inhibit with "Invalid what specification" -- that is how the first version of this
@@ -60,7 +60,13 @@ PHASE_LEDGER = REPO / ".summaries" / "0.5" / "PHASE_LEDGER.md"
 LOCK = Path("/tmp/hetero_overnight.lock")
 LOGDIR = Path.home() / ".cache" / "hetero_overnight"
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))   # the MODULE dir (siblings), not REPO
+LIBDIR = Path(__file__).resolve().parent          # the MODULE dir (siblings), not REPO
+sys.path.insert(0, str(LIBDIR))
+# The driver is dispatched by ABSOLUTE path (run_item), and the process signatures below match
+# `[^ ]*` before the module name. Both are load-bearing since the 2026-11-26 root cleanup
+# deleted the repo-root forwarding stubs: a bare "hetero_phase.py" resolved against cwd is a
+# file that no longer exists, and the queue dispatched 22 items in 3 seconds to
+# NO-MEASUREMENT / "the driver exited 2 in 0.0s" -- the models never saw a request.
 import hetero_lib as H  # noqa: E402  (the shared leg-funding arithmetic)
 import hetero_phase as P  # noqa: E402  (the driver owns manifest parsing; do not fork it)
 import hetero_replay as R  # noqa: E402  (the landed audit, shared with the operator's CLI --
@@ -105,7 +111,7 @@ def rounds_running() -> list[str]:
     out = subprocess.run(["ps", "-eo", "cmd"], text=True, capture_output=True).stdout
     hits = []
     for line in out.splitlines():
-        if re.search(r"python3? (hetero_phase\.py|hetero_orch\.py)", line):
+        if re.search(r"python3? [^ ]*(hetero_phase\.py|hetero_orch\.py)", line):
             hits.append(line.strip()[:120])
     return hits
 
@@ -246,7 +252,10 @@ def cause_applies(rec: dict) -> bool:
 def run_item(item: str, xvfb: bool, timeout: int, max_rounds: int = 3,
              stall_minutes: int = 12) -> dict:
     """One item through the driver. The driver commits a round it scores green."""
-    cmd = [sys.executable, "hetero_phase.py", "--manifest", str(MANIFEST), "--only", item]
+    # ABSOLUTE path, not a bare name: the repo root holds no harness files, so a bare
+    # "hetero_phase.py" resolves against the queue's cwd and Python exits 2 on a missing file.
+    cmd = [sys.executable, str(LIBDIR / "hetero_phase.py"),
+           "--manifest", str(MANIFEST), "--only", item]
     if xvfb:
         cmd.append("--xvfb")
     cmd += ["--max-rounds", str(max_rounds), "--stall-minutes", str(stall_minutes)]
@@ -408,7 +417,7 @@ def write_report(rows: list[dict], stopped: str | None, started: str) -> None:
             lines.append(f"- full log: `{r['log']}`")
         lines.append("")
     lines += _verdict_tail(rows, stopped,
-                           "python3 hetero_phase.py --from <item> --xvfb")
+                           "python3 hetero/lib/hetero_phase.py --from <item> --xvfb")
     REPORT.write_text("\n".join(lines) + "\n", encoding="utf-8")
     log(f"report written: {REPORT}")
 
@@ -470,7 +479,7 @@ def _ps(fields: str, pattern: str, skip: str = "") -> list[str]:
 
 
 def queue_process() -> str:
-    hits = _ps("pid,etimes,cmd", r"python3? hetero_overnight\.py", skip="--status")
+    hits = _ps("pid,etimes,cmd", r"python3? [^ ]*hetero_overnight\.py", skip="--status")
     if not hits:
         return "NOT RUNNING (finished, or it never started)"
     pid, et, rest = hits[0].split(None, 2)
@@ -480,7 +489,7 @@ def queue_process() -> str:
 
 
 def current_round() -> str:
-    hits = _ps("etimes,cmd", r"python3? hetero_phase\.py")
+    hits = _ps("etimes,cmd", r"python3? [^ ]*hetero_phase\.py")
     if not hits:
         return "no round in flight"
     et, cmd = hits[0].split(None, 1)
@@ -927,7 +936,7 @@ def write_master(rows, stopped, started, manifests):
         lines.append(f"- `{m.name}` -> `.summaries/0.5/{rep}`")
     lines += [""] + _verdict_tail(
         rows, stopped,
-        "python3 hetero_overnight.py --manifest <the manifests that did not finish> "
+        "python3 hetero/lib/hetero_overnight.py --manifest <the manifests that did not finish> "
         "--cascade --retry-passes 1 --yes")
     master.write_text("\n".join(lines) + "\n", encoding="utf-8")
     log(f"master report written: {master}")
@@ -1039,7 +1048,7 @@ def main() -> int:
             print(f"[queue] {redo / 3600:.1f}h of landed work is UNMARKED. The driver's "
                   f"pre-dispatch audit marks it as it goes (DRIVER: verify, 0.1s per item "
                   f"thereafter) -- commit those manifest edits, or run "
-                  f"`python3 hetero_replay.py --part-b --mark --yes` now.")
+                  f"`python3 hetero/lib/hetero_replay.py --part-b --mark --yes` now.")
 
     if not args.yes and not args.dry_run:
         print("[queue] refusing to run unattended without --yes: this queue commits rounds "
@@ -1057,7 +1066,7 @@ def main() -> int:
         print("[queue] BLOCKED: no sleep inhibitor. This box suspends on idle AC "
               "(sleep-inactive-ac-type='suspend'), which kills a round mid-generation.\n"
               "  systemd-inhibit --what=idle:sleep --who=hetero-overnight \\\n"
-              "      --why='phase rounds' python3 hetero_overnight.py --part-b --yes")
+              "      --why='phase rounds' python3 hetero/lib/hetero_overnight.py --part-b --yes")
         return 1
 
     started = now()

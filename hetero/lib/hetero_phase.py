@@ -5,10 +5,10 @@ hetero_orch.py runs ONE round: planner -> TASK.md -> coder -> RESULT.md -> gate 
 A phase is a list of items, and the standing brief's own rule is "one item per round", so a
 phase needs a loop above the orchestrator. That is this file.
 
-    ./hetero_healthcheck.py && python3 hetero_phase.py --dry-run
-    python3 hetero_phase.py --xvfb            # A1 -> A8 -> A3 -> A5
-    python3 hetero_phase.py --only A1
-    python3 hetero_phase.py --from A3 --xvfb
+    hetero/lib/hetero_healthcheck.py && python3 hetero/lib/hetero_phase.py --dry-run
+    python3 hetero/lib/hetero_phase.py --xvfb            # A1 -> A8 -> A3 -> A5
+    python3 hetero/lib/hetero_phase.py --only A1
+    python3 hetero/lib/hetero_phase.py --from A3 --xvfb
 
 Items come from the ```step0 blocks in .summaries/0.5/PHASE_A.md (see that file for the
 contract, the scope decision, the stop conditions and the commit policy). The driver never
@@ -628,7 +628,7 @@ def hard_failures(record: dict) -> list[str]:
 def orch_supports_handoff_dir(repo: str, cache: dict) -> bool:
     """Does hetero_orch.py accept --handoff-dir yet? A1 is the round that makes it true."""
     if "handoff_flag" not in cache:
-        proc = subprocess.run([sys.executable, "hetero_orch.py", "--help"], cwd=repo,
+        proc = subprocess.run([sys.executable, str(HERE / "hetero_orch.py"), "--help"], cwd=repo,
                               text=True, capture_output=True)
         cache["handoff_flag"] = "--handoff-dir" in (proc.stdout + proc.stderr)
     return cache["handoff_flag"]
@@ -758,7 +758,7 @@ def item_timeout(item: dict, args) -> int:
 def build_cmd(item: dict, args, repo: str, handoff_dir: str, goal: str,
               cache: dict, vision_ok: bool, deadline: float | None = None,
               max_rounds: int | None = None) -> list[str]:
-    cmd = [sys.executable, "hetero_orch.py", goal,
+    cmd = [sys.executable, str(HERE / "hetero_orch.py"), goal,
            "--repo", repo,
            "--brief", item["BRIEF"] or "handoff_prompt.md",
            "--check-cmd", item["CHECK_CMD"] or args.check_cmd,
@@ -1130,7 +1130,7 @@ def requote_manifest(repo: str, manifest: str) -> str:
     # getattr, not attribute access: the selftest's fake subprocess.run returns a stub
     # carrying only `returncode`, and a control that crashes on a legal stub measures
     # nothing (the class of selftest control (as)).
-    rq = subprocess.run([sys.executable, "hetero_requote.py", str(manifest)],
+    rq = subprocess.run([sys.executable, str(HERE / "hetero_requote.py"), str(manifest)],
                         cwd=repo, capture_output=True, text=True)
     out = str(getattr(rq, "stdout", "") or "").strip()
     if getattr(rq, "returncode", 0) != 0:
@@ -1163,7 +1163,7 @@ def preflight(repo: str, manifest: str = "") -> str | None:
         rq = requote_manifest(repo, manifest)
         if rq:
             return rq
-    cmd = [sys.executable, "hetero_healthcheck.py"]
+    cmd = [sys.executable, str(HERE / "hetero_healthcheck.py")]
     if manifest:
         cmd += ["--manifest", str(manifest)]
     rc = subprocess.run(cmd, cwd=repo).returncode

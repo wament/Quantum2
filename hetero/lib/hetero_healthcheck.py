@@ -496,7 +496,7 @@ def _probe_doc_budget() -> bool:
         for rel, size, budget in over:
             arch = rel.rsplit(".", 1)[0] + ".archive.md"
             if rel.endswith("LEDGER.md"):
-                tool = (f"python3 hetero_compact.py {rel}\n"
+                tool = (f"python3 hetero/lib/hetero_compact.py {rel}\n"
                         f"           (MOVES the oldest entries to {arch}, verifies the archive "
                         f"before shortening, keeps the newest verbatim, leaves one index line "
                         f"per archived run)")
