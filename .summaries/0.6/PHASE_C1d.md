@@ -70,4 +70,5 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 608 at af48711)"; test "$n" -ge 608'
 DONE_WHEN: All three tagged groups went red first and are green; smoothing toggles on pane click and is pure; Hands shows 5 winners, 5 losers and both streaks with bet sums; Overview lists every carried stat with omissions recorded; rows come from one pure builder; world units throughout; on-screen check on :97 at a non-1600x900 size; suite >= baseline. Proof in .summaries/0.6/RESULT_C1d.md -- run no harness command. Write the report at `.summaries/0.6/RESULT_C1d.md` -- the harness folds that file into the repo-root RESULT.md after the leg and BEFORE the postchecks, so every POSTCHECK grepping root RESULT.md for this item's token sees it. Do NOT rewrite the repo-root RESULT.md: it is one shared file, and a round that rewrites it can erase its predecessors' reports (on this slate C4a's round destroyed C2a's and C3b's).
 COMMIT: feat(C1d): Profits smoothing, Hands top5/bottom5/streak-bet-sum, Overview completeness
+DRIVER: verify
 ```
