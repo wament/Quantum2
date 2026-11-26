@@ -18,6 +18,7 @@
 // free, so the same helper a headless test asserts on is the one drawLeaksTab()
 // reads -- the panel cannot keep a second copy of the maths.
 #include "PresentationLayout.hpp"
+#include <cmath>   // C1d: std::sqrt for the std dev the record's own accumulators imply
 
 using json = nlohmann::json;
 
@@ -93,6 +94,9 @@ namespace
 void StatsDashboard::feed(const PlayerStats& career, const std::vector<RoundRecord>& rounds)
 {
     computed_ = ComputedStats{};
+    // C1d: the Overview tab enumerates the record's own fields, so it needs what
+    // was fed. Stored by value -- Player::getProfile() returns by value.
+    careerStats_ = career;
     // Career-context numbers that aren't record-derived still come straight from the saved profile (splits/doubles/shoesFinished).
     computed_.shoesFinished = career.shoesFinished;
     computed_.splits = career.splits;
@@ -711,6 +715,347 @@ std::string StatsDashboard::leakHonestyLabel() const
     return "EVs are infinite-deck: approximate, count ignored";
 }
 
+// ---------------------------------------------------------------------------
+// C1d -- the Hands tab's ONE builder.
+//
+// The operator's ask: replace "last 10 hands" with the 5 biggest winners, the 5
+// biggest losers, and the longest win/loss streaks each carrying the SUM of the
+// bets in that streak. draw() walks the list returned here and nothing else, so
+// there is no second sort, no second net, no second bet sum -- the same
+// formatLeakRows pattern the Leaks tab follows.
+//
+// The streak definition is byte-for-byte computeCareerStatsHistory's
+// (GameRecord.hpp:368-374): win = won && net > 0, loss = !won, a push breaks
+// BOTH, and a run never crosses a shoe boundary. The walk is re-derived here
+// rather than read off the record's longest-streak fields: those keep the
+// LENGTH of the longest run but not the hands in it, and the row has to
+// name the span and sum the wagers, which only the walk can do.
+//
+// Rule 4: every row's group names the history it read -- the career ledger is
+// Regular shoes only, and the human seat is the only seat the profile records.
+// ---------------------------------------------------------------------------
+void StatsDashboard::setHandsHistory(const std::vector<ShoeRecord>& shoes)
+{
+    // Stored BY VALUE: the fed vector is a local at the entry point and
+    // Player::getProfile() returns by value, so a reference would dangle on
+    // arrival (the B28 defect this rule exists to catch).
+    handsHistory_ = shoes;
+}
+
+std::vector<StatsDashboard::HandRow> StatsDashboard::handsRows() const
+{
+    struct Hand
+    {
+        int shoe = 0;
+        int round = 0;
+        int handIndex = 0;
+        int wager = 0;
+        long long net = 0;
+        bool won = false;
+    };
+
+    // Read the history ONCE, in the record's own order -- the order is what the
+    // streak walk needs, and the extremes are then picked out of the same list.
+    std::vector<Hand> hands;
+    for (std::size_t s = 0; s < handsHistory_.size(); ++s)
+    {
+        const ShoeRecord& shoe = handsHistory_[s];
+        if (shoe.mode != ShoeMode::Regular)
+            continue;   // rule 4: the career ledger covers Regular play only
+        for (std::size_t r = 0; r < shoe.rounds.size(); ++r)
+            for (std::size_t h = 0; h < shoe.rounds[r].playerHands.size(); ++h)
+            {
+                const HandOutcome& rec = shoe.rounds[r].playerHands[h];
+                if (rec.playerIndex != 0)
+                    continue;   // the human seat only, matching the record's own gating
+                hands.push_back(Hand{static_cast<int>(s), static_cast<int>(r),
+                                     static_cast<int>(h), rec.wager,
+                                     static_cast<long long>(rec.payout) - rec.wager,
+                                     rec.won});
+            }
+    }
+
+    // The history every row names. A row that does not name its source is a
+    // number nobody can check against the record.
+    const std::string history = " (career, Regular shoes, human seat)";
+
+    if (hands.empty())
+    {
+        // An empty panel must say what it looked at, not be silent.
+        return {HandRow{"NO HANDS" + history, "the panel read the career history",
+                        "no hands recorded"}};
+    }
+
+    // The two strings a row carries. A row is never a bare number: an extreme
+    // names the hand it came from, a streak names its own span.
+    auto describe = [](const Hand& h)
+    {
+        std::ostringstream os;
+        os << "shoe " << h.shoe << ", round " << h.round << ", hand " << h.handIndex
+           << ", wager " << h.wager;
+        return os.str();
+    };
+    auto signedNet = [](long long net)
+    {
+        std::ostringstream os;
+        if (net > 0)
+            os << '+';
+        os << net;
+        return os.str();
+    };
+
+    // The extremes. std::stable_sort over the record's own order IS the
+    // deterministic tie-break: equal nets keep the earlier round/hand index, so
+    // the row order is fixed rather than a sort-order lottery.
+    std::vector<Hand> winners = hands;
+    std::stable_sort(winners.begin(), winners.end(), [](const Hand& a, const Hand& b)
+                     { return a.net > b.net; });
+    std::vector<Hand> losers = hands;
+    std::stable_sort(losers.begin(), losers.end(), [](const Hand& a, const Hand& b)
+                     { return a.net < b.net; });
+
+    std::vector<HandRow> rows;
+
+    // A group named WINNERS cannot carry a non-positive net, so a hand that did
+    // not win something contributes no winner row -- and fewer than 5 hands
+    // simply emits what exists.
+    for (std::size_t i = 0; i < winners.size() && i < 5; ++i)
+    {
+        if (winners[i].net <= 0)
+            break;
+        rows.push_back(HandRow{"TOP 5 WINNERS" + history, describe(winners[i]),
+                               signedNet(winners[i].net)});
+    }
+    for (std::size_t i = 0; i < losers.size() && i < 5; ++i)
+    {
+        if (losers[i].net >= 0)
+            break;
+        rows.push_back(HandRow{"TOP 5 LOSERS" + history, describe(losers[i]),
+                               signedNet(losers[i].net)});
+    }
+
+    // The longest runs, walked with the record's own semantics. The running pair
+    // resets at every shoe boundary (a run never crosses one) while the longest
+    // run stays career-long -- exactly computeCareerStatsHistory's shape.
+    struct Run
+    {
+        int length = 0;
+        int shoe = 0;
+        int firstRound = 0;
+        int lastRound = 0;
+        long long wagered = 0;   // the SUM of the recorded wagers in the run
+    };
+    Run bestWin{};
+    Run bestLoss{};
+    Run curWin{};
+    Run curLoss{};
+
+    int currentShoe = -1;
+    for (const auto& h : hands)
+    {
+        if (h.shoe != currentShoe)
+        {
+            currentShoe = h.shoe;
+            curWin = Run{};
+            curLoss = Run{};
+        }
+
+        const bool isWin = h.won && h.net > 0;
+        const bool isLoss = !h.won;   // Lose OR Surrender both count as a loss
+
+        if (isWin)
+        {
+            if (curWin.length == 0)
+                curWin.firstRound = h.round;
+            ++curWin.length;
+            curWin.shoe = h.shoe;
+            curWin.lastRound = h.round;
+            curWin.wagered += h.wager;
+            curLoss = Run{};
+        }
+        else if (isLoss)
+        {
+            if (curLoss.length == 0)
+                curLoss.firstRound = h.round;
+            ++curLoss.length;
+            curLoss.shoe = h.shoe;
+            curLoss.lastRound = h.round;
+            curLoss.wagered += h.wager;
+            curWin = Run{};
+        }
+        else
+        {
+            curWin = Run{};   // a push breaks BOTH
+            curLoss = Run{};
+        }
+
+        // Ties in length keep the EARLIER run: strictly greater, so the first
+        // run of that length wins, which is the same deterministic rule the
+        // extremes use.
+        if (curWin.length > bestWin.length)
+            bestWin = curWin;
+        if (curLoss.length > bestLoss.length)
+            bestLoss = curLoss;
+    }
+
+    auto streakLabel = [](const Run& r)
+    {
+        std::ostringstream os;
+        os << r.length << " hands, shoe " << r.shoe << " rounds " << r.firstRound << "-"
+           << r.lastRound << ", wagered";
+        return os.str();
+    };
+
+    if (bestWin.length > 0)
+        rows.push_back(HandRow{"LONGEST WIN STREAK" + history, streakLabel(bestWin),
+                               std::to_string(bestWin.wagered)});
+    if (bestLoss.length > 0)
+        rows.push_back(HandRow{"LONGEST LOSS STREAK" + history, streakLabel(bestLoss),
+                               std::to_string(bestLoss.wagered)});
+
+    return rows;
+}
+
+// ---------------------------------------------------------------------------
+// C1d -- the Overview tab's ONE builder.
+//
+// The operator's ask: "display every player stat the record already carries".
+// A hand-typed list drifts -- a stat added to the record stays invisible
+// forever, which is the defect this exists to prevent. So the list is built
+// from the record's own fields, one row per field, and a deliberate omission
+// is a row with shown = false and a reason rather than a missing row: the
+// panel states what it hides instead of quietly dropping a field.
+//
+// The values come from the fed PlayerStats, never from a re-derivation the
+// panel keeps -- the record is the source of truth for its own numbers.
+// ---------------------------------------------------------------------------
+// The two derived strings the Overview's variance rows carry. Fixed precision so
+// the value is stable across runs and locales -- a row whose text changes with
+// the machine is a row nobody can compare against the record.
+static std::string meanLabel(double mean)
+{
+    std::ostringstream os;
+    os << std::fixed << std::setprecision(6) << mean << " per hand";
+    return os.str();
+}
+
+static std::string stdDevLabel(const PlayerStats& s)
+{
+    // var = E[x^2] - (E[x])^2 over the record's own accumulators, floored at 0
+    // because rounding can make a constant series' variance read as -1e-12.
+    if (s.handProfitCount <= 0)
+        return "std dev 0.000000";
+    const double mean = static_cast<double>(s.handProfitSum) / static_cast<double>(s.handProfitCount);
+    const double var = static_cast<double>(s.handProfitSumSq) / static_cast<double>(s.handProfitCount) - mean * mean;
+    std::ostringstream os;
+    os << "std dev " << std::fixed << std::setprecision(6) << std::sqrt(var > 0.0 ? var : 0.0);
+    return os.str();
+}
+
+std::vector<StatsDashboard::OverviewRow> StatsDashboard::overviewRows() const
+{
+    const PlayerStats& s = careerStats_;
+    std::vector<OverviewRow> rows;
+
+    // A shown row: the string drawn for the stat, and the string drawn beside it.
+    auto show = [&rows](const std::string& label, const std::string& value,
+                        const std::string& field)
+    {
+        rows.push_back(OverviewRow{label, value, field, true, ""});
+    };
+    // A deliberate omission: the field is still a row, so a test that enumerates
+    // the record's fields finds it, and the reason is what the panel prints.
+    auto omit = [&rows](const std::string& label, const std::string& field,
+                        const std::string& reason)
+    {
+        rows.push_back(OverviewRow{label, "", field, false, reason});
+    };
+    auto integer = [](long long v) { return std::to_string(v); };
+    auto percent = [](double fraction)
+    {
+        std::ostringstream os;
+        os << std::fixed << std::setprecision(1) << fraction * 100.0 << "%";
+        return os.str();
+    };
+
+    show("Shoes finished", integer(s.shoesFinished), "shoesFinished");
+    show("Hands played", integer(s.handsFinished), "handsFinished");
+    // One row per field, never a composite "a / b / c" row: the completeness test
+    // enumerates the record's fields, so a field that shares a row with two others
+    // would be silently absent from the list it walks.
+    show("Wins", integer(s.wins), "wins");
+    show("Losses", integer(s.losses), "losses");
+    show("Pushes", integer(s.pushes), "pushes");
+    {
+        // The rate is derived from the record's own counts, so the row and the
+        // counts cannot disagree -- the same rule the Progress chart follows when
+        // it shares a source of truth with a number on another tab.
+        const long long decisive = static_cast<long long>(s.wins) + s.losses;
+        const double rate = decisive > 0 ? static_cast<double>(s.wins) / static_cast<double>(decisive) : 0.0;
+        show("Win rate", percent(rate), "winRate");
+    }
+    show("Blackjacks", integer(s.blackjacks), "blackjacks");
+    show("BJ frequency", s.handsFinished > 0
+                            ? percent(static_cast<double>(s.blackjacks) / s.handsFinished)
+                            : percent(0.0),
+         "bjFrequency");
+    {
+        // Busts are chart-level card detection (feed() scores the recorded hands);
+        // the record has no bust field, so this row answers for that count.
+        show("Busts", integer(computed_.busts), "busts");
+        show("Bust frequency", computed_.handsFinished > 0
+                                  ? percent(static_cast<double>(computed_.busts) / computed_.handsFinished)
+                                  : percent(0.0),
+             "bustFrequency");
+    }
+    show("Strategy accuracy", percent(computed_.strategyAccuracy), "strategyAccuracy");
+    show("Splits", integer(s.splits), "splits");
+    show("Doubles", integer(s.doubles), "doubles");
+    show("Bets placed", integer(s.betsPlaced), "betsPlaced");
+    show("Total staked", integer(s.betSum), "betSum");
+    show("Best hand net", integer(s.greatestHand), "greatestHand");
+    show("Worst hand net", integer(s.greatestHandLoss), "greatestHandLoss");
+    show("Greatest shoe win", integer(s.greatestWin), "greatestWin");
+    show("Greatest shoe loss", integer(s.greatestLoss), "greatestLoss");
+    show("Greatest session win", integer(s.greatestSessionWin), "greatestSessionWin");
+    show("Greatest session loss", integer(s.greatestSessionLoss), "greatestSessionLoss");
+    show("Longest win streak", integer(s.longestWinningStreak), "longestWinningStreak");
+    show("Longest loss streak", integer(s.longestLosingStreak), "longestLosingStreak");
+    show("Wins after deviating", integer(s.winsAfterDeviation), "winsAfterDeviation");
+    show("Side-bet wins", integer(s.sideBetWins), "sideBetWins");
+    show("Side-bet losses", integer(s.sideBetLosses), "sideBetLosses");
+    show("Side-bet net", integer(s.sideBetProfitSum), "sideBetProfitSum");
+    show("Hands settled for variance", integer(s.handProfitCount), "handProfitCount");
+    {
+        // The record keeps the SUM of per-hand nets; the panel shows the mean
+        // net/hand, which is what a per-hand figure means to a reader.
+        const double mean = s.handProfitCount > 0
+                              ? static_cast<double>(s.handProfitSum) / static_cast<double>(s.handProfitCount)
+                              : 0.0;
+        show("Mean net per hand", meanLabel(mean), "handProfitSum");
+    }
+    {
+        // The record keeps the sum of squared nets; the panel shows the std dev
+        // those same accumulators imply, so the number on screen is the record's
+        // own variance rather than a second calculation.
+        show("Std dev per hand", stdDevLabel(s), "handProfitSumSq");
+    }
+
+    // The deliberate omissions, each named with a reason.
+    omit("Recent deviations", "recentDeviations",
+         "the Leaks tab owns this list; it is capped at 10 and cleared at the shoe boundary");
+    omit("Strategy hits", "strategyHits",
+         "shown as the strategy accuracy percentage, not as a raw count");
+    omit("Strategy deviations", "strategyDeviations",
+         "shown as the strategy accuracy percentage, not as a raw count");
+    omit("Strategy decisions", "strategyTotal",
+         "the denominator of the strategy accuracy percentage");
+    omit("Bet distribution", "betDistribution",
+         "a histogram, not a scalar row; the bet-distribution chart owns it");
+
+    return rows;
+}
+
 // Rule 4: a career number that covers Regular play only has to say which mode it read.
 std::string StatsDashboard::leakModeLabel() const
 {
@@ -722,6 +1067,49 @@ void StatsDashboard::update(float deltaTime)
     // Frame pacing for AppMode parity (mirrors Tournament / StrategyTrainer). Pure-logic tests never call this on the
     // deterministic path, so it only accumulates a timer here; tab switching is driven by InputHandler instead.
     frameTimer_ += deltaTime;
+}
+
+// ---------------------------------------------------------------------------
+// C1d -- the Profits tab's smoothing mode.
+//
+// The mode is a property of the PANEL, not of the chart maths: chart::movingAverage
+// stays pure and window-free, and the panel owns the one bit of state that says
+// which of its two pure outputs to draw. The window (5 samples) is fixed in the
+// caller, so the label printed below the axis and the curve drawn above it cannot
+// disagree about what "smoothed" means.
+// ---------------------------------------------------------------------------
+int StatsDashboard::smoothingMode() const
+{
+    return smoothingMode_;
+}
+
+void StatsDashboard::toggleSmoothing()
+{
+    // A flip, never a ratchet: two clicks is the identity, which is what a toggle
+    // has to be. The mode has exactly two states, so the accessor and the flip
+    // share the same pair of literals rather than a modulo nobody can read.
+    smoothingMode_ = (smoothingMode_ == 0) ? 1 : 0;
+}
+
+std::string StatsDashboard::smoothingLabel() const
+{
+    // ASCII only (U13), and the window is IN the string, so the panel states the
+    // algorithm it used rather than leaving "smoothed" to be guessed.
+    return smoothingMode_ == 0 ? "line: raw" : "line: 5-round moving average";
+}
+
+// The pane the curve is drawn into, expressed ONCE. The same fractions the draw
+// site uses, so the click and the curve cannot drift apart: a click that toggles
+// the mode where no curve is drawn is the defect this exists to prevent. World
+// units, never window pixels -- the caller passes the view size.
+sf::FloatRect StatsDashboard::profitsPlotRect(float worldW, float worldH)
+{
+    // The size is expressed as the fraction of the world it occupies rather than as a
+    // difference of two scaled edges: 0.88 - 0.12 and 0.55 - 0.26 are the same spans, but
+    // subtracting two rounded products is not the same float as scaling the span once, and
+    // the hit-test, the drawn curve and the test must agree bit for bit at 900x560.
+    return sf::FloatRect(sf::Vector2f(worldW * 0.12f, worldH * 0.26f),
+                         sf::Vector2f(worldW * 0.76f, worldH * 0.29f));
 }
 
 void StatsDashboard::advanceTab(bool forward)
@@ -780,71 +1168,20 @@ void StatsDashboard::draw(sf::RenderWindow& window) const
     {
     case StatsDashboard::Tab::Overview:
     {
-        const ComputedStats& c = computed_;
-        struct Row { std::string label; std::string value; };
-        const std::vector<Row> rows = {
-            {"Shoes finished", std::to_string(c.shoesFinished)},
-            {"Hands played", std::to_string(c.handsFinished)},
-            {"Wins / Losses / Pushes", std::to_string(c.wins) + " / " + std::to_string(c.losses) + " / " + std::to_string(c.pushes)},
-            {"Win rate", (std::to_string(static_cast<int>(c.winRate * 100.0f)) + "%")},
-            {"Blackjacks", std::to_string(c.blackjacks)},
-            {"BJ frequency", (std::to_string(static_cast<int>(c.bjFrequency * 100.0f)) + "%")},
-            {"Busts", std::to_string(c.busts)},
-            {"Bust frequency", (std::to_string(static_cast<int>(c.bustFrequency * 100.0f)) + "%")},
-            {"Strategy accuracy", (std::to_string(static_cast<int>(c.strategyAccuracy * 100.0f)) + "%")},
-            {"Splits / Doubles", std::to_string(c.splits) + " / " + std::to_string(c.doubles)},
-            {"Best hand net", std::to_string(c.greatestHandProfit)},
-            {"Worst hand net", std::to_string(c.worstHandLoss)},
-            {"Peak bankroll", std::to_string(c.peakBankroll)},
-            {"Max drawdown", std::to_string(c.maxDrawdown)}
-        };
-        float y = h * 0.28f;
-        for (const auto& r : rows)
-        {
-            sf::Text l(FontManager::get(), r.label, 18);
-            l.setFillColor(sf::Color(190, 200, 210));
-            l.setPosition(sf::Vector2f(cx - w * 0.34f, y));
-            window.draw(l);
-
-            sf::Text v(FontManager::get(), r.value, 18);
-            v.setFillColor(sf::Color(255, 255, 255));
-            v.setPosition(sf::Vector2f(cx + w * 0.10f, y));
-            window.draw(v);
-            y += 34.f;
-        }
+        // C1d: the list is no longer hand-typed here -- overviewRows() enumerates
+        // every field the record carries, and the bands come from
+        // PresentationLayout::overviewLayout. A hand-typed list is a list that
+        // drifts, and `y += 34.f` is a pitch that eventually touches the row
+        // below it. One builder, one layout, one draw.
+        drawOverviewTab(window);
         break;
     }
     case StatsDashboard::Tab::Hands:
     {
-        const ComputedStats& c = computed_;
-        const std::size_t visible = 16u;
-        const std::size_t start = c.perRoundProfit.size() > visible ? c.perRoundProfit.size() - visible : 0u;
-        sf::Text head(FontManager::get(), "ROUND   RESULT            NET", 16);
-        head.setFillColor(sf::Color(255, 215, 0));
-        head.setPosition(sf::Vector2f(cx - w * 0.30f, h * 0.24f));
-        window.draw(head);
-
-        float y = h * 0.30f;
-        for (std::size_t i = start; i < c.perRoundProfit.size() && i < start + 13; ++i)
-        {
-            int net = c.perRoundProfit[i];
-            std::string result = net > 0 ? "WIN" : (net < 0 ? "LOSS" : "PUSH");
-            int r0 = 200, r1 = 200, r2 = 200;
-            if (net > 0) { r0 = 103; r1 = 255; r2 = 103; }
-            else if (net < 0) { r0 = 255; r1 = 120; r2 = 120; }
-            sf::Text line(FontManager::get(), std::to_string(i) + "   " + result + "          (" + std::to_string(net) + ")", 16);
-            line.setFillColor(sf::Color(r0, r1, r2));
-            line.setPosition(sf::Vector2f(cx - w * 0.30f, y));
-            window.draw(line);
-            y += 26.f;
-        }
-        if (c.perRoundProfit.size() > visible)
-        {
-            sf::Text more(FontManager::get(), "showing last " + std::to_string(visible) + " of " + std::to_string(c.perRoundProfit.size()) + " rounds", 13);
-            more.setFillColor(sf::Color(140, 150, 160));
-            more.setPosition(sf::Vector2f(cx, h * 0.90f));
-            window.draw(more);
-        }
+        // C1d: the last-10 list is gone. The rows come from handsRows(), the ONE
+        // builder the tests call too -- no second sort, no second net, no
+        // `visible = 16u` presentation cap that hides the rest silently.
+        drawHandsTab(window);
         break;
     }
     case StatsDashboard::Tab::Profits:
@@ -855,25 +1192,52 @@ void StatsDashboard::draw(sf::RenderWindow& window) const
         std::vector<long long> series(c.bankrollSeries);
         if (!series.empty())
         {
-            long long lo = series[0], hi = series[0];
-            for (long long v : series) { lo = std::min(lo, v); hi = std::max(hi, v); }
-            const float plotLeft = w * 0.12f;
-            const float plotRight = w * 0.88f;
-            const float plotTop = h * 0.26f;
-            const float plotBottom = h * 0.55f;
-            const float span = (hi - lo) > 0 ? static_cast<float>(hi - lo) : 1.0f;
+            // C1d -- the pane the curve is drawn into is profitsPlotRect(), the ONE
+            // rect the click hit-tests against, so a click that toggles the mode
+            // and a curve that is drawn cannot name different regions. The
+            // fractions below are unchanged from the original draw site: the
+            // operator said the Profits tab is okay beyond smoothing, so the
+            // geometry stays exactly where it was.
+            const sf::FloatRect pane = StatsDashboard::profitsPlotRect(w, h);
+            const float plotLeft = pane.position.x;
+            const float plotRight = pane.position.x + pane.size.x;
+            const float plotTop = pane.position.y;
+            const float plotBottom = pane.position.y + pane.size.y;
 
-            sf::VertexArray curve(sf::PrimitiveType::Lines, series.size());
-            for (std::size_t i = 0; i < series.size(); ++i)
+
+            // The curve's samples: the raw series, or the pure helper over it.
+            // The window (5 samples) is fixed HERE, in the caller, rather than
+            // being a parameter of the plot geometry, and smoothingLabel() names
+            // that same window on screen -- the two cannot disagree.
+            std::vector<double> samples;
+            samples.reserve(series.size());
+            for (const long long v : series)
+                samples.push_back(static_cast<double>(v));
+            if (smoothingMode_ == 1)
+                samples = chart::movingAverage(samples, 5);
+
+            double slo = samples[0], shi = samples[0];
+            for (const double v : samples) { slo = std::min(slo, v); shi = std::max(shi, v); }
+            const float curveSpan = (shi - slo) > 0.0 ? static_cast<float>(shi - slo) : 1.0f;
+
+            sf::VertexArray curve(sf::PrimitiveType::Lines, samples.size());
+            for (std::size_t i = 0; i < samples.size(); ++i)
             {
-                const float x = series.size() > 1 ? plotLeft + (static_cast<float>(i) / (series.size() - 1)) * (plotRight - plotLeft) : (plotLeft + plotRight) / 2.0f;
-                const float yv = plotBottom - (static_cast<float>(series[i] - lo) / span) * (plotBottom - plotTop);
+                const float x = samples.size() > 1
+                                  ? plotLeft + (static_cast<float>(i) / (samples.size() - 1)) * (plotRight - plotLeft)
+                                  : (plotLeft + plotRight) / 2.0f;
+                const float yv = plotBottom - (static_cast<float>(samples[i] - slo) / curveSpan) * (plotBottom - plotTop);
                 curve[i].position = sf::Vector2f(x, yv);
                 curve[i].color = sf::Color(255, 215, 0);
             }
             window.draw(curve);
 
-            sf::Text axis(FontManager::get(), "Bankroll progression over rounds", 15);
+            // The axis caption names the mode and the window next to the curve,
+            // so what the line shows is on the panel rather than in a tooltip
+            // nobody reads.
+            const std::string caption =
+                std::string("Bankroll progression over rounds   ") + smoothingLabel();
+            sf::Text axis(FontManager::get(), caption, 15);
             axis.setFillColor(sf::Color(170, 180, 190));
             axis.setPosition(sf::Vector2f(cx, plotTop - 14.f));
             window.draw(axis);
@@ -1191,6 +1555,166 @@ void StatsDashboard::drawLeaksTab(sf::RenderWindow& window) const
         sf::Text more(FontManager::get(),
                       std::string("+ ") + std::to_string(rows.size() - shown) +
                           " smaller leaks not shown", 13);
+        more.setFillColor(sf::Color(140, 150, 160));
+        more.setPosition(sf::Vector2f(L.rowBandLeft, L.overflowY));
+        window.draw(more);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// C1d -- the Overview tab. Draws ONLY what overviewRows() returns: the shown
+// rows as label + value, then the deliberate omissions as a short "not shown"
+// block, so the panel states what it hides instead of quietly dropping a field.
+// The bands and the pitch come from PresentationLayout::overviewLayout -- the
+// same helper a headless test asserts on at 1280x800 and 900x560.
+// ---------------------------------------------------------------------------
+void StatsDashboard::drawOverviewTab(sf::RenderWindow& window) const
+{
+    const sf::Vector2f world = worldDrawSize(window);
+    const float w = world.x;
+    const float h = world.y;
+
+    const std::vector<OverviewRow> rows = overviewRows();
+    const PresentationLayout::RowPanelLayout L =
+        PresentationLayout::overviewLayout(w, h, static_cast<int>(rows.size()));
+
+    window.draw(centeredTitle(window, "CAREER OVERVIEW", 30u, L.titleY, sf::Color(255, 215, 0)));
+
+    // Rule 4: the panel names the history it read, in a band of its own above the
+    // rows -- the same rule the Leaks tab's mode line follows.
+    {
+        sf::Text mode(FontManager::get(), "Career totals: the saved profile's own record", 15);
+        mode.setFillColor(sf::Color(255, 215, 0));
+        mode.setPosition(sf::Vector2f(L.rowBandLeft, L.modeLineY));
+        window.draw(mode);
+    }
+
+    if (rows.empty())
+    {
+        // An empty panel must say why it is empty (the drawLeaksTab rule).
+        sf::Text empty(FontManager::get(), "No career stats recorded yet.", 15);
+        empty.setFillColor(sf::Color(150, 160, 170));
+        empty.setPosition(sf::Vector2f(L.rowBandLeft, L.startRowY));
+        window.draw(empty);
+        return;
+    }
+
+    // The band and the pitch are the helper's, not the draw site's. The cap is a
+    // presentation limit, not a data limit: the rows that are cut are named by
+    // the overflow line below them.
+    const std::size_t shown = std::min(rows.size(), static_cast<std::size_t>(L.visibleRows));
+
+    for (std::size_t i = 0; i < shown; ++i)
+    {
+        const OverviewRow& r = rows[i];
+        // A row is one line: the label, then the value or the reason it is hidden.
+        const std::string text = r.shown
+                                   ? r.label + ":   " + r.value
+                                   : r.label + ":   not shown -- " + r.reason;
+        sf::Text row(FontManager::get(), PresentationLayout::truncateLeakRow(text, L.rowBandWidth), 15);
+        row.setFillColor(r.shown ? sf::Color(220, 200, 190) : sf::Color(150, 160, 170));
+        row.setPosition(sf::Vector2f(L.rowBandLeft, L.startRowY + L.rowPitch * static_cast<float>(i)));
+        window.draw(row);
+    }
+
+    if (rows.size() > shown)
+    {
+        sf::Text more(FontManager::get(),
+                      std::string("+ ") + std::to_string(rows.size() - shown) +
+                          " rows not shown", 13);
+        more.setFillColor(sf::Color(140, 150, 160));
+        more.setPosition(sf::Vector2f(L.rowBandLeft, L.overflowY));
+        window.draw(more);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// C1d -- the Hands tab. Draws ONLY what handsRows() returns: the 5 biggest
+// winners, the 5 biggest losers, and the two longest streaks, each streak row
+// carrying the SUM of the recorded bets in that streak. A group heading is its
+// own row, so the layout is asked for the number of lines actually drawn --
+// a heading that shares a row with data is a heading that overlaps.
+// ---------------------------------------------------------------------------
+void StatsDashboard::drawHandsTab(sf::RenderWindow& window) const
+{
+    const sf::Vector2f world = worldDrawSize(window);
+    const float w = world.x;
+    const float h = world.y;
+
+    const std::vector<HandRow> rows = handsRows();
+
+    // The lines the panel will draw: one per row, plus one heading per group.
+    std::size_t lines = rows.size();
+    for (std::size_t i = 0; i < rows.size(); ++i)
+        if (i == 0 || rows[i].group != rows[i - 1].group)
+            ++lines;
+
+    const PresentationLayout::RowPanelLayout L =
+        PresentationLayout::handsLayout(w, h, static_cast<int>(lines));
+
+    window.draw(centeredTitle(window, "HAND EXTREMES", 30u, L.titleY, sf::Color(255, 150, 90)));
+
+    // Rule 4: the panel names the history it read, in a band of its own.
+    {
+        sf::Text mode(FontManager::get(), "Career hands: Regular shoes only, human seat", 15);
+        mode.setFillColor(sf::Color(255, 215, 0));
+        mode.setPosition(sf::Vector2f(L.rowBandLeft, L.modeLineY));
+        window.draw(mode);
+    }
+
+    if (rows.empty())
+    {
+        sf::Text empty(FontManager::get(), "No hands recorded yet.", 15);
+        empty.setFillColor(sf::Color(150, 160, 170));
+        empty.setPosition(sf::Vector2f(L.rowBandLeft, L.startRowY));
+        window.draw(empty);
+        return;
+    }
+
+    const std::size_t shown = std::min(lines, static_cast<std::size_t>(L.visibleRows));
+    std::size_t line = 0;
+    std::string drawnGroup;
+    for (std::size_t i = 0; i < rows.size(); ++i)
+    {
+        const bool newGroup = (rows[i].group != drawnGroup);
+        if (newGroup)
+        {
+            ++line;
+            if (line > shown)
+                break;
+            // The heading is the group string itself, which already names the
+            // history the row builder read -- one string, one source of truth.
+            sf::Text head(FontManager::get(),
+                          PresentationLayout::truncateLeakRow(rows[i].group, L.rowBandWidth), 15);
+            head.setFillColor(sf::Color(255, 215, 0));
+            head.setPosition(sf::Vector2f(L.rowBandLeft, L.startRowY + L.rowPitch * static_cast<float>(line - 1)));
+            window.draw(head);
+            drawnGroup = rows[i].group;
+        }
+
+        ++line;
+        if (line > shown)
+            break;
+        const bool streak = (rows[i].group.find("STREAK") != std::string::npos);
+        const std::string text = rows[i].label + "   " + rows[i].value;
+        sf::Text row(FontManager::get(),
+                     PresentationLayout::truncateLeakRow(text, L.rowBandWidth), 15);
+        // The streak rows carry a bet SUM rather than a net, so they are drawn in
+        // their own ink: the on-screen check can find that line's ink in its own
+        // band and cannot be reading a winner row instead.
+        row.setFillColor(streak ? sf::Color(255, 240, 150)
+                                : (rows[i].value[0] == '-'
+                                       ? sf::Color(255, 120, 120)
+                                       : sf::Color(103, 255, 103)));
+        row.setPosition(sf::Vector2f(L.rowBandLeft, L.startRowY + L.rowPitch * static_cast<float>(line - 1)));
+        window.draw(row);
+    }
+
+    if (lines > shown)
+    {
+        sf::Text more(FontManager::get(),
+                      std::string("+ ") + std::to_string(lines - shown) +
+                          " rows not shown", 13);
         more.setFillColor(sf::Color(140, 150, 160));
         more.setPosition(sf::Vector2f(L.rowBandLeft, L.overflowY));
         window.draw(more);

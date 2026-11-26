@@ -54,6 +54,37 @@ Two measured facts worth knowing before you tune anything:
   one: both cards at 94-95%. The harness now records RAM + swap + PSI + free VRAM **at the
   instant it kills a leg**, so the next launch answers this with data instead of argument.
 
+## Tuning CPU parallelism — which files cap the cores
+
+btop on this box showed a few cores busy while ~30 sat idle. Two independent knobs caused that,
+and they live in **two different repos**:
+
+| Knob | File | Was | Now | Change it with |
+|---|---|---|---|---|
+| Compile jobs (`-j`) | `lib/hetero_lib.py` → `build_jobs()`; used by `hetero_phase.py`'s `DEFAULT_CHECK_CMD` + `sync_build()`, `hetero_orch.py`'s `--check-cmd` default, `hetero_setup.py`'s printed command | typed: `-j8`, `-j8`, `-j4` | computed: `min(cores, (MemAvailable − headroom) / 512 MB)` | `HETERO_BUILD_JOBS=N` in `hetero/.hetero.env` |
+| Test jobs (`ctest -j`) | same helper → `test_jobs()` | `-j8`, and **no `-j` at all** in the orchestrator default (the ~660-case suite ran serially) | computed, same rule at 200 MB/job | `HETERO_TEST_JOBS=N` |
+| CPU expert pool (inference) | `~/Documents/strata/Strata/strata-swift-iq3_s.json` (planner) and `strata-coder-iq1_m.json` (coder), flag `--pool-workers` | **4** — the log said `4 pool workers on logical processors 2,4,6,8, the host thread on 0`, CPUs 10–31 idle | **15** each (the count this box's engine log recorded before: 7 P-core primaries + 8 E-cores + the host) | `~/Documents/strata/Strata/launch-both.sh --pool-workers N` (patches both JSONs, backs them up), then restart the servers |
+
+Why the build jobs are **RAM-capped, not core-capped**: the two servers hold ~84 GB of the
+94 GB, and a compile job peaks at **378 MB RSS** (measured, `/usr/bin/time -v` on
+`src/GameRenderer.cpp`, the heaviest TU). `-j32` with both servers up is a swap storm; a leg
+that swaps runs slow, and a slow leg hits its wall-clock deadline — the
+`rc 124 / LEG HIT ITS WALL / no_run_result` line in the phase ledger. So the number tracks the
+machine: with the servers stopped and ~90 GB free it sizes itself to the whole box on its own.
+`hetero_phase.py` prints the arithmetic at gate time (`[phase] jobs=build -jN / test -jM …`).
+
+The pool is the opposite case: workers are **threads**, not RAM, so raising it costs no memory.
+`--pool-workers 0` is the engine's own default (every physical core except the host's — 23
+here). This CPU is hybrid (8 P-cores + 16 E-cores = 24 physical, 32 logical), and the engine's
+docs warn that on a hybrid CPU *fewer* workers can be faster, so measure it:
+`~/Documents/strata/Strata/setup.sh --calibrate`, and watch the startup line
+`strata generate: N pool workers on logical processors …`.
+**Restarting a server kills any leg in flight** — check `launch-both.sh --status` and
+`pgrep -fa 'hetero_launch06|hetero_orch|hetero_phase'` first.
+
+`--workers` in `hetero_orch.py` is deliberately **1** and is *not* a CPU knob: the coder is one
+server on a GPU at ~95 % full, so N coders means N streams against one card, not N cores.
+
 ---
 
 ## The pipeline, one item at a time

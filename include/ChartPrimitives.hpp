@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <vector>
+#include <algorithm>   // C1d: std::min for movingAverage's clipped window
 
 #include "GameRecord.hpp"   // ShoeRecord, for careerSeries()
 
@@ -104,5 +105,45 @@ namespace chart
     // not re-add gap handling for a case that cannot occur, and so it is obvious where to add it if a
     // future schema change makes an unknown bankroll representable again.
     std::vector<double> careerSeries(const std::vector<ShoeRecord>& shoes);
+
+    // C1d -- the Profits tab's smoothing. ONE pure helper, window-free: the window is a
+    // caller constant (the plot passes 5 samples), so the maths has no opinion about the
+    // plot's geometry and a headless test can assert it over any series.
+    //
+    // A CENTRED MEAN WITH A SHRINKING WINDOW AT THE EDGES. The window is clipped to the
+    // samples that exist rather than padded, so the helper never invents a point the
+    // series does not have: output length == input length, it is the identity at window
+    // 1 (and window 0 behaves as 1), empty/one-point input returns itself, and every
+    // output value is a mean of a subset of the input, hence inside [min(input),
+    // max(input)] -- a smoothed bankroll curve can never claim a high the player never
+    // reached.
+    inline std::vector<double> movingAverage(const std::vector<double>& values, std::size_t window)
+    {
+        std::vector<double> out;
+        if (values.empty())
+            return out;
+
+        const std::size_t n = values.size();
+        out.resize(n);
+
+        // window 0 behaves as 1: a half-window of 0 is the identity, which is what makes
+        // "no smoothing" and "window 1" the same code path rather than a special case.
+        const std::size_t half = window <= 1 ? 0 : window / 2;
+
+        // Running sums, so the cost is O(n) rather than O(n * window) -- the curve is
+        // drawn every frame and a quadratic helper is a per-frame cost nobody named.
+        std::vector<double> prefix(n + 1, 0.0);
+        for (std::size_t i = 0; i < n; ++i)
+            prefix[i + 1] = prefix[i] + values[i];
+
+        for (std::size_t i = 0; i < n; ++i)
+        {
+            const std::size_t lo = (half >= i) ? 0 : (i - half);
+            const std::size_t hi = std::min(n - 1, i + half);
+            const double sum = prefix[hi + 1] - prefix[lo];
+            out[i] = sum / static_cast<double>(hi - lo + 1);
+        }
+        return out;
+    }
 
 } // namespace chart

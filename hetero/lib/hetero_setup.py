@@ -78,7 +78,7 @@ def main() -> int:
 [setup] Ready to run (after both servers are up and this script has resolved live ids):
     set -a; source {ENV_PATH}; set +a
     ./hetero_healthcheck.py && ./hetero_orch.py "<your task>" --repo . \\
-        --verify --check-cmd "cmake -B build -S . && cmake --build build -j4 && ctest --test-dir build --output-on-failure"
+        --verify --check-cmd "cmake -B build -S . && cmake --build build -j{H.build_jobs()} && ctest --test-dir build -j{H.test_jobs()} --output-on-failure"
 """)
     return 0
 

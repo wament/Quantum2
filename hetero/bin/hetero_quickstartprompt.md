@@ -249,10 +249,13 @@ python3 hetero/lib/hetero_phase.py --manifest .summaries/0.5/PHASE_B2.md --only 
 ```bash
 hetero/lib/hetero_orch.py "<one-line goal>" --repo . --brief handoff_prompt.md \
   --verify --strict \
-  --check-cmd "cmake --build build -j8 && ctest --test-dir build -j8 --output-on-failure"
+  --check-cmd "cmake --build build -j$(nproc) && ctest --test-dir build -j$(nproc) --output-on-failure"
 ```
 
-The driver's own default gate is exactly that `--check-cmd` string.
+The driver's own default gate is that string with the `-j` counts **sized automatically** —
+`hetero_lib.build_jobs()/test_jobs()` take the smaller of the core count and what free RAM can
+pay for (`HETERO_BUILD_JOBS` / `HETERO_TEST_JOBS` pin them; see `README.md`
+§"Tuning CPU parallelism"). Omitting `--check-cmd` is the normal thing to do.
 
 ### 1h. Triage a round that scored FAIL
 
@@ -370,7 +373,7 @@ which blocks the launch on purpose.
 | `--no-strict` | an acceptance failure doesn't change the exit code (default `--strict`) | for experiments only |
 | `--skip-plan` | dispatch the `TASK.md` already on disk, for every selected item | you edited the work order by hand; every selected item gets it |
 | `--force` | pass `--force` to the orchestrator | dispatch even if `TASK.md` looks unusable |
-| `--check-cmd STR` | the gate for any item with no `CHECK_CMD` of its own | default: `cmake --build build -j8 && ctest --test-dir build -j8 --output-on-failure` |
+| `--check-cmd STR` | the gate for any item with no `CHECK_CMD` of its own | default: `cmake --build build -j<N> && ctest --test-dir build -j<N> --output-on-failure`, N sized from cores **and** free RAM (`hetero_lib.build_jobs/test_jobs`; pin with `HETERO_BUILD_JOBS` / `HETERO_TEST_JOBS`) |
 | `--timeout N` | **per-agent leg** timeout, seconds | the manifest's `TIMEOUT` is the same idea; `--item-timeout` must fund **two** legs + 900 s |
 | `--wall-seconds N` | the driver's **own** wall-clock budget (0 = unbounded) | it sizes `--max-rounds` to the legs it can pay for and **refuses to start** an item it cannot fund — so a leg is never SIGKILLed mid-write |
 | `--max-rounds N` | max verify/fix rounds per item | see `rounds_fundable` above: a **small** `TIMEOUT` buys **more** rounds |

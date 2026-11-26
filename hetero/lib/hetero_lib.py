@@ -77,6 +77,117 @@ CODER_N_CTX = int(os.environ.get("HETERO_CODER_N_CTX", "131072"))
 CODER_HEADROOM = CODER_N_CTX - CLINE_BASELINE_TOKENS   # 126,241 tokens at 131,072
 
 
+# ------------------------------------------------------- CPU parallelism (shared)
+# WHY THIS LIVES HERE, AND WHY IT IS A FUNCTION AND NOT A NUMBER.
+# The gate's job count was hard-coded in FOUR places at THREE different values: `-j8` in
+# hetero_phase.py's DEFAULT_CHECK_CMD, `-j8` again in hetero_phase.sync_build(), `-j4` in
+# hetero_orch.py's --check-cmd default, `-j4` in hetero_setup.py's printed command -- and in
+# that same orchestrator default, `ctest` carried NO `-j` at all, i.e. the 660-case suite ran
+# one case at a time. On this box (i9-13900KF: 8 P-cores + 16 E-cores = 24 physical cores,
+# 32 logical) that leaves most of the machine idle during the one phase of a round that is
+# pure local compute, which is the phase the operator watches in btop.
+#
+# THE NUMBER IS MEMORY-CAPPED, NOT CORE-CAPPED, AND BOTH HALVES ARE MEASURED HERE.
+# The two Strata servers hold ~84 GB of the 94 GB in their resident expert arenas (see
+# launch-both.sh's header), so a few GB is all the gate gets; measured on this tree
+# 2026-11-26 with /usr/bin/time -v, the heaviest translation unit (src/GameRenderer.cpp,
+# 2,336 lines) peaks at 378 MB of RSS compiling at -j1. The repo's own record is that a -j8
+# build plus the 662-test suite bottoms at 4.42 GB MemAvailable. A blind `-j32` is therefore
+# not "faster": it is the swap storm that makes a leg run slow, and a leg that runs slow hits
+# its wall-clock deadline and is killed -- the `rc 124 / LEG HIT ITS WALL / no_run_result`
+# signature in the phase ledger. So jobs = min(cores, RAM the gate can actually spend), with
+# an env override for the operator who knows better than the measurement (servers stopped,
+# 90 GB free: HETERO_BUILD_JOBS=32 uses the whole box).
+CPU_COUNT = os.cpu_count() or 1
+MB_PER_BUILD_JOB = int(os.environ.get("HETERO_MB_PER_BUILD_JOB", "512"))   # 378 MB measured, rounded up
+MB_PER_TEST_JOB = int(os.environ.get("HETERO_MB_PER_TEST_JOB", "200"))     # a Catch2 case is small
+RAM_HEADROOM_MB = int(os.environ.get("HETERO_RAM_HEADROOM_MB", "1536"))    # link step + OS
+MIN_JOBS = int(os.environ.get("HETERO_MIN_JOBS", "2"))                     # never serialize
+
+
+def physical_cores() -> int:
+    """Distinct physical cores (SMT siblings collapsed), read from sysfs; 0 when unknown.
+
+    This box is a hybrid i9-13900KF: 8 P-cores with SMT (16 threads) + 16 E-cores (16 threads)
+    Counting the sysfs FILES is wrong (there is one per logical CPU, so this box reports 32,
+    not 24): the count is the number of DISTINCT sibling groups. cpu0's list is `0-1` and
+    cpu1's is `0-1` -- one core, two files; cpu16's is `16` alone -- one E-core, no SMT.
+    """
+    groups = set()
+    try:
+        siblings = sorted(Path("/sys/devices/system/cpu").glob("cpu[0-9]*/topology/thread_siblings_list"))
+    except Exception:  # noqa: BLE001 - no sysfs (non-Linux) is a hint, not a failure
+        return 0
+    for path in siblings:
+        try:
+            txt = path.read_text().strip()
+        except Exception:  # noqa: BLE001 - a cpu that vanished mid-read is not a core
+            continue
+        cpus = set()
+        for part in txt.split(","):
+            part = part.strip()
+            if "-" in part:
+                lo, _, hi = part.partition("-")
+                if lo.isdigit() and hi.isdigit():
+                    cpus.update(range(int(lo), int(hi) + 1))
+            elif part.isdigit():
+                cpus.add(int(part))
+        if cpus:
+            groups.add(frozenset(cpus))
+    return len(groups)
+
+
+def mem_available_mb() -> int:
+    """MemAvailable from /proc/meminfo; a huge number when it cannot be read.
+
+    MemAvailable (not MemFree) is the right signal: it counts the page cache the kernel can
+    drop, and the models' expert arena is mmap'd file-backed RAM this box leans on constantly.
+    Unreadable (non-Linux, sandbox) means "assume there is room" -- the cap is a safety
+    brake, and a brake that fires when the gauge is broken would serialize every build.
+    """
+    try:
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) // 1024
+    except Exception:  # noqa: BLE001 - no /proc/meminfo is not an error, it is a hint
+        return 1 << 20
+    return 1 << 20
+
+
+def _jobs_for(per_job_mb: int, env_name: str) -> int:
+    """min(cores, spare RAM / per-job footprint), with `env_name` overriding everything."""
+    raw = os.environ.get(env_name, "").strip()
+    if raw:
+        try:
+            n = int(raw)
+            if n > 0:
+                return max(1, min(n, CPU_COUNT))
+        except ValueError:
+            print(f"[jobs] {env_name}={raw!r} is not an integer -- using the measured default")
+    spare = max(0, mem_available_mb() - RAM_HEADROOM_MB)
+    return int(max(MIN_JOBS, min(CPU_COUNT, spare // max(1, per_job_mb))))
+
+
+def build_jobs() -> int:
+    """Parallel compile jobs the build gate may use. Override: HETERO_BUILD_JOBS=N."""
+    return _jobs_for(MB_PER_BUILD_JOB, "HETERO_BUILD_JOBS")
+
+
+def test_jobs() -> int:
+    """Parallel ctest jobs. CTest cases are small, so this is core-limited, not RAM-limited.
+    Override: HETERO_TEST_JOBS=N."""
+    return _jobs_for(MB_PER_TEST_JOB, "HETERO_TEST_JOBS")
+
+
+def jobs_note() -> str:
+    """One line, printed at gate time, so nobody has to guess where a `-j` came from."""
+    phys = physical_cores()
+    cores = f"{CPU_COUNT} logical CPUs" + (f" / {phys} physical cores" if phys and phys != CPU_COUNT else "")
+    return (f"build -j{build_jobs()} / test -j{test_jobs()} of {cores}; "
+            f"MemAvailable {mem_available_mb()} MB, {MB_PER_BUILD_JOB} MB/job, "
+            f"{RAM_HEADROOM_MB} MB headroom; override with HETERO_BUILD_JOBS / HETERO_TEST_JOBS")
+
+
 # --------------------------------------------------------------- leg funding (shared)
 # The arithmetic that killed the 2026-11-20 Part B night. An item was authorized
 #   1 planner leg + 3 coder legs  at `TIMEOUT: 5400`  =  21,600s = 6h

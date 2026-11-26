@@ -1,109 +1,110 @@
-# TASK: C4b — restore the preserved stage seam, make the 7 `Tournament:stage:` cases red-then-green, and put `STAGE-GATE:` on the record
-
+# TASK: C1d — restore the halted C1d work, finish the Hands-tab feed, and turn the 7 red gates green (nothing else)
 ## Files in scope
-- `src/Game.cpp` — the named seam `Game::startNextTournamentStage()` / `startNextTournamentStageWith(seed)`, `Game::tournamentScreenLines()`, the `finishTournamentShoe` call site
-- `include/Game.hpp` — the seam declarations + the `*ForTest()` seams (`setGameStateForTest`, `startNextTournamentStageForTest`, `startNextTournamentStageWithSeedForTest`)
-- `src/InputHandler.cpp` — the operator's `N` key in `processTournamentEvents`
-- `src/GameRenderer.cpp` — the banner draws from the pure accessor, at world-unit slots
-- `include/LayoutDump.hpp` — **ADDED to the manifest's SCOPE**: the `tournament` section that makes the control's label resolve **by name** from `--print-layout` (milestone 4); pure header, no window, no `Game&`, the only place the row table is exposed
-- `tests/test_tournament_mode.cpp` — the tagged `Tournament:stage:` cases (append-only below the pure-machine cases)
-- `RESULT.md` (repo root) — POSTCHECK 4 greps `RESULT.md` at the repo root (cwd is the repo), so the `STAGE-GATE:` line must be in the **root** file; it is tracked, so declare it
-
-**DROPPED from the manifest's SCOPE** (declared-literal files this round will NOT write — `scope_complete` fails a declared file that is never changed; the prior round FAILed exactly this, with 5 of 13 declared files untouched):
-- `include/Tournament.hpp`, `src/Tournament.cpp` — the pure machine is **not** rewritten (milestone 3); read-only reference
-- `src/SessionLifecycle.cpp` — the durable write stays exactly `commitTournamentShoe` (milestone 5); read-only reference
-- `tests/test_session_lifecycle.cpp` — no case added there
-- `CMakeLists.txt` — `tests/test_tournament_mode.cpp` is already registered at `CMakeLists.txt:241`; this round adds **no new TU**
-
-Everything else is off-limits. `.summaries/0.6/RESULT.md` is the handoff artifact the orchestrator writes from your final message — do not declare it, do not hand-edit it.
-
-## Read first
-Read ONLY these ranges, in this order. **The prior attempt is preserved and its patch applies cleanly to this tree (verified this round: `git apply --check` exits 0). Do NOT read the patch file — apply it and read the post-apply ranges below.** The prior round died at 186,363 tokens of reading (148% of its window) and never finished; reading is the thing that killed it.
-
-Verified state at `515e7ed` (measured this round, do not re-derive): `ctest --test-dir build -N | grep -c "Test *#"` → **656**; `ctest --test-dir build -R "Tournament:stage:"` → `No tests were found!!!` (so the `-R` gate is **RED today**, contrary to its note); `grep -n startNextTournamentStage src/Game.cpp` → empty; `grep -c "Tournament:stage:" tests/test_tournament_mode.cpp` → 0; `grep -c "^STAGE-GATE:" RESULT.md` → 0. The `-ge 608` floor is **green** at 656 and is the harness's — never write a floor number.
-
-- `tests/test_tournament_mode.cpp` **whole, post-apply** (634 lines, ~26,700 chars, ~6,666 tok) — the 5 pure cases, the `makeStageShoe` fixture, the `[Tournament][Session]` booking recipe, and the 7 appended `Tournament:stage:` cases. **Lines 75-84 (pre-apply 69-78) are the pure-machine `advanceStage` true/true/false contract: byte-identical, unedited.**
-- `include/Tournament.hpp` **whole** (76 lines, ~1,143 tok) — `TournamentConfig` (stages / decksPerShoe / minBetStage1 / minBetGrowth), `minBetForStage`, `advanceStage()`, `isComplete()`, the `*ForTest()` block
-- `src/Game.cpp` **BY RANGE ONLY** (file 26,752 tok — NEVER open whole), ~3,270 tok:
-  - **1050-1060** — `resetShoeAnalytics()` sets `gameState = GameState::Started` (:1058) — the un-parking the seam relies on
-  - **1093-1135** — `startNewShoeWith(seed)`: the shared shoe-boundary shape to mirror (create + shuffle + record stamp + reset)
-  - **1225-1245** — `nextRound()`: `p.resetRound(initialBet)` + `roundState = RoundState::PlaceBets` — why `initialBet = activeMinBet()` must precede it
-  - **1561-1570** — `setDeck()`: reverses into deal order (`Deck::draw()` pops the **back**)
-  - **1955-1975** — `activeMinBet()`: the escalating floor is `minBetForStage(currentStage())`
-  - **2228-2340 (post-apply)** — `finishTournamentShoe` + **the seam** `startNextTournamentStage` / `startNextTournamentStageWith` + `tournamentScreenLines()`
-  - **2335-2355 (post-apply)** — `afterDraw()`: cut card → `GameState::LastHand`
-  - **2550-2590 (post-apply)** — `dealerTurn()`'s LastHand branch: `gameState = GameState::GameOver`, capture `finishedShoe`, `finishTournamentShoe(finishedShoe)`
-- `include/Game.hpp` **BY RANGE ONLY** (file 16,703 tok — NEVER open whole), ~3,200 tok: **170-240 post-apply** (`deckSizeForTest`, `roundStateForTest`, `gameStateForTest`, `setGameStateForTest`, `playersForTest`, `testHand`, `startNewShoeForTest`, `finishTournamentShoeForTest`, `startNextTournamentStageForTest`, `startNextTournamentStageWithSeedForTest`, `tournamentScreenLines`, `nextRoundForTest`), **355-370** (`tournamentActiveForTest`, `currentTournamentStageForTest`, `isTournamentCompleteForTest`), **400-406** (`activeMinBet`), **455-462** (`startTournamentSession`), **765-790** (private `setPlayerCount` :769, private `initialBet` :784 — the two that made the prior round's tests fail), **903-910** (`currentShoeRecordForTest`), **935-970 post-apply** (the seam decls + private `finishTournamentShoe`)
-- `src/SessionLifecycle.cpp` **BY RANGE ONLY** (file 7,596 tok), ~760 tok: **45-90** — `startTournamentSession` (`setPersistable(false)`, 4-deck shoe, `mode = ShoeMode::Tournament`, `roundState = PlaceBets`, and the guarantee that a tournament table already has ≥2 seats — which is why tests must NOT call the private `setPlayerCount`); **545-575** — `commitTournamentShoe()`, the run's ONLY durable write
-- `src/InputHandler.cpp` **BY RANGE ONLY** (file 17,697 tok — NEVER open whole), ~875 tok: **852-890 post-apply** — `processTournamentEvents` (Escape → menu; **`N` → `game.startNextTournamentStage()`, handled before the `isComplete()` gate**; live stage → `processGameEvents`; after completion Escape only) and **1476-1500** — ordinary play's R-at-`GameOver` handler, with the Daily's "R opens the summary" as the precedent for a mode's own end-of-shoe key
-- `include/InputHandler.hpp` lines **11-30** (~275 tok) — `InputHandler(Game&)` and the public per-mode handlers, incl. `processTournamentEvents` (a test calls it directly)
-- `src/GameRenderer.cpp` **BY RANGE ONLY** (file 27,599 tok — NEVER open whole), ~1,025 tok: **44-60** — `GameRenderer::worldSizeOf(game)` and the file's own WORLD-UNITS rule (never `window.getSize()`); **144-156** — `table[AppMode::Tournament]`: banner while `!isComplete()`, leaderboard once complete (the dispatch key the final-stage case leans on); **1183-1215 post-apply** — `drawTournamentBanner` drawing `g.tournamentScreenLines()` at `layoutdump::tournamentSlotYAt(key, worldH)`; **1275-1290 post-apply** — the leaderboard title's slot
-- `include/LayoutDump.hpp` **BY RANGE ONLY** (file 2,167 tok), ~1,375 tok: **12-30** — the pure contract (`section\tindex\tkey\ty-in-world-units`, one table shared by renderer + harness + tests); **84-110 post-apply** — `tournamentSlotYAt(key, worldH)`; **140-187 post-apply** — the `simlab` pattern and the new `tournament` section (`banner`, `stage`, `nextstage`, `leaderboard`)
-- `tests/test_support.hpp` lines **60-125** and **148-175** (~1,100 tok) — `make_card(int, Suit)`, `settleRound(game)` (sets `game.deltaTime` then ticks), `IsolatedHome` + `Player::savePath()`
-- `src/Deck.cpp` lines **71-99** and **160-185** (~402 tok) — `shuffleWith()`: the cut card is inserted 25 from the **front** while `draw()` pops the **back** and consumes one extra card past the cut; `setCards()` clears `cutCardReached`
-- `include/Constants.hpp` lines **205-215** (~63 tok) — `CUT_CARD_VALUE = 14`
-- `tests/test_practice_chooser.cpp` lines **26-45** (~200 tok) — the SFML-3 `keyEvent(sf::Keyboard::Key)` recipe for driving a mode's handler headlessly
-- `.summaries/0.6/critiques.MD` lines **1-3** (~63 tok) — the operator's own words: "The tournament mode doesn't progress to the next stage once the first one is over. How do we start the next stage of the tourament?"
-- `.summaries/0.5/ideas/_rules.md` **whole** (80 lines, ~1,598 tok) — the rules every change inherits: a shoe is its seed (1), one RNG via `Deck::shuffleWithSeed` (3), name the mode you read (4), `persistsProgress()` is the ONE predicate (5), extract the helper then test it (7), append-only enums, world units, ASCII
-- **NEVER open**: `include/nlohmann/json.hpp` (~230,000 tok — LARGER THAN THE CODER'S WHOLE 131,072-tok WINDOW: opening it dies with HTTP 400), `src/Game.cpp` whole, `src/InputHandler.cpp` whole, `src/GameRenderer.cpp` whole, `include/Game.hpp` whole, `include/GameRenderer.hpp` whole, `include/PlayerProfile.hpp` whole, `include/GameRecord.hpp` whole, `tests/test_analytics.cpp`, `tests/test_daily_challenge.cpp`, `build/_deps/**`, `.summaries/0.4/CONTEXT.md`, `.summaries/0.4/IDEAS.md`, `.summaries/0.5/NEXT_STEPS.md`, `.summaries/0.5/LEDGER.md`, `.summaries/0.6/LEDGER.md`, `.summaries/0.6/PHASE_LEDGER.md`, anything under `build/`
-- Budget: the ranges above total **~22,000 tokens** (~88,000 chars). The cap is 25,000 tok — a project rule, not a fraction of the window; every byte is re-sent on every iteration (PHASE_A.md rule 1). The prior round read 37 files / 186,363 tok and died mid-round: **if you are opening files not on this list, stop.**
-
-## Do exactly
-1. **Write the failing test FIRST and confirm it is red.** Record the red baseline first (`git rev-parse --short HEAD`, `ctest --test-dir build -N | grep -c "Test *#"`, and the four gate commands' failing output verbatim). Then bring in the tests **alone** — production code must not exist yet:
-   `git apply --include=tests/test_tournament_mode.cpp /home/william-ament/.cache/hetero_phase/halted/C4b-20261125-020528/work.patch`
-   `cmake --build build -j8 2>&1 | tail -30` → **compile red**: the 7 cases call `Game::startNextTournamentStageForTest()`, `Game::startNextTournamentStageWithSeedForTest()`, `Game::tournamentScreenLines()`, `Game::setGameStateForTest()` and `layoutdump::tournamentSlotYAt()`, none of which exist. **Name the red test id in RESULT.md: `Tournament:stage: a seeded headless tournament reaches stage 2 at the shoe end, not GameOver`** (plus the other six ids), with the compiler output quoted. Do NOT `rm -rf` the cache dir.
-2. **Milestone 2 — name the reason on the record.** Apply the production half:
-   `git apply --exclude=tests/test_tournament_mode.cpp /home/william-ament/.cache/hetero_phase/halted/C4b-20261125-020528/work.patch`
-   (it applies cleanly to this tree; it writes only the six in-scope files). It appends the C4b report to root `RESULT.md`, including a line at column 0:
-   `STAGE-GATE: src/Game.cpp:2494-2503 (Game::dealerTurn) — ...`
-   POSTCHECK 4 is `grep -q "^STAGE-GATE:" RESULT.md` — the token must **start a line** in the **repo-root** file. Verify the line numbers in that sentence against the post-apply file (the boundary is at post-apply 2554-2585, `afterDraw`'s `LastHand` at 2350, the seam at 2267-2311) and correct them if they drifted; a citation you did not check is a claim, not evidence.
-3. **Milestone 3 — the pure machine is NOT rewritten.** `tests/test_tournament_mode.cpp:75-84` (pre-apply 69-78) stays byte-identical; `include/Tournament.hpp` / `src/Tournament.cpp` stay untouched. Build: `cmake --build build -j8`. If the restored TU reports compile errors, fix them **only inside `tests/test_tournament_mode.cpp`** and record each fix with its reason. The eight contract mismatches the prior round hit, and their resolutions, so you do not re-derive them: `make_card` takes `(int, Suit)` → `static_cast<Suit>(...)`; `Game::setPlayerCount` is **private** (`include/Game.hpp:769`) → never call it, the session builds the ≥2-seat table itself (assert via `playersForTest()`); `initialBet` is private → the seam sets it from inside `Game`; Catch2 rejects `&&` inside an assertion → decompose into separate `CHECK`s; bare `Approx` is not in scope → `Catch::Approx`; a 4-deck shoe is `4*52+1` cards (208 + the cut card), not `4*52`; a parked-table case must **book the finished stage first** (`finishTournamentShoeForTest(makeStageShoe(...))`) so the machine is at stage 2 with only the TABLE parked; a duplicated helper block at global scope is a redefinition — one `namespace { }` block.
-4. **Milestone 4 — the control is discoverable.** Run `./build/Blackjack2 --print-layout=1600x900 | grep tournament` and paste the rows: the four slots (`banner`, `stage`, `nextstage`, `leaderboard`) must resolve **by name**, in world units, and the tagged dump case must show every y doubling when the view height doubles. The banner's third line is `N: start the next stage` (ASCII only, U13).
-5. **Milestone 5 — the durable write stays exactly one.** Run the gate: `cmake --build build -j8 && ctest --test-dir build -j8 --output-on-failure -E "Bench"` → **exit 0** (this is the harness's exact `--check-cmd`; the prior round's `gate_passed` FAIL is the one failure this round must actually clear). Then `ctest --test-dir build -R "Tournament:stage:" --output-on-failure` and quote the `100% tests passed, 0 tests failed out of 7` line, and `n=$(ctest --test-dir build -N | grep -c "Test *#")` (656 → 663). The run's only durable write stays `sessionLifecycle_.commitTournamentShoe` — one record per stage, `tournamentsCompleted` incremented exactly once, career half untouched; touch nothing in `src/SessionLifecycle.cpp`.
-6. **Milestone 6 — token discipline.** POSTCHECK 3 greps `src/Game.cpp` for `startNextTournamentStage`: that token may appear there **only as code** (the definition, the delegating call, the call site) — **never in a comment**, and leave no comment there narrating the old defect.
-7. **Prove the probes non-vacuous.** Make `startNextTournamentStageWith`'s body a bare `return;`, rebuild, and show the stage-2 cases go **runtime** red with their `INFO` lines printing `gameStateForTest()`, `roundStateForTest()`, `currentTournamentStageForTest()`, `deckSizeForTest()`, `activeMinBet()` — that printout is the stage-end condition milestone 1 demands. Restore, rebuild, re-run green. Record the break/restore and both outputs.
-8. **Answer the OPEN_DECISION at the top of RESULT.md**: the next stage starts **automatically at the shoe end** (the seam fires from `finishTournamentShoe`, so a stage can never silently die) **and** the operator gets a visible key — **`N`** — that re-fires the same seam from a parked table; the banner names it. Say what the operator now sees and presses. Then re-run the full suite once more and leave the tree dirty (do not `git commit`; do not run any `hetero_*.py`).
-
-## Acceptance
-- The `Tournament:stage:` cases went **red first** (compile red recorded with the ids, runtime red recorded from the non-vacuity break), **printed the condition that failed to end/advance the stage**, and are green: `ctest --test-dir build -R "Tournament:stage:"` prints `100% tests passed` — the cases RUN, not merely register.
-- A seeded headless tournament reaches **stage 2** with the **escalated minimum bet in force for the next hand** (`activeMinBet() == 15`, the seat re-opened at it) and is **not** parked at `GameOver` (`gameState == Started`, `roundState == PlaceBets`, a fresh 4-deck shoe = 209 cards, the shoe record stamped `Tournament` with `shoeDecks`/`shuffleSeed`/`shoeCardCount`).
-- The **final stage ends the run** with the leaderboard (`isComplete()` true, `tournamentScreenLines()` empty, no third shoe).
-- **One shoe record per stage** in tournament history, `tournamentsCompleted == 1`, **career stats unmoved** (bankroll, `getLongHistory()`, `applyRollup().wins`, `getDailyShoes().empty()`); the only durable write is `commitTournamentShoe`.
-- The pure machine's existing cases (`tests/test_tournament_mode.cpp:75-84`) are **untouched and green**.
-- `grep -q startNextTournamentStage src/Game.cpp` passes with the token **only as code**; root `RESULT.md` carries a line starting `STAGE-GATE:` naming the condition with its `file:line` and function; the opening report answers auto-vs-key and records the key (`N`).
-- The control's label resolves **by name** from `--print-layout` (the `tournament` section), in **world units**, ASCII; the gate command exits 0; the suite is at or above 656 (663 expected) and `ctest -R "Tournament:stage:"` runs 7/7.
-
-## Guardrails
-- **Gates RUN their cases.** `ctest --test-dir build -R "<tag>" 2>&1 | tail -4 | grep -q "100% tests passed"` — never count tests as the gate (trap 32). The `-ge 608` floor is the harness's, measured at `af48711`; a coder that picks its own floor has no floor. The floor is **green today** — leave it alone; the `-R` gate is **red today** (`No tests were found!!!`) and is the feature gate.
-- **Rule 0:** every claim about the current red state is measured, not asserted. Point-in-time claims are `git cat-file -e <sha>:<path>`, never `! test -f <path>` (trap 31).
-- **READ_BUDGET** is `wc -c / 4`; stay under ~25,000 tok. A copy of a document is a second read of the same bytes and is billed. Do not read the preserved patch — apply it.
-- **APPEND, never INSERT:** `AppMode`'s last value keys the dispatch table at `src/GameRenderer.cpp:82-145`; `MenuOption`'s last value keys `:1765-1841`. **Add no new `AppMode`, `MenuOption`, `Tab` or `ShoeMode` value** — the stage seam is a state inside the existing Tournament mode.
-- **ONE ENGINE, ONE RNG:** headless `Game(true)`, seed via `Deck::shuffleWithSeed`; production never calls a `*ForTest()` accessor. A tournament run's ONLY durable write is `sessionLifecycle_.commitTournamentShoe` — career stats stay untouched; do not widen the write.
-- **WORLD UNITS, never window pixels.** **ASCII only** into `sf::Text`. **NEVER** touch `~/.local/share/blackjack/saves/`. **No per-test `$HOME` guard** — `test_support::IsolatedHome` covers it (B17). A test that crosses a shoe boundary re-seeds the deck afterwards (B18/B20).
-- `Player::getProfile()` returns **by value** — never bind it to `const auto&`, and no per-frame consumer of it (B28).
-- Register every new test **file** in `CMakeLists.txt` — this round adds **no** new TU, so `CMakeLists.txt` is not written.
-- One item only: no other Part A / Part B / 0.6 item, no "while I'm here" changes, no re-litigating anything 0.4 cleared. Do not invent a number — measure it.
-- A POSTCHECK that greps a file for a token: that token must not appear in a comment in that file.
-
-## Do NOT touch
 - `src/StatsDashboard.cpp`
 - `include/StatsDashboard.hpp`
-- `src/ShoeShare.cpp`
-- `src/Replay.cpp`
+- `include/ChartPrimitives.hpp`
+- `include/PresentationLayout.hpp`
+- `src/InputHandler.cpp`
+- `tests/test_stats_batching.cpp`
+- `tools/visual_check/check_dashboard_hands.py`
+- `tools/visual_check/README.md`
+- `.summaries/0.6/RESULT_C1d.md`
+
+**DROPPED from the manifest's SCOPE**
+- `include/GameRecord.hpp` — read-only this round: the row builders live on `StatsDashboard`, and the record's fields plus `computeCareerStatsHistory`'s streak semantics are fixed. Declaring it would make `scope_complete` demand a change to a file that must not change (the prior round was scored `do_not_touch_clean FAIL` on exactly this class of collision).
+- `CMakeLists.txt` — no new test TU: all three tagged groups go into the already-registered `tests/test_stats_batching.cpp` (`CMakeLists.txt:228`). A declared file that is never edited is a FAIL, so it is not declared and must not be edited.
+
+## Read first
+- `.summaries/0.6/PHASE_C1d.md` lines 1-14 — the HARD_RULES every 0.6 round inherits (append-only enums, world units, ASCII, the floor-is-not-the-gate rule)
+- `.summaries/0.6/PHASE_C1d.md` lines 44-53 — FIRST_RED_TEST, the 7 milestones and the open decisions you must answer in the report
+- `.summaries/0.6/PHASE_C1d.md` lines 71-72 — DONE_WHEN, and the rule that the report goes in `.summaries/0.6/RESULT_C1d.md` and never in the repo-root `RESULT.md`
+- `include/StatsDashboard.hpp` lines 1-145 — the `Tab` enum (:59-66, last value `Leaks`, append-only), `ComputedStats` (:92-118: it carries per-round nets and NO per-hand wagers), `feed()`, the Progress tab's accessors
+- `include/StatsDashboard.hpp` lines 190-308 — the C1a/C1c one-builder contract to copy: `formatLeakRows`/`leakRows` (:196-230) and the `*ForTest()` accessor convention (:234-280)
+- `include/ChartPrimitives.hpp` lines 1-108 (whole) — `chart::frame`/`Range`/`Extreme` exist; the smoothing helper does NOT exist and goes here, header-inline, because `src/ChartPrimitives.cpp` is off-limits
+- `src/StatsDashboard.cpp` lines 1-92 — includes, `worldDrawSize()` (the world-units basis), `centeredTitle`, `shoesForSource`
+- `src/StatsDashboard.cpp` lines 93-150 — `feed()`: exactly what `ComputedStats` does and does not carry (no wagers → the Hands builder needs its own stored shoe history)
+- `src/StatsDashboard.cpp` lines 661-740 — `formatLeakRows()` (:668) / `leakRows()` (:688): the ONE pure builder shared by draw and test that milestone 2 names
+- `src/StatsDashboard.cpp` lines 741-932 — `draw()`: the tab bar (:755-777, bounds name `Tab::Leaks`), the hand-typed Overview row list (:781-815), the last-10 Hands list (:817-848), the Profits curve + bars (:850-906), the hint line (:921-931)
+- `src/StatsDashboard.cpp` lines 1123-1198 — `drawLeaksTab()`: how a panel draws from its builder + `leakLayout` bands + an empty-state line
+- `include/GameRecord.hpp` lines 30-82 — `PlayerStats`: every field the Overview must enumerate, including the streak fields
+- `include/GameRecord.hpp` lines 135-170 — `HandOutcome` (`wager`, `payout`, `won`, `surrendered`, side-bet fields) and `RoundRecord`: the recorded bets the streak sums are built from
+- `include/GameRecord.hpp` lines 327-424 — `computeCareerStatsHistory`: the streak semantics the builder must match byte-for-byte (:368-374 — win = `won && net > 0`, loss = `!won`, a push breaks both, a run never crosses a shoe boundary)
+- `include/PresentationLayout.hpp` lines 374-470 — `kLeakRowMinPitch` + `leakLayout()` (:397): the pitch / `visibleRows` / overflow model to clone for the Hands and Overview stacks
+- `include/PresentationLayout.hpp` lines 719-760 — `progressPanelLayout()`: the tab-bar-height derivation a new panel band must reuse
+- `tests/test_stats_batching.cpp` lines 1-60 — the file you extend: `humanHand(cards, wager, payout, won)`, `roundOf()`, `diverseShoe()` are the fixtures to reuse
+- `tests/test_stats_batching.cpp` lines 240-258 — the end of the file, where the three tagged groups get appended
+- `include/PlayerProfile.hpp` lines 128-142 — `getLongHistory()` returns a const reference: the read-once-at-entry feeder
+- `src/InputHandler.cpp` lines 218-240 — `case MenuOption::Statistics`: the dashboard entry, where the Hands feeder goes
+- `src/InputHandler.cpp` lines 889-935 — `processStatsDashboardEvents`: keyboard-only today, no mouse branch; the pane click goes here
+- `src/InputHandler.cpp` lines 1450-1475 — the repo's click→world hit-test idiom (`game.window.mapPixelToCoords(sf::Mouse::getPosition(game.window))`), never window pixels
+- `src/SessionLifecycle.cpp` lines 165-212 — READ ONLY: the entry point that calls `feed()` / `setProgressData()` / `setLeakShoes()` once at entry; the shape a new feeder copies
+- `include/Serialization.hpp` lines 43-72 — READ ONLY, off-limits: the exact key list `to_json(PlayerStats)` writes; the Overview completeness golden list is hand-written from this
+- `tools/visual_check/_TEMPLATE.py` lines 1-136 (whole) — the eight rules every on-screen check obeys; read this, not four peer scripts
+- `tools/visual_check/check_progress_legibility.py` lines 1-60 and 244-330 — the closest peer: resolving the `Statistics` row by name, pressing Right to land on a tab, seeding a career profile, counting gold pixels
+- `include/LayoutDump.hpp` lines 30-70 — `MenuOption::Statistics` → the `"Statistics"` row name the on-screen check resolves BY NAME
+- `tools/visual_check/README.md` lines 59-63 — the "What each script proves" table header; add exactly one row for the new script
+
+NEVER open: `src/GameRenderer.cpp` (27,599 tok), `src/Game.cpp` (26,860), `src/InputHandler.cpp` whole (17,697 — ranges only), `include/Game.hpp` (16,703), `include/nlohmann/json.hpp` (~230,000 tok, LARGER THAN THE WHOLE WINDOW — opening it dies HTTP 400), `include/Serialization.hpp` outside 43-72, `src/SessionLifecycle.cpp` outside 165-212, `.summaries/0.4/CONTEXT.md`, `.summaries/0.5/NEXT_STEPS.md`, `.summaries/0.5/LEDGER.md`, anything under `build/`. Estimated ranged read ≈ 23,600 tok.
+
+## Do exactly
+0. **Restore the halted attempt before writing anything.** Run exactly these two commands, then `git status --porcelain` and confirm the nine paths are modified/created:
+   - `git apply /home/william-ament/.cache/hetero_phase/halted/C1d-20261124-191152/work.patch`
+   - `cp -a /home/william-ament/.cache/hetero_phase/halted/C1d-20261124-191152/untracked/tools/visual_check/check_dashboard_hands.py tools/visual_check/check_dashboard_hands.py`
+   The patch applies clean against HEAD `faba163` (verified). It carries `chart::movingAverage`, the Hands/Overview builders, the `smoothingMode` symbol, the three tagged test groups, the pane-click branch and the on-screen script. **Do not rewrite, reformat, rename or "tidy" any of it** — the round that died at 95 % of its read budget is the one that rewrote it.
+1. **Write the failing test FIRST and confirm it is red.** The restored file already carries the three tagged groups; after the restore, build and run the gates and record the red state verbatim in `.summaries/0.6/RESULT_C1d.md`. Name the first red case: **`Profits:smoothing: movingAverage is identity at window 1 and never leaves the input range`** in `tests/test_stats_batching.cpp` — it is red because `chart::movingAverage` does not exist in the pre-restore tree, so the TU does not compile and `ctest -R "Profits:smoothing:"` reports no tests. Then add the **one** case the prior attempt never wrote (step 2's defect): `Hands:extremes: the tab is fed the recorded shoes at entry, not an empty history` — a test that builds a `StatsDashboard`, calls `setHandsHistory(shoe)` with the fixture shoe from step 1's namespace, and asserts `handsRows()` is non-empty and contains the four group headings; it must be red before step 2's feeder exists and green after.
+2. **The minimal change: wire the Hands feeder.** In `src/InputHandler.cpp`, inside `case MenuOption::Statistics` (around :223-229, immediately after `game.startStatsSession();`), read the profile **once** into a local by value (`const PlayerProfile entered = game.players[0].getProfile();` — `getProfile()` returns by value, never bind it to a `const auto&`) and call `game.statsDashboard->setHandsHistory(entered.getLongHistory());`. This is the defect that made the prior round die: the builder existed, the tests called it directly, and the live tab stayed empty.
+3. **Re-run the full suite** and the gates: `cmake --build build -j8 && ctest --test-dir build -j8 --output-on-failure -E "Bench"`, then each of the seven feature gates in Acceptance. `build/` must be re-synced by the build step before the `-R` gates run — `ctest -N` reports what the build dir discovered, and a stale dir reports a stale count.
+4. Record in `.summaries/0.6/RESULT_C1d.md` (that file only — never the repo-root `RESULT.md`, which every round that rewrote it destroyed its predecessors' reports): the smoothing algorithm and window chosen; the list of stats deliberately NOT shown on Overview with the reason for each; the red-first output from step 1; the on-screen run at `:97` at 1280×800 and 900×560 with its non-vacuity proof (stub `handsRows()` to the old last-10 list, watch the streak probes go red, restore, re-run green); and the note that the Hands feeder sits in `InputHandler.cpp` because `src/SessionLifecycle.cpp` is off-limits this round.
+
+## Acceptance
+- All three tagged groups went red first and are green: `Profits:smoothing:`, `Hands:extremes:`, `Overview:complete:`.
+- `bash -c 'grep -q smoothingMode src/StatsDashboard.cpp && echo "smoothing is a pure testable symbol"'` passes — and the token `smoothingMode` appears in `src/StatsDashboard.cpp` only as code, never inside a comment.
+- `ctest --test-dir build -R "Profits:smoothing:" 2>&1 | tail -4 | grep -q "100% tests passed"` passes; likewise for `-R "Hands:extremes:"` and `-R "Overview:complete:"`.
+- `grep -q "Hands:extremes:" tests/test_stats_batching.cpp` and `grep -q "Overview:complete:" tests/test_stats_batching.cpp` both pass.
+- `test -f tools/visual_check/check_dashboard_hands.py` passes, the script is listed in `tools/visual_check/README.md`'s table, and it measures at 1280×800 and 900×560 (never the 1600×900 design size) with a recorded red run.
+- Smoothing toggles on a left click inside the Profits plot rect, the mode is named on screen, and the helper is pure and window-free; the Hands tab shows the 5 biggest winners, the 5 biggest losers and both streaks with the SUM of the recorded wagers in each run; Overview lists every stat the record carries, with each deliberate omission printed as a "not shown" row with its reason.
+- The new `Hands:extremes:` feeder case is green — the tab is fed at entry, so the feature is reachable on screen, not only from a test.
+- Suite at or above the starting count, and `n=$(ctest --test-dir build -N | grep -c "Test *#")` is `-ge 608` (the harness's floor at `af48711`; it counts tests, it is not the feature gate, and no floor number goes in the report).
+- The developer's real profile is byte-identical across the run; `git status --porcelain` shows only the nine scope paths plus the orchestrator's own `.summaries/0.6/LEDGER.md` / `PHASE_LEDGER.md` / `TASK.md`.
+
+## Guardrails
+- Gates RUN their cases: the `-R "<tag>"` checks are the feature gate; the `-ge 608` floor is a FLOOR that counts tests and is green by design — do not rebuild, rewrite or tidy anything that satisfies it, and do not write a floor number into the report.
+- Append, never insert: `Tab`'s last value today is `Leaks` (`include/StatsDashboard.hpp:59-66`); every range bound must name the LAST value. Same rule for `AppMode`, `MenuOption`, `ShoeMode`. No new enum value is needed for this item — the smoothing mode is a property of the panel, not a new mode.
+- Layout in WORLD units through `worldDrawSize()` / `mapPixelToCoords`, never window pixels; legibility measured at 1280×800 and 900×560. ASCII only into `sf::Text`.
+- One engine, one RNG: headless `Game(true)`, seed via `Deck::shuffleWithSeed`; `persistsProgress()` is the ONE profile predicate. No new RNG, no second engine.
+- `Player::getProfile()` returns BY VALUE — read it once at entry, never per frame (the B28 defect), and never bind it to a reference.
+- A POSTCHECK that greps a file for a token: that token must not appear in a comment in that file (`smoothingMode` in `src/StatsDashboard.cpp`).
+- The report goes in `.summaries/0.6/RESULT_C1d.md`; the harness folds it into the repo-root `RESULT.md` after the leg. Do NOT rewrite the repo-root `RESULT.md`.
+- Stay inside the read list: the prior round failed `read_budget` at 480,845 chars (~120,211 tok, 95 % of the window) across 26 files. Ranged reads only for the big files; no scratch files under `/tmp` as a substitute for reading; no whole-file read of `src/InputHandler.cpp`.
+- One item only: no C1a/C1b/C1c/C2x/C3x/C4x work, no "while I'm here" changes, no Profits redesign beyond smoothing (the operator said Profits "is okay for now").
+- Run the visual script ONE at a time on `:97`; prove every probe non-vacuous by breaking the code and watching it go red, then restore.
+
+## Do NOT touch
+- `src/ChartPrimitives.cpp`
+- `src/ActionEV.cpp`
+- `include/ActionEV.hpp`
+- `src/GameRenderer.cpp`
+- `include/Game.hpp`
 - `src/PlayerProfile.cpp`
 - `include/Serialization.hpp`
 - `include/nlohmann/json.hpp`
 - `.summaries/0.4/CONTEXT.md`
 - `.summaries/0.5/NEXT_STEPS.md`
 - `.summaries/0.5/LEDGER.md`
-- Additionally off-limits this round: `include/Tournament.hpp`, `src/Tournament.cpp`, `src/SessionLifecycle.cpp`, `tests/test_session_lifecycle.cpp`, `CMakeLists.txt`, `tests/test_layout_dump.cpp`, `tests/test_input_return_to_main_menu.cpp`, `tests/test_tournament_mode.cpp:75-84` (the pure-machine contract, append-only below it), `~/.local/share/blackjack/saves/`, `/home/william-ament/.cache/hetero_phase/**` (apply from it, never delete it), anything under `build/`.
+- `include/GameRecord.hpp` (read-only: the builders live on `StatsDashboard`; the record's fields and `computeCareerStatsHistory`'s streak semantics are fixed)
+- `CMakeLists.txt` (no new test TU; `tests/test_stats_batching.cpp` is registered at :228)
+- `src/SessionLifecycle.cpp`, `src/Game.cpp`, `include/PlayerProfile.hpp`, `include/LayoutDump.hpp`, `include/Constants.hpp`
+- `tests/test_progress_tab.cpp`, `tests/test_chart_primitives.cpp`, `tests/test_leak_report.cpp`
+- `tools/visual_check/harness.py`, `tools/visual_check/_TEMPLATE.py`, `tools/visual_check/check_progress_legibility.py`, `tools/visual_check/check_leak_legibility.py`
+- `include/StatsDashboard.hpp`'s `Tab` enum ordering and the `ProgressChartSpec` / `leakRows` / `formatLeakRows` / `leakLayoutForTest` members (the C1c/C1a contracts — extend the file, do not rewrite those)
+- the repo-root `RESULT.md` (one shared file; a round that rewrites it erases its predecessors)
 
 ## Carry over
-- The prior attempt is at `/home/william-ament/.cache/hetero_phase/halted/C4b-20261125-020528/work.patch` and **applies cleanly to `515e7ed`**; it is the post-fix state (the 18 compile errors and the 8 contract mismatches were already repaired in its leg 2), so restore it — do not rewrite the seam from scratch.
-- That round scored FAIL on four axes: `gate_passed` (the harness's gate command exited non-zero), `scope_complete` (5 of 13 declared files never changed — fixed by the narrowed scope above), `read_budget` (186,363 tok, 148% of the window), `coder_finished_clean` (leg 1 hit the 2700 s wall while researching). All five postchecks were green in it.
-- The seam is `Game::startNextTournamentStage()` → `startNextTournamentStageWith(optional seed)`: idempotent (no-op while `gameState == Started`, no-op once `isComplete()`), stamps `currentShoeRecord` with `mode`/`shoeDecks`/`shuffleSeed`/`shoeCardCount`, calls `resetShoeAnalytics()` (which restores `GameState::Started`), sets `initialBet = activeMinBet()`, then `nextRound()`.
-- The operator's key is **`N`**, bound in `InputHandler::processTournamentEvents` **before** the `isComplete()` gate, so it works from the parked table; Escape's shared `returnToMainMenu` collapse and the leaderboard's Escape-only rule are unchanged.
-- The `tournament` section of `layoutdump::dump()` is the harness's handle on the tournament screen — a future `tools/visual_check/` script must resolve `banner`/`stage`/`nextstage`/`leaderboard` by name, never a pixel literal (U15's class).
-- `drawTournamentBanner` switched from `g.window.getSize()` to `GameRenderer::worldSizeOf(g)` — the tournament banner was one of the last A3-class window-pixel sites; the other `window.getSize()` sites in that file (:401, :549, :1210, :1531, :1590, :1622) are **not** this round's and stay untouched.
-- Suite count at round start: **656** discovered at `515e7ed` (harness floor 608 at `af48711`); 663 expected after. Re-sync the build dir before replaying the `-R` gate by hand — a stale dir reports a stale count.
-- Not built this round (deliberate): a stage-by-stage scoreboard between stages, a per-stage leaderboard screen, and any continuation-shoe reconstruction — a stage shoe is a fresh seeded shoe.
+- The prior C1d leg is preserved at `/home/william-ament/.cache/hetero_phase/halted/C1d-20261124-191152`; its `work.patch` applies clean at HEAD `faba163` (verified with `git apply --check`) and its untracked copy carries the 17,420-byte `check_dashboard_hands.py`. Restore first, do not re-author.
+- That leg's acceptance FAILs were `gate_passed`, `do_not_touch_clean` (it edited `include/StatsDashboard.hpp` and `tests/test_stats_batching.cpp`, which the prior TASK.md listed under Do NOT touch — this TASK.md does not), `read_budget` (120,211 tok), `reads_from_read_list` (it opened `/tmp/f.cpp`, `/tmp/fmt.cpp`, `/tmp/probe_hands.py`, `CMakeLists.txt`, `include/Game.hpp`, `include/PlayerProfile.hpp`), and `coder_finished_clean` (it died mid-round).
+- The functional gap that round died on: `setHandsHistory()` was never called from any live entry point, so the Hands tab drew an empty panel while every headless case passed. Step 2 closes it.
+- `chart::movingAverage` is added header-inline in `include/ChartPrimitives.hpp` because `src/ChartPrimitives.cpp` is off-limits; `chart::frame`/`Range`/`Extreme` already exist there.
+- The Hands tab needs per-hand **wagers**, which `ComputedStats` does not carry — that is why `setHandsHistory(const std::vector<ShoeRecord>&)` is a separate feeder, stored by value, read once at entry.
+- Streak semantics must match `computeCareerStatsHistory` byte-for-byte: win = `won && net > 0`, loss = `!won`, a push breaks both runs, a run never crosses a shoe boundary; a streak row's value is the sum of the recorded `wager` fields, never a figure derived from the net. Ties break with `std::stable_sort` over the record's own (shoe, round, hand) order.
+- Next round that touches the dashboard: the Hands feeder should move from `src/InputHandler.cpp` (`case MenuOption::Statistics`) to sit beside `setProgressData`/`setLeakShoes` at `src/SessionLifecycle.cpp:176-207`, so all three feeders share one entry point.
+- The Overview completeness case is a deliberate tripwire: a new `PlayerStats` field with no row turns it red. That is the intended behaviour, not a regression.

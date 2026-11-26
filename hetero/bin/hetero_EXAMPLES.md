@@ -57,11 +57,14 @@ No gate, so it stops after the coder. Add `--verify` to run the gate.
 
 ```bash
 hetero/lib/hetero_orch.py "B9: flush the logger per record" --verify \
-  --check-cmd "cmake --build 'out/build/GCC 13.3.0 x86_64-linux-gnu' -j8 && ctest --test-dir 'out/build/GCC 13.3.0 x86_64-linux-gnu' -j8 --output-on-failure"
+  --check-cmd "cmake --build 'out/build/GCC 13.3.0 x86_64-linux-gnu' -j$(nproc) && ctest --test-dir 'out/build/GCC 13.3.0 x86_64-linux-gnu' -j$(nproc) --output-on-failure"
 ```
 
-That is `NEXT_STEPS.md`'s §"Verification gate". The suite is ~458 tests / ~12 s serial, so
-`-j8` is fine. Exit code 0 = PASSED; non-zero triggers a bounded fix round (`--max-rounds`).
+That is `NEXT_STEPS.md`'s §"Verification gate". The suite is ~458 tests / ~12 s serial, so the
+parallelism is not the bottleneck; **you can omit `--check-cmd` entirely** and the default sizes
+its own `-j` from cores **and** free RAM (`hetero_lib.build_jobs()/test_jobs()` — see
+`README.md` §"Tuning CPU parallelism"; pin it with `HETERO_BUILD_JOBS` / `HETERO_TEST_JOBS`).
+Exit code 0 = PASSED; non-zero triggers a bounded fix round (`--max-rounds`).
 
 The gate's log is **trimmed to 3,500 chars** before the coder sees it (`trim_log`) — the full
 log is far past the coder's window and used to kill every verify round with HTTP 400.
@@ -70,10 +73,10 @@ log is far past the coder's window and used to kill every verify round with HTTP
 
 ```bash
 # fast: one test file, seconds
---check-cmd "cmake --build build -j8 && ctest --test-dir build -R 'B9|Logger' --output-on-failure"
+--check-cmd "cmake --build build -j$(nproc) && ctest --test-dir build -R 'B9|Logger' --output-on-failure"
 
 # full: the whole suite, the only thing that counts as done
---check-cmd "cmake --build build -j8 && ctest --test-dir build -j8 --output-on-failure"
+--check-cmd "cmake --build build -j$(nproc) && ctest --test-dir build -j$(nproc) --output-on-failure"
 ```
 
 The 0.4 brief's rule is "never finish with a lower test count than you started" — the fast

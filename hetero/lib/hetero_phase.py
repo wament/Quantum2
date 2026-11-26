@@ -79,7 +79,14 @@ LEGACY_HANDOFF = ".summaries/0.4"
 # to every verify round, which is the runtime the operator explicitly ruled out of the gate. The
 # exclusion is by TAG, so the next long observation case is excluded by writing `[Bench]`, not by
 # editing this line.
-DEFAULT_CHECK_CMD = ('cmake --build build -j8 && ctest --test-dir build -j8 --output-on-failure '
+# The `-j` counts are COMPUTED, not typed. They used to be the literal `-j8` twice, which on
+# this 24-physical-core / 32-logical box spent 8 cores building and 8 running a 660-case suite
+# while 24 sat idle; hetero_orch.py's own default was `-j4` with a fully SERIAL ctest. The
+# counts now come from hetero_lib.build_jobs()/test_jobs(): cores AND free RAM, whichever is
+# smaller, overridable with HETERO_BUILD_JOBS / HETERO_TEST_JOBS. See that file for the
+# measurements behind it (378 MB peak RSS per compile job; ~84 GB of the 94 GB is the models').
+DEFAULT_CHECK_CMD = (f'cmake --build build -j{H.build_jobs()} && '
+                     f'ctest --test-dir build -j{H.test_jobs()} --output-on-failure '
                      '-E "Bench"')
 
 # The driver's own files. Untracked at start, they get one opening commit so round 1 begins
@@ -543,7 +550,7 @@ def sync_build(repo: str, build_dir: str) -> str | None:
     directory moments later, and an up-to-date tree costs seconds.
     """
     before = test_count(repo, build_dir)
-    proc = subprocess.run(["cmake", "--build", build_dir, "-j8"], cwd=repo,
+    proc = subprocess.run(["cmake", "--build", build_dir, f"-j{H.build_jobs()}"], cwd=repo,
                           text=True, capture_output=True)
     if proc.returncode != 0:
         tail = (proc.stdout + proc.stderr).strip().splitlines()[-3:]
@@ -1501,7 +1508,8 @@ def main() -> int:
           f"the tree per item)  profile_md5={str(profile_md5())[:12]}")
     print(f"[phase] manifest={manifest}")
     print("[phase] items: " + " -> ".join(i["ITEM"] for i in items))
-    print(f"[phase] gate={args.check_cmd}\n[phase] commit={'on' if args.commit else 'OFF'}  "
+    print(f"[phase] gate={args.check_cmd}\n[phase] jobs={H.jobs_note()}\n"
+          f"[phase] commit={'on' if args.commit else 'OFF'}  "
           f"verify={args.verify}  strict={args.strict}  thinking={args.thinking}")
 
     if args.dry_run:

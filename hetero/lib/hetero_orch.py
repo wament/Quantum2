@@ -38,7 +38,11 @@ Usage
   ./hetero_healthcheck.py && ./hetero_orch.py "Fix B9: Logger flush on summary overlay"
   ./hetero_orch.py "Build idea #7" --brief ideas_handoff_prompt.md --verify
   ./hetero_orch.py "Fix the mojibake in U13" --vision tools/visual_check/check_u3_u11.py
-  ./hetero_orch.py "..." --workers 2 --verify --check-cmd "cmake --build build -j4 && ctest --test-dir build -j4"
+  ./hetero_orch.py "..." --workers 2 --verify --check-cmd "cmake --build build -j$(nproc) && ctest --test-dir build -j$(nproc)"
+
+The --check-cmd DEFAULT sizes its -j counts itself (hetero_lib.build_jobs()/test_jobs(): the
+smaller of cores and free RAM, overridable with HETERO_BUILD_JOBS / HETERO_TEST_JOBS), so you
+rarely need to write the gate at all.
 
 Keep --workers at 1 (default). The coder is ONE server on a GPU that is already ~95% full;
 N concurrent coders means N request streams against that one card.
@@ -334,9 +338,12 @@ CODER_RULES = (
     "  6. If you catch yourself reading instead of editing, stop and make the next call an "
     "edit.\n"
     "  7. NEVER read a full test log. Redirect, then read only the verdict lines:\n"
-    "     `cmake --build build -j8 > /tmp/b.log 2>&1; tail -20 /tmp/b.log`\n"
-    "     `ctest --test-dir build -j8 --output-on-failure > /tmp/t.log 2>&1; grep -E "
+    "     `cmake --build build -j{build_jobs} > /tmp/b.log 2>&1; tail -20 /tmp/b.log`\n"
+    "     `ctest --test-dir build -j{test_jobs} --output-on-failure > /tmp/t.log 2>&1; grep -E "
     "'Failed|tests passed' /tmp/t.log`\n"
+    "     Use the -j numbers above: they are sized to this box's cores AND its free RAM, so a\n"
+    "     full-core build does not tip the box into swap (a leg that swaps runs slow, and a slow\n"
+    "     leg hits its wall-clock deadline and is killed).\n"
     "     A measured round spent 27,973 tokens -- 96% of its entire read -- re-reading a "
     "109,298-character ctest log that ended in 461/461. The log is not the answer; the "
     "failing test names are.\n"
@@ -484,7 +491,8 @@ def coder(role_config: str, provider: str, model: str, cwd: str, extra: str = ""
     room = int(os.environ.get("HETERO_CODER_ROOM") or H.CODER_HEADROOM)
     n_ctx = int(os.environ.get("HETERO_CODER_N_CTX") or (room + H.CLINE_BASELINE_TOKENS))
     prompt = CODER_RULES.format(task_rel=task_rel, result_rel=result_rel,
-                                coder_window=f"{n_ctx:,}", coder_room=f"{room:,}")
+                                coder_window=f"{n_ctx:,}", coder_room=f"{room:,}",
+                                build_jobs=H.build_jobs(), test_jobs=H.test_jobs())
     if extra:
         prompt += "\n\n" + extra
     t_leg = time.time()
@@ -673,8 +681,12 @@ def main() -> int:
     ap.add_argument("--force", action="store_true", help="dispatch even if TASK.md looks unusable")
     ap.add_argument("--verify", action="store_true", help="run the gate and loop-fix failures")
     ap.add_argument("--check-cmd",
-                    default="cmake --build build -j4 && ctest --test-dir build --output-on-failure",
-                    help="command whose exit code gates the round")
+                    default=(f"cmake --build build -j{H.build_jobs()} && "
+                             f"ctest --test-dir build -j{H.test_jobs()} --output-on-failure"),
+                    help="command whose exit code gates the round. The -j counts are computed "
+                         "from cores AND free RAM (hetero_lib.build_jobs/test_jobs); this "
+                         "default used to be `-j4` with a SERIAL ctest, which left most of a "
+                         "32-thread box idle. Override with HETERO_BUILD_JOBS / HETERO_TEST_JOBS")
     ap.add_argument("--max-rounds", type=int, default=3, help="max verify/fix rounds")
     ap.add_argument("--timeout", type=int, default=1800, help="per-agent timeout in seconds")
     ap.add_argument("--deadline-epoch", type=int, default=0,

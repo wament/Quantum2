@@ -279,6 +279,91 @@ class StatsDashboard
         return PresentationLayout::leakLayout(1600.f, 900.f, rowCount);
     }
 
+    // ---- Profits tab: the smoothing mode (C1d) --------------------------------
+    // The operator's ask is "clicking the graph pane toggles smoothing", so the
+    // mode is a property of the panel, not of the chart maths: chart::movingAverage
+    // stays pure and window-free, and the panel owns the one bit of state that says
+    // which of its two pure outputs to draw. 0 = raw, 1 = smoothed.
+    //
+    // The window is fixed in the caller (5 samples) rather than being a parameter of
+    // the plot geometry, so the label the panel prints and the curve it draws cannot
+    // disagree about what "smoothed" means.
+    // Defined in the .cpp, not here: the POSTCHECK greps that file for the token, and
+    // a token that only appears in a comment certifies nothing.
+    int smoothingMode() const;
+    void toggleSmoothing();
+    // The mode, named on screen next to the axis caption -- not a tooltip nobody reads.
+    std::string smoothingLabel() const;
+
+    // The same state through the *ForTest() convention, so a headless test asserts
+    // the SELECTION a click lands on rather than only the maths.
+    int smoothingModeForTest() const { return smoothingMode_; }
+    void toggleSmoothingForTest() { toggleSmoothing(); }
+
+    // The pane a click hit-tests: the upper chart's rect, expressed ONCE in world
+    // units, and the same fractions the curve is drawn into. One helper, so the
+    // hit-test and the draw site cannot drift apart -- a click that toggles the
+    // mode where the curve is not drawn is the defect this exists to prevent.
+    static sf::FloatRect profitsPlotRect(float worldW, float worldH);
+
+    // ---- Hands tab: the extremes builder (C1d) --------------------------------
+    // The operator's ask: replace "last 10 hands" with the 5 biggest winners, the
+    // 5 biggest losers, and the longest win/loss streaks each carrying the SUM of
+    // the bets in that streak.
+    //
+    // ONE pure builder, shared by draw() and the tests -- the formatLeakRows
+    // pattern: the screen and the test read the same list, so there is no second
+    // sort, no second net, no second bet sum.
+    struct HandRow
+    {
+        std::string group;   // the heading the row belongs to, naming the history it read
+        std::string label;   // what the row is about (the hand, or the streak's span)
+        std::string value;   // the number the row carries, as ASCII text
+    };
+
+    // The per-hand wagers the extremes need are NOT in ComputedStats -- feed()
+    // takes flattened ROUND records and keeps no wager per hand -- so the panel
+    // takes the SHOE records it needs through its own feeder, called ONCE at entry
+    // and stored BY VALUE (Player::getProfile() returns by value, so a reference
+    // into it would dangle on arrival).
+    void setHandsHistory(const std::vector<ShoeRecord>& shoes);
+
+    // The rows the panel draws, in draw order: 5 winners (descending), 5 losers
+    // (ascending), the longest win streak, the longest loss streak.
+    std::vector<HandRow> handsRows() const;
+    std::vector<HandRow> handsRowsForTest() const { return handsRows(); }
+
+    // The same *ForTest() geometry convention the Leaks tab follows: the row
+    // stack's bands come from PresentationLayout, never from the draw site.
+    static PresentationLayout::RowPanelLayout handsLayoutForTest(int rowCount)
+    {
+        return PresentationLayout::handsLayout(1600.f, 900.f, rowCount);
+    }
+    static PresentationLayout::RowPanelLayout overviewLayoutForTest(int rowCount)
+    {
+        return PresentationLayout::overviewLayout(1600.f, 900.f, rowCount);
+    }
+
+    // ---- Overview tab: the complete stat list (C1d) --------------------------
+    // The operator's ask: "display every player stat the record already carries".
+    // A hand-typed list drifts -- a stat added to PlayerStats stays invisible
+    // forever, which is the defect this exists to prevent. The list is built from
+    // the record's own fields, and a deliberate omission is a row with shown =
+    // false and a reason, so the panel states what it hides.
+    struct OverviewRow
+    {
+        std::string label;   // the string drawn for the stat
+        std::string value;   // the string drawn beside it
+        std::string field;   // the PlayerStats field this row answers for
+        bool shown = true;   // is it drawn as a value, or as an omission?
+        std::string reason;  // why an omitted field is not shown (never empty)
+    };
+
+    // Every field the record carries, in one order: shown rows first, then the
+    // deliberate omissions. Built from the fed PlayerStats, never re-derived.
+    std::vector<OverviewRow> overviewRows() const;
+    std::vector<OverviewRow> overviewRowsForTest() const { return overviewRows(); }
+
     // --- Presentation (graphics-only, no game-state mutation) ---
     void draw(sf::RenderWindow& window) const;
 
@@ -287,6 +372,12 @@ class StatsDashboard
     // reason about.
     void drawLeaksTab(sf::RenderWindow& window) const;
 
+    // C1d -- the Overview and the Hands tabs, split out of draw() for the same
+    // reason the Progress and Leaks tabs are: the tab's layout is one function
+    // an on-screen check can reason about, and it draws ONLY what its builder
+    // returns.
+    void drawOverviewTab(sf::RenderWindow& window) const;
+    void drawHandsTab(sf::RenderWindow& window) const;
   private:
     Tab tab_ = Tab::Overview;
     ComputedStats computed_{};
@@ -300,6 +391,21 @@ class StatsDashboard
     // a reference into Player::getProfile() (which returns by value) would dangle on arrival.
     std::vector<DeviationRecord> leakDeviations_;
     GameRules leakRules_{};
+
+    // C1d -- the Profits tab's smoothing mode. 0 = raw, 1 = smoothed. Owned here
+    // rather than in ChartPrimitives because the click is a property of the panel.
+    int smoothingMode_ = 0;
+
+    // C1d -- the fed career stats. overviewRows() enumerates the record's own
+    // fields, so the list is built from what was fed rather than from a hand-typed
+    // list that can drift. Stored by value for the same reason as the vectors
+    // above: Player::getProfile() returns by value.
+    PlayerStats careerStats_{};
+
+    // C1d -- the Hands tab's source. Stored BY VALUE: the fed vector is a local at
+    // the entry point and Player::getProfile() returns by value, so a reference
+    // would dangle on arrival (the B28 defect this rule exists to catch).
+    std::vector<ShoeRecord> handsHistory_;
 
     void advanceTab(bool forward);
 

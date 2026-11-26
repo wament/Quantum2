@@ -2976,17 +2976,33 @@ bad.append(("the 19,800s clock is named as INCOMPATIBLE with a 72 h cap",
 # that was not enough, because the postcheck is not the gate. Both halves locked: the gate
 # must exclude the tag, and must not exclude the suite.
 _PHASE_SRC = Path(__file__).with_name("hetero_phase.py").read_text(encoding="utf-8")
-_m = re.search(r'DEFAULT_CHECK_CMD\s*=\s*(?:\([^)]*\)|"[^"]*")', _PHASE_SRC, re.S)
-_gate = _m.group(0) if _m else ""
+# The gate's -j counts are now COMPUTED (`-j{H.build_jobs()}`), not typed, so a regex over the
+# source text is the wrong instrument: `[^)]*` stops at the `)` inside `{H.build_jobs()}` and
+# hands back half a string, which would make the [Bench] check below fire for the wrong reason.
+# Parse it instead -- ast.unparse returns the WHOLE value, computed holes included.
+_gate = ""
+for _nd in ast.parse(_PHASE_SRC).body:
+    if isinstance(_nd, ast.Assign) and any(getattr(_t, "id", "") == "DEFAULT_CHECK_CMD"
+                                           for _t in _nd.targets):
+        _gate = ast.unparse(_nd.value)
+        break
 bad.append(("the suite gate excludes [Bench]",
             '-E "Bench"' in _gate,
             "a [Bench] case is an observation instrument, not a gate; unfiltered it costs "
             "20+ min of every verify round and the suite becomes the thing nobody runs"))
 bad.append(("the suite gate still BUILDS and still RUNS the suite (opposite half)",
-            "cmake --build" in _gate and "ctest --test-dir" in _gate and "-j8" in _gate,
+            "cmake --build" in _gate and "ctest --test-dir" in _gate
+            and bool(re.search(r"-j(\d+|\{)", _gate)),
             "an exclusion that also drops the build, the suite, or the parallelism turns "
             "the gate into a no-op that passes every round -- the relaxation half of this "
             "gate is the one that silently deletes the check"))
+bad.append(("the gate's parallelism comes from the shared sizing helper, not a typed number",
+            "build_jobs()" in _gate and "test_jobs()" in _gate,
+            "the -j counts were hard-coded in four files at three values (-j8, -j8, -j4, and a "
+            "SERIAL ctest), which is how a 32-thread box ran 8 compile jobs and one test at a "
+            "time; hetero_lib.build_jobs()/test_jobs() is now the one place that sizes them "
+            "from cores AND free RAM, and a gate that stops calling it is a gate that quietly "
+            "goes back to the hard-coded number"))
 bad.append(("the exclusion is by TAG, not by a hard-coded test name",
             "Bench" in _gate and "Simulator" not in _gate,
             "naming the test pins it to B4b; the next long observation case is excluded "

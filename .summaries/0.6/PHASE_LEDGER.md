@@ -18,3 +18,5 @@
 - 2026-11-26 10:33Z C1a VERIFY: 4/4 postchecks green in 0.1s -- the shipped work holds, no round dispatched
 - 2026-11-26 10:33Z C1b VERIFY: 4/4 postchecks green in 0.1s -- the shipped work holds, no round dispatched
 - 2026-11-26 10:33Z C1c VERIFY: 5/5 postchecks green in 0.1s -- the shipped work holds, no round dispatched
+- 2026-11-26 10:33Z C1d PRE-AUDIT: PARTIAL 1/8 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
+- 2026-11-26 11:48Z C1d FAIL: tests 663->673, gate True, commit -, 4508.0s -- orchestrator exit 1; acceptance FAIL: scope_respected,scope_complete,do_not_touch_clean,coder_finished_clean

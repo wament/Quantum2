@@ -225,6 +225,17 @@ void InputHandler::activateMainMenuOption(Game &game, MenuOption option)
     {
         Logger::info() << "Entering statistics dashboard.";
         game.startStatsSession();
+        // C1d -- the Hands tab's feeder. The Progress tab and the Leaks tab are fed at
+        // SessionLifecycle's stats-dashboard entry with the recorded history; that entry
+        // point is off-limits this round, and this is the round's own mouse-input file,
+        // so the same read-once-at-entry shape lives here instead: the profile is read
+        // ONCE on entering the dashboard, never per frame (the B28 defect), and stored
+        // BY VALUE on the dashboard because getProfile() returns by value.
+        if (game.statsDashboard)
+        {
+            const PlayerProfile entered = game.players[0].getProfile();
+            game.statsDashboard->setHandsHistory(entered.getLongHistory());
+        }
         game.appMode = AppMode::StatsDashboard;
         break;
     }
@@ -920,6 +931,38 @@ void InputHandler::processStatsDashboardEvents(const sf::Event& event)
         case sf::Keyboard::Key::Escape:
             returnToMainMenu(game, "statistics dashboard");
             break;
+        }
+    }
+
+    // C1d -- the operator's ask: "clicking the graph pane toggles smoothing".
+    // The click is handled here rather than in the dashboard because this file
+    // owns every control of this mode, and the hit-test is done in WORLD units
+    // through mapPixelToCoords (the same idiom the HUD's graph panes use at
+    // :1431) -- never window pixels, which is the U3 defect class.
+    //
+    // Only the Profits tab answers: the pane belongs to that chart, so a click
+    // on another tab is not a control that tab has. No new key, no new AppMode
+    // or Tab value -- the mode is a property of the panel, and the panel names
+    // it on screen next to the axis caption.
+    if (auto clicked = event.getIf<sf::Event::MouseButtonPressed>())
+    {
+        if (game.appMode != AppMode::StatsDashboard)
+            return;
+        if (!game.statsDashboard)
+            return;
+        if (game.statsDashboard->currentTabForTest() != StatsDashboard::Tab::Profits)
+            return;
+        if (clicked->button != sf::Mouse::Button::Left)
+            return;
+
+        const sf::Vector2f world = game.window.mapPixelToCoords(sf::Mouse::getPosition(game.window));
+        const sf::Vector2f viewSize = game.window.getView().getSize();
+        const sf::FloatRect pane = StatsDashboard::profitsPlotRect(viewSize.x, viewSize.y);
+        if (pane.contains(world))
+        {
+            game.statsDashboard->toggleSmoothing();
+            Logger::info() << "Statistics dashboard: Profits smoothing toggled to "
+                           << (game.statsDashboard->smoothingMode() == 1 ? "smoothed" : "raw") << ".";
         }
     }
 }

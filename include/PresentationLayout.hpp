@@ -806,5 +806,131 @@ inline ProgressPanelLayout progressPanelLayout(float worldW, float worldH, bool 
     return L;
 }
 
+// C1d -- the Hands and Overview tabs' row stacks. Same model as leakLayout()
+// (:397), same reason: one band per string the panel owns, every y a fraction of
+// the WORLD rect, a row pitch floored at the font's line box. The Overview list
+// is now ~30 rows, so the old hand-placed `y += 34.f` cannot fit at 900x560 --
+// a pitch that is a constant is a pitch that eventually touches the row below it.
+//
+// The tab bar's bottom is derived from kProgressTabBarHeight, the measured bar
+// height, rather than a fraction of the world: the bar's font size is fixed, so a
+// fraction reserves 19.6 world units at 560 for a bar that is ~47 tall, and the
+// first row then lands inside the bar (the C1c defect class).
+struct RowPanelLayout
+{
+    float titleY = 0.f;         // top of the centred panel title
+    float titleHeight = 0.f;    // its line box
+    float modeLineY = 0.f;      // the "which history this panel read" line
+    float rowBandTop = 0.f;     // top of the ranked-row band
+    float rowBandBottom = 0.f;  // bottom of it -- the last row may not pass this
+    float startRowY = 0.f;      // top of the first row
+    float rowPitch = 0.f;       // >= kLeakRowMinPitch at every size
+    float rowHeight = 0.f;      // the line box a row owns
+    int visibleRows = 0;        // rows that fit; the renderer draws at most this many
+    bool fits = true;           // rowCount <= visibleRows
+    float overflowY = 0.f;      // the "N rows not shown" line, in a band of its own
+    float rowBandLeft = 0.f;    // the panel's left text column
+    float rowBandWidth = 0.f;   // the band a row may draw into -- truncation bound
+};
+
+// The Hands tab's stack. rowCount is the number of rows handsRows() returned.
+inline RowPanelLayout handsLayout(float worldW, float worldH, int rowCount)
+{
+    constexpr float kHeaderTopFrac = 0.215f;   // below the tab bar at every size
+    constexpr float kRowsTopFrac = 0.32f;
+    constexpr float kRowsBottomFrac = 0.88f;
+    constexpr float kTextLeftFrac = 0.16f;
+    constexpr float kTextWidthFrac = 0.68f;
+    constexpr float kRowGap = 6.f;             // breathing room under the mode line
+
+    RowPanelLayout L;
+    L.titleHeight = kLeakTitleHeight;
+    L.rowHeight = kLeakLineHeight;
+
+    const float tabBarTop = worldH * 0.16f;
+    const float tabBarBottom = tabBarTop + kProgressTabBarHeight;
+    L.titleY = std::max(worldH * 0.06f, tabBarTop - kLeakTitleHeight - kLeakFooterGap);
+    L.modeLineY = std::max(worldH * kHeaderTopFrac, tabBarBottom + kLeakLineHeight);
+
+    L.rowBandTop = worldH * kRowsTopFrac;
+    L.rowBandBottom = std::min(worldH * kRowsBottomFrac,
+                               worldH - 24.f - kLeakFooterGap - kLeakOverflowHeight);
+    L.rowBandLeft = worldW * kTextLeftFrac;
+    L.rowBandWidth = worldW * kTextWidthFrac;
+
+    L.startRowY = std::max(L.rowBandTop, L.modeLineY + L.rowHeight + kRowGap);
+
+    const int n = std::max(0, rowCount);
+    if (n == 0 || L.startRowY >= L.rowBandBottom)
+    {
+        L.rowPitch = kLeakRowMinPitch;
+        L.visibleRows = 0;
+        L.fits = (n == 0);
+    }
+    else
+    {
+        const float space = L.rowBandBottom - L.startRowY;
+        float pitch = std::max(kLeakRowMinPitch, space / static_cast<float>(n));
+        pitch = std::min(pitch, space);
+        L.rowPitch = pitch;
+        L.visibleRows = std::max(1, static_cast<int>(space / pitch + 0.0001f));
+        L.fits = (n <= L.visibleRows);
+    }
+
+    L.overflowY = L.rowBandBottom + kLeakFooterGap;
+    return L;
+}
+
+// The Overview tab's stack. Same shape as handsLayout(): the list is long, so
+// `fits` is the honest answer and the renderer clips to visibleRows and draws the
+// overflow line -- an omitted row is a row the panel says it omitted, never a row
+// that quietly vanished.
+inline RowPanelLayout overviewLayout(float worldW, float worldH, int rowCount)
+{
+    constexpr float kHeaderTopFrac = 0.215f;
+    constexpr float kRowsTopFrac = 0.32f;
+    constexpr float kRowsBottomFrac = 0.88f;
+    constexpr float kTextLeftFrac = 0.16f;
+    constexpr float kTextWidthFrac = 0.68f;
+    constexpr float kRowGap = 6.f;
+
+    RowPanelLayout L;
+    L.titleHeight = kLeakTitleHeight;
+    L.rowHeight = kLeakLineHeight;
+
+    const float tabBarTop = worldH * 0.16f;
+    const float tabBarBottom = tabBarTop + kProgressTabBarHeight;
+    L.titleY = std::max(worldH * 0.06f, tabBarTop - kLeakTitleHeight - kLeakFooterGap);
+    L.modeLineY = std::max(worldH * kHeaderTopFrac, tabBarBottom + kLeakLineHeight);
+
+    L.rowBandTop = worldH * kRowsTopFrac;
+    L.rowBandBottom = std::min(worldH * kRowsBottomFrac,
+                               worldH - 24.f - kLeakFooterGap - kLeakOverflowHeight);
+    L.rowBandLeft = worldW * kTextLeftFrac;
+    L.rowBandWidth = worldW * kTextWidthFrac;
+
+    L.startRowY = std::max(L.rowBandTop, L.modeLineY + L.rowHeight + kRowGap);
+
+    const int n = std::max(0, rowCount);
+    if (n == 0 || L.startRowY >= L.rowBandBottom)
+    {
+        L.rowPitch = kLeakRowMinPitch;
+        L.visibleRows = 0;
+        L.fits = (n == 0);
+    }
+    else
+    {
+        const float space = L.rowBandBottom - L.startRowY;
+        float pitch = std::max(kLeakRowMinPitch, space / static_cast<float>(n));
+        pitch = std::min(pitch, space);
+        L.rowPitch = pitch;
+        L.visibleRows = std::max(1, static_cast<int>(space / pitch + 0.0001f));
+        L.fits = (n <= L.visibleRows);
+    }
+
+    L.overflowY = L.rowBandBottom + kLeakFooterGap;
+    return L;
+}
+
 } // namespace PresentationLayout
 
