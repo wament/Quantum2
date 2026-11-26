@@ -15,6 +15,25 @@
 #   with hetero/bin/hetero_stop.sh if you want a hard end.
 #   --item-timeout 12600 is the MINIMUM that funds the slate: B4b's TIMEOUT 5400 needs
 #   2*5400 + 900 gate reserve + 900 kill margin = 12600. Lower it and B4b prints WILL NOT RUN.
+# ---------------------------------------------------------------------------
+# sh -> bash re-exec guard. MUST stay the first executable statement.
+#
+# WHY: /bin/sh on this box is dash, and `sh hetero_launch.sh` dies at
+# `set -euo pipefail` with "Illegal option -o pipefail". In dash that is NOT
+# fatal -- it prints and keeps going, so a launcher ran half-understood.
+# Everything below is bash-only: ${BASH_SOURCE[0]}, arrays, `[[`. Re-exec under
+# bash BEFORE dash parses any of it; the test is POSIX and safe under `set -u`.
+# The guards cover `sh < script` (empty $0) and a box with no bash: both exit
+# non-zero with a reason instead of exec'ing a nothing.
+if [ -z "${BASH_VERSION:-}" ]; then
+  if [ ! -f "$0" ]; then
+    echo "hetero_launch.sh: needs bash and cannot find its own file to re-exec (invoked through a pipe?). Run it as ./hetero_launch.sh, or bash hetero_launch.sh" >&2
+    exit 2
+  fi
+  command -v bash >/dev/null 2>&1 || { echo "hetero_launch.sh: needs bash, which is not on PATH" >&2; exit 2; }
+  exec bash "$0" "$@"
+fi
+
 set -euo pipefail
 
 HOURS="${1:-10}"

@@ -199,6 +199,16 @@ python3 hetero/lib/hetero_selftest.py
 
 The launchers resolve the repo root from their own location, so they work from any cwd.
 
+**Type `./script.sh`, not `sh script.sh` — and if you do use `sh`, it now works.** Every
+script in `hetero/bin/` is bash (`#!/usr/bin/env bash`) and `/bin/sh` on this box is **dash**.
+`sh hetero_stop.sh` printed `hetero_stop.sh: 66: set: Illegal option -o pipefail` and stopped
+**nothing**: a failed builtin in dash is non-fatal, so the script kept going and died at
+`declare -A`. The same hit landed on `launch-both.sh` (line 53), where the half-run died at
+`EXTRA=()` having started and stopped nothing. Each bash script now re-execs itself under bash
+when a POSIX sh invokes it, and `hetero_selftest.py` control (kk) pins that — the static half
+(guard must precede the first `set -o pipefail`, because dash parses one command at a time) and
+the dynamic half (a real `sh hetero_stop.sh` must reach its `VERDICT:` line).
+
 ---
 
 ## The five gates, and what each one catches

@@ -19,6 +19,25 @@
 #         hetero/bin/hetero_launch06.sh --check   # gates + dry-run plan only, launches nothing
 #         hetero/bin/hetero_launch06.sh --go      # gates, then launch under systemd-inhibit
 # It works from any cwd: the script resolves the repo root from its own location.
+# ---------------------------------------------------------------------------
+# sh -> bash re-exec guard. MUST stay the first executable statement.
+#
+# WHY: /bin/sh on this box is dash, and `sh hetero_launch06.sh` dies at
+# `set -uo pipefail` with "Illegal option -o pipefail". In dash that is NOT
+# fatal -- it prints and keeps going, so a launcher ran half-understood.
+# Everything below is bash-only: ${BASH_SOURCE[0]}, arrays, `[[`. Re-exec under
+# bash BEFORE dash parses any of it; the test is POSIX and safe under `set -u`.
+# The guards cover `sh < script` (empty $0) and a box with no bash: both exit
+# non-zero with a reason instead of exec'ing a nothing.
+if [ -z "${BASH_VERSION:-}" ]; then
+  if [ ! -f "$0" ]; then
+    echo "hetero_launch06.sh: needs bash and cannot find its own file to re-exec (invoked through a pipe?). Run it as ./hetero_launch06.sh, or bash hetero_launch06.sh" >&2
+    exit 2
+  fi
+  command -v bash >/dev/null 2>&1 || { echo "hetero_launch06.sh: needs bash, which is not on PATH" >&2; exit 2; }
+  exec bash "$0" "$@"
+fi
+
 set -uo pipefail
 # REPO ANCHOR. The harness moved into hetero/{bin,lib} on 2026-11-26, and this script lives in
 # hetero/bin -- so `cd "$(dirname "$0")"` (the original line) now lands in hetero/bin, which is

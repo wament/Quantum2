@@ -63,6 +63,34 @@
 #
 # The lock at /tmp/hetero_overnight.lock is fcntl.flock: the kernel released it when the holder
 # died. Deleting it is never the fix.
+# ============================================================================================
+# sh -> bash re-exec guard. MUST stay the first executable statement.
+#
+# WHY: /bin/sh on this box is dash, and `sh hetero_stop.sh` died with
+#   hetero_stop.sh: 66: set: Illegal option -o pipefail
+# In dash that error is NOT fatal: the script kept going and died later at
+# `declare -A`, so the operator saw an error line and NO stop -- the exact shape
+# of "I ran the stop script and the leg kept generating tokens", which is the
+# failure this file exists to prevent. A stop tool that does not run is a stop
+# tool that lies.
+#
+# Everything below is bash-only: `set -o pipefail`, mapfile, `declare -A`,
+# `local -A`, `${!SEEN[@]}`, `${BASH_SOURCE[0]}`. Re-exec under bash BEFORE dash
+# parses any of it: `exec` replaces this shell, so dash never reaches that
+# syntax. The test is POSIX and safe under `set -u`.
+#
+# The two guards keep the failure honest: `sh < hetero_stop.sh` arrives with an
+# EMPTY $0 (nothing to re-exec), and a box without bash cannot exec at all. Both
+# exit non-zero with a reason -- for a safety tool, silence at exit 0 is a lie.
+if [ -z "${BASH_VERSION:-}" ]; then
+  if [ ! -f "$0" ]; then
+    echo "hetero_stop.sh: needs bash and cannot find its own file to re-exec (invoked through a pipe?). Run it as ./hetero_stop.sh, or bash hetero_stop.sh" >&2
+    exit 2
+  fi
+  command -v bash >/dev/null 2>&1 || { echo "hetero_stop.sh: needs bash, which is not on PATH" >&2; exit 2; }
+  exec bash "$0" "$@"
+fi
+
 set -uo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
