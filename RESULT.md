@@ -331,3 +331,132 @@ The probes are not vacuous: `startNextTournamentStageWith` returns early when a 
 
 ## STILL RED / NOT DONE
 Nothing red. Not touched, deliberately: `include/Tournament.hpp` / `src/Tournament.cpp` (the pure machine, read-only), `src/SessionLifecycle.cpp` (the ONE durable write stays `commitTournamentShoe`), `tests/test_session_lifecycle.cpp`, `CMakeLists.txt` (no new TU). `tests/test_tournament_mode.cpp:69-85` (the pure-machine `advanceStage` true/true/false contract) is byte-identical and green.
+
+---
+
+# RESULT: C3b - replay deal-animation age from the STEPPED POSITION (`ReplayAnim::animAge`), so stepping and mid-shoe/mid-hand jumps never freeze or skip a tween
+
+> **PROVENANCE — read before trusting anything below.** This section was NOT written by the
+> round it records. The C3b coder leg **died mid-round** (`finish=no_run_result`, 3,599.3 s,
+> rescued as commit `acfa742`) and never wrote a report. Acceptance said
+> `scope_complete FAIL: 5/6 declared in-scope file(s) delivered; SKIPPED: ['.summaries/0.6/RESULT.md']`
+> — that is the metric naming a missing *report*, not missing *code*. `snapshot_trail` runs
+> immediately after the leg (`hetero_phase.py:1672`), so `20261124-220607/C3b.RESULT.md` is a
+> faithful copy of what was on disk at round end — which was **C2a's** report, because the C3b
+> coder never overwrote it. C3b's own words therefore exist nowhere.
+>
+> Everything below was reconstructed on 2026-11-25 by the operator's agent from commit
+> `acfa742` and from commands re-run live against today's tree. Items marked **DERIVED** are
+> read off the code and the tests, not from the coder. Items marked **LOST** cannot be
+> recovered. Nothing here is presented as the coder's own account.
+
+## ANIM-AGE: the defect, with its line numbers
+
+`src/ReplayView.cpp:217` (dealer) and `:261` (player) set the deal-tween age from a wall clock:
+
+```cpp
+tween.elapsed = std::max(0.f, replay.replayClock() - revealAt);
+```
+
+`revealAt` is stamped once, when a card is first revealed, off a clock that keeps advancing
+while the replay is parked. So any jump desyncs it: a backward jump leaves
+`replayClock() < revealAt`, the `std::max` clamps to 0, and the card **freezes** at the shoe;
+a jump of N hands leaves `elapsed >> duration` for every card, so the whole sweep is
+**skipped**. The age was a function of wall-clock time; the thing being animated is the
+stepped position.
+
+## WHAT CHANGED (file:line, from `acfa742`)
+
+- `include/Replay.hpp` — new `ReplayAnim::animAge(int dealOrdinal, int cardsShown, float
+  secondsSinceStep, float stagger, float duration)`: `behind = cardsShown - 1 - dealOrdinal`,
+  `sweep = behind * stagger`, `age = clamp(sinceStep + sweep, <= duration)`. Header-only, no
+  SFML type, no `Game&`, no `Replay` state — that is what makes the test reach it headlessly.
+  New public surface: `animAgeForDealer(int)`, `animAgeForPlayer(int,int)`,
+  `secondsSinceStep() { return replayDealClock_ - stepAnimStart_; }`. New private state:
+  `stepAnimStart_`, `prevStepIndex_`, and `shownCardCount()`.
+- `src/Replay.cpp` — `animAgeForPlayer` / `animAgeForDealer` map a slot to a deal ordinal
+  (player cards first, dealer after) and delegate to `ReplayAnim::animAge` with
+  `Constants::DEAL_STAGGER_SECONDS` (0.07) and `DEAL_SLIDE_SECONDS` (0.32). `shownCardCount()`
+  reads the same `currentState` total the count-drop clear in `update()` reads, so the sweep and
+  the reset cannot disagree. `loadShoe` resets `stepAnimStart_ = 0.f`, `prevStepIndex_ = -2`.
+- `src/Replay.cpp` `Replay::update()` — **one** change detector:
+  `if (currentStepIndex != prevStepIndex_) { stepAnimStart_ = replayDealClock_; ... }`.
+  `currentStepIndex` is written by every jump path (`stepForward`, `stepBackward`, `goToRound`,
+  `skipHand`, `skipRound`, slider drag), so stamping here covers all of them without touching a
+  navigator. **No second clock**: `replayDealClock_` stays the only time source; the new code
+  contains no `std::chrono`.
+- `src/ReplayView.cpp:217,261` — the two `revealAt` locals deleted; `tween.elapsed` now comes
+  from `animAgeForDealer` / `animAgeForPlayer`. Presentation-only; step/tick logic untouched.
+- `tests/test_deal_timing.cpp` — the tagged group `Replay:anim:`, 7 cases.
+
+## OPEN_DECISION (mid-hand jump) — **DERIVED from the code, not from the coder**
+
+The manifest asked the round to record which rule it chose for a jump landing mid-hand:
+*animate the remaining cards of that hand*, or *show the hand settled and animate from the next
+card*. The coder left no words. The code implements the **first**: at the instant a step lands
+(`sinceStep = 0`) the newest shown card has `behind = 0` so its age is 0 and it animates, while
+each older card sits `stagger` further along, so the landing hand's cards animate and earlier
+cards are already settled. `Test #207` and `Test #208` assert exactly that. Flagged **DERIVED**
+because the choice is inferred from behaviour, not from a decision the coder recorded.
+
+## EVIDENCE (re-run live on 2026-11-25 against the current tree)
+
+```
+$ ctest --test-dir build -R "Replay:anim:" -N
+  Test #205: card-by-card steps keep every shown card's age in [0, duration]
+  Test #206: a forward jump to the middle of the shoe freezes nothing and skips nothing
+  Test #207: a jump into the middle of a hand animates the landing hand's cards exactly once
+  Test #208: a jump of N hands plays the landing hand's cards, not N hands' worth
+  Test #209: a backward jump re-ages every shown card into range
+  Test #210: the age is a pure function of the stepped position, not of a parked clock
+  Test #211: a settled age lands the tween exactly on its slot
+
+$ ctest --test-dir build -R "Replay:anim:"
+  100% tests passed, 0 tests failed out of 7        (0.07 s)
+
+$ ctest --test-dir build -N
+  Total Tests: 663
+```
+
+The four scenarios the manifest demanded — (a) card-by-card, (b) jump mid-shoe, (c) jump
+mid-hand, (d) jump backward — are `#205`, `#206`, `#207`/`#208`, `#209`. Milestone 5 ("no new
+clock") is proven by the code, not by a test. The tests print the offending
+`(step, card, age)` triples through `describeTriple(...)` via Catch2 `INFO` at
+`tests/test_deal_timing.cpp:610,634,689,739,757,779,800`, so a future regression names itself.
+
+## LOST — the red-first evidence
+
+The manifest required the frozen/skipped triples be printed into RESULT.md **while red**. They
+are gone: the leg died before writing the report, and the round log
+(`~/.cache/hetero_phase/20261124-220607/C3b.log`, 7,639 B) contains no triples. **C3b's red
+phase is unproven on the record.** The tests are green today and assert the right properties,
+but no artifact shows them red first. This is the one thing about this commit that cannot be
+repaired after the fact.
+
+## ACCEPTANCE FACTS (why this commit is labelled NEEDS-REVIEW)
+
+| check | verdict | detail |
+|---|---|---|
+| `gate_passed` | ok | gate green after 1 round; suite 644 -> 651 |
+| `scope_respected` | ok | 5 touched, **0 outside** 'Files in scope' |
+| `do_not_touch_clean` | ok | **12/12** unchanged since baseline |
+| `coder_finished_clean` | **FAIL** | `1 leg(s): no_run_result -- DIED mid-round` |
+| `scope_complete` | **FAIL** | `5/6 delivered; SKIPPED: ['.summaries/0.6/RESULT.md']` |
+| `read_budget` | **FAIL** | 36,268 tok vs 25,000 target (29% of the 126,241-tok window) |
+
+The two FAILs above the line are **one event**: the leg died, so the report was never written.
+`read_budget` is real coder behaviour, not manifest staleness: the manifest billed
+`tests/test_deal_timing.cpp` **BY RANGE ONLY** at ~900 tok and the round read it whole
+(39,243 chars = 9,810 tok), and read `include/GameRecord.hpp` (21,595 chars) which is outside
+C3b's declared scope.
+
+The rescue commit's own message asserts *"in this phase every FAIL with green postchecks traced
+to the harness, not the coder."* For C3b that is **half true**: `scope_complete` is the harness
+counting a report as a deliverable, and the dead leg; `read_budget` is the coder over-reading.
+
+## STILL RED
+
+Nothing in the feature: all 7 tagged cases green, suite 663, gate green, do-not-touch pristine.
+The record gap is closed by this section. One nit left in the tree: `include/Replay.hpp` ends
+with **no trailing newline** (`\ No newline at end of file`).
+

@@ -314,3 +314,26 @@ Changed this round: only `tests/test_tournament_mode.cpp` (the 18 compile errors
 Counts: 656 discovered at baseline -> 663 discovered (the 7 new `Tournament:stage:` cases); full suite `100% tests passed, 0 tests failed out of 662`; gate `cmake --build build -j8 && ctest --test-dir build -j8 --output-on-failure -E "Bench"` exit code 0; `ctest --test-dir build -R "Tournament:stage:"` prints `100% tests passed, 0 tests failed out of 7`.
 
 Nothing still red. The pure machine, `src/SessionLifecycle.cpp`, `tests/test_session_lifecycle.cpp` and `CMakeLists.txt` were not touched.
+
+---
+
+# RESULT: C3b - replay deal-animation age from the stepped position (handoff copy)
+
+Same report as the repo-root `RESULT.md` (the root file is canonical; POSTCHECK blocks grep it).
+Authored 2026-11-25 by the operator's agent, **not** by the round: the C3b coder leg died
+(`no_run_result`) and never wrote a report, so `scope_complete` reported
+`SKIPPED: ['.summaries/0.6/RESULT.md']` — a missing report, not missing code. Load-bearing lines:
+
+- `ANIM-AGE`: `src/ReplayView.cpp:217,261` aged the deal tween off a wall clock
+  (`replayClock() - revealAt`); parking froze a card, a jump skipped the sweep.
+- The fix is `ReplayAnim::animAge(dealOrdinal, cardsShown, secondsSinceStep, stagger, duration)`
+  in `include/Replay.hpp` — pure, header-only, reachable headlessly — plus **one** change
+  detector in `Replay::update()` (`currentStepIndex != prevStepIndex_`), which covers every jump
+  path. No second clock; no `std::chrono` in the new code.
+- `ctest -R "Replay:anim:"` -> **7/7 green** (tests #205-#211), suite **663**, gate green,
+  `do_not_touch_clean` 12/12, `scope_respected` 0 outside scope.
+- **LOST**: the red-first frozen/skipped triples the manifest required. The leg died before
+  printing them and the round log has none, so C3b's red phase is unproven on the record.
+- **DERIVED**: the mid-hand rule (animate the landing hand's cards) is read off the code and
+  tests #207/#208, not from the coder's words.
+
