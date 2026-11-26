@@ -835,6 +835,55 @@ def planner_transcript_mtime() -> tuple[float, str]:
                                    or (Path(H.PLANNER_DIR) / "state" / "sessions")))
 
 
+def mem_sample() -> str:
+    """One line: RAM available, swap in use, memory PSI, free VRAM per GPU.
+
+    WHY THIS EXISTS. The standing hypothesis for the queue's interruptions is memory: the
+    two model servers hold ~78 GB of a 94 GB box, so a leg that swaps runs slow and hits
+    its wall clock. Measured 2026-11-26 that hypothesis is NOT supported: ZERO CPU
+    `oom-kill:` records since 11-20, PSI memory `avg300=0.00` (2.8 s cumulative since boot),
+    and a full fresh configure + `cmake --build -j8` + the 662-test suite (which passed
+    662/662 in 236 s) bottoms out at **4.42 GB MemAvailable, mean 6.72 GB over 143
+    samples** -- the auxiliary work FITS in the ~7 GB free. What IS tight is VRAM: both
+    RTX 5060 Ti at 94-95% (559 / 393 MiB free) and **39 NVRM GPU0 "Out of memory" driver
+    lines** since 11-24 (`ctxBufPoolReserve: Failed to reserve memory. trimming all
+    pools`; 71 NVRM GPU0 lines in total, 50 `NV_ERR_NO_MEMORY` across both cards).
+
+    Nobody can settle this from the ledger, because the ledger records no memory at the
+    moment of the kill -- it records only WHY the harness killed the leg. So sample AT the
+    kill. If a DEADLINE/STALL kill lands with 40 GB free and 300 MiB of GPU, the answer is
+    not memory, and the next person stops tuning RAM. One line, no guessing.
+    """
+    parts: list[str] = []
+    try:
+        mi = Path("/proc/meminfo").read_text(encoding="utf-8")
+        kb = {k.split(":")[0]: int(v.split()[0])
+              for k, v in (l.split(":", 1) for l in mi.splitlines() if ":" in l)}
+        avail = kb.get("MemAvailable", 0) / 1048576
+        swap = (kb.get("SwapTotal", 0) - kb.get("SwapFree", 0)) / 1048576
+        parts.append(f"RAM avail {avail:.2f} GB, swap in use {swap:.2f} GB")
+    except (OSError, ValueError, IndexError):
+        parts.append("RAM avail ?")
+    try:
+        psi = Path("/proc/pressure/memory").read_text(encoding="utf-8").split("\n")[0]
+        parts.append(f"mem PSI {psi.split(' ', 1)[1].strip()}")
+    except (OSError, IndexError):
+        pass
+    if shutil.which("nvidia-smi"):
+        try:
+            out = subprocess.run(["nvidia-smi",
+                                  "--query-gpu=index,memory.free",
+                                  "--format=csv,noheader,nounits"],
+                                 capture_output=True, text=True, timeout=10).stdout
+            gpus = ", ".join(f"GPU{a.strip()} {int(b)} MiB free"
+                             for a, b in (l.split(",") for l in out.strip().splitlines() if "," in l))
+            if gpus:
+                parts.append(gpus)
+        except (subprocess.SubprocessError, OSError, ValueError):
+            pass
+    return "; ".join(parts)
+
+
 def run_stream(cmd: list[str], cwd: str, log_path: Path,
                deadline: float | None = None, stall_seconds: int = 0,
                label: str = "leg") -> tuple[int, str | None]:
@@ -910,6 +959,11 @@ def run_stream(cmd: list[str], cwd: str, log_path: Path,
                         break
                 time.sleep(15)
             if killed.get("why"):
+                # Record the machine's state AT THE KILL, in the reason string, so it lands
+                # in the ledger next to the kill cause. See mem_sample's docstring: the
+                # memory hypothesis for interruptions has never been testable from the
+                # ledger, because the ledger only recorded WHY the leg was killed.
+                killed["why"] += f"  [{mem_sample()}]"
                 print(f"[phase] {killed['why']} -- killing the leg's process group")
                 try:
                     os.killpg(os.getpgid(proc.pid), signal.SIGKILL)

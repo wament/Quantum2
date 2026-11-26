@@ -3408,6 +3408,42 @@ shutil.rmtree(_epd, ignore_errors=True)
 
 _ctl_mf.unlink(missing_ok=True)
 
+# ---------------------------------------------------------------------------
+# (ww) the kill must record the machine's state. The queue's interruptions have recorded
+# causes (DEADLINE, STALL, no_run_result) and a standing hypothesis -- "the model servers
+# eat the RAM, so the leg swaps, so it hits its wall" -- that has been argued for days and
+# NEVER TESTED, because the ledger records only WHY the harness killed a leg, never what
+# the box looked like at that instant. Measured 2026-11-26 the hypothesis is unsupported:
+# 0 CPU oom-kill records, PSI memory avg300 0.00, and a full fresh configure + `cmake
+# --build -j8` + 662-test suite bottoms at 4.42 GB MemAvailable (mean 6.72 GB, 143 samples)
+# and passed 662/662. So the fix is not "tune the RAM", it is "stop guessing": sample at
+# the kill, in the reason string, so the next launch answers this with data.
+_ms = P.mem_sample()
+bad.append(("mem_sample returns a line, not an exception, on the real box",
+            isinstance(_ms, str) and len(_ms) > 20 and "RAM avail" in _ms,
+            f"got {_ms!r} -- a probe that raises inside the watchdog would replace the "
+            "kill reason with a traceback and lose the reason it exists to record"))
+bad.append(("mem_sample reports NUMBERS, not just labels (non-vacuous)",
+            any(ch.isdigit() for ch in _ms.replace("GPU", "")) and "GB" in _ms,
+            f"got {_ms!r} -- a probe that prints 'RAM avail ? GB, swap ?' every time is a "
+            "probe that records nothing and looks alive"))
+bad.append(("mem_sample survives a box with NO nvidia-smi (the portability half)",
+            (lambda real_which: (setattr(P.shutil, "which", lambda n: None),
+                                 (lambda s: isinstance(s, str) and "RAM avail" in s)(P.mem_sample()),
+                                 setattr(P.shutil, "which", real_which))[1])(P.shutil.which),
+            "the queue runs on boxes without NVIDIA tooling; a watchdog probe that raises "
+            "there kills the leg's record, not the leg"))
+bad.append(("the kill site APPENDS the sample to the reason, so it reaches the ledger",
+            'killed["why"] += f"  [{mem_sample()}]"' in
+            Path(__file__).with_name("hetero_phase.py").read_text(encoding="utf-8"),
+            "recording it only in the printed line loses it: the reason string is what "
+            "verdict_of puts in the acceptance row and what the ledger keeps"))
+bad.append(("the sample is taken at the KILL, not at leg start (the point of the probe)",
+            Path(__file__).with_name("hetero_phase.py").read_text(encoding="utf-8")
+            .split('if killed.get("why"):')[1].split("os.killpg")[0].count("mem_sample()") == 1,
+            "a sample taken at leg start records the state BEFORE the pressure built, which "
+            "is the one moment that proves nothing -- the whole value is the instant of death"))
+
 _leaked = _deleted_tracked() - _START_DELETED
 bad.append(("the selftest leaves no tracked file deleted", not _leaked,
             f"deleted by this run: {sorted(_leaked)} -- a control that creates a tracked file "
