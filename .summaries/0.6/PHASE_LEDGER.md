@@ -66,3 +66,4 @@
 - 2026-11-27 10:07Z C2b PRE-AUDIT: 5/5 postchecks green in 0.5s BEFORE dispatch -- the tree already contains this item. No round dispatched. C2b: DRIVER: verify written into PHASE_C2b.md -- commit it: every later run costs 0.1s, not ~1h
 - 2026-11-27 10:07Z C2c VERIFY: 4/4 postchecks green in 0.2s -- the shipped work holds, no round dispatched
 - 2026-11-27 10:07Z C3a VERIFY: 6/6 postchecks green in 0.2s -- the shipped work holds, no round dispatched
+- 2026-11-27 10:07Z C3b VERIFY: 4/4 postchecks green in 0.2s -- the shipped work holds, no round dispatched
