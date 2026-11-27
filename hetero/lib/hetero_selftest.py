@@ -3763,6 +3763,85 @@ else:
                 f"rc={_kout.returncode} {_kboth.splitlines()[:2]} -- the operator's `sh` "
                 "invocation has to stop the run, not print a dash error and leave the leg "
                 "streaming tokens from the GPU server"))
+# ---- control (yy): a leg's outer wall must never sit UNDER the budget the manifest funds ----
+# Measured 2026-11-26, C2b: the manifest funds TIMEOUT 5400 per agent leg (hetero_phase.py:744
+# says it in words: "The per-agent timeout for THIS item"), and hetero_orch's LEG_WALL_SECONDS
+# constant -- 2700 -- governed, because BOTH leg call sites pass timeout= and no wall=. The
+# coder was killed at 2,700 s of a funded 5,400 s leg: `LEG HIT ITS 2700s WALL (rc 124)`,
+# 655,377 chars harvested, finish=no_run_result -- and the work was COMPLETE: postchecks 5/5
+# GREEN, gate True, tests 680->686, 6 source files landed. It scored FAIL on
+# `coder_finished_clean` (the harness's own kill) and `scope_complete` (RESULT.md never
+# written, because the leg died writing it) and had to be RESCUED by hand at 5751d58. That is
+# the B1a defect -- killed at the 30-minute mark, work complete, thrown away -- arriving
+# through a SECOND door: the item_timeout cure raised the INNER timeout and this OUTER wall
+# silently kept the old ceiling under it. A control over one of two clocks is a control over
+# one of two clocks.
+bad.append(("leg_wall_for raises the wall to the funded per-agent budget",
+            O.leg_wall_for(5400) >= 5400 and O.leg_wall_for(1800) >= 2700,
+            "a manifest that funds 5,400 s for a leg must not be killed at 2,700 -- C2b's "
+            "COMPLETE round was, and the harness then scored its own kill as the coder's failure"))
+bad.append(("leg_wall_for keeps a FLOOR when no budget is stated (the wall survives)",
+            O.leg_wall_for(0) >= 2700 and O.leg_wall_for(None) >= 2700,
+            "the wall exists to stop an UNBOUNDED leg (measured 2026-11-22: 3h17m, 130 tool "
+            "calls, ZERO bytes written); raising it for funded legs must not delete it for the "
+            "rest -- the raise is a floor, not a removal"))
+_ow_all, _ow_wall = O._LEG_WALL_ENV, O.LEG_WALL_SECONDS
+try:
+    O._LEG_WALL_ENV, O.LEG_WALL_SECONDS = "600", 600
+    _ow_clamp = O.leg_wall_for(5400)
+    O._LEG_WALL_ENV, O.LEG_WALL_SECONDS = "0", 0
+    _ow_off = O.leg_wall_for(5400)
+finally:
+    O._LEG_WALL_ENV, O.LEG_WALL_SECONDS = _ow_all, _ow_wall
+bad.append(("an explicit HETERO_LEG_WALL_SECONDS is honoured EXACTLY (600 clamps, 0 disables)",
+            _ow_clamp == 600 and _ow_off == 0,
+            f"clamp gave {_ow_clamp}, 0 gave {_ow_off} -- the operator's knob is the one path "
+            "that must keep the old hard behaviour, including the documented 0 = no wall"))
+bad.append(("the leg call sites ROUTE THROUGH the helper (a fix they do not pass through fixes nothing)",
+            re.search(r"wall_run\(cmd, leg_wall_for\(timeout\)", _src("hetero_orch.py")) is not None
+            and "LEG_WALL_SECONDS if wall is None" not in _src("hetero_orch.py"),
+            "the constant governed precisely BECAUSE the call sites passed timeout= and no "
+            "wall=; a correct helper behind an unchanged call site is the same bug, green"))
+
+# ---- control (zz): the read list must contain EVERY bullet TASK.md writes ----
+# Measured 2026-11-26, C2b: TASK.md's "Read first" names the PRIOR ATTEMPT by ABSOLUTE path --
+# `.../halted/C2b-20261126-130441/MANIFEST.txt` and `work.patch`, in the planner's own words
+# "the PRIOR ATTEMPT, ~90% of the work", which is exactly how a seeded PARTIAL round is meant
+# to be finished. The parser returned 22 entries and NEITHER of those two: PATHISH's first
+# component `[\w.*-]+` cannot match the EMPTY component an absolute path starts with, and
+# `.patch` was not in EXTS -- so the patch bullet was dropped twice over. `reads_from_read_list`
+# then scored the coder for opening the two files TASK.md ordered it to open. A gate that fails
+# OBEDIENCE teaches a coder to stop trusting TASK.md, and it fires on the one read a seeded
+# round exists to do.
+_zt = ("## Read first\n"
+       "- `.summaries/0.6/PHASE_Z.md` lines 1-69 (whole, 7,556 B) -- the manifest.\n"
+       "- `/home/x/.cache/hetero_phase/halted/Z-20261126-120000/MANIFEST.txt` lines 1-15 (1,850 B) -- prior verdict.\n"
+       "- `/home/x/.cache/hetero_phase/halted/Z-20261126-120000/work.patch` lines 1-456 (whole, 24,302 B) -- the PRIOR ATTEMPT.\n"
+       "- `include/Z.hpp` lines 30-60 (1,556 B) -- the idiom.\n")
+_zrl = M.read_list_from_task(_zt)
+bad.append(("read_list_from_task keeps ABSOLUTE bullets (the C2b shape)",
+            any(p.endswith("MANIFEST.txt") for p in _zrl),
+            f"{len(_zrl)} entries parsed: {_zrl[:3]} -- an absolute path starts with an empty "
+            "component, which the old PATHISH could not match, so the bullet vanished silently"))
+bad.append(("read_list_from_task keeps a `.patch` bullet (the second half of the same drop)",
+            any(p.endswith("work.patch") for p in _zrl),
+            f"{len(_zrl)} entries parsed -- `.patch` was not in EXTS, so the prior attempt's "
+            "patch, the most load-bearing read of a seeded round, was invisible to the gate"))
+bad.append(("the RED half: the old PATHISH really did reject an absolute path",
+            re.match(r"^[\w.*-]+(?:/[\w.*-]+)*/?$",
+                     "/home/x/.cache/hetero_phase/halted/Z-1/MANIFEST.txt") is None,
+            "a control that cannot go red measures nothing -- this is the exact pattern that "
+            "dropped the bullet, so the fix is provably the thing that closed it"))
+_ztask = Path(REPO) / ".summaries/0.6/TASK.md"
+_ztxt = _ztask.read_text(encoding="utf-8") if _ztask.exists() else ""
+_znames = re.findall(r"`(/[^`]*halted/[^`]*)`", _ztxt)
+_zreal = M.read_list_from_task(_ztxt)
+bad.append(("the LIVE TASK.md's halted bullets are on the parsed list (real tree, not a fixture)",
+            all(any(p == n for p in _zreal) for n in _znames),
+            f"{len(_znames)} halted-path bullet(s) named in the live TASK.md, {len(_zreal)} "
+            "entries parsed -- the gate must stop scoring obedience as a violation on the very "
+            "tree that produced the report"))
+
 bad.append(("no control reads harness SOURCE through REPO (a stub is 1.6 KB, not the module)",
             not re.search(r'Path\(REPO[,)]\s*[,/]\s*[\'"]hetero_[a-z_]+\.(py|sh)[\'"]',
                           _src("hetero_selftest.py")),

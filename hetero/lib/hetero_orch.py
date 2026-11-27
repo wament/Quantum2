@@ -115,7 +115,45 @@ LOG_CHAR_BUDGET = 12000
 # ran 3 h 17 m and 130 tool calls and wrote ZERO bytes, context 89k/262k, GPU busy,
 # iterations advancing -- not livelocked, just unbounded. A leg that is not writing is a leg
 # to STOP, not a leg to watch. Override with HETERO_LEG_WALL_SECONDS; 0 disables the wall.
-LEG_WALL_SECONDS = int(os.environ.get("HETERO_LEG_WALL_SECONDS", "2700"))
+#
+# THE CONSTANT IS A FLOOR, NOT A CEILING -- and it must never sit below the per-agent budget
+# the manifest funds. Measured 2026-11-26, C2b: the manifest states TIMEOUT 5400 (the planner
+# raised it 4800 -> 5400), hetero_phase.item_timeout() passes it as this leg's budget, and
+# hetero_phase.py:744-753 documents that number as the PER-AGENT budget in words ("The
+# orchestrator's default is 1800s -- 30 minutes per agent leg ... A round's budget has to come
+# from the round, so the manifest states it"). Both leg call sites (:441 planner, :499 coder)
+# pass timeout= and NO wall=, so the 2700 constant governed: the coder was killed at 2,700 s
+# of a funded 5,400 s leg -- `LEG HIT ITS 2700s WALL (rc 124)`, 655,377 chars harvested,
+# finish=no_run_result. The work was COMPLETE: postchecks 5/5 GREEN, gate True, tests 680->686,
+# 6 source files landed. It scored FAIL on `coder_finished_clean` (no_run_result) and
+# `scope_complete` (RESULT.md never written because the leg died writing it) and had to be
+# RESCUED by hand at 5751d58. That is the B1a defect (killed at the 30-minute mark, work
+# complete, thrown away) arriving through a SECOND door: the item_timeout cure raised the
+# inner timeout and this outer wall silently kept the old ceiling under it. A wall that
+# contradicts the funded budget does not protect the round, it cancels it.
+#
+# The raised wall adds NO exposure: the driver's wall clock bounds the round, and the launch
+# arithmetic already funds 2 legs x 5400 + 900 gate reserve + 900 kill margin = 12,600 s
+# (hetero_launch.sh:16-17). An explicit HETERO_LEG_WALL_SECONDS is honoured EXACTLY --
+# including 0, which disables the wall -- so the operator can still clamp a leg hard.
+_LEG_WALL_ENV = os.environ.get("HETERO_LEG_WALL_SECONDS")
+LEG_WALL_SECONDS = int(_LEG_WALL_ENV or "2700")
+
+
+def leg_wall_for(timeout: int) -> int:
+    """The outer wall for ONE leg, given the per-agent budget the round funds for it.
+
+    Default: the constant as a FLOOR, raised to the leg's own stated budget, so a manifest
+    that funds 5,400 s for a leg is not killed at 2,700. Explicit env override wins
+    verbatim (0 disables), because that is what an operator reaching for the knob means.
+    """
+    if _LEG_WALL_ENV is not None:
+        return LEG_WALL_SECONDS
+    try:
+        return max(LEG_WALL_SECONDS, int(timeout or 0))
+    except (TypeError, ValueError):
+        return LEG_WALL_SECONDS
+
 
 
 def wall_run(cmd: list, wall: int, cwd: str | None = None) -> subprocess.CompletedProcess:
@@ -185,7 +223,10 @@ def _run(role_config: str, model: str, provider: str, prompt: str, cwd: str,
     if system:
         cmd += ["-s", system]
     cmd.append(prompt)
-    return wall_run(cmd, LEG_WALL_SECONDS if wall is None else wall, cwd=cwd)
+    # `wall=None` means "the caller stated a per-agent budget, no wall of its own" -- which is
+    # BOTH leg call sites (:441 planner, :499 coder). Derive it from that budget; see
+    # leg_wall_for for the C2b measurement that makes the constant a floor, not a ceiling.
+    return wall_run(cmd, leg_wall_for(timeout) if wall is None else wall, cwd=cwd)
 
 
 def parse_run_result(stdout: str) -> str | None:

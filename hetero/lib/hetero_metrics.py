@@ -190,8 +190,21 @@ NEGATIVE = re.compile(
 # round.
 RANGE_SUFFIX = re.compile(r":\d+(?:-\d+)?$")
 
-PATHISH = re.compile(r"^[\w.*-]+(?:/[\w.*-]+)*/?$")
-EXTS = (".cpp", ".hpp", ".h", ".cc", ".cxx", ".md", ".txt", ".py", ".json", ".cmake", ".sh")
+# PATHISH must accept an ABSOLUTE path. The pattern's first component `[\w.*-]+` cannot match
+# an empty one, so `/home/...` never matched and every absolute bullet in TASK.md's "Read
+# first" was DROPPED by read_list_from_task. Measured 2026-11-26, C2b: TASK.md:22-23 tells the
+# coder, in the planner's own words, to read
+#   `/home/william-ament/.cache/hetero_phase/halted/C2b-20261126-130441/MANIFEST.txt` lines 1-15
+#   `/home/william-ament/.cache/hetero_phase/halted/C2b-20261126-130441/work.patch` lines 1-456
+# -- the PRIOR ATTEMPT, ~90% of the work, which is how a seeded PARTIAL round is meant to be
+# finished. The parser returned 22 entries and NEITHER of those, so `reads_from_read_list`
+# scored the coder for opening the two files TASK.md ordered it to open. A gate that fails
+# obedience is a gate that teaches the coder to ignore TASK.md -- the same class as the
+# fuel-gauge-lies and the vacuous-ban rows. `.patch` was missing from EXTS, so the patch bullet
+# was dropped twice over.
+PATHISH = re.compile(r"^~?/?[\w.*-]+(?:/[\w.*-]+)*/?$")
+EXTS = (".cpp", ".hpp", ".h", ".cc", ".cxx", ".md", ".txt", ".py", ".json", ".cmake", ".sh",
+        ".patch", ".diff")
 
 
 def _now() -> str:
