@@ -536,13 +536,26 @@ def not_touch_from_task(task_md: str) -> tuple[list[str], list[str]]:
 # keeps its own narrower job (it watches CONTEXT.md specifically).
 RANGE_ONLY_RE = re.compile(r"BY\s+RANGE\s+ONLY", re.I)
 NEVER_OPEN_RE = re.compile(r"NEVER\s+open", re.I)
+# A FOURTH shape, and the one that matters: the gate is fed TASK.md, not the manifest, and
+# the PLANNER rewrites the manifest's `NEVER open` as its own heading. Measured 2026-11-27 on
+# the live .summaries/0.6/TASK.md (the C2b round):
+#   D  `- Do NOT open: `src/GameRenderer.cpp` whole (27,599 tok), `include/Game.hpp` (16,703
+#       tok), `include/nlohmann/json.hpp` (~230,000 tok, HTTP 400), ...`
+# With only the two regexes above, `whole_ban_from_task` returned [] for that TASK.md -- zero
+# lines matched -- so `forbidden_whole_reads` printed "NO read-shape ban declared, so this gate
+# watches nothing" for the round whose own log records it reading `include/Game.hpp` WHOLE at
+# 68,516 tok (62% of the round's 109,830-tok read, 52% of the 131,072-tok window) against a
+# manifest that names that file in its NEVER-open list. Parsing the MANIFEST (which does carry
+# the vocabulary) is not enforcement: the manifest is not the artifact the gate is handed.
+DO_NOT_OPEN_RE = re.compile(r"\bdo\s+not\s+open\b", re.I)
 
 
 def whole_ban_from_task(task_md: str, repo: str | None = None) -> list[str]:
     """Paths the manifest forbids reading whole -- scope membership is not a defence.
 
-    A path named on a `BY RANGE ONLY` line, and every path on a `NEVER open` line (a total
-    ban contains a whole ban). Backticked tokens always count.
+    A path named on a `BY RANGE ONLY` line, on a `NEVER open` line (a total ban contains a
+    whole ban), or on a `Do NOT open:` line (shape D, the PLANNER's own wording -- and the
+    only wording the shipped TASK.md files use). Backticked tokens always count.
 
     BARE tokens count too, but ONLY when they resolve to a file that exists under `repo`.
     That is the filter the trade-off needs: these lines are dense with prose, sizes and
@@ -564,7 +577,8 @@ def whole_ban_from_task(task_md: str, repo: str | None = None) -> list[str]:
     """
     banned: list[str] = []
     for line in task_md.splitlines():
-        if not (RANGE_ONLY_RE.search(line) or NEVER_OPEN_RE.search(line)):
+        if not (RANGE_ONLY_RE.search(line) or NEVER_OPEN_RE.search(line)
+                or DO_NOT_OPEN_RE.search(line)):
             continue
         banned.extend(p for p, _ in _paths_in(line, bare=False))
         if repo:

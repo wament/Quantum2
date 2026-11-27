@@ -13,7 +13,31 @@ from Xlib.protocol import event
 
 DISPLAY = os.environ.get("DISPLAY", ":97")
 REPO = os.environ.get("BJ_REPO", os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-BIN = os.environ.get("BJ_BIN", os.path.join(REPO, "out/build/GCC 13.3.0 x86_64-linux-gnu/Blackjack2"))
+def _default_bin():
+    """The newest Blackjack2 the repo actually has -- and the run says which one it picked.
+
+    The default was ONE hard-coded path, `out/build/GCC 13.3.0 x86_64-linux-gnu/Blackjack2` --
+    VS Code's build dir -- while this repo's canonical build dir is `build/`, which is what
+    `cmake --build build` writes, i.e. every POSTCHECK, every `--check-cmd`, every harness gate.
+    So the invocation the README documents (`DISPLAY=:97 python3 tools/visual_check/check_challenges.py`)
+    runs the on-screen checks against a binary from whenever VS Code last built. Measured
+    2026-11-27: that binary was 06:13 while `build/Blackjack2` was 11:15, so it PREDATED the whole
+    C2b round. `check_challenges.py` then reported 5/15 FAILED on the rescued C2b work (C2 title
+    ink 0, C4a/C4b gold 0, C9a AE 0) and the same script against the binary the round built printed
+    15/15 PASSED. A check pointed at a stale artifact reports on code that no longer exists -- the
+    same defect as a gate fed the wrong file: the number is real, the conclusion is false.
+    Newest-wins is the fix; naming the binary and its mtime is what makes the next run auditable.
+    """
+    cands = [os.path.join(REPO, "build", "Blackjack2"),
+             os.path.join(REPO, "out/build/GCC 13.3.0 x86_64-linux-gnu/Blackjack2")]
+    live = [c for c in cands if os.path.isfile(c)]
+    return max(live, key=os.path.getmtime) if live else cands[0]
+
+
+BIN = os.environ.get("BJ_BIN") or _default_bin()
+print("visual_check harness: BIN=%s  mtime=%s"
+      % (BIN, time.strftime("%F %T", time.localtime(os.path.getmtime(BIN)))
+         if os.path.isfile(BIN) else "MISSING"))
 OUT = os.environ.get("BJ_SHOTS", os.path.join(REPO, "tools", "visual_check", "shots"))
 TITLE = "Blackjack"
 

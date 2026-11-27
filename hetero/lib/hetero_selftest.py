@@ -3916,12 +3916,87 @@ bad.append(("a BARE `BY RANGE ONLY` path that does NOT exist is NOT a ban (no ph
             "src/Phantom.cpp" not in _zz_parsed,
             f"parsed {_zz_parsed} -- a phantom entry in a ban list fails a good round, the "
             "expensive direction _paths_in names; existence is the only safe filter"))
+# The artifact the GATE is fed is TASK.md, NOT the manifest: acceptance() calls
+# whole_ban_from_task(task_md, repo) (hetero_metrics.py:1220), and the PLANNER rewrites the
+# manifest's `NEVER open` in its own words. Measured 2026-11-27 on the LIVE .summaries/0.6/TASK.md:
+# the two manifest regexes matched ZERO lines of it, so `forbidden_whole_reads` printed "NO
+# read-shape ban declared, so this gate watches nothing" for the very round whose own log
+# records it reading `include/Game.hpp` WHOLE (68,516 ch) against a manifest that names that
+# file in its NEVER-open list. Probing the MANIFEST is not enough -- a control that checks the
+# file the gate is NOT fed goes green while production stays blind, which is this module's own
+# rule 0. The gate's input is the artifact a control must probe.
+_zz_task = ("- Do NOT open: `src/Real.cpp` whole (27,599 tok), include/Phantom.hpp (16,703 tok),\n"
+            "  `include/nlohmann/json.hpp` (~230,000 tok, HTTP 400), anything under `build/`.\n")
+_zz_task_parsed = M.whole_ban_from_task(_zz_task, str(_zz_repo))
+bad.append(("a TASK.md-worded `Do NOT open:` path reaches the gate (shape D, the planner's wording)",
+            "src/Real.cpp" in _zz_task_parsed,
+            f"parsed {_zz_task_parsed} -- the shipped TASK.md writes the ban as `Do NOT open:` and\n"
+            "  acceptance() parses TASK.md; a parser that knows only the manifest's wording watches\n"
+            "  nothing, which is what let C2b read include/Game.hpp whole at 68,516 ch"))
+bad.append(("a BARE `Do NOT open:` path that does NOT exist is NOT a ban (no phantom bans, shape D)",
+            "include/Phantom.hpp" not in _zz_task_parsed,
+            f"parsed {_zz_task_parsed} -- existence under the repo is the only safe filter; a\n"
+            "  phantom in a BAN list fails a good round, the expensive direction _paths_in names"))
 _zz_live = M.whole_ban_from_task((Path(REPO) / ".summaries/0.6/PHASE_C1c.md").read_text(encoding="utf-8"), REPO)
 bad.append(("the LIVE slate declares real bans (the gate is not watching an empty set)",
             len(_zz_live) >= 3 and "src/StatsDashboard.cpp" in _zz_live,
             f"{len(_zz_live)} ban(s) parsed from PHASE_C1c.md -- an empty parse means the gate "
             "went silent again, and a silent gate is the defect, not a pass"))
+_zz_gate = M.whole_ban_from_task((Path(REPO) / ".summaries/0.6/TASK.md").read_text(encoding="utf-8"), REPO)
+bad.append(("the LIVE TASK.md -- the file acceptance() actually feeds the gate -- yields bans",
+            len(_zz_gate) >= 3 and "include/Game.hpp" in _zz_gate,
+            f"{len(_zz_gate)} ban(s) parsed from .summaries/0.6/TASK.md: {_zz_gate} -- this is the\n"
+            "  artifact the gate reads, so it is the artifact that must be non-empty"))
 shutil.rmtree(_zz_repo, ignore_errors=True)
+
+# ---- control (cc): an on-screen check must measure the binary the GATES build ----
+# Measured 2026-11-27 while reviewing the rescued C2b commit (5751d58). harness.py's BIN default
+# was ONE hard-coded path -- `out/build/GCC 13.3.0 x86_64-linux-gnu/Blackjack2`, VS Code's dir --
+# while every POSTCHECK, every `--check-cmd` and every harness gate builds `build/Blackjack2`. The
+# README-documented invocation (`DISPLAY=:97 python3 tools/visual_check/check_challenges.py`)
+# therefore measured a binary stamped 06:13 against code written 10:54-11:14: check_challenges.py
+# reported 5/15 FAILED (C2 title ink 0, C4a/C4b gold 0, C9a AE 0) on work that is 15/15 GREEN
+# against the binary the round built. A check pointed at a stale artifact reports on code that no
+# longer exists -- the number is real and the conclusion is false, the same family as control (zzb)'s
+# gate fed the wrong FILE. Newest-wins plus a printed path+mtime is the fix; the resolution is RUN
+# here on a temp repo, because a control that only greps the source certifies the words, not the
+# behaviour. (harness.py cannot be imported: it opens an X display at line 42.)
+_hv_path = Path(REPO) / "tools" / "visual_check" / "harness.py"
+_hv = _hv_path.read_text(encoding="utf-8") if _hv_path.is_file() else ""
+bad.append(("the visual_check harness names `build/Blackjack2` -- the dir the gates build",
+            '"build", "Blackjack2"' in _hv,
+            "BIN defaulted to the single VS Code path, so the documented invocation measured a "
+            "06:13 binary against 11:15 code and called green work 5/15 FAILED"))
+bad.append(("the harness picks the NEWEST candidate and prints the path + mtime it measured",
+            "getmtime" in _hv and "BIN=%s" in _hv,
+            "a stale binary must be visible in the run's own output, not inferred after a FAIL"))
+_hv_repo = Path(tempfile.mkdtemp(prefix="hetero_ctl_cc_"))
+(_hv_repo / "build").mkdir(parents=True)
+(_hv_repo / "out/build/GCC 13.3.0 x86_64-linux-gnu").mkdir(parents=True)
+_hv_b = _hv_repo / "build" / "Blackjack2"
+_hv_o = _hv_repo / "out/build/GCC 13.3.0 x86_64-linux-gnu/Blackjack2"
+_hv_b.write_text("x\n", encoding="utf-8")
+_hv_o.write_text("x\n", encoding="utf-8")
+os.utime(_hv_b, (1_700_000_000, 1_700_000_000))
+os.utime(_hv_o, (1_600_000_000, 1_600_000_000))
+_hv_fn = re.search(r"def _default_bin\(\):.*?\n(?=\nBIN =)", _hv, re.S)
+_hv_ns = {"os": os, "REPO": str(_hv_repo)}
+if _hv_fn:
+    exec(_hv_fn.group(0), _hv_ns)
+    _hv_pick = _hv_ns["_default_bin"]()
+    bad.append(("the NEWER binary wins (build/ newer than out/build/)",
+                _hv_pick.endswith(os.path.join("build", "Blackjack2")),
+                f"picked {_hv_pick} -- the gates build build/, so a stale VS Code dir must never win"))
+    os.utime(_hv_b, (1_500_000_000, 1_500_000_000))
+    os.utime(_hv_o, (1_900_000_000, 1_900_000_000))
+    bad.append(("the newer out/build/ binary wins when it IS newer (no hard-coded preference)",
+                _hv_ns["_default_bin"]().endswith("Blackjack2")
+                and "out" in _hv_ns["_default_bin"](),
+                f"picked {_hv_ns['_default_bin']()} -- the rule is newest, not a fixed dir"))
+else:
+    bad.append(("the harness exposes its binary resolution as a function (so it can be tested)",
+                False, "no `def _default_bin()` found -- the choice is inline at import, untestable"))
+shutil.rmtree(_hv_repo, ignore_errors=True)
 
 bad.append(("no control reads harness SOURCE through REPO (a stub is 1.6 KB, not the module)",
             not re.search(r'Path\(REPO[,)]\s*[,/]\s*[\'"]hetero_[a-z_]+\.(py|sh)[\'"]',
