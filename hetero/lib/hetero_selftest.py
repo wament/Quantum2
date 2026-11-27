@@ -3842,6 +3842,49 @@ bad.append(("the LIVE TASK.md's halted bullets are on the parsed list (real tree
             "entries parsed -- the gate must stop scoring obedience as a violation on the very "
             "tree that produced the report"))
 
+bad.append(("the read-list fix does NOT widen the SCOPE guards (the junk token stays rejected)",
+            not M._paths_in("~/.local/share/blackjack/saves/player_profile.json", bare=True)
+            and not M._paths_in("/etc/passwd", bare=True),
+            "PATHISH is the scope / do-not-touch guard. Widening IT to absolute paths -- the "
+            "first draft of the read-list fix -- silently widens scope and lets a `~/.local/"
+            "share/blackjack/saves/...` entry into a guard list. The fix belongs in "
+            "read_list_from_task (ABS_PATHISH); control (bb)'s junk-token row is what caught "
+            "the global version of this patch, which is why both halves are locked here"))
+
+# ---- control (zzb): a declared `BY RANGE ONLY` ban must actually reach the gate ----
+# Measured 2026-11-26: 0.6's manifests write the ban BARE --
+#   `READ_BUDGET: src/StatsDashboard.cpp BY RANGE ONLY (file 14,136 tok): grep -n ...`
+# and whole_ban_from_task took BACKTICKED TOKENS ONLY, so it returned [] for EVERY manifest
+# probed (C1b, C1c, C1d, C2b) and `forbidden_whole_reads` printed "NO read-shape ban declared,
+# so this gate watches nothing" across a slate that declares 8-11 bans per row. C2b then spent
+# 109,830 tok -- 87% of the coder window, biggest src/GameRenderer.cpp, a file its own manifest
+# names BY RANGE ONLY -- and the gate built to name that shape reported that NOTHING was
+# declared. Same class as the empty scope set and the `0/0 unchanged ... ok` do-not-touch row in
+# _paths_in's docstring: "nothing declared, nothing violated" passes every round, which is
+# rule 0 inside the checker. Bare tokens are accepted ONLY when they resolve to a file under
+# the repo, because a phantom in a BAN list fails a good round -- existence on disk is the
+# filter that makes the ban real without letting it be invented.
+_zz_repo = Path(tempfile.mkdtemp(prefix="hetero_ctl_zzb_"))
+(_zz_repo / "src").mkdir(parents=True, exist_ok=True)
+(_zz_repo / "src" / "Real.cpp").write_text("// real\n", encoding="utf-8")
+_zz_txt = ("READ_BUDGET: src/Real.cpp BY RANGE ONLY (file 14,136 tok): grep -n 'drawProgressTab' then +/-60\n"
+           "READ_BUDGET: src/Phantom.cpp BY RANGE ONLY (file 9 tok): grep -n 'x'\n")
+_zz_parsed = M.whole_ban_from_task(_zz_txt, str(_zz_repo))
+bad.append(("a BARE `BY RANGE ONLY` path that EXISTS reaches the gate (the vacuous gate goes live)",
+            "src/Real.cpp" in _zz_parsed,
+            f"parsed {_zz_parsed} -- the manifests write these lines bare, so backtick-only "
+            "parsing returned [] for the whole slate while C2b spent 87% of the window"))
+bad.append(("a BARE `BY RANGE ONLY` path that does NOT exist is NOT a ban (no phantom bans)",
+            "src/Phantom.cpp" not in _zz_parsed,
+            f"parsed {_zz_parsed} -- a phantom entry in a ban list fails a good round, the "
+            "expensive direction _paths_in names; existence is the only safe filter"))
+_zz_live = M.whole_ban_from_task((Path(REPO) / ".summaries/0.6/PHASE_C1c.md").read_text(encoding="utf-8"), REPO)
+bad.append(("the LIVE slate declares real bans (the gate is not watching an empty set)",
+            len(_zz_live) >= 3 and "src/StatsDashboard.cpp" in _zz_live,
+            f"{len(_zz_live)} ban(s) parsed from PHASE_C1c.md -- an empty parse means the gate "
+            "went silent again, and a silent gate is the defect, not a pass"))
+shutil.rmtree(_zz_repo, ignore_errors=True)
+
 bad.append(("no control reads harness SOURCE through REPO (a stub is 1.6 KB, not the module)",
             not re.search(r'Path\(REPO[,)]\s*[,/]\s*[\'"]hetero_[a-z_]+\.(py|sh)[\'"]',
                           _src("hetero_selftest.py")),

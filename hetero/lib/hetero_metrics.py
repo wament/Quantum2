@@ -190,19 +190,24 @@ NEGATIVE = re.compile(
 # round.
 RANGE_SUFFIX = re.compile(r":\d+(?:-\d+)?$")
 
-# PATHISH must accept an ABSOLUTE path. The pattern's first component `[\w.*-]+` cannot match
-# an empty one, so `/home/...` never matched and every absolute bullet in TASK.md's "Read
-# first" was DROPPED by read_list_from_task. Measured 2026-11-26, C2b: TASK.md:22-23 tells the
-# coder, in the planner's own words, to read
-#   `/home/william-ament/.cache/hetero_phase/halted/C2b-20261126-130441/MANIFEST.txt` lines 1-15
-#   `/home/william-ament/.cache/hetero_phase/halted/C2b-20261126-130441/work.patch` lines 1-456
-# -- the PRIOR ATTEMPT, ~90% of the work, which is how a seeded PARTIAL round is meant to be
-# finished. The parser returned 22 entries and NEITHER of those, so `reads_from_read_list`
-# scored the coder for opening the two files TASK.md ordered it to open. A gate that fails
-# obedience is a gate that teaches the coder to ignore TASK.md -- the same class as the
-# fuel-gauge-lies and the vacuous-ban rows. `.patch` was missing from EXTS, so the patch bullet
-# was dropped twice over.
-PATHISH = re.compile(r"^~?/?[\w.*-]+(?:/[\w.*-]+)*/?$")
+# PATHISH stays REPO-RELATIVE, and that is a guard, not an accident: the scope and
+# do-not-touch parsers run through it, and a `~/.local/share/blackjack/saves/...` entry in a
+# scope list is junk that silently widens scope -- control (bb)'s junk-token row demands it be
+# rejected. The read list is the ONE place an absolute path is legitimate (see ABS_PATHISH).
+PATHISH = re.compile(r"^[\w.*-]+(?:/[\w.*-]+)*/?$")
+# ABS_PATHISH: an absolute or `~`-rooted path. read_list_from_task needs it, and nothing else.
+# Measured 2026-11-26, C2b: TASK.md's "Read first" names the PRIOR ATTEMPT by absolute path --
+# `.../halted/C2b-20261126-130441/MANIFEST.txt` and `work.patch`, in the planner's own words
+# "the PRIOR ATTEMPT, ~90% of the work", which is exactly how a seeded PARTIAL round is meant
+# to be finished. The old PATHISH's first component `[\w.*-]+` cannot match the EMPTY
+# component an absolute path starts with, so both bullets were DROPPED (22 entries parsed,
+# neither of them) and `reads_from_read_list` scored the coder for opening the two files
+# TASK.md ordered it to open. A gate that fails OBEDIENCE teaches a coder to stop trusting
+# TASK.md, and it fired on the one read a seeded round exists to do. The direction is safe
+# here: the read list is an ALLOW list, so a phantom entry permits a read that does not
+# happen -- the opposite of a phantom in a scope or ban list, which fails a good round.
+# `.patch`/`.diff` were missing from EXTS, so the patch bullet was dropped twice over.
+ABS_PATHISH = re.compile(r"^~?/[\w.*-]+(?:/[\w.*-]+)*/?$")
 EXTS = (".cpp", ".hpp", ".h", ".cc", ".cxx", ".md", ".txt", ".py", ".json", ".cmake", ".sh",
         ".patch", ".diff")
 
@@ -533,19 +538,42 @@ RANGE_ONLY_RE = re.compile(r"BY\s+RANGE\s+ONLY", re.I)
 NEVER_OPEN_RE = re.compile(r"NEVER\s+open", re.I)
 
 
-def whole_ban_from_task(task_md: str) -> list[str]:
+def whole_ban_from_task(task_md: str, repo: str | None = None) -> list[str]:
     """Paths the manifest forbids reading whole -- scope membership is not a defence.
 
     A path named on a `BY RANGE ONLY` line, and every path on a `NEVER open` line (a total
-    ban contains a whole ban). Backticked tokens only: these lines are dense with prose,
-    sizes and ranges, and bare parsing here would invent paths, which is the expensive
-    direction for a ban list -- a phantom entry fails a good round.
+    ban contains a whole ban). Backticked tokens always count.
+
+    BARE tokens count too, but ONLY when they resolve to a file that exists under `repo`.
+    That is the filter the trade-off needs: these lines are dense with prose, sizes and
+    anchors -- `(file 14,136 tok)`, `grep -n 'drawProgressTab'`, `anchor :685` -- and a
+    phantom entry in a BAN list fails a good round, the expensive direction `_paths_in`'s
+    docstring names. Existence on disk is what lets the ban be REAL without letting it be
+    invented.
+
+    Measured 2026-11-26: 0.6's manifests write these lines BARE --
+    `READ_BUDGET: src/StatsDashboard.cpp BY RANGE ONLY (file 14,136 tok): grep -n ...` --
+    so backtick-only parsing returned `[]` for EVERY manifest in the slate (C1c, C1d, C2b
+    all probed empty) and `forbidden_whole_reads` printed "NO read-shape ban declared, so
+    this gate watches nothing" across a slate that declares bans in several rows. C2b then
+    spent 109,830 tok -- 87% of the coder window, biggest src/GameRenderer.cpp -- and the
+    gate that exists to name that shape reported that nothing was declared. This is the
+    same failure as the empty scope set and the `0/0 unchanged ... ok` do-not-touch row
+    recorded in _paths_in: a checker that says "nothing declared, nothing violated" passes
+    every round, which is rule 0 inside the checker itself.
     """
     banned: list[str] = []
     for line in task_md.splitlines():
         if not (RANGE_ONLY_RE.search(line) or NEVER_OPEN_RE.search(line)):
             continue
         banned.extend(p for p, _ in _paths_in(line, bare=False))
+        if repo:
+            for tok in re.split(r"[\s,;()|]+", line):
+                tok = tok.strip().strip("`'\"").lstrip("./")
+                if not tok or not tok.endswith(EXTS) or not PATHISH.match(tok):
+                    continue
+                if (Path(repo) / tok).is_file():
+                    banned.append(tok)
     return sorted(set(banned))
 
 
@@ -734,7 +762,7 @@ def read_list_from_task(task_md: str) -> list[str]:
             continue
         for tok in re.split(r"[\s,;]+", s.lstrip("-* ").strip()):
             tok = tok.strip().strip("`'\"()[]").rstrip(":").split(":")[0]
-            if tok.endswith(EXTS) and PATHISH.match(tok):
+            if tok.endswith(EXTS) and (PATHISH.match(tok) or ABS_PATHISH.match(tok)):
                 out.append(tok)
     return sorted(set(out))
 
@@ -1177,7 +1205,7 @@ def acceptance(repo: str, base: dict, task_md: str, build_dir: str,
     # something the manifest told it to read by range?" Scope membership is not a defence
     # here, which is the whole point: the expensive in-scope whole reads are exactly the
     # ones the row above waves through. See `whole_ban_from_task` for the measurement.
-    ban = whole_ban_from_task(task_md)
+    ban = whole_ban_from_task(task_md, repo)
     hits = [w for w in whole if isinstance(w, dict) and w.get("path")
             and _matches(w["path"], ban)]
     ftok = sum(int(w.get("chars") or 0) for w in hits) // 4
