@@ -2969,10 +2969,24 @@ bad.append(("a fatter TIMEOUT slate is REJECTED by the slack check (opposite hal
             f"{_why_fat} -- a budget check that passes for any TIMEOUT is a comment; this "
             "is the check that catches a manifest edit that silently breaks the clock"))
 _too_big = len(_c16) * 2 * 19800
+# The premise of this control is the 9-DISPATCH-ROW slate the launcher documents
+# (hetero_launch06.sh:62-63: "19,800 -> every row slack-clean, BUT worst case 9 items x 2
+# passes = 356,400 s = 99 h, so a 72 h budget CUTS OFF the late items"). It was computed off
+# the LIVE dispatch set, and that set SHRINKS every time an item lands and is marked
+# `DRIVER: verify` -- measured 2026-11-26 it is ONE row (C2b), so the product fell to
+# 39,600 s = 11 h and the control went red on its own rotted premise, not on a regression.
+# A control whose premise is a moving set measures the calendar, not the claim. Pin the
+# premise to the slate the claim is about; the live set stays under control (above), where
+# shrinking is the point.
+_c16_9 = [(f"C{i}", 5400) for i in range(1, 10)]      # the launcher's 9 dispatch rows
+_too_big_9 = len(_c16_9) * 2 * 19800
 bad.append(("the 19,800s clock is named as INCOMPATIBLE with a 72 h cap",
-            _too_big > 72 * 3600,
-            f"9 x 2 x 19,800 = {_too_big:,}s = {_too_big/3600:.1f} h -- the old default "
-            "leaves late items unfunded; the control must know that, not just the new value"))
+            _too_big_9 > 72 * 3600,
+            f"9 x 2 x 19,800 = {_too_big_9:,}s = {_too_big_9/3600:.1f} h -- the old default "
+            "leaves late items unfunded; the control must know that, not just the new value. "
+            f"The premise is the launcher's 9-row slate, NOT the live dispatch set (1 row, "
+            f"{_too_big:,}s = {_too_big/3600:.1f} h today), which shrinks as items land and "
+            "would rot this control into a false red"))
 
 
 
@@ -3667,12 +3681,36 @@ bad.append(("SWEEP's own exclusions are present and name the right targets",
 # SOURCE and demands that any harness module handed to an interpreter is built from a module
 # directory, not a bare name.
 _BARE_DISPATCH = re.compile(r"sys\.executable,\s*[\"'](hetero_[a-z_]+\.(?:py|sh))[\"']")
-_bare = sorted({(f.name, i, n)
-                for f in _LIBDIR.glob("*.py")
-                for i, l in enumerate(f.read_text(encoding="utf-8").splitlines(), 1)
-                for n in _BARE_DISPATCH.findall(l)
-                # a fixture that runs in a temp dir with its own decoy file is legitimate
-                if "cwd=str(_" not in l})
+# The filter needs a WINDOW and it needs to skip prose. Measured 2026-11-26, the scan named
+# 5 "bare dispatch sites", all in this file, all false: four are string literals inside the
+# control (y)/(z) FIXTURE builders -- the files they write are dispatched with
+# `cwd=str(_y)`/`cwd=str(_z)`, where the decoy file exists, which the control's own comment
+# calls legitimate -- and the line-local `"cwd=str(_" not in l` test missed it because the
+# cwd sits on the Popen several lines away from the literal. The fifth is a COMMENT quoting
+# the old defect (`cmd = [sys.executable, "hetero_phase.py", ...]`) in the prose that
+# explains why this control exists. A scan that fires on prose and on its own fixtures is a
+# scan the operator switches off, and the red half below proves the real site is still named.
+_bare = []
+for _bf in _LIBDIR.glob("*.py"):
+    _blines = _bf.read_text(encoding="utf-8").splitlines()
+    for _bi, _bl in enumerate(_blines, 1):
+        for _bn in _BARE_DISPATCH.findall(_bl):
+            if _bl.lstrip().startswith("#"):
+                continue                                    # prose is not a dispatch site
+            if _bl.lstrip()[:1] in ("\"", "'"):
+                # The bare name lives inside a STRING LITERAL being written INTO a fixture file
+                # (the control (y)/(z) builders emit `subprocess.run([sys.executable,
+                # 'hetero_phase.py'])` as the fixture's own source). That text runs with
+                # cwd=<the temp fixture dir>, where the decoy file exists -- a real dispatch
+                # site is CODE, never a quoted literal being emitted, so the quote is the
+                # precise discriminator. The ±4-line cwd window below cannot reach it: the
+                # Popen's `cwd=str(_y)` sits ~14 lines from the literal it writes.
+                continue
+            _bwin = "\n".join(_blines[max(0, _bi - 5):min(len(_blines), _bi + 4)])
+            if "cwd=str(_" in _bwin:
+                continue                                    # a fixture with its own decoy file
+            _bare.append((_bf.name, _bi, _bn))
+_bare = sorted(set(_bare))
 bad.append(("no harness module dispatches a BARE harness filename (the 3-second-death bug)",
             not _bare,
             f"{len(_bare)} bare dispatch site(s): {_bare[:6]} -- a bare name resolves against "
