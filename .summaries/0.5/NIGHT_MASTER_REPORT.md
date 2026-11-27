@@ -9,6 +9,7 @@ Started 2026-11-27T10:07:39Z   manifests: PHASE_C1a.md, PHASE_C1b.md, PHASE_C1c.
 | 0 | C1c | DONE | 5/5 | - | True | None | 0.1 |
 | 0 | C1d | DONE | 8/8 | - | True | None | 0.3 |
 | 0 | C2a | DONE | 5/5 | - | True | None | 0.7 |
+| 0 | C2b | DONE | 5/5 | - | True | None | 0.5 |
 
 - `PHASE_C1a.md` -> `.summaries/0.5/NIGHT_REPORT_C1a.md`
 - `PHASE_C1b.md` -> `.summaries/0.5/NIGHT_REPORT_C1b.md`
