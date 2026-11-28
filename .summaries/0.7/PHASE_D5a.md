@@ -4,14 +4,14 @@ PHASE: D5a. GOAL: a tournament stage ends and the operator can start the next on
 THE GROUND TRUTH: C4b landed the seam and its 5 postchecks replay green -- `Game::startNextTournamentStage()` at `src/Game.cpp:2274`, called from `finishTournamentShoe` (`:2267`) and bound to a key at `src/InputHandler.cpp:900`. The operator STILL cannot advance, and asks whether autoplay is the cause. The manual-input gate is `src/Game.cpp:2148-2153`: the human seat may act only when `activePlayerIndex == 0 && !GameTiming::isAutoPlaying(gameSpeed)`; `src/InputHandler.cpp:1610-1611` blocks player actions in AutoPlay (and refresh-rate Gamer); `src/Game.cpp:2074` auto-advances seats above 0. So under AutoPlay/Hyper/Gamer the human seat is driven by `npcTakeTurn`, and the stage control's reachability in that state is exactly the open question. The pure machine is green (`tests/test_tournament_mode.cpp`) and must stay untouched.
 HARD_RULES:
 - Rule 0: every POSTCHECK names what makes it RED TODAY. No red state -> no check.
-- Gates RUN their cases: `ctest --test-dir build -R "<tag>" 2>&1 | tail -4 | grep -q "100% tests passed"`. Never count tests as the gate.
-- Point-in-time claims are `git cat-file -e <sha>:<path>`, NEVER `! test -f <path>` (trap 31).
-- READ_BUDGET measured as wc -c / 4; coder window 131,072 tok (~126,241 usable). Never past ~25,000 tok.
+- Gates RUN their cases: `ctest --test-dir build -R "<tag>" 2>&1 | tail -4 | grep -q "100% tests passed"`. never count tests as the gate.
+- Point-in-time claims: `git cat-file -e <sha>:<path>`, never `! test -f <path>` (trap 31).
+- READ_BUDGET measured as wc -c / 4; coder window 131,072 (~126,241 usable). Never past ~25,000 tok.
 - APPEND, never INSERT: `AppMode`'s last value keys the renderer's dispatch; `MenuOption`'s last value keys the menu's. Append only, and this item needs NO new mode.
 - ONE ENGINE, ONE RNG: headless `Game(true)`, seed via `Deck::shuffleWithSeed`. A tournament run's ONLY durable write is `sessionLifecycle_.commitTournamentShoe` -- career stats stay untouched; do not widen the write.
 - WORLD UNITS, never window pixels; the next-stage control's label resolves by name from `--print-layout` at 1280x720 and 1024x640. ASCII only into sf::Text. NEVER touch ~/.local/share/blackjack/saves/.
-- A POSTCHECK that greps a file for a token: that token must NOT be written in a comment in that file.
-- Suite floor: `n=$(ctest --test-dir build -N | grep -c "Test *#")` asserted `-ge 686` (measured at c815905, 2026-11-28). The floor is the harness's, not the coder's; it COUNTS tests, the `-R "<tag>"` check RUNS them (trap 32).
+- A POSTCHECK that greps a file for a token: do NOT write that token in a comment in that file.
+- Suite floor: `n=$(ctest --test-dir build -N | grep -c "Test *#")` asserted `-ge 686` (at c815905). The floor is the harness's, not the coder's; it COUNTS tests, the `-R "<tag>"` check RUNS them (trap 32).
 
 ```step0
 ORDER: 13
@@ -38,7 +38,7 @@ DO_NOT_TOUCH:
   - .summaries/0.6/LEDGER.md
   - .summaries/0.6/METRICS.jsonl
 TIMEOUT: 4200  # medium round: session seam + input gate
-READ_BUDGET: src/Tournament.cpp whole (709 tok). include/Tournament.hpp whole (1,143). src/Game.cpp BY RANGE ONLY (file 27,522 tok): grep -n 'finishTournamentShoe|startNextTournamentStage|isAutoPlaying|advanceStage' then +/-40, four times ~= 1,500 tok (anchors :2074 :2148 :2227 :2274). include/Game.hpp BY RANGE ONLY (file 17,134 tok): grep -n 'Tournament|startNextTournamentStage' then +/-25, twice ~= 700 tok (anchors :222 :961). src/InputHandler.cpp BY RANGE ONLY (file 20,641 tok): grep -n 'Tournament|isAutoPlaying|Key::' then +/-45, three times ~= 1,400 tok (anchors :900 :1610). src/GameRenderer.cpp BY RANGE ONLY (file 28,825 tok): grep -n 'Tournament' then +/-30, twice ~= 700 tok. src/SessionLifecycle.cpp BY RANGE ONLY (file 7,596 tok): grep -n 'commitTournamentShoe' then +/-40, once ~= 400 tok. tests/test_tournament_mode.cpp BY RANGE ONLY (file 6,571 tok): grep -n 'TEST_CASE' then +/-20, twice ~= 900 tok. NEVER open src/GameRenderer.cpp whole, src/Game.cpp whole, src/InputHandler.cpp whole, include/nlohmann/json.hpp (~229,993 tok -- BIGGER THAN THE CODER'S WHOLE WINDOW: opening it dies with HTTP 400), .summaries/0.4/CONTEXT.md, .summaries/0.6/METRICS.jsonl. Estimated read 7,452 tok.
+READ_BUDGET: src/Tournament.cpp whole (709 tok). include/Tournament.hpp whole (1,143 tok). src/Game.cpp RANGE (27,522 tok): grep -n 'finishTournamentShoe|startNextTournamentStage|isAutoPlaying|advanceStage' +/-40 x4 ~= 1,500. include/Game.hpp RANGE (17,134 tok): grep -n 'Tournament|startNextTournamentStage' +/-25 x2 ~= 700. src/InputHandler.cpp RANGE (20,641 tok): grep -n 'Tournament|isAutoPlaying|Key::' +/-45 x3 ~= 1,400. src/GameRenderer.cpp RANGE (28,825 tok): grep -n 'Tournament' +/-30 x2. src/SessionLifecycle.cpp RANGE (7,596 tok): grep -n 'commitTournamentShoe' +/-40 x1. tests/test_tournament_mode.cpp RANGE (6,571 tok): grep -n 'TEST_CASE' +/-20 x2. NEVER open src/GameRenderer.cpp, src/Game.cpp, src/InputHandler.cpp, include/nlohmann/json.hpp (~229,993 tok -- BIGGER THAN THE CODER'S WHOLE WINDOW: opening it dies with HTTP 400), .summaries/0.4/CONTEXT.md, .summaries/0.6/METRICS.jsonl Estimated read 7,162 tok.
 FIRST_RED_TEST: tests/test_tournament_mode.cpp, red first, tagged `Tournament:stage2:`. Drive a seeded headless tournament at EACH speed (Normal, AutoPlay, Hyper, Gamer) from stage 1 to its shoe end and assert: the stage-end condition fires; the named stage gate is TRUE at the boundary in every speed; stage 2 begins with `minBetForStage(2)` in force; play is NOT parked at GameOver; and the key path at `src/InputHandler.cpp:900` is not gated out by `isAutoPlaying`. Print, per speed, the state the machine reached and the gate that blocked it into RESULT_D5a.md.
 MILESTONES:
   - 1. The test is red and prints the per-speed table naming the blocking gate.
@@ -47,7 +47,7 @@ MILESTONES:
   - 4. The only durable write stays `commitTournamentShoe` -- one record per stage, career stats untouched.
   - 5. The next-stage control's label resolves by name from `--print-layout` at 1280x720 and 1024x640, in every speed.
   - 6. POSTCHECK 1 greps Game.hpp for `canAdvanceTournamentStage`: do not write that token in a comment there.
-OPEN_DECISIONS: Record in RESULT_D5a.md (a) whether the next stage starts automatically at the shoe end under autoplay or requires the key, and (b) whether autoplay should be refused on tournament entry. The operator asked "Does it have anything to do with being on autoplay?" -- answer it with the measured gate, not a guess.
+OPEN_DECISIONS: Record in RESULT_D5a.md (a) whether the next stage starts automatically at the shoe end under autoplay or requires the key, and (b) whether autoplay should be refused on tournament entry. The operator asked "Does it have anything to do with being on autoplay?" -- answer it with the measured gate, not a guess. OPERATOR DECISION (2026-11-28): D5a-1 = (a) auto-advance at the shoe end under autoplay, and the key still works. D5a-2 = (a) allow autoplay and fix the seam for now; disabling autoplay in tournaments is D5c, and answer 6 puts it IN 0.7.
 POSTCHECK:
   # RED TODAY: grep -n canAdvanceTournamentStage include/Game.hpp is empty
   - bash -c 'grep -q canAdvanceTournamentStage include/Game.hpp && echo "the stage-advance gate is a named, testable predicate"'

@@ -3,7 +3,7 @@
 #
 # Why a 0.7 launcher at all: hetero_launch06.sh hard-codes the 0.6 slate
 # (.summaries/0.6/PHASE_C*.md) and the 13,500 s item wall. 0.7's manifests are
-# PHASE_D*.md, 25 items, TIMEOUTs 3,600-5,400, and the wall has to be re-derived for
+# PHASE_D*.md, 26 items, TIMEOUTs 3,600-5,400, and the wall has to be re-derived for
 # that leg mix (see the clock block). Every one of them needs gate slack, so the slate
 # and the clock are both stated here. Read the dry-run BEFORE the launch: a
 # `WILL RUN WITH NO GATE SLACK` line means the round will be funded, run, and killed
@@ -21,9 +21,8 @@
 #   hetero/bin/hetero_launch07.sh --check A        # gates + dry-run of the first 9 items only
 #   hetero/bin/hetero_launch07.sh --go A           # gates, then launch items 1-9   (D0a..D3b)
 #   hetero/bin/hetero_launch07.sh --go B           # gates, then launch items 10-17 (D3d..D6b)
-#   hetero/bin/hetero_launch07.sh --go C           # gates, then launch items 18-25 (D6c..D8b)
-#   hetero/bin/hetero_launch07.sh --go B           # gates, then launch items 10-16 (D6a..D8b)
-#   hetero/bin/hetero_launch07.sh --go ALL         # one night, all 25 -- the cap CUTS it, see the note
+#   hetero/bin/hetero_launch07.sh --go C           # gates, then launch items 18-26 (D6c..D8b, D4b)
+#   hetero/bin/hetero_launch07.sh --go ALL         # one night, all 26 -- the cap CUTS it, see the note
 # D9a (full data reset) is NOT in this slate: the operator dropped it from 0.7 on
 # 2026-11-28 and will reset by hand. Its authored manifest is parked at
 # .summaries/0.7/PARKED_D9a.md -- the PARKED_ prefix keeps it out of the PHASE_D*.md
@@ -79,29 +78,25 @@ set -a; source "$REPO/hetero/.hetero.env"; set +a
 # leg is a worse round, not a cheaper one (trap 8). The retry pass runs a FRESH
 # planner+coder context, which is the cure for a round that burned its context on a dead end.
 ITEM_TIMEOUT="${ITEM_TIMEOUT:-13500}"     # 3.75 h/item: slack-clean for every 0.7 row
-TOTAL_BUDGET="${TOTAL_BUDGET:-259200}"    # 72 h CAP, PER PHASE. Worst 2-pass per phase:
-                                          # A (9 items) 243,000 s = 67.5 h, 4.5 h spare;
-                                          # B (8) 216,000 s = 60.0 h; C (8) 216,000 s = 60.0 h.
-                                          # ALL 25 in one night is 675,000 s = 187.5 h worst
-                                          # case, which the cap CUTS MID-SLATE -- that is why
-                                          # 0.7 runs as THREE nights: A, then B, then C. The
-                                          # 25 legs sum to 108,600 s = 30.2 h; 2 passes = 60.3.
-                                          # 9 x 2 passes x 13,500 s = 243,000 s = 67.5 h,
-                                          # 4.5 h spare. Phase B is 7 items = 189,000 s =
-                                          # 52.5 h. ALL 16 in one night is 432,000 s = 120 h
-                                          # worst case, which the cap CUTS MID-SLATE -- that
-                                          # is why 0.7 runs as phase A then phase B. The 16
-                                          # legs sum to 70,800 s = 19.7 h; 2 passes = 39.3 h.
-                                          # Re-measure this line before every launch: it rots
-                                          # the day an item lands (the legs above are 0.7 as
-                                          # written, before any of them lands).
+TOTAL_BUDGET="${TOTAL_BUDGET:-259200}"    # 72 h CAP, PER PHASE, measured 2026-11-28 with
+                                          # `hetero_overnight.funding_warnings()` over the 26
+                                          # rows: 12,600 is ZERO-slack on 15 of them (gate 4
+                                          # HALTS -- trap 26); 13,500 is slack-clean on ALL 26.
+                                          # Worst 2-pass per night at 13,500: A (9 items)
+                                          # 243,000 s = 67.5 h, 4.5 h spare; B (8) 216,000 s =
+                                          # 60.0 h; C (9 -- D4b joined 2026-11-28) 243,000 s =
+                                          # 67.5 h. ALL 26 in one night is 702,000 s = 195 h,
+                                          # which the cap CUTS MID-SLATE -- that is why 0.7 runs
+                                          # as THREE nights. The 26 legs sum to 112,200 s =
+                                          # 31.2 h; 2 passes = 62.3 h. Re-measure this line
+                                          # before every launch: it rots the day an item lands.
 MODE="${1:---check}"
 PHASE="${2:-ALL}"
 
 # ---------------------------------------------------------------------------
-# THE SLATE. 25 items, ORDER 1..25 in the manifests. Phase A = the first 9
+# THE SLATE. 26 items, ORDER 1..26 in the manifests. Phase A = the first 9
 # (D0a D0b D1a D1b D2a D2b D2c D3a D3b), phase B = items 10-17
-# (D3d D3c D4a D5a D5b D5c D6a D6b), phase C = items 18-25 (D6c D6d D6e D7a D7b D7c D8a D8b).
+# (D3d D3c D4a D5a D5b D5c D6a D6b), phase C = items 18-26 (D6c D6d D6e D7a D7b D7c D8a D8b D4b).
 # The split is a BUDGET split, not a
 # dependency split: 9 items x 2 passes x 13,500 s = 67.5 h fits the 72 h cap,
 # 25 items in one night do not (187.5 h) and the cap cuts the late ones off mid-night.

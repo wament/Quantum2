@@ -14,7 +14,7 @@
 | D3b | Leak report -- prove which sessions may write a leak row, and enumerate every writer | `PHASE_D3b.md` | 9 | A | scheduled |
 | D3d | The record's split and forced-action signal, with the save/load round-trip and a migration | `PHASE_D3d.md` | 10 | B | scheduled |
 | D3c | Leak rows never flag a forced action, and never accuse a split hand | `PHASE_D3c.md` | 11 | B | scheduled |
-| D4a | Menu reads "Achievements & Challenges"; append easier challenges to the table | `PHASE_D4a.md` | 12 | B | scheduled |
+| D4a | Menu reads "Achievements & Challenges"; append SPECIAL challenges (the simple tier moved to D4b) | `PHASE_D4a.md` | 12 | B | scheduled |
 | D5a | Tournament -- the next stage must be reachable at EVERY game speed, AutoPlay included | `PHASE_D5a.md` | 13 | B | scheduled |
 | D5b | A tournament-only speed, editable on the HUD by click or by key `T` | `PHASE_D5b.md` | 14 | B | scheduled |
 | D5c | AutoPlay, Hyper and Gamer are refused inside a tournament, and the main speed is restored on exit | `PHASE_D5c.md` | 15 | B | scheduled |
@@ -28,15 +28,28 @@
 | D7c | Replay -- the Analysis panel's stats text is spaced out and sits clear of the table | `PHASE_D7c.md` | 23 | C | scheduled |
 | D8a | Full text-overlap audit -- document every collision, fix what is provable, land a guard | `PHASE_D8a.md` | 24 | C | scheduled |
 | D8b | Full graph audit -- every graph scored against the five-point rubric, then fixed | `PHASE_D8b.md` | 25 | C | scheduled |
+| D4b | Achievements tier -- the simple feats the operator moved out of challenges, appended with near-miss tests | `PHASE_D4b.md` | 26 | C | scheduled (created by D4a-1, 2026-11-28) |
 | D9a | Full data reset: archive the profile, prove the graphs refill | `PARKED_D9a.md` | — | — | **DROPPED 2026-11-28: operator resets by hand** |
 
 The A/B/C split is a BUDGET split, not a dependency split, measured 2026-11-28 with the
 harness's own model (`hetero_overnight.funding_warnings()`): worst 2-pass per night at the
 13,500 s wall is A (9 items) 243,000 s = 67.5 h inside the 72 h cap, B (8) 216,000 s = 60.0 h,
-C (8) 216,000 s = 60.0 h. ALL 25 in one night is 675,000 s = 187.5 h, which the cap cuts
-mid-slate. The 25 legs sum to 108,600 s = 30.2 h; 2 passes = 60.3 h. Every dependency points
+C (9, with D4b) 243,000 s = 67.5 h. ALL 26 in one night is 702,000 s = 195 h, which the cap cuts
+mid-slate. The 26 legs sum to 112,200 s = 31.2 h; 2 passes = 62.3 h. Every dependency points
 backward (D0b before D5b/D6e/D2c; D3d before D3c; D6a before D6c/D6d/D6e), so each night
 starts on a tree where the previous one landed.
+Per-file budget, RAISED for 0.7 (2026-11-28): **9,000 B**, not 0.6's 8,000 B. The cap is a project
+convention (`.summaries/0.6/NEXT_STEPS_06.md:18,65`), not a harness constant -- `grep -rn
+'MANIFEST_MAX_BYTES|8000' hetero/lib/*.py` is empty; the harness's real bound is the readable-scope
+rule (`hetero_phase.py:62`, ~25k tok, enforced as a scope-size upper bound at `:1209`). The cap's
+purpose is that a manifest stays readable in ONE coder context: 8,000 B ~= 2,000 tok, 9,000 B ~=
+2,250 tok, against a 131,072-tok window. It is raised because every 0.7 manifest now carries an
+`OPERATOR DECISION (2026-11-28)` line -- the binding answer to its own `OPEN_DECISIONS`, with the
+file:line that proves it -- and a decision the coder must NOT re-invent is worth the ~1,000 B.
+Measured after the decisions landed: 26 manifests, 7,506-8,914 B, all inside 9,000. If a manifest
+reaches 9,000, SPLIT the item (0.6's cure, `NEXT_STEPS_06.md:18`: "Phase C1 was split into C1a..C1d
+to stay under the 8,000 B per-file cap"); do not trim a decision to make room.
+
 
 
 ## SOURCE OF TRUTH

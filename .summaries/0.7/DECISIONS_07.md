@@ -217,7 +217,12 @@ Options: (a) no, reveal is manual only; (b) yes, at the shoe end; (c) yes, at th
 each round.
 Rec: (a) -- the shoe end is where you check your running total in your head; auto-reveal pre-empts
 the exact moment the drill exists to train.
-YOUR CALL:  
+YOUR CALL: (answer 7) "no the count should stay hidden until the player manually reveals it." -> (a).
+NOTE: this answer is the general rule, and it now has ONE named exception from answer 8: the quiz box
+(D6c) reveals the running count when the user gets it WRONG, and the true count when they get the
+true count wrong. That is not a contradiction -- the count stays hidden until the USER acts, and the
+quiz reveal is the feedback for a wrong answer. D6b's manifest must state both, and D6c's manifest
+must own the exception.
 
 ### D1a-2 · Do the per-round profit bars scroll with the curve, or stay whole-shoe?
 Context: the bars are `(w * 0.76f) / perRoundProfit.size()` wide (`src/StatsDashboard.cpp:1251`) --
@@ -468,11 +473,18 @@ must record it, not choose it.
 
 ## Redefines (edit the existing manifest, no new item)
 
-- **D2a** -- DELETE the same-seed re-run (`src/InputHandler.cpp:331-342`); bind **R** = same
-  settings, NEW seed; mint it as `seed + runIndex` and print `seed #N` (D2a-1, D2a-2). Rewrite the
+- **D2a** -- DELETE the same-seed re-run (`src/InputHandler.cpp:331-342`); **Enter** = same settings,
+  NEW seed (answer 1); mint it as `seed + runIndex` and print `seed #N` (D2a-2 = a+c). Rewrite the
   footer at `src/GameRenderer.cpp:2333`. The repeat-this-seed path is gone, so D2a's red test (b)
   ("the repeat path reproduces the exact seed") is replaced by "the counter reproduces run #3
   exactly".
+  ANSWER 1 (2026-11-28): "Enter will re-run the simulation with a new seed, using the same simulation
+  settings. The user can change the simulation settings later."
+  CONSEQUENCE: the `R` binding proposed in D2a-1 is **not needed** -- with the same-seed path deleted
+  there is nothing left for `R` to do in the Lab, so `R` stays unbound there and D5b keeps `T`. The
+  settings stay editable where they are today, on the Lab's Setup phase
+  (`simlab::Phase::Setup`, `include/SimLabSurface.hpp:31`); Enter from Results does NOT return to
+  Setup.
 - **D6a** -- watch-only 3 NPC seats (D6a-1 = c), shoe ends at the **cut card** with an **end-of-shoe
   summary** (D6a-2). The quiz (D6c), the NPC prompt (D6d) and the deck control (D6e) are NOT folded
   in -- D6a is already the largest item on the slate.
@@ -503,6 +515,14 @@ invariant and needs a schema list like `dailyShoes` / `tournamentShoes`; session
 invariant and loses the history on Escape.
 ANSWER: **durable behind an opt-in toggle ("keep run history"), default OFF** -- the ephemeral Lab
 stays the default, and the invariant becomes a named predicate.
+ANSWER 2 (surface): "**a separate screen in the simulation lab area.**" -- the history is NOT folded
+into the Results rows. Seam: `simlab::Phase` is `{ Setup, Running, Results }`
+(`include/SimLabSurface.hpp:29-34`) and is append-only, so the screen is a new appended
+`Phase::History` value reached from Results, not a new `AppMode` (the AppMode enum's last value keys
+the renderer's dispatch -- appending there is a bigger blast radius for no gain).
+ANSWER 3 (flag count): "**just one flag.**" -- ONE toggle, "keep run history". No separate flags for
+running/true count, per-run detail, or auto-record. Consequence for D0b: the switch is a 2-value
+stepper, so D0b has FOUR consumers (D5b speed, D6e decks, D2c history switch, D6d modifier switch).
 CONSEQUENCES (measured 2026-11-28, these shape D2c's manifest):
 1. **The Lab's write gate must stay FALSE, always.** Two gates compose and a write happens only when
    BOTH allow it: `Player::isPersistable()` (`include/Player.hpp:106-111`, "The two compose (a write
@@ -533,6 +553,16 @@ CONSEQUENCES (measured 2026-11-28, these shape D2c's manifest):
 **Created by:** D3a-1's clarification (split aces forced stand; standing on 15 vs 2 is correct).
 **Seam:** `leakDeviationsFromShoes` (`src/StatsDashboard.cpp:523-624`) and `formatLeakRows`
 (`:672-690`). Depends on D3d for the signal.
+ANSWER 4 (2026-11-28): "you're right it doesn't actually read as a violation, but doesn't explain the
+split 7,7s prior to the total of 15". So the row's job is **provenance**: it must show the split pair
+BEFORE the total it became. Wording rule for D3c: a split hand's row names the pair first, then the
+hand's own situation -- `split 7,7 -> hand 1: 15 vs 2, stood` -- and the forced stand on a split ace
+that received a ten is `split A,A -> 21, stand (forced)`, never a leak.
+CONSEQUENCE: the row is no longer one clause. `formatLeakRows`'s current shape is
+`"<situation>   you <actionTaken>, <correctAction> was right   <dollars> at $ <stake>"`
+(`src/StatsDashboard.cpp:679-682`) -- a single situation. A split hand has ONE parent event and N
+child hands, so D3c needs a parent line plus child lines. That is a formatting change to the leak
+rows, which the Progress tab's leak panel and `tools/visual_check/check_leak_legibility.py` both read.
 **Red test:** `Leaks:forced:` -- a seeded shoe with split aces each receiving a ten produces ZERO
 leak rows for the forced stands; a seeded 7,7 vs 2 split where the first hand stands on 15 produces
 no row claiming a mistake.
@@ -552,6 +582,10 @@ autoplay, but also doesn't want to wait for npcs to take a long turn."
 **Seam:** a stored value on the tournament run, NOT a new `GameSpeed` value -- the enum is
 `{ Fast, Normal, Slow, AutoPlay, Hyper, Gamer }` (`include/Constants.hpp`) and `cycleGameSpeed()` is
 `src/InputHandler.cpp:506-560`. HUD click target plus a key. Uses D0b.
+ANSWER 5 (2026-11-28): "**shown only during the tournament, never otherwise.**" -- the control's
+visibility is tournament-scoped. Consequence: the control must be ABSENT (not greyed, not off-screen)
+outside a tournament, and `--print-layout` must show it in the tournament section and NOT in the
+main-menu / gameplay sections, so the absence is asserted, not eyeballed.
 **Key I propose: `T`** -- free in every mode (never bound in `src/InputHandler.cpp`), mnemonic
 "tempo", and it does not collide with the Lab's new `R` or replay's `R`.
 **Red test:** `Tournament:speed:` -- T cycles the tournament speed through its own values, the main
@@ -562,6 +596,7 @@ at 1280x720 and 1024x640.
 **Created by:** D5a-2 ("We will disable autoplay in tournaments in a future task"). Small, and it
 pairs with D5b: once the tournament has its own speed, AutoPlay has no job there.
 **Q:** is this 0.7, or parked for 0.8?
+ANSWER 6 (2026-11-28): "**lets disable it now in 0.7.**" -- D5c is IN the 0.7 slate.
 
 ## D6c -- the count quiz overlay
 **Created by:** D6a-1. End of every round: an input box asks the running count. Wrong = red border
@@ -573,6 +608,24 @@ and a new focus rule. Measured: **digits, `Plus` and `Subtract` are entirely unb
 plays (`:829-830`), so while the quiz box has focus Enter must submit the ANSWER and the plays must
 be suspended. Negative counts need a minus sign. Uses D0b's focus rule.
 **Q (blocking):** does the shoe PAUSE while the box is open, or keep dealing?
+ANSWER 8 (2026-11-28): "at the end of the round, the shoe should be paused until the user enters the
+running count and/or true count. Then after their submission, and after the box lights up red or
+green, **wait 3 seconds**, and then move onto the next hand. When the distraction modifier is turned
+on, **pause the shoe until the user makes a decision for the npc**."
+CONSEQUENCES (measured):
+1. The drill's cadence is a constant, not a wall-clock timer: `DRILL_ROUND_SECONDS = 0.5f`
+   (`include/StrategyTrainer.hpp:170`), consumed by `drillClock_ += deltaTime; if (drillClock_ <
+   DRILL_ROUND_SECONDS) return;` (`src/StrategyTrainer.cpp:237-240`), and the tick deals TWO rounds
+   (`live.dealRound(); live.dealRound();` at `:252-253`). A pause is therefore a GATE on that tick,
+   not a timer change: while the quiz box is open the tick must not fire at all.
+2. The 3-second reveal hold is a NEW timed state and it must be a named constant, and it must be
+   driven by the same `drillClock_` accumulator -- not by wall-clock reads -- so a headless test can
+   step it. The drill's own comment is the rule to keep: "the cadence is the machine's and not a
+   wall-clock session timer" (`src/StrategyTrainer.cpp:235-236`).
+3. This interacts with D6b-3 (1x/2x/4x): the multiplier scales the 0.5 s cadence, and the 3 s hold is
+   NOT scaled by it -- the hold is the user reading the answer, not the shoe dealing.
+4. With the modifier ON, the shoe also pauses mid-hand for the NPC prompt (D6d), so the drill has TWO
+   pause sources. They must be one named pause state, not two booleans that can disagree.
 
 ## D6d -- the NPC "what should I do" prompt (optional modifier)
 **Created by:** D6a-1's second paragraph. Random prompts, mid-hand, possibly several per hand; the
@@ -584,6 +637,18 @@ target and the truth both exist.
 **Q (blocking):** where does the modifier's toggle live -- a chooser row
 (`include/PracticeChooser.hpp:54-58` is the row table) or a settings row on the drill screen? And is
 the prompt scored into a practice stat -- and does that stat persist?
+ANSWER 9 (2026-11-28): "the prompt is not scored beyond the red/green light. there is no persistence.
+We should place the modifier setting control on the hud of the counting drill window."
+CONSEQUENCES:
+1. No scoring, no persistence -- so D6d touches NO profile field and NO practice stat. The drill's
+   existing practice stack (`live.recordRound/settle`, `src/StrategyTrainer.cpp:249,259`) stays
+   exactly as it is; the prompt is feedback only.
+2. The toggle is on the drill's HUD, so it is a D0b switch (a 2-value stepper) and it must resolve by
+   name from `--print-layout` in the drill's section, at 1280x720 and 1024x640.
+3. The drill's HUD is where the count line already prints (`src/StrategyTrainer.cpp:314-330`,
+   `:508-545`), and D6b HIDES that count. So the HUD carries: the (hidden) count line, the speed, the
+   deck count, and now the modifier switch. Four controls in the space of one text block -- D6a's
+   layout assertion must cover all four, not just the seats.
 
 ## D6e -- the drill's own deck count, and a per-session drill seed
 **Created by:** D6a-3 = (c), plus the finding that the deck count is a literal `6` at
@@ -596,8 +661,27 @@ already takes both. The tests keep the literals
 `test_drill_scorer.cpp:307`) so determinism is preserved.
 **Q (blocking):** the deck range (1-8?), and does changing decks mid-shoe restart the shoe or apply
 to the next one?
+ANSWER 10 (2026-11-28): "deck range is **2-8**, changing decks **doesn't restart**, but the user can
+**manually restart** the drill after changing settings. the per session seed is **counter minted** so
+we can reproduce it."
+CONSEQUENCES (measured):
+1. Range 2-8 is a hard clamp on the stepper, and `beginDrill(type, decks, seed, scale)`
+   (`src/DrillScorer.cpp:41`) already takes `decks` -- the clamp lives in the control, not the scorer.
+2. "Doesn't restart" means the new deck count applies to the NEXT shoe: the running shoe keeps its
+   deck count. So the drill needs a named "decks pending" state (the value the control shows) distinct
+   from "decks in play" (the value the shoe uses) -- one field cannot do both, and a control that
+   silently re-deals mid-shoe is the defect this answer forbids.
+3. "The user can manually restart" means D6e also ships a **restart action** on the drill's HUD, and
+   it must re-enter the shoe at the current deck count with a fresh counter-minted seed.
+4. Counter-minted per-session seed: the same rule as D2a-2 (a run counter, printed on screen), so a
+   drill session's shoes are reproducible as a series. The two literal call sites
+   (`src/InputHandler.cpp:744`, `:784`, both `0xB5B5ULL`) become the session's seed source; the tests
+   keep their literals (`tests/test_practice_drill.cpp:150,264,296,362`,
+   `test_practice_chooser.cpp:424`, `test_drill_scorer.cpp:307`) so determinism is preserved.
 
 ## Slate math, MEASURED 2026-11-28 (the 9 items are written)
+ANSWER 11 (2026-11-28): "looks good to me." -- the 25-item slate, the three-night split
+(`--go A` 1-9, `--go B` 10-17, `--go C` 18-25) and the 13,500 s item wall are APPROVED.
 25 items, legs 108,600 s = **30.2 h**; 2 passes = **60.3 h**. Re-scanned with
 `hetero_overnight.funding_warnings()` at every wall 11,700-29,700 in 900 s steps: **12,600 is
 ZERO-slack on 15 of 25 rows** (5 in A, 4 in B, 6 in C) and **13,500 is slack-clean on all 25**.
@@ -605,4 +689,252 @@ Worst 2-pass per night at 13,500: A (9 items) 243,000 s = 67.5 h inside the 72 h
 spare; B (8) 216,000 s = 60.0 h; C (8) 216,000 s = 60.0 h. ALL 25 in one night is 675,000 s =
 187.5 h, which the cap cuts mid-slate -- so 0.7 is **three nights**. The launcher's clock block
 carries these numbers; re-measure before every launch.
+
+---
+
+# GROUP 3 / GROUP 4 FINDINGS (measured 2026-11-28, same method as Groups 1-2)
+
+Every answer was checked against the tree. Four are **already the tree's convention** (nothing to
+build), three create **new scope**, and two **collide with something that exists** -- the collisions
+are the ones worth reading.
+
+## Group 3 -- geometry and numbers
+
+**D0a-1 = (c) density-driven, clamp 3-7.** Adopted. `chart::range` (`include/ChartPrimitives.hpp`)
+gives the min/max a tick step derives from, and the frame is world units, so "one y tick per ~60
+world units, clamped 3-7" is computable in the pure layout layer. Asserted at 1024x640; D8b-3
+inherits it -- one rule, one assertion site.
+
+**D0a-2 = (b) beside, in the right gutter + "no legend for the graphs on the hud panel in the regular
+gameplay screen".** Two findings:
+1. **The HUD carve-out is justified by measurement, not taste.** The gameplay HUD draws THREE charts
+   on the left panel -- "bankroll-curve, edge-tracking and bet-distribution charts on the empty left
+   panel" (`src/HUD.cpp:358`), "the LEFT panel is dedicated to graphs" (`:59`), stacked plot rects
+   tiling it (`:375`), `drawLineChart` at `:582`. Each carries ONE series: "One accent colour per
+   chart, reused for the series, its fill and its title readout" (`:388`; `kEdgeColor(120,170,255)`
+   at `:391`). `grep -n -i legend src/HUD.cpp include/HUD.hpp` is **empty**. The rubric's rule is "a
+   key when more than one series is drawn" (`critiques.md:28-32`) -- one series per chart, so the rule
+   never fires there. Record the reason, not just the exemption.
+2. **A legend form already exists, and it is not a gutter.** The dashboard names its ink in **text
+   legend lines** built from a per-element spec table: `s.legend = "gold line: bankroll at each shoe
+   end, in chips   |   " + ...` (`src/StatsDashboard.cpp:318`), `s.legend = s.title + ": " +
+   s.yQuantity + ", in " + s.unit` (`:334`), `"the strokes are a downsampling device, not extra data:
+   ..."` (`:361`), `"blue line: " + ... + ", in " + s.unit` (`:376`), and the shading's name lives in
+   ONE place (`:452`). The layout **reserves room for them**: `const int legendLines = 2;` →
+   `progressPanelLayout(w, h, true, legendLines)` (`:1343-1345`). A right-gutter swatch column is
+   therefore a SECOND legend mechanism, and it steals plot width.
+   **RECONCILIATION TO CONFIRM (R2-3):** keep the text line as the naming mechanism (named,
+   layout-reserved, testable) and add the gutter **swatch column** as the colour key the text cannot
+   express -- swatch keyed to the line, in the frame's right gutter. That is (b) without duplicating
+   a legend.
+
+**D1a-1 = (b) wheel up = newer, one screen per notch.** Adopted, with a **collision**: the wheel
+already means three things, in two directions.
+- Replay's shoe list: "Mouse wheel scrolls the shoe list: **up reveals earlier entries**, down
+  reveals later ones" (`src/Replay.cpp:913-924`), clamped by `maxHistoryScrollOffset()` (`:921-923`).
+- Main menu: "Positive delta scrolls up and **increases the value**" (`src/InputHandler.cpp:1482-1494`,
+  `adjustValue(scrolled->delta > 0.f, target)`).
+- Game rules: wheel edits the hovered row, **rate-limited** by `scrollCooldown_` -- "land in a frame
+  or the wheel spins fast (cooldown decays by real time once per frame in processEvents())"
+  (`:1427-1435`).
+So the Profits chart's up = newer is the OPPOSITE of the replay list's up = earlier. Both are right
+for their content (a list reads top = oldest; a chart reads right = newest). The manifests must say
+so: **do not "unify" the direction** -- flipping the replay list breaks a green test -- and the new
+chart scroll reuses the cooldown pattern so one notch is one page, not twelve.
+
+**D1a-3 = (b) 24 world units, bold.** Adopted. Bold is `text.setStyle(sf::Text::Bold)` in this tree
+(`src/GameRenderer.cpp:733`, `:852`, `:1380`) -- not a second font file. The font is a **variable**
+face, `assets/fonts/roboto/RobotoFlex-VariableFont.ttf` (`tests/test_hud_layout.cpp:28-29`), so
+"bold" is a style flag on the same asset; the manifest uses the tree's flag, not a bold asset.
+
+**D2b-1 = (b) 0.30 · D2b-3 = (a) 1:6.** Adopted. The POSTCHECK token (`plotMinHeightFrac`) stays; the
+numbers go in the goal text, so the gate stays red-today-honest.
+
+**D2b-2 = (d) two columns of rows.** Adopted, with a test consequence: the red test asserts "no
+adjacent row band intersects". With two columns **adjacency is per column**, and a second assertion
+is needed -- **cross-column non-overlap** (a long value string in column 1 must not run under column
+2's label). The row table stays append-only and `slotYAt` keeps resolving the keys; the column index
+is layout, not data.
+
+**D6b-3 = (c) 1x / 2x / 4x multipliers.** Adopted, and the base pacing **already exists**:
+`DRILL_ROUND_SECONDS = 0.5f` (`include/StrategyTrainer.hpp:170`), consumed by `drillClock_ +=
+deltaTime; if (drillClock_ < DRILL_ROUND_SECONDS) return;` (`src/StrategyTrainer.cpp:237-240`). So
+1x = 0.5 s, 2x = 0.25 s, 4x = 0.125 s -- the multiplier divides a named constant, so it cannot
+drift. Two notes: the tick deals **two** rounds (`live.dealRound(); live.dealRound();` at `:252-253`),
+so 4x is 8 rounds/second -- assert the pacing values, not the feel; and per answer 8, **the 3-second
+quiz hold is NOT scaled by the multiplier**.
+
+**D7c-1 = (b) a named measured width in `geometryFor`.** Adopted. Today it is the literal
+`sf::Vector2f(260.f, g.panelH)` at `src/ReplayView.cpp:297` while `g.panelX`/`g.panelH` come from
+`ReplayLayout::geometryFor` -- the width is the one panel dimension that escaped the layout. It must
+be **measured** against the widest string with the real font (precedent:
+`tests/test_hud_layout.cpp:20-29`, "All of it is measured from the real rendered bounds"), not
+guessed at 300.
+
+**D7c-3 = (d) scroll the Analysis panel.** Adopted, and cheap: the replay wheel is consumed **only**
+in `Mode::HistoryList` (`src/Replay.cpp:916`), so the play-view wheel is free for the panel. Two
+constraints: Up/Down are **bound** in `ReplayPlaying` for stepping (`src/InputHandler.cpp:921-946`),
+so the panel must NOT take the arrows -- wheel only; and the offset clamps the way
+`maxHistoryScrollOffset()` clamps (`src/Replay.cpp:921-923`). The rec's dropped-line report becomes a
+"scrolled past" report in the layout dump, so silent truncation stays impossible.
+
+**D8a-2 = (a) ascent + descent from the font metrics.** Adopted, with a strong precedent:
+`tests/test_hud_layout.cpp:20-29` loads the real font and asserts on "the real rendered bounds", and
+`:92-93` already knows the exact subtlety -- "Rendered text bounds hug the actual glyphs ('Long Win'
+has a descender, 'Count' does not), so gaps measured from them are never uniform even when the layout
+is", which is why that test measures **anchors**. A metrics box (ascent+descent) is the renderer's own
+basis and does not flap per string. SFML is **3.0** (`CMakeLists.txt:38 find_package(SFML 3.0
+REQUIRED)`), and text bounds work headlessly here -- proven by the tests that load fonts today.
+
+**D8a-3 = (a) every build, "not slow, no vision and reason, must be programmatic."** Adopted as a
+hard constraint, and the measurement says which path is which:
+- The **fast** path is pure: `--print-layout` (`main.cpp:39-46`, `include/LayoutDump.hpp`) emits TSV
+  `section index key y_in_world_units`, read by `tools/visual_check/harness.py:150 layout()`, whose
+  docstring warns "NEVER hard-code a row pixel in this file" and records the stale-`460` story
+  (`:154-158`). Text bounds come from the font, in a ctest, with no window.
+- The **slow** path is the screenshot scan: `harness.py:144` captures with ImageMagick `import`
+  (`:5-6`: python-xlib / xdotool / scrot are not installed), and the legibility checks scan pixels --
+  `img.getpixel((xx, yy))` with predicates at `tools/visual_check/check_leak_legibility.py:224`,
+  `:260`, `:286`; PIL in `check_challenges.py:70`, `check_dashboard_hands.py:149,166`,
+  `check_fork.py:168`, `check_progress_legibility.py:156`. Those are deterministic predicates (not
+  agent vision), but they need a window, Xvfb and a screenshot -- a day-late signal, and slow.
+- **So D8a's guard is a ctest over layout + font metrics: no window, no screenshot, no pixel scan, no
+  model looking at a picture.** And the runtime is asserted, not promised: the test carries a
+  wall-clock budget (proposed **60 s**, R2-4), so a guard that grows into a screenshot suite is RED by
+  construction.
+
+## Group 4 -- content and wording
+
+**D1b-1 = (a) fill above/below the start bankroll + (ii) Okabe-Ito blue/orange.** Adopted, and the
+measurement makes it cheaper than expected:
+1. `chart::drawdownBands(values, f, color)` takes **one** colour (`include/ChartPrimitives.hpp:83`),
+   so a two-sided fill is **two calls** -- one band clipped below the start bankroll, one above. No
+   new primitive is required, but the caller must split the series at the start bankroll.
+2. The red is used in **exactly one place**: `chart::drawdownBands(career, topFrame,
+   sf::Color(120, 40, 40, 120))` at `src/StatsDashboard.cpp:1388`. `grep -rn '120, 40, 40'
+   src/*.cpp include/*.hpp` returns that one line. So swapping it for orange `(217,119,6,120)` touches
+   nothing else -- the "keep red as the only red on screen" property is achievable with a one-line
+   change plus a new band.
+3. The band is **already a named element**: it is gated by `findSpec("top-drawdown-shading")`
+   (`:1385`) and named on the legend line (`:334`, `:452`), with the honest-data guard
+   `s.plotsData = hasDrawdown(career)` (`:333`) -- "a rising career must not claim a drawdown it does
+   not draw" (`:331-332`). The gain band must get the SAME treatment: its own spec id, its own legend
+   line, and its own `plotsData` guard (a falling career must not claim a gain band).
+4. Palette interaction to record: the curve is gold `(255,215,0)` (`:1393`), the bucket strokes are
+   gold + amber `(255,150,90,150)` (`:1399-1400`), the live-shoe curve is cyan (`:1446`). Orange
+   `(217,119,6,120)` sits next to amber `(250,150,90)` and gold on the same panel -- the manifest
+   should assert the legend names every stroke, which is the rubric's own cure.
+
+**D4a-1 = "the proposed challenges are two simple for a challenge; challenges should be unique and
+somewhat difficult, doing something special. The simple ones could be good additions to the
+achievements tab."** This answer is measurable, and it lands on a seam that already exists:
+1. **Achievements are a separate, built system.** `include/Achievement.hpp:17-31` is `enum class Id :
+   int` with **12** values (0..11); the table is built in `src/Achievement.cpp:19-33`
+   (`{Achievement::Id::FirstDeal, {"First Deal", "Play your first hand"}, ...}`); thresholds are named
+   constants at `:5-10` (`kTextbookStreak = 50`, `kCountStreak = 10`, `kStreakBjs = 3`,
+   `kSplitTotal = 5`, `kComebackThreshold = 500.0`, `kBigBetRatio = 0.10`). Unlocking is
+   `AchievementManager::recordHand(HandEvent)` (`include/Achievement.hpp:67`) and `onNewShoe()`
+   (`:72`), fed by `AchievementFeeder::recordHandAchievements(const RoundRecord&)`
+   (`include/AchievementFeeder.hpp:32`), surfaced by `surfaceNewlyUnlocked()` (`:38`), persisted as
+   ints via `toInt/fromInt` (`include/Achievement.hpp:38-41`). Appending = new ids 12+, new named
+   thresholds, new counters in `resetPerShoe()` (`src/Achievement.cpp:53-59`).
+2. **TWO of my six candidates already exist as achievements.** "Clean Hands -- finish a shoe with 0
+   leaks" IS `DeviationFree` -- "Finish a shoe with zero strategy deviations (shoe)"
+   (`include/Achievement.hpp:30`, `src/Achievement.cpp:32`). "Patience -- stand on 16 vs 10" overlaps
+   `TextbookPlayer` -- "Play 50 consecutive hands per basic strategy" (`:29`, `:31`). So the
+   operator's instinct is confirmed by the tree: the simple tier IS the achievements tier, and it is
+   partly built.
+3. **D4a's manifest assertion is now WRONG and must be rewritten.** D4a asserts "every new target
+   <= 2 in its unit". That is the *achievements* bar; applied to challenges it mandates the very
+   simplicity this answer rejects. Revision: challenges get a **special** bar (a named, rare,
+   one-shoe feat, with a stated reason it is hard), achievements get the <= 2 floor.
+4. **New item D4b** carries the achievements tier (ids 12+), so D4a stays a challenges item.
+
+**D4a-3 = "try the ampersand, and if it doesn't appear we will change it."** Adopted, made
+programmatic: the red test asserts the glyph renders by measuring the **advance width of "&" in the
+real font** (the `tests/test_hud_layout.cpp:20-29` precedent) -- a zero-width glyph is the failure
+mode, and it is a number, not a screenshot. The harness key stays "Achievements"
+(`include/LayoutDump.hpp:47`).
+
+**D7c-2 = (a) own header + a one-line gap.** Adopted. Layout only; no new element to collide with,
+so D8a's guard sees a gap, not a divider.
+
+**D8b-1 = (a) chips.** Adopted -- and it is **already the tree's convention**: the spec table carries
+`s.unit = "chips"` (`src/StatsDashboard.cpp:329`) and the legend lines print `", in " + s.unit`
+(`:334`, `:376`). Recorded as CONFIRMED, not new: the audit scores the panels against the unit the
+spec table already carries.
+
+**D8b-2 = (b) Hands and Overview are declared not-a-graph, excluded with a stated reason.** Adopted,
+and the exclusion has a natural home: the dashboard's per-element spec table
+(`ProgressChartSpec`: `id`, `title`, `yQuantity`, `unit`, `xRange`, `plotsData`, `legend`,
+`src/StatsDashboard.cpp:325-335`) **is** the rubric's surface -- title, y quantity, unit, x range,
+plotted data, legend. D8b should score against that table (and the layout dump), and record a
+per-panel verdict, instead of scoring tables against a graph rubric.
+
+---
+
+# NEW SCOPE FROM THE GROUP 3 / GROUP 4 ANSWERS
+
+| New / changed | Created by | What it is |
+|---|---|---|
+| **D4b** (new item) | D4a-1 | The **achievements** tier: append `Achievement::Id` 12+ to the 12 shipped (`include/Achievement.hpp:17-31`, table `src/Achievement.cpp:19-33`), with named thresholds (`:5-10`) and shoe counters (`resetPerShoe()` `:53-59`), fed through `AchievementFeeder::recordHandAchievements` (`include/AchievementFeeder.hpp:32`) / `recordHand` / `onNewShoe` (`include/Achievement.hpp:67,72`). Ids append, never renumber -- the profile stores ints (`:38-41`). |
+| **D4a** (redefine) | D4a-1 | Drop the "every new target <= 2" assertion (that is the achievements bar) and replace it with a **special** bar: each new challenge is a named rare one-shoe feat, `completable()`, books COMPLETE on a seeded shoe, and states in one line why it is hard. |
+| **D8b** (scope carve-out) | D0a-2 | The three gameplay-HUD charts (`src/HUD.cpp:358`, one series each per `:388`) are **excluded from the legend requirement**, with the measured reason recorded. They stay in the rubric for title / axes / intervals / plotted data. |
+| **D8a** (hard constraint) | D8a-3 | The overlap guard is a **ctest over the layout dump + font metrics**: no window, no screenshot, no pixel scan, no model looking at a picture, and it carries an asserted wall-clock budget. |
+| **D0a-2** (form reconciliation) | D0a-2 | The legend stays a **named text line** (the tree's form, layout-reserved by `legendLines` at `src/StatsDashboard.cpp:1343-1345`) **plus** a colour-swatch column in the frame's right gutter. Awaiting R2-3. |
+| **D6b / D6c** (interaction) | answer 8 + D6b-3 | The 1x/2x/4x multiplier scales the 0.5 s cadence (`include/StrategyTrainer.hpp:170`); the 3-second quiz hold is **not** scaled. One named pause state for both the quiz and the NPC prompt. |
+
+---
+
+# ROUND 2 -- the five things your answers newly opened
+
+**R2-1 · The new CHALLENGES (D4a-1, now the "special" tier).** Pick, edit, replace. Each is a
+one-shoe feat, and each states why it is hard. The manifest needs >= 3 of them (4 shipped + 3 = 7).
+YOUR CALL: Just add all of them. -> APPLIED: D4a asserts >= 12 defs (4 + 8), all eight named in the manifest.
+1. **Four-Handed Shoe** -- split twice in one shoe and win **all four** resulting hands. Hard: two
+   splits and four wins in one shoe; the second split usually arrives on a weak hand.
+2. **Counter's Comeback** -- be at the shoe's deepest loss, finish the shoe ahead, **with zero
+   deviations**. Hard: `ComebackKing` + `DeviationFree` at once (`src/Achievement.cpp:31-32`); the
+   tilt is the point.
+3. **Full Kelly, No Bust** -- wager full Kelly for an entire shoe, never bust a hand, finish ahead.
+   Hard: full Kelly is brutal variance, and a bust is one card.
+4. **Negative-Count Hat Trick** -- three blackjacks in one shoe with the true count **negative at
+   each**. Hard: blackjacks correlate with a positive count, so this is a genuine long shot.
+5. **The Standing Sixteen** -- stand on 16 vs 10 at least 4 times in one shoe and finish the shoe
+   ahead. Hard: a 16 vs 10 stand loses roughly two thirds of the time; four of them and a net win is
+   the tail.
+6. **Surrender Perfect** -- face at least 3 surrender opportunities in one shoe, take every one the
+   chart names, zero deviations. Hard: opportunities are rare (16 vs 9/10/A) and the chart is strict.
+7. **Clean Shoe At Eight** -- a full shoe at the **maximum deck count**, zero deviations, finish
+   ahead. Hard: more decks is more hands is more chances to slip.
+8. **Double On The Ten** -- double a hard 10 against a dealer 10 and win, twice in one shoe. Hard:
+   the chart rarely authorises it and the dealer 10 is the worst case.
+
+**R2-2 · The new ACHIEVEMENTS (D4b, the simple tier).** Pick, edit, replace. Note the split: some are
+detectable **today**, some need a 0.7 feature -- the manifest must not book an achievement whose
+signal does not exist yet.
+YOUR CALL: Add all of them. -> APPLIED: D4b asserts >= 19 ids (12 + 7), all seven named; the three feature-gated ones DEFERRED to D6c / D2c / D6b.
+- Detectable today: **First Win** (win your first hand) · **Two In A Row** (win two hands
+  consecutively) · **First Split** (split your first pair) · **First Double** (place your first
+  double) · **No Free Money** (finish a shoe with zero surrenders) · **Eight-Deck Debut** (play a
+  shoe at max decks) · **Patience Pays** (stand 16 vs 10 once and win).
+- Needs a 0.7 feature, so it lands with that item, not with D4b: **Count Checked** (answer the drill
+  count correctly -- needs D6c) · **History Keeper** (keep 10 Lab runs -- needs D2c) · **Speed
+  Reader** (finish a drill shoe at 4x -- needs D6b).
+- Already built, do not duplicate: `DeviationFree` (0-leak shoe) and `TextbookPlayer` (50 perfect
+  hands) -- `include/Achievement.hpp:29-30`.
+
+**R2-3 · The legend form (D0a-2).** (a) text line + right-gutter swatch column [my rec: it honours
+your (b) and keeps the tree's named, layout-reserved line]; (b) gutter swatch + label, delete the
+text lines; (c) text lines only, no swatch.
+YOUR CALL: lets do a. -> APPLIED in D0a: named text line stays the naming mechanism, gutter swatch is the colour key.
+
+**R2-4 · The guard's runtime budget (D8a-3).** (a) 60 s [rec]; (b) 30 s; (c) 120 s. The number goes
+into the test as an assertion, so a slow guard is red, not slow.
+YOUR CALL: we can do 60 seconds, option a. -> APPLIED in D8a: assertion (d) of the red test.
+
+**R2-5 · The wheel-direction collision (D1a-1 vs the replay list).** (a) keep both -- chart up =
+newer, replay list up = earlier, recorded in both manifests [rec]; (b) flip the replay list to match
+the chart (touches a green test); (c) flip the chart to match the list (against your D1a-1 answer).
+YOUR CALL: keep both. -> APPLIED in D1a: chart up = newer, replay list up = earlier, unification FORBIDDEN.
 

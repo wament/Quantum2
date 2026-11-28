@@ -4,14 +4,14 @@ PHASE: D7c. GOAL: the replay Analysis panel's stats text is spaced out and sits 
 THE GROUND TRUTH: `ReplayView::drawAnalysisOverlay` (`src/ReplayView.cpp:286-...`) stacks its lines with a HARD-CODED `float y = 45.f` start and `const float lineHeight = 22.f`, inside a panel `sf::RectangleShape bg(sf::Vector2f(260.f, g.panelH))` at `x = panelX`. The lines are 14 pt text ("Running Count: N", "True Count: N.N", "Cards Remaining: N", then the "Basic Strategy:" block). A 14 pt line in a 22-unit pitch is the overlap seam, and the panel's 260-unit width is fixed while the strings are not -- "Cards Remaining: 313" is the widest. The panel's X and height come from `ReplayLayout::geometryFor` (world units), so the geometry is already world-based; the vertical stack is the part that is not derived from measured text.
 HARD_RULES:
 - Rule 0: every POSTCHECK names what makes it RED TODAY. No red state -> no check.
-- Gates RUN their cases: `ctest --test-dir build -R "<tag>" 2>&1 | tail -4 | grep -q "100% tests passed"`. Never count tests as the gate.
-- Point-in-time claims are `git cat-file -e <sha>:<path>`, NEVER `! test -f <path>` (trap 31).
-- READ_BUDGET measured as wc -c / 4; coder window 131,072 tok (~126,241 usable). Never past ~25,000 tok.
+- Gates RUN their cases: `ctest --test-dir build -R "<tag>" 2>&1 | tail -4 | grep -q "100% tests passed"`. never count tests as the gate.
+- Point-in-time claims: `git cat-file -e <sha>:<path>`, never `! test -f <path>` (trap 31).
+- READ_BUDGET measured as wc -c / 4; coder window 131,072 (~126,241 usable). Never past ~25,000 tok.
 - APPEND, never INSERT: `ReplayLayout::Geometry`'s fields are append-only -- add a field, never reorder.
 - ONE ENGINE, ONE RNG: the panel reads the SAME stepped cursor the table draws from. A replay makes NO profile write: the ONE predicate is `persistsProgress()`.
 - WORLD UNITS, never window pixels; the pitch must be derived from the measured text box, and asserted at 1280x720 and 1024x640. ASCII only into sf::Text. NEVER touch ~/.local/share/blackjack/saves/.
-- A POSTCHECK that greps a file for a token: that token must NOT be written in a comment in that file.
-- Suite floor: `n=$(ctest --test-dir build -N | grep -c "Test *#")` asserted `-ge 686` (measured at c815905, 2026-11-28). The floor is the harness's, not the coder's; it COUNTS tests, the `-R "<tag>"` check RUNS them (trap 32).
+- A POSTCHECK that greps a file for a token: do NOT write that token in a comment in that file.
+- Suite floor: `n=$(ctest --test-dir build -N | grep -c "Test *#")` asserted `-ge 686` (at c815905). The floor is the harness's, not the coder's; it COUNTS tests, the `-R "<tag>"` check RUNS them (trap 32).
 
 ```step0
 ORDER: 23
@@ -36,7 +36,7 @@ DO_NOT_TOUCH:
   - .summaries/0.6/LEDGER.md
   - .summaries/0.6/METRICS.jsonl
 TIMEOUT: 3600  # medium round: one panel, one layout table
-READ_BUDGET: include/ReplayLayout.hpp BY RANGE ONLY (file 2,423 tok): grep -n 'panelX|panelH|geometryFor|struct Geometry' then +/-35, twice ~= 800 tok (anchors :101). include/ReplayView.hpp whole (400). src/ReplayView.cpp BY RANGE ONLY (file 8,299 tok): grep -n 'drawAnalysisOverlay|lineHeight|panelX|Basic Strategy' then +/-45, three times ~= 1,400 tok (anchors :286 :305 :330). tests/test_replay_layout.cpp BY RANGE ONLY (file 2,314 tok): grep -n 'TEST_CASE' then +/-20, twice ~= 900 tok. tools/visual_check/check_replay_sizes.py BY RANGE ONLY (file 5,187 tok): grep -n 'Analysis|panel|overlap' then +/-15, twice ~= 500 tok. NEVER open src/ReplayView.cpp whole, src/Replay.cpp (11,141), src/GameRenderer.cpp (28,825), src/Game.cpp (27,522), include/nlohmann/json.hpp (~229,993 tok -- BIGGER THAN THE CODER'S WHOLE WINDOW: opening it dies with HTTP 400), .summaries/0.4/CONTEXT.md, .summaries/0.6/METRICS.jsonl. Estimated read 4,000 tok.
+READ_BUDGET: include/ReplayLayout.hpp RANGE (2,423 tok): grep -n 'panelX|panelH|geometryFor|struct Geometry' +/-35 x2 ~= 800. include/ReplayView.hpp whole (400 tok). src/ReplayView.cpp RANGE (8,299 tok): grep -n 'drawAnalysisOverlay|lineHeight|panelX|Basic Strategy' +/-45 x3 ~= 1,400. tests/test_replay_layout.cpp RANGE (2,314 tok): grep -n 'TEST_CASE' +/-20 x2. tools/visual_check/check_replay_sizes.py RANGE (5,187 tok): grep -n 'Analysis|panel|overlap' +/-15 x2. NEVER open src/ReplayView.cpp, src/Replay.cpp (11,141), src/GameRenderer.cpp (28,825), src/Game.cpp (27,522), include/nlohmann/json.hpp (~229,993 tok -- BIGGER THAN THE CODER'S WHOLE WINDOW: opening it dies with HTTP 400), .summaries/0.4/CONTEXT.md, .summaries/0.6/METRICS.jsonl Estimated read 3,464 tok.
 FIRST_RED_TEST: tests/test_replay_layout.cpp, red first, tagged `Replay:analysis:`. Assert on the PURE panel geometry, no window: (a) the panel exposes an ordered list of line boxes, and for every adjacent pair the boxes do NOT intersect at 1600x900, 1280x720 and 1024x640 -- today the pitch is a constant 22 units against 14 pt text, so the boxes collide; (b) every line box fits INSIDE the panel rect (x within panelX..panelX+width, y within 10..10+panelH) -- print the overflowing box; (c) the widest string ("Cards Remaining: NNN" at its real width) fits the panel width, so text cannot run past the panel edge; (d) the stack's total height is <= the panel height, and if the content cannot fit, the layout says so loudly rather than drawing over itself. Print the colliding box pair and the measured pitch into RESULT_D7c.md when (a) is red.
 MILESTONES:
   - 1. The test is red and prints the colliding boxes.
@@ -45,7 +45,7 @@ MILESTONES:
   - 4. The panel's X and height stay world-derived from `geometryFor` -- no window pixel enters.
   - 5. The panel reads the SAME stepped cursor the table draws from: no second index.
   - 6. POSTCHECK 1 greps ReplayLayout.hpp for `analysisLinePitch`: do not write that token in a comment there.
-OPEN_DECISIONS: Record in RESULT_D7c.md (a) the panel's width if it must grow for the widest string, (b) whether the Basic Strategy block is a separate section with its own header gap, and (c) what happens when the content exceeds the panel height at 1024x640 -- shrink the font, drop the least important line, or grow the panel. The operator asked for "spaced out better" and "not overlapping", not for numbers.
+OPEN_DECISIONS: Record in RESULT_D7c.md (a) the panel's width if it must grow for the widest string, (b) whether the Basic Strategy block is a separate section with its own header gap, and (c) what happens when the content exceeds the panel height at 1024x640 -- shrink the font, drop the least important line, or grow the panel. The operator asked for "spaced out better" and "not overlapping", not for numbers. OPERATOR DECISION (2026-11-28): D7c-1 = (b) a named width in ReplayLayout::geometryFor, MEASURED against the widest string with the real font (precedent tests/test_hud_layout.cpp:20-29), replacing the literal 260.f at src/ReplayView.cpp:297. D7c-2 = (a) the Basic Strategy block gets its own header and a one-line gap (no divider). D7c-3 = (d) SCROLL the panel: wheel ONLY (Up/Down are bound in ReplayPlaying, src/InputHandler.cpp:921-946), clamped the way maxHistoryScrollOffset() clamps (src/Replay.cpp:921-923), and the layout dump reports what is scrolled past so silent truncation stays impossible.
 POSTCHECK:
   # RED TODAY: grep -n analysisLinePitch include/ReplayLayout.hpp is empty
   - bash -c 'grep -q analysisLinePitch include/ReplayLayout.hpp && echo "the analysis pitch is a named, testable layout rule"'
