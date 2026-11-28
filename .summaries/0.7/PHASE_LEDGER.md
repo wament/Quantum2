@@ -109,3 +109,4 @@ old curves, the game was running during the reset (Rule 1) -- archive, quit, red
 change how the graphs draw, and a reset done first leaves the new code with an empty series to
 develop against -- the visual checks assert on real data. A reset AFTER A gives the fixed graphs
 real data to be judged on, and phase B (replay, drills, audits) does not read the career series.
+- 2026-11-28 19:03Z D0a FAIL: tests 686->686, gate None, commit -, 1675.5s -- D0A-STALL: the coder transcript (1795891784209_twmyr.messages.json) has not advanced in 720s -- clite is livelocked, the coder server is idle  [RAM avail 4.34 GB, swap in use 3.78 
