@@ -110,3 +110,5 @@ change how the graphs draw, and a reset done first leaves the new code with an e
 develop against -- the visual checks assert on real data. A reset AFTER A gives the fixed graphs
 real data to be judged on, and phase B (replay, drills, audits) does not read the career series.
 - 2026-11-28 19:03Z D0a FAIL: tests 686->686, gate None, commit -, 1675.5s -- D0A-STALL: the coder transcript (1795891784209_twmyr.messages.json) has not advanced in 720s -- clite is livelocked, the coder server is idle  [RAM avail 4.34 GB, swap in use 3.78 
+- 2026-11-28 19:03Z D0a PRE-AUDIT: PARTIAL 1/5 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
+- 2026-11-28 20:18Z D0a FAIL: tests 686->694, gate True, commit -, 4470.5s -- orchestrator exit 1; acceptance FAIL: coder_finished_clean

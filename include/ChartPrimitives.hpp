@@ -8,6 +8,8 @@
 #include <vector>
 #include <algorithm>   // C1d: std::min for movingAverage's clipped window
 
+#include <string>      // D0a: LabelSlot/LegendEntry carry the text they measure
+
 #include "GameRecord.hpp"   // ShoeRecord, for careerSeries()
 
 // Pure chart geometry for the dashboard's Progress tab.
@@ -145,5 +147,135 @@ namespace chart
         }
         return out;
     }
+
+    // =========================================================================
+    // D0a -- the axis / tick / axis-label / legend furniture.
+    //
+    // The operator's rubric (critiques.md:28-32) asks every graph for five things:
+    // a title, axes with labels and units, evenly spaced intervals, the plotted
+    // data, and a legend key when more than one series is drawn. The first, second,
+    // third and fifth are GEOMETRY -- they are boxes and tick positions, and a
+    // chart that computes them cannot overlap at one window size and not another,
+    // which is U3's defect class. So they live here, assertable from a headless
+    // TU, and D1a/D1b/D2b/D8b call chart::axesLayout instead of hand-placing a
+    // caption again (src/StatsDashboard.cpp:1239 and :1265 hand-place 15 pt
+    // captions at a fixed -14 px offset today; that is the defect this replaces).
+    //
+    // Text measurement here is a CONVENTION, not a font read -- there is no
+    // sf::Text in this file, so a headless test can assert the boxes. A visual
+    // check that needs real ink must measure with sf::Text; the constants below
+    // are the same convention PresentationLayout.hpp states (kProgressTitleHeight
+    // etc.), expressed as a per-point ratio so they hold at any font size.
+    inline constexpr float kChartGlyphAdvance = 0.55f;   // width = text.size() * fontPx * 0.55f
+    inline constexpr float kChartLineHeight = 1.25f;    // height = fontPx * 1.25f
+
+    // D0a-1 = (c), the operator's answer: one y tick per ~60 world units, clamped
+    // 3-7. A fixed count is unreadable at 1024x640 and wasteful at 1920x1080; the
+    // frame is in world units, so the density is computable here. D8b-3 inherits
+    // this same rule -- one rule, one assertion site.
+    inline constexpr float kChartTickSpacingWorld = 60.f;
+    inline constexpr std::size_t kChartMinTicks = 3;
+    inline constexpr std::size_t kChartMaxTicks = 7;
+
+    // Which axis a tick set belongs to.
+    enum class Axis
+    {
+        X,
+        Y
+    };
+
+    // One tick: the VALUE it stands for, and the position on the axis. The pair is
+    // the rubric's "evenly spaced intervals" property stated as data -- a constant
+    // |delta| of pos must accompany a constant change of value.
+    struct Tick
+    {
+        double value = 0.0;
+        float pos = 0.0f;
+    };
+
+    // `count` ticks across r, INCLUSIVE of both ends, step (hi-lo)/(count-1).
+    // hasData == false -> EMPTY (there is nothing to read a scale off; an empty
+    // tick set is what tells the caller to draw no axis at all). A FLAT range with
+    // data -> ONE tick at the constant value, never a division by a zero span
+    // (IDEAS #6's one-point-chart rule, same guard as scaleY). count <= 1 -> empty.
+    std::vector<Tick> axisTicks(const Range& r, bool hasData, std::size_t count, const Frame& f, Axis axis);
+
+    // The tick count a caller gets when it asks for "auto": round(axisLengthWorld /
+    // kChartTickSpacingWorld) clamped to [kChartMinTicks, kChartMaxTicks].
+    std::size_t autoTickCount(float axisLengthWorld);
+
+    // A reserved box plus the text that owns it. `fits` is the honest answer to
+    // "does the measured box fit where it was placed" -- a caller that ignores it
+    // draws an unreadable label.
+    struct LabelSlot
+    {
+        Frame box;
+        std::string text;
+        bool fits = true;
+    };
+
+    // The title strip ABOVE the plot (rubric point 1: "states what the graph shows").
+    LabelSlot titleSlot(const std::string& text, float fontPx, const Frame& plot, sf::Vector2f drawSize);
+
+    // The two axis labels (rubric point 2: "clear labels and units of measurement").
+    // The y label sits in the LEFT gutter, vertically centred on the plot; the x
+    // label in the strip below it. Both boxes are MEASURED from the text.
+    struct AxisLabels
+    {
+        LabelSlot x;
+        LabelSlot y;
+    };
+    AxisLabels axisLabels(const std::string& xText, const std::string& yText, float fontPx,
+                          const Frame& plot, sf::Vector2f drawSize);
+
+    // The plot pushed in so no label box can be drawn over the curve. This is the
+    // "reserves its measured box" half of the rubric: a long unit label cannot
+    // overlap the data because the data area moved away from it.
+    Frame insetForLabels(const Frame& plot, const AxisLabels& labels);
+
+    // A legend entry: the NAME (the tree's naming mechanism -- ProgressChartSpec::legend
+    // and the layout-reserved text line at src/StatsDashboard.cpp:1343-1345 stay that
+    // mechanism per R2-3(a)) and the COLOUR, which is the key the text cannot express.
+    struct LegendEntry
+    {
+        std::string name;
+        sf::Color color{};
+    };
+
+    // One legend row: the swatch (the colour key) and the box its name would draw
+    // into. Kept apart so a caller can draw the swatch and the tree's text line.
+    struct LegendRow
+    {
+        Frame swatch;
+        Frame text;
+    };
+
+    // D0a-2 = (b): the column sits in the plot's RIGHT GUTTER -- strictly right of
+    // plot.right, inside drawSize.x, rows stacked top-to-bottom, pairwise disjoint.
+    // If the gutter has no room, return rows with ZERO-AREA boxes (finite,
+    // non-overlapping) -- never a row that overlaps the plot. The gameplay HUD's
+    // three charts are exempt from this rule (one series each: src/HUD.cpp:358,
+    // :388; grep -i legend src/HUD.cpp is empty), so they pass an empty series.
+    std::vector<LegendRow> legendRows(const std::vector<LegendEntry>& series, const Frame& plot,
+                                      sf::Vector2f drawSize, float rowHeightWorld);
+
+    // Everything a self-describing chart needs, from ONE call.
+    struct AxisLayout
+    {
+        Frame plot;
+        LabelSlot title;
+        AxisLabels labels;
+        std::vector<Tick> yTicks;
+        std::vector<Tick> xTicks;
+        std::vector<LegendRow> legend;
+    };
+
+    // THE ONE CALL a chart makes: title strip, axis labels, inset plot, density
+    // ticks, gutter legend, in that order. A chart that calls this satisfies the
+    // rubric's five points by construction; a chart that hand-places captions does
+    // not, and cannot be tested for it.
+    AxisLayout axesLayout(const std::string& title, const std::string& yText, const std::string& xText,
+                          const Range& r, bool hasData, const std::vector<LegendEntry>& series,
+                          const Frame& plot, sf::Vector2f drawSize, float fontPx, float rowHeightWorld);
 
 } // namespace chart

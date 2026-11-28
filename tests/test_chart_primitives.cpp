@@ -211,6 +211,363 @@ TEST_CASE("careerSeries reads bankrollAtShoeEnd oldest first", "[ChartPrimitives
     CHECK(chart::careerSeries({}).empty());
 }
 
+// ---------------------------------------------------------------------------
+// D0a -- the axis / tick / axis-label / legend furniture. Every case below is
+// named with the shared "Chart" + "axes" prefix (the literal prefix is what the
+// feature gate's -R filter runs, and it appears in this file ONLY in real TEST_CASE
+// names), and tagged [ChartPrimitives][axes]. The rubric being satisfied is the
+// operator's five-point graph audit (critiques.md:28-32): title, axes+units,
+// evenly spaced intervals, plotted data, legend key. Nothing here draws: the
+// assertions are on the geometry a chart would draw from.
+
+namespace {
+
+// A rect overlap printed into the failure output, so a red run names the pair
+// rather than just failing (milestone 1).
+std::string rectOf(const chart::Frame& f)
+{
+    return std::string("L") + std::to_string(f.left) + " R" + std::to_string(f.right) +
+           " T" + std::to_string(f.top) + " B" + std::to_string(f.bottom);
+}
+
+bool intersects(const chart::Frame& a, const chart::Frame& b)
+{
+    return !(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top);
+}
+
+bool insideDraw(const chart::Frame& f, float w, float h)
+{
+    return f.left >= 0.0f && f.top >= 0.0f && f.right <= w && f.bottom <= h;
+}
+
+bool finiteBox(const chart::Frame& f)
+{
+    return std::isfinite(f.left) && std::isfinite(f.right) && std::isfinite(f.top) && std::isfinite(f.bottom);
+}
+
+// The two sizes the rubric is asserted at -- NOT 1600x900, which is the size
+// the old hand-placed fractions happened to fit at.
+const sf::Vector2f kDrawLarge{1280.f, 720.f};
+const sf::Vector2f kDrawSmall{1024.f, 640.f};
+
+// A chart frame built the way the tree builds one today (src/StatsDashboard.cpp:1351
+// passes world fractions of the draw size).
+chart::Frame plotFor(float w, float h)
+{
+    return chart::frame(sf::Vector2f(w, h), 0.12f, 0.88f, 0.28f, 0.72f);
+}
+
+std::vector<chart::LegendEntry> threeSeries()
+{
+    std::vector<chart::LegendEntry> s(3);
+    s[0].name = "gold line: bankroll at each shoe end, in chips";
+    s[1].name = "blue line: per-round net profit, in chips";
+    s[2].name = "red bars: losses, in chips";
+    return s;
+}
+
+} // namespace
+
+TEST_CASE("Chart:axes: ticks are evenly spaced across a Range", "[ChartPrimitives][axes]")
+{
+    const chart::Frame f = plotFor(1280.f, 720.f);
+    const chart::Range r{0.0, 1000.0};
+    const std::vector<chart::Tick> t = chart::axisTicks(r, true, 5, f, chart::Axis::Y);
+
+    REQUIRE(t.size() == 5);
+    CHECK(t[0].value == 0.0);
+    CHECK(t[1].value == 250.0);
+    CHECK(t[2].value == 500.0);
+    CHECK(t[3].value == 750.0);
+    CHECK(t[4].value == 1000.0);
+
+    // "Evenly spaced intervals along each axis so distances accurately represent
+    // equal changes in value" -- a constant |delta| of position, and the same
+    // constant change of value, so a distance on the axis IS a fixed value step.
+    const float step = t[1].pos - t[0].pos;
+    REQUIRE(step != 0.0f);
+    for (std::size_t i = 1; i < t.size(); ++i)
+    {
+        CHECK(std::isfinite(t[i].pos));
+        CHECK(t[i].pos - t[i - 1].pos == Catch::Approx(step));
+        CHECK(t[i].value - t[i - 1].value == Catch::Approx(250.0));
+    }
+
+    // The x axis obeys the same rule.
+    const std::vector<chart::Tick> x = chart::axisTicks(r, true, 5, f, chart::Axis::X);
+    REQUIRE(x.size() == 5);
+    const float xstep = x[1].pos - x[0].pos;
+    REQUIRE(xstep != 0.0f);
+    for (std::size_t i = 1; i < x.size(); ++i)
+        CHECK(x[i].pos - x[i - 1].pos == Catch::Approx(xstep));
+}
+
+TEST_CASE("Chart:axes: a flat range yields at least one tick and never divides by zero",
+          "[ChartPrimitives][axes]")
+{
+    const chart::Frame f = plotFor(1024.f, 640.f);
+    const chart::Range flat = chart::range({7.0, 7.0, 7.0});
+    REQUIRE(chart::isFlat(flat));
+
+    const std::vector<chart::Tick> t = chart::axisTicks(flat, true, 5, f, chart::Axis::Y);
+    REQUIRE_FALSE(t.empty());
+    for (const chart::Tick& tick : t)
+    {
+        CHECK(std::isfinite(tick.pos));
+        CHECK(tick.value == 7.0);
+    }
+
+    // count <= 1 is the other divide-by-zero: step = (hi-lo)/(count-1).
+    CHECK(chart::axisTicks(flat, true, 1, f, chart::Axis::Y).empty());
+    CHECK(chart::axisTicks(flat, true, 0, f, chart::Axis::Y).empty());
+}
+
+TEST_CASE("Chart:axes: an empty series yields an empty tick set and finite boxes",
+          "[ChartPrimitives][axes]")
+{
+    const chart::Frame f = plotFor(1024.f, 640.f);
+    const chart::Range empty = chart::range({});
+    const std::vector<chart::LegendEntry> none;
+
+    // hasData == false: there is nothing to read a scale off, so no ticks at all.
+    CHECK(chart::axisTicks(empty, false, 5, f, chart::Axis::Y).empty());
+
+    const chart::AxisLayout out =
+        chart::axesLayout("Bankroll at shoe end - career", "bankroll, in chips",
+                          "x: recorded shoes, oldest at the left", empty, false, none, f,
+                          kDrawSmall, 17.f, 20.f);
+
+    CHECK(out.yTicks.empty());
+    CHECK(out.xTicks.empty());
+    CHECK(finiteBox(out.plot));
+    CHECK(finiteBox(out.title.box));
+    CHECK(finiteBox(out.labels.x.box));
+    CHECK(finiteBox(out.labels.y.box));
+    for (const chart::LegendRow& row : out.legend)
+    {
+        CHECK(finiteBox(row.swatch));
+        CHECK(finiteBox(row.text));
+    }
+}
+
+TEST_CASE("Chart:axes: a 3-series legend's rows are disjoint from each other and from the plot at 1280x720 and 1024x640",
+          "[ChartPrimitives][axes]")
+{
+    for (const sf::Vector2f& size : {kDrawLarge, kDrawSmall})
+    {
+        const chart::Frame plot = plotFor(size.x, size.y);
+        const std::vector<chart::LegendRow> rows = chart::legendRows(threeSeries(), plot, size, 20.f);
+
+        REQUIRE(rows.size() == threeSeries().size());
+        for (const chart::LegendRow& row : rows)
+        {
+            CHECK(finiteBox(row.swatch));
+            CHECK(finiteBox(row.text));
+            // The key lives in the RIGHT gutter: strictly right of the plot, so it
+            // never occludes the curve (D0a-2 = (b)).
+            // The rects are CAPTUREd so a red run prints the colliding pair
+            // (milestone 1) rather than only failing.
+            INFO("colliding rects at " << size.x << "x" << size.y
+                 << ": legend swatch " << rectOf(row.swatch) << " vs plot " << rectOf(plot));
+            CHECK(row.swatch.left >= plot.right);
+            INFO("colliding rects at " << size.x << "x" << size.y
+                 << ": legend text " << rectOf(row.text) << " vs plot " << rectOf(plot));
+            CHECK(row.text.left >= plot.right);
+            CHECK(insideDraw(row.swatch, size.x, size.y));
+            CHECK(insideDraw(row.text, size.x, size.y));
+            CHECK_FALSE(intersects(row.swatch, plot));
+            CHECK_FALSE(intersects(row.text, plot));
+        }
+        for (std::size_t a = 0; a < rows.size(); ++a)
+            for (std::size_t b = a + 1; b < rows.size(); ++b)
+            {
+                INFO("colliding legend rects at " << size.x << "x" << size.y
+                     << ": row " << a << " " << rectOf(rows[a].text) << " vs row " << b
+                     << " " << rectOf(rows[b].text));
+                CHECK_FALSE(intersects(rows[a].swatch, rows[b].swatch));
+                CHECK_FALSE(intersects(rows[a].text, rows[b].text));
+                CHECK_FALSE(intersects(rows[a].swatch, rows[b].text));
+                CHECK_FALSE(intersects(rows[b].swatch, rows[a].text));
+                // Rows stack top-to-bottom.
+                CHECK(rows[a].text.top <= rows[b].text.top);
+            }
+    }
+}
+
+TEST_CASE("Chart:axes: an axis label reserves its measured box and pushes the plot in",
+          "[ChartPrimitives][axes]")
+{
+    const std::string yText = "bankroll at each shoe end, in chips";
+    const std::string xText = "x: rounds played in this session, oldest at the left";
+
+    for (const sf::Vector2f& size : {kDrawLarge, kDrawSmall})
+    {
+        const chart::Frame plot = plotFor(size.x, size.y);
+        const chart::AxisLabels labels = chart::axisLabels(xText, yText, 13.f, plot, size);
+
+        // The box is MEASURED from the text, not assumed: a longer label is wider.
+        CHECK(labels.y.box.right > labels.y.box.left);
+        CHECK(labels.y.box.bottom > labels.y.box.top);
+        CHECK(labels.x.box.right > labels.x.box.left);
+        CHECK(labels.x.box.bottom > labels.x.box.top);
+        CHECK(labels.y.text == yText);
+        CHECK(labels.x.text == xText);
+        CHECK(labels.y.fits);
+        CHECK(labels.x.fits);
+        CHECK(insideDraw(labels.y.box, size.x, size.y));
+        CHECK(insideDraw(labels.x.box, size.x, size.y));
+        // The y label lives in the LEFT gutter, vertically centred on the plot.
+        CHECK(labels.y.box.left >= 0.0f);
+        CHECK(labels.y.box.right <= plot.left);
+        CHECK(labels.y.box.top >= plot.top);
+        CHECK(labels.y.box.bottom <= plot.bottom);
+        // The x label lives in the strip below the plot.
+        CHECK(labels.x.box.top >= plot.bottom);
+        CHECK(labels.x.box.bottom <= size.y);
+
+        // The plot is pushed in so no label box can be drawn over the curve.
+        const chart::Frame inset = chart::insetForLabels(plot, labels);
+        CHECK(inset.left >= plot.left);
+        CHECK(inset.top >= plot.top);
+        CHECK(inset.right <= plot.right);
+        CHECK(inset.bottom <= plot.bottom);
+        CHECK(inset.right > inset.left);
+        CHECK(inset.bottom > inset.top);
+        CHECK_FALSE(intersects(inset, labels.y.box));
+        CHECK_FALSE(intersects(inset, labels.x.box));
+    }
+}
+
+TEST_CASE("Chart:axes: autoTickCount is density-driven and clamped 3-7", "[ChartPrimitives][axes]")
+{
+    // D0a-1 = (c): one y tick per ~60 world units, clamped to [3,7]. Asserted at
+    // the Progress plot band at 1024x640 -- the size a fixed count was unreadable at.
+    CHECK(chart::autoTickCount(172.8f) == 3u);   // the Progress band at 1024x640
+    CHECK(chart::autoTickCount(320.f) == 5u);
+    CHECK(chart::autoTickCount(778.f) == 7u);
+    CHECK(chart::autoTickCount(10.f) == 3u);
+    CHECK(chart::autoTickCount(0.f) == 3u);
+
+    // The density rule is what the assertion above is made of: the plot band the
+    // tree draws at 1024x640 asks for 3, and a wide plot asks for the clamp.
+    const chart::Frame small = plotFor(1024.f, 640.f);
+    const std::size_t n = chart::autoTickCount(small.bottom - small.top);
+    CHECK(n >= 3u);
+    CHECK(n <= 7u);
+    const std::vector<chart::Tick> t = chart::axisTicks(chart::Range{0.0, 1000.0}, true, n, small, chart::Axis::Y);
+    REQUIRE(t.size() == n);
+}
+
+TEST_CASE("Chart:axes: the title slot sits above the plot and pushes it down", "[ChartPrimitives][axes]")
+{
+    for (const sf::Vector2f& size : {kDrawLarge, kDrawSmall})
+    {
+        const chart::Frame plot = plotFor(size.x, size.y);
+        const chart::LabelSlot title = chart::titleSlot("Bankroll at shoe end - career", 17.f, plot, size);
+
+        CHECK(title.text.size() > 0u);
+        CHECK(title.box.right > title.box.left);
+        CHECK(title.box.bottom > title.box.top);
+        CHECK(title.fits);
+        CHECK(insideDraw(title.box, size.x, size.y));
+        CHECK(title.box.bottom <= plot.top);   // the strip is ABOVE the plot
+
+        // The push: a plot that would sit over the strip is moved down off it.
+        chart::Frame pushed = plot;
+        if (pushed.top < title.box.bottom)
+            pushed.top = title.box.bottom;
+        CHECK(pushed.bottom > pushed.top);
+        CHECK_FALSE(intersects(title.box, pushed));
+        CHECK(insideDraw(pushed, size.x, size.y));
+    }
+}
+
+TEST_CASE("Chart:axes: axesLayout is the one call and its parts never collide", "[ChartPrimitives][axes]")
+{
+    for (const sf::Vector2f& size : {kDrawLarge, kDrawSmall})
+    {
+        const chart::Frame plot = plotFor(size.x, size.y);
+        const chart::Range r = chart::range({0.0, 250.0, 120.0, 900.0});
+        const chart::AxisLayout out =
+            chart::axesLayout("Bankroll at shoe end - career", "bankroll, in chips",
+                              "x: recorded shoes, oldest at the left", r, true, threeSeries(),
+                              plot, size, 17.f, 20.f);
+
+        CHECK(finiteBox(out.plot));
+        CHECK(out.plot.right > out.plot.left);
+        CHECK(out.plot.bottom > out.plot.top);
+        CHECK(insideDraw(out.plot, size.x, size.y));
+        CHECK(out.title.text == std::string("Bankroll at shoe end - career"));
+        CHECK(out.labels.y.text == std::string("bankroll, in chips"));
+        CHECK(out.labels.x.text == std::string("x: recorded shoes, oldest at the left"));
+
+        // The ticks are the density rule, on the inset plot, and inside it.
+        // Each axis gets ITS OWN density: a tick per ~60 world units of that
+        // axis, clamped 3-7 (D0a-1). The counts are asserted against the plot
+        // the layout actually returns -- the inset one -- so a caller cannot
+        // quietly draw the y ticks it computed for a different width.
+        const std::size_t yWant = chart::autoTickCount(out.plot.bottom - out.plot.top);
+        const std::size_t xWant = chart::autoTickCount(out.plot.right - out.plot.left);
+        REQUIRE(out.yTicks.size() == yWant);
+        REQUIRE(out.xTicks.size() == xWant);
+        REQUIRE(yWant >= 3u);
+        REQUIRE(yWant <= 7u);
+        REQUIRE(xWant >= 3u);
+        REQUIRE(xWant <= 7u);
+        for (const chart::Tick& t : out.yTicks)
+        {
+            CHECK(std::isfinite(t.pos));
+            INFO("y tick " << t.value << " at " << t.pos << " vs plot " << rectOf(out.plot));
+            CHECK(t.pos >= out.plot.top);
+            CHECK(t.pos <= out.plot.bottom);
+            CHECK(t.value >= r.lo);
+            CHECK(t.value <= r.hi);
+        }
+        for (const chart::Tick& t : out.xTicks)
+        {
+            CHECK(std::isfinite(t.pos));
+            CHECK(t.pos >= out.plot.left);
+            CHECK(t.pos <= out.plot.right);
+        }
+        REQUIRE(out.legend.size() == threeSeries().size());
+
+        // Every part is pairwise disjoint from the plot and inside the draw size.
+        CHECK(insideDraw(out.title.box, size.x, size.y));
+        CHECK(insideDraw(out.labels.x.box, size.x, size.y));
+        CHECK(insideDraw(out.labels.y.box, size.x, size.y));
+        CHECK_FALSE(intersects(out.title.box, out.plot));
+        CHECK_FALSE(intersects(out.labels.x.box, out.plot));
+        CHECK_FALSE(intersects(out.labels.y.box, out.plot));
+        CHECK_FALSE(intersects(out.title.box, out.labels.x.box));
+        CHECK_FALSE(intersects(out.title.box, out.labels.y.box));
+        CHECK_FALSE(intersects(out.labels.x.box, out.labels.y.box));
+        for (const chart::LegendRow& row : out.legend)
+        {
+            CHECK(insideDraw(row.swatch, size.x, size.y));
+            CHECK(insideDraw(row.text, size.x, size.y));
+            CHECK_FALSE(intersects(row.swatch, out.plot));
+            CHECK_FALSE(intersects(row.text, out.plot));
+            CHECK_FALSE(intersects(row.swatch, out.title.box));
+            CHECK_FALSE(intersects(row.text, out.title.box));
+            CHECK_FALSE(intersects(row.swatch, out.labels.x.box));
+            CHECK_FALSE(intersects(row.text, out.labels.x.box));
+            CHECK_FALSE(intersects(row.swatch, out.labels.y.box));
+            CHECK_FALSE(intersects(row.text, out.labels.y.box));
+        }
+        for (std::size_t a = 0; a < out.legend.size(); ++a)
+            for (std::size_t b = a + 1; b < out.legend.size(); ++b)
+            {
+                INFO("colliding rects at " << size.x << "x" << size.y
+                     << ": legend row " << a << " " << rectOf(out.legend[a].text)
+                     << " vs legend row " << b << " " << rectOf(out.legend[b].text));
+                CHECK_FALSE(intersects(out.legend[a].swatch, out.legend[b].swatch));
+                CHECK_FALSE(intersects(out.legend[a].text, out.legend[b].text));
+                CHECK_FALSE(intersects(out.legend[a].swatch, out.legend[b].text));
+                CHECK_FALSE(intersects(out.legend[b].swatch, out.legend[a].text));
+            }
+    }
+}
+
 TEST_CASE("the two Progress chart bands stay disjoint and on screen at every window size",
           "[ChartPrimitives][layout]")
 {
