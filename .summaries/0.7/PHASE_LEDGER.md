@@ -115,3 +115,4 @@ real data to be judged on, and phase B (replay, drills, audits) does not read th
 - 2026-11-28 21:02Z D0b FAIL: tests 694->702, gate None, commit -, 2660.1s -- orchestrator exit -15; no new record in /home/william-ament/Documents/Quantum2/.summaries/0.7/METRICS.jsonl -- this round produced no measurement; postcheck failed: bash -c 'grep -
 - 2026-11-28 21:02Z D0b PRE-AUDIT: PARTIAL 3/5 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
 - 2026-11-28 21:36Z D0b DONE: tests 694->702, gate True, commit 3163347, 2013.8s
+- 2026-11-28 22:45Z D1a FAIL: tests 702->707, gate True, commit -, 4178.6s -- orchestrator exit 1; acceptance FAIL: scope_complete,read_budget,whole_file_reads,coder_finished_clean; postcheck failed: bash -c 'test -f tools/visual_check/check_dashboard_profit
