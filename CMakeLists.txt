@@ -135,6 +135,8 @@ target_sources(Blackjack2 PRIVATE
     # B6a: the challenge module's own TUs (IDEAS.md #7) -- the app's source list.
     src/Challenge.cpp
     src/ChallengeManager.cpp
+    # D0b: the shared on-screen editable-value control (the app's source list).
+    src/ValueControl.cpp
 
 
 )
@@ -210,6 +212,8 @@ add_executable(Blackjack2Tests
     # and is nothing -- register it in BOTH source lists.
     src/Challenge.cpp
     src/ChallengeManager.cpp
+    # D0b: the shared on-screen editable-value control (the test binary's production list).
+    src/ValueControl.cpp
 
 
     tests/test_card.cpp
@@ -304,6 +308,9 @@ add_executable(Blackjack2Tests
     # the module's production sources, so the first build names the missing symbols (see RESULT.md).
     tests/test_toast_queue.cpp
     tests/test_challenge_screen.cpp
+    # D0b: the shared on-screen editable-value control's own TU. catch_discover_tests then
+    # turns each Stepper:basic: name into a ctest test.
+    tests/test_value_control.cpp
 )
 
 target_include_directories(Blackjack2Tests PRIVATE include)

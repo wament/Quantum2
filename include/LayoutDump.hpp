@@ -29,6 +29,10 @@
 // B4c: the Lab's own row geometry — the same table drawSimulationLab and the Lab's test
 // read, so --print-layout emits the Lab's rows at the y the renderer draws them at.
 #include "SimLabSurface.hpp"
+// D0b: the ONE shared on-screen editable-value control — the same table its rect, its
+// hit test and its test read, so the harness resolves a control BY NAME and a control
+// cannot move without this table following it (rule 7).
+#include "ValueControl.hpp"
 
 namespace layoutdump
 {
@@ -180,6 +184,14 @@ inline std::string dump(float worldW, float worldH)
     // height -- the same helper the renderer calls -- so the screen reflows.
     for (const char* key : {"banner", "stage", "nextstage", "leaderboard"})
         out << "tournament\t-1\t" << key << "\t" << tournamentSlotYAt(key, worldH) << '\n';
+
+    // D0b: the shared on-screen editable-value controls. Appended as ONE new section at
+    // the END of dump() -- no existing section's line changes a byte, which is what keeps
+    // tests/test_layout_dump.cpp, tests/test_daily_summary.cpp and tests/test_tournament_mode.cpp
+    // green. The geometry is the control's own, so the renderer, the hit test and this dump
+    // index the same rect. Only the controls VISIBLE in this context are emitted: a
+    // tournament-scoped control is ABSENT from the default dump, not greyed (D5b answer 5).
+    out << valuecontrol::dumpSection(worldW, worldH, valuecontrol::Context{});
 
     return out.str();
 }
