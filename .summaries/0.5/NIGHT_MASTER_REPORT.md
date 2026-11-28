@@ -1,34 +1,28 @@
 # Overnight queue -- all manifests
 
-Started 2026-11-27T10:07:39Z   manifests: PHASE_C1a.md, PHASE_C1b.md, PHASE_C1c.md, PHASE_C1d.md, PHASE_C2a.md, PHASE_C2b.md, PHASE_C2c.md, PHASE_C3a.md, PHASE_C3b.md, PHASE_C4a.md, PHASE_C4b.md
+Started 2026-11-28T18:35:41Z   manifests: PHASE_D0a.md, PHASE_D0b.md, PHASE_D1a.md, PHASE_D1b.md, PHASE_D2a.md, PHASE_D2b.md, PHASE_D2c.md, PHASE_D3a.md, PHASE_D3b.md
 
 | pass | item | verdict | postchecks | tests | gate | commit | secs |
 |---|---|---|---|---|---|---|---|
-| 0 | C1a | DONE | 4/4 | - | True | None | 0.1 |
-| 0 | C1b | DONE | 4/4 | - | True | None | 0.1 |
-| 0 | C1c | DONE | 5/5 | - | True | None | 0.1 |
-| 0 | C1d | DONE | 8/8 | - | True | None | 0.3 |
-| 0 | C2a | DONE | 5/5 | - | True | None | 0.7 |
-| 0 | C2b | DONE | 5/5 | - | True | None | 0.5 |
-| 0 | C2c | DONE | 4/4 | - | True | None | 0.2 |
-| 0 | C3a | DONE | 6/6 | - | True | None | 0.2 |
-| 0 | C3b | DONE | 4/4 | - | True | None | 0.2 |
-| 0 | C4a | DONE | 5/5 | - | True | None | 0.6 |
-| 0 | C4b | DONE | 5/5 | - | True | None | 0.8 |
+| 0 | D0a | FAIL | 1/5 | 686->686 | None | None | 1675.5 |
+| 1 | D0a | FAIL | 5/5 | 686->694 | True | 910fca3 | 4470.5 |
 
-- `PHASE_C1a.md` -> `.summaries/0.5/NIGHT_REPORT_C1a.md`
-- `PHASE_C1b.md` -> `.summaries/0.5/NIGHT_REPORT_C1b.md`
-- `PHASE_C1c.md` -> `.summaries/0.5/NIGHT_REPORT_C1c.md`
-- `PHASE_C1d.md` -> `.summaries/0.5/NIGHT_REPORT_C1d.md`
-- `PHASE_C2a.md` -> `.summaries/0.5/NIGHT_REPORT_C2a.md`
-- `PHASE_C2b.md` -> `.summaries/0.5/NIGHT_REPORT_C2b.md`
-- `PHASE_C2c.md` -> `.summaries/0.5/NIGHT_REPORT_C2c.md`
-- `PHASE_C3a.md` -> `.summaries/0.5/NIGHT_REPORT_C3a.md`
-- `PHASE_C3b.md` -> `.summaries/0.5/NIGHT_REPORT_C3b.md`
-- `PHASE_C4a.md` -> `.summaries/0.5/NIGHT_REPORT_C4a.md`
-- `PHASE_C4b.md` -> `.summaries/0.5/NIGHT_REPORT_C4b.md`
+- `PHASE_D0a.md` -> `.summaries/0.5/NIGHT_REPORT_D0a.md`
+- `PHASE_D0b.md` -> `.summaries/0.5/NIGHT_REPORT_D0b.md`
+- `PHASE_D1a.md` -> `.summaries/0.5/NIGHT_REPORT_D1a.md`
+- `PHASE_D1b.md` -> `.summaries/0.5/NIGHT_REPORT_D1b.md`
+- `PHASE_D2a.md` -> `.summaries/0.5/NIGHT_REPORT_D2a.md`
+- `PHASE_D2b.md` -> `.summaries/0.5/NIGHT_REPORT_D2b.md`
+- `PHASE_D2c.md` -> `.summaries/0.5/NIGHT_REPORT_D2c.md`
+- `PHASE_D3a.md` -> `.summaries/0.5/NIGHT_REPORT_D3a.md`
+- `PHASE_D3b.md` -> `.summaries/0.5/NIGHT_REPORT_D3b.md`
 
-## QUEUE FINISHED
+## NOT FINISHED
 
-Every queued item reached DONE or was rescued and committed.
-Verify: `./hetero_selftest.py && ./hetero_healthcheck.py`
+**1 of 2 rows are neither DONE nor committed.**
+
+| item | pass | verdict | commit | why |
+|---|---|---|---|---|
+| D0a | 0 | FAIL | PRESERVED | postcheck RED: bash -c 'grep -qE "axisTicks|axisLabels|legendRows" include/ChartPrimi; postcheck RED: bash -c  |
+
+Resume: `python3 hetero/lib/hetero_overnight.py --manifest <the manifests that did not finish> --cascade --retry-passes 1 --yes`
