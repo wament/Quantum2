@@ -1,0 +1,212 @@
+#!/bin/bash
+# hetero_launch07.sh -- the 0.7 queue: gates first, then the launch.
+#
+# Why a 0.7 launcher at all: hetero_launch06.sh hard-codes the 0.6 slate
+# (.summaries/0.6/PHASE_C*.md) and the 13,500 s item wall. 0.7's manifests are
+# PHASE_D*.md, 17 items, TIMEOUTs 3,600-5,400, and the wall has to be re-derived for
+# that leg mix (see the clock block). Every one of them needs gate slack, so the slate
+# and the clock are both stated here. Read the dry-run BEFORE the launch: a
+# `WILL RUN WITH NO GATE SLACK` line means the round will be funded, run, and killed
+# mid-build for arithmetic (trap 26).
+#
+# Gate 0 re-measures every READ_BUDGET claim in the slate from the tree before the
+# healthcheck runs. The probe BLOCKS a launch on an under-billed claim, and a claim goes
+# stale the day an item lands and grows a file a later manifest quotes (trap 40) -- so the
+# numbers are measured at launch, not transcribed by the planner and hoped for.
+# hetero_phase.py's preflight() runs the same cure per item, which is the half that saves
+# a queue MID-run, after item N lands and rots item N+1's manifest.
+#
+# Usage (from the repo root):
+#   hetero/bin/hetero_launch07.sh --check          # gates + dry-run of the WHOLE slate, launches nothing
+#   hetero/bin/hetero_launch07.sh --check A        # gates + dry-run of the first 9 items only
+#   hetero/bin/hetero_launch07.sh --go A           # gates, then launch items 1-9 (D0a..D5a)
+#   hetero/bin/hetero_launch07.sh --go B           # gates, then launch items 10-17 (D6a..D9a)
+#   hetero/bin/hetero_launch07.sh --go ALL         # one night, all 17 -- see the budget note
+# It works from any cwd: the script resolves the repo root from its own location.
+# ---------------------------------------------------------------------------
+# sh -> bash re-exec guard. MUST stay the first executable statement.
+#
+# WHY: /bin/sh on this box is dash, and `sh hetero_launch07.sh` dies at
+# `set -uo pipefail` with "Illegal option -o pipefail". In dash that is NOT
+# fatal -- it prints and keeps going, so a launcher ran half-understood.
+# Everything below is bash-only: ${BASH_SOURCE[0]}, arrays, `[[`. Re-exec under
+# bash BEFORE dash parses any of it; the test is POSIX and safe under `set -u`.
+if [ -z "${BASH_VERSION:-}" ]; then
+  if [ ! -f "$0" ]; then
+    echo "hetero_launch07.sh: needs bash and cannot find its own file to re-exec (invoked through a pipe?). Run it as ./hetero_launch07.sh, or bash hetero_launch07.sh" >&2
+    exit 2
+  fi
+  command -v bash >/dev/null 2>&1 || { echo "hetero_launch07.sh: needs bash, which is not on PATH" >&2; exit 2; }
+  exec bash "$0" "$@"
+fi
+
+set -uo pipefail
+# REPO ANCHOR: this script lives in hetero/bin, so `cd "$(dirname "$0")"` is not the
+# repo root. Every path below is resolved from REPO, so the launcher works from any cwd.
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="$(cd "$SELF_DIR/../.." && pwd)"
+LIB="$REPO/hetero/lib"
+export HETERO_LIB="$LIB"
+cd "$REPO" || { echo "[launch07] HALT: cannot cd to repo root $REPO"; exit 1; }
+export PATH="$HOME/.local/bin:$PATH"
+set -a; source "$REPO/hetero/.hetero.env"; set +a
+
+# THE CLOCK AND THE BUDGET, measured 2026-11-28 against this slate (17 dispatch rows,
+# TIMEOUTs 3,600 / 4,200 / 5,400; sum of the legs = 75,000 s = 20.8 h; 2 passes = 41.7 h).
+#
+# The slack is a SAWTOOTH, not a slope: the funded legs re-consume the wall. The numbers
+# below are the harness's OWN model -- `hetero_overnight.funding_warnings()` was run over
+# this slate at every wall from 12,600 to 29,700 in 900 s steps (2026-11-28). It reported
+# ZERO-SLACK rows at 12,600 and CLEAN from 13,500 up. Measured points:
+#   12,600 -> ZERO slack on 9 of 17 rows (the 3,600 and 5,400 legs cost the whole 11,700 s
+#            wall). Gate 4/4 HALTED the rehearsal on 2026-11-28. This is the 0.5 B4b value
+#            (trap 26: funded, not finishable) and it is NOT a safe default here.
+#   13,500 -> ALL 17 rows slack-clean. A 9-item phase x 2 passes = 243,000 s = 67.5 h,
+#            inside 72 h with 4.5 h to spare. An 8-item phase = 216,000 s = 60 h.
+#   15,300 -> clean, but 9 x 2 = 76.5 h, so the 72 h cap cuts the late items off.
+# The BUDGET alone does not buy retries -- the item clock must be chosen so the funded
+# legs leave gate slack. Do NOT shorten a leg (a manifest TIMEOUT) to buy slack: a short
+# leg is a worse round, not a cheaper one (trap 8). The retry pass runs a FRESH
+# planner+coder context, which is the cure for a round that burned its context on a dead end.
+ITEM_TIMEOUT="${ITEM_TIMEOUT:-13500}"     # 3.75 h/item: slack-clean for every 0.7 row
+TOTAL_BUDGET="${TOTAL_BUDGET:-259200}"    # 72 h CAP, PER PHASE. Phase A is 9 items:
+                                          # 9 x 2 passes x 13,500 s = 243,000 s = 67.5 h,
+                                          # 4.5 h spare. Phase B is 8 items = 216,000 s =
+                                          # 60 h. ALL 17 in one night is 459,000 s = 127.5 h
+                                          # worst case, which the cap CUTS MID-SLATE -- that
+                                          # is why 0.7 runs as phase A then phase B. The 17
+                                          # legs sum to 75,000 s = 20.8 h; 2 passes = 41.7 h.
+                                          # Re-measure this line before every launch: it rots
+                                          # the day an item lands (the legs above are 0.7 as
+                                          # written, before any of them lands).
+MODE="${1:---check}"
+PHASE="${2:-ALL}"
+
+# ---------------------------------------------------------------------------
+# THE SLATE. 17 items, ORDER 1..17 in the manifests. Phase A = the first 9
+# (D0a D1a D1b D2a D2b D3a D3b D4a D5a), phase B = the last 8
+# (D6a D6b D7a D7b D7c D8a D8b D9a). The split is a BUDGET split, not a
+# dependency split: 9 items x 2 passes x 12,600 s = 63 h fits the 72 h cap,
+# 17 items do not (119 h) and the cap cuts the late ones off mid-night.
+ALL_SLATE=()
+for f in .summaries/0.7/PHASE_D*.md; do
+  [ -e "$f" ] && ALL_SLATE+=("$f")
+done
+if [ ${#ALL_SLATE[@]} -eq 0 ]; then
+  echo "[launch07] NO 0.7 manifests found (.summaries/0.7/PHASE_D*.md) -- refusing."
+  exit 1
+fi
+case "$PHASE" in
+  A)     SLATE=("${ALL_SLATE[@]:0:9}") ;;
+  B)     SLATE=("${ALL_SLATE[@]:9}") ;;
+  ALL)   SLATE=("${ALL_SLATE[@]}") ;;
+  *) echo "[launch07] HALT: phase must be A, B or ALL (got '$PHASE')"; exit 1 ;;
+esac
+if [ ${#SLATE[@]} -eq 0 ]; then
+  echo "[launch07] HALT: phase '$PHASE' selected no manifests (slate has ${#ALL_SLATE[@]} files)"; exit 1
+fi
+MANIFESTS=()
+for f in "${SLATE[@]}"; do MANIFESTS+=(--manifest "$f"); done
+echo "[launch07] slate: phase $PHASE, ${#SLATE[@]} items: ${SLATE[*]}"
+
+echo "[launch07] gate 0/5  re-measure every READ_BUDGET claim from the tree (trap 40)"
+# The read-budget probe BLOCKS the launch on an under-billed claim, and a claim rots the
+# day an item LANDS and grows a file a LATER manifest quotes. The numbers are bytes//4,
+# so they are measured here, not transcribed by the planner and hoped for. Requote leaves
+# an accurate manifest byte-identical, so this is a no-op on a healthy slate.
+python3 "$LIB/hetero_requote.py" "${SLATE[@]}" > /tmp/launch07_requote.txt 2>&1
+if [ $? -ne 0 ]; then echo "[launch07] HALT: READ_BUDGET claims could not be re-measured"; tail -20 /tmp/launch07_requote.txt; exit 1; fi
+grep -q 're-measured from the tree' /tmp/launch07_requote.txt \
+  && echo "           claims re-measured (see /tmp/launch07_requote.txt)" \
+  || echo "           all claims already matched the tree"
+
+echo "[launch07] gate 1/5  healthcheck"
+python3 "$LIB/hetero_healthcheck.py" > /tmp/launch07_health.txt 2>&1
+if [ $? -ne 0 ]; then echo "[launch07] HALT: healthcheck not ALL GREEN"; tail -20 /tmp/launch07_health.txt; exit 1; fi
+echo "           ALL GREEN"
+
+echo "[launch07] gate 2/5  the 0.5 AND 0.6 slates are still landed (a 0.7 round must not un-land them)"
+# 0.7 builds ON TOP of 0.6 (the Lab, the dashboard, the replay clock, the drill branch),
+# so both landed sets are the floor. A 0.7 item that breaks a 0.6 postcheck is a
+# regression, and the only thing that catches it before the night is this gate.
+python3 "$LIB/hetero_replay.py" --part-b --verify-rows --expect landed > /tmp/launch07_replay05.txt 2>&1
+if [ $? -ne 0 ]; then echo "[launch07] HALT: a 0.5 verify row is red -- fix the state, never the gate"; tail -20 /tmp/launch07_replay05.txt; exit 1; fi
+echo "           0.5 Part B rows green"
+M06=()
+for f in .summaries/0.6/PHASE_C*.md; do [ -e "$f" ] && M06+=(--manifest "$f"); done
+python3 "$LIB/hetero_replay.py" "${M06[@]}" --verify-rows --expect landed > /tmp/launch07_replay06.txt 2>&1
+if [ $? -ne 0 ]; then echo "[launch07] HALT: a 0.6 verify row is red -- fix the state, never the gate"; tail -20 /tmp/launch07_replay06.txt; exit 1; fi
+echo "           0.6 verify rows green"
+
+echo "[launch07] gate 3/5  rule-0 honesty control (the audit names the UNBUILT item)"
+# Audit THE SLATE BEING LAUNCHED. The item is DERIVED from the audit, never hard-coded:
+# a brief that names one rots the day it lands (trap 39).
+UNBUILT=$(python3 - "${MANIFESTS[@]}" <<'PY'
+import re, subprocess, sys, os
+argv = sys.argv[1:]
+if not argv:
+    argv = ["--part-b"]
+out = subprocess.run([sys.executable, os.environ["HETERO_LIB"] + "/hetero_replay.py",
+                      *argv, "--audit"],
+                     capture_output=True, text=True).stdout
+ids = re.findall(r"^\s*([A-Z]\d*[a-z]?)\s+UNBUILT", out, re.M)
+print(ids[0] if ids else "")
+PY
+)
+if [ -n "$UNBUILT" ]; then
+  python3 "$LIB/hetero_replay.py" "${MANIFESTS[@]}" --item "$UNBUILT" --expect unlanded > /tmp/launch07_ctl.txt 2>&1
+  if [ $? -ne 0 ]; then echo "[launch07] HALT: $UNBUILT reads GREEN -- an unbuilt item whose checks pass is rule 0 broken"; tail -12 /tmp/launch07_ctl.txt; exit 1; fi
+  echo "           $UNBUILT (derived from this slate, not hard-coded) reads red as it must"
+else
+  echo "           no UNBUILT item in the slate -- the control has nothing to control with"
+fi
+
+
+echo "[launch07] gate 4/5  funding slack (read this, do not skip it)"
+# The dry-run MUST be run at the SAME clock as the launch. hetero_overnight's default
+# --item-timeout is 12600, which is zero-slack for a 4,200 s leg (13,500 cost = the wall),
+# so a dry-run at a DIFFERENT clock than the launch reports a slate that launches fine as
+# one that halts -- a gate that cries wolf at the moment of launch is a gate an operator
+# routes around. Pass the real number, the same one the launch uses.
+python3 "$LIB/hetero_overnight.py" "${MANIFESTS[@]}" --cascade --retry-passes 1 \
+    --item-timeout "$ITEM_TIMEOUT" --total-budget "$TOTAL_BUDGET" \
+    --dry-run > /tmp/launch07_dry.txt 2>&1
+grep -E 'WILL RUN WITH NO GATE SLACK|SLACK|WILL NOT RUN' /tmp/launch07_dry.txt || echo "           no slack warning"
+grep -E '^  [A-Z]' /tmp/launch07_dry.txt | head -30
+if grep -q 'WILL RUN WITH NO GATE SLACK' /tmp/launch07_dry.txt; then
+  echo "[launch07] HALT: an item is funded with ZERO gate slack. Raise ITEM_TIMEOUT;"
+  echo "           never shorten the leg -- a short leg is a worse round, not a cheaper one."
+  exit 1
+fi
+
+if [ "$MODE" != "--go" ]; then
+  echo "[launch07] --check: gates green, plan above, NOTHING LAUNCHED."
+  exit 0
+fi
+
+echo "[launch07] LAUNCHING phase $PHASE under systemd-inhibit (this box suspends on idle AC)"
+# A TIMESTAMPED log, and /tmp/overnight.out is repointed at it: hetero_overnight.py
+# --status prints `tail -f /tmp/overnight.out` as its watch hint, and a fixed log name
+# both loses the previous run and leaves that hint pointing at a finished slate.
+LOG="/tmp/overnight_07_${PHASE}_$(date -u +%Y%m%d-%H%M%SZ).out"
+ln -sf "$LOG" /tmp/overnight.out
+# --cascade: a halt does not stop the queue. It preserves the round's work, cleans the
+# tree, and runs the remaining items. Without it the queue STOPS at the first FAIL --
+# which is what happened on the first 0.6 launch: C1a scored NO-MEASUREMENT in 25.9 s and
+# the queue wrote "stopped -- not starting the next manifest (no --cascade)", leaving 10
+# items and a 42 h budget idle. For an unattended 9-item phase that is the whole point of
+# the flag. --retry-passes 1 re-dispatches a halted item once with a FRESH planner+coder
+# context, which is the cure for a round that burned its own context on a dead end.
+setsid nohup systemd-inhibit --what=idle:sleep --who=hetero-overnight \
+    --why="phase 0.7 rounds" \
+  python3 "$LIB/hetero_overnight.py" "${MANIFESTS[@]}" \
+    --cascade --retry-passes 1 \
+    --xvfb --item-timeout "$ITEM_TIMEOUT" --total-budget "$TOTAL_BUDGET" --yes \
+  > "$LOG" 2>&1 < /dev/null &
+disown
+sleep 3
+echo "[launch07] launched phase $PHASE. Log: $LOG  (also /tmp/overnight.out)"
+echo "[launch07] watch:  tail -f $LOG"
+echo "[launch07]        python3 $LIB/hetero_overnight.py --status"
+echo "[launch07] stop:  $REPO/hetero/bin/hetero_stop.sh"
+
