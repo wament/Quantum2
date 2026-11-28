@@ -158,7 +158,7 @@ list, the axis units) are UNANSWERED. D9a is CLOSED -- dropped from 0.7 on 2026-
 resets by hand (`.summaries/0.7/PHASE_LEDGER.md`), so its questions are moot for this phase.
 
 ## HOW TO LAUNCH (measured 2026-11-28)
-`hetero/bin/hetero_launch07.sh --check` runs the five gates and the dry-run and launches nothing;
+`hetero/bin/hetero_launch07.sh --check` runs the six gates and the dry-run and launches nothing;
 `--go A` = files 1-9 (D0a D0b D1a D1b D2a D2b D2c D3a D3b = ORDER 1-9), `--go B` = files 10-17
 (D3c D3d D4a D4b D5a D5b D5c D6a = ORDER 10,11,12,13,14,15,16,26), `--go C` = files 18-26
 (D6b D6c D6d D6e D7a D7b D7c D8a D8b = ORDER 17..25). The slice is by FILENAME; the harness
@@ -167,7 +167,7 @@ D6b runs on night C. Overridable env:
 `ITEM_TIMEOUT=13500 TOTAL_BUDGET=259200`. The wall was scanned with the harness's OWN model
 (`hetero_overnight.funding_warnings()`, every wall 11,700-29,700 in 900 s steps, re-run on
 2026-11-28 after the 9 new items landed): **12,600 is ZERO-slack on 15 of 26 rows** (the 3,600
-and 5,400 legs cost the whole 11,700 s wall; gate 4 HALTED the rehearsal on
+and 5,400 legs cost the whole 11,700 s wall; gate 5 HALTED the rehearsal on
 2026-11-28, exactly trap 26), and **13,500 is slack-clean for all 26 rows**. Worst 2-pass per
 night: A (9) 243,000 s = **67.5 h inside 72 h**, 4.5 h spare; B (8) 216,000 s = 60.0 h;
 C (9) 243,000 s = 67.5 h. ALL 26 in one night is 702,000 s = 195 h, which the cap cuts

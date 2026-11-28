@@ -87,7 +87,7 @@ set -a; source "$REPO/hetero/.hetero.env"; set +a
 ITEM_TIMEOUT="${ITEM_TIMEOUT:-13500}"     # 3.75 h/item: slack-clean for every 0.7 row
 TOTAL_BUDGET="${TOTAL_BUDGET:-259200}"    # 72 h CAP, PER PHASE, measured 2026-11-28 with
                                           # `hetero_overnight.funding_warnings()` over the 26
-                                          # rows: 12,600 is ZERO-slack on 15 of them (gate 4
+                                          # rows: 12,600 is ZERO-slack on 15 of them (gate 5
                                           # HALTS -- trap 26); 13,500 is slack-clean on ALL 26.
                                           # Worst 2-pass per night at 13,500: A (9 items)
                                           # 243,000 s = 67.5 h, 4.5 h spare; B (8) 216,000 s =
@@ -131,7 +131,29 @@ MANIFESTS=()
 for f in "${SLATE[@]}"; do MANIFESTS+=(--manifest "$f"); done
 echo "[launch07] slate: phase $PHASE, ${#SLATE[@]} items: ${SLATE[*]}"
 
-echo "[launch07] gate 0/5  re-measure every READ_BUDGET claim from the tree (trap 40)"
+echo "[launch07] gate 0/6  the orchestrator brief resolves (THE 26-SECOND-ITEM KILLER)"
+# Every coder leg is dispatched as `hetero_orch.py ... --brief handoff_prompt.md
+# --handoff-dir <the manifest's own dir>`. If that file does not resolve, the
+# orchestrator exits 2 BEFORE a leg starts, the queue sees "no source work to
+# preserve", writes a report, spends the retry pass, and moves to the next item --
+# so a whole slate burns in ~26 s per item and the night is over in ten minutes with
+# ZERO code written and a pile of junk commits. Measured on 2026-11-28: 0.7 shipped
+# with NO handoff_prompt.md (0.6's is a symlink to ../0.5/handoff_prompt.md, 0.5's is
+# the real 28 KB brief), the rehearsal passed gates 0-4 green, and the launch died 15
+# times in six minutes. The brief is the ONE input the gates did not check. Check it.
+BRIEF_DIR=$(dirname "${SLATE[0]}")
+if [ ! -e "$BRIEF_DIR/handoff_prompt.md" ]; then
+  echo "[launch07] HALT: $BRIEF_DIR/handoff_prompt.md does not resolve."
+  echo "           Every leg would exit 2 and the slate would burn at ~26 s/item."
+  echo "           Fix: ln -s ../0.5/handoff_prompt.md $BRIEF_DIR/handoff_prompt.md"
+  exit 1
+fi
+if [ ! -s "$(readlink -f "$BRIEF_DIR/handoff_prompt.md")" ]; then
+  echo "[launch07] HALT: $BRIEF_DIR/handoff_prompt.md resolves but is EMPTY"; exit 1
+fi
+echo "           $(readlink -f "$BRIEF_DIR/handoff_prompt.md") ($(wc -c < "$(readlink -f "$BRIEF_DIR/handoff_prompt.md")") B)"
+
+echo "[launch07] gate 1/6  re-measure every READ_BUDGET claim from the tree (trap 40)"
 # The read-budget probe BLOCKS the launch on an under-billed claim, and a claim rots the
 # day an item LANDS and grows a file a LATER manifest quotes. The numbers are bytes//4,
 # so they are measured here, not transcribed by the planner and hoped for. Requote leaves
@@ -142,12 +164,12 @@ grep -q 're-measured from the tree' /tmp/launch07_requote.txt \
   && echo "           claims re-measured (see /tmp/launch07_requote.txt)" \
   || echo "           all claims already matched the tree"
 
-echo "[launch07] gate 1/5  healthcheck"
+echo "[launch07] gate 2/6  healthcheck"
 python3 "$LIB/hetero_healthcheck.py" > /tmp/launch07_health.txt 2>&1
 if [ $? -ne 0 ]; then echo "[launch07] HALT: healthcheck not ALL GREEN"; tail -20 /tmp/launch07_health.txt; exit 1; fi
 echo "           ALL GREEN"
 
-echo "[launch07] gate 2/5  the 0.5 AND 0.6 slates are still landed (a 0.7 round must not un-land them)"
+echo "[launch07] gate 3/6  the 0.5 AND 0.6 slates are still landed (a 0.7 round must not un-land them)"
 # 0.7 builds ON TOP of 0.6 (the Lab, the dashboard, the replay clock, the drill branch),
 # so both landed sets are the floor. A 0.7 item that breaks a 0.6 postcheck is a
 # regression, and the only thing that catches it before the night is this gate.
@@ -160,7 +182,7 @@ python3 "$LIB/hetero_replay.py" "${M06[@]}" --verify-rows --expect landed > /tmp
 if [ $? -ne 0 ]; then echo "[launch07] HALT: a 0.6 verify row is red -- fix the state, never the gate"; tail -20 /tmp/launch07_replay06.txt; exit 1; fi
 echo "           0.6 verify rows green"
 
-echo "[launch07] gate 3/5  rule-0 honesty control (the audit names the UNBUILT item)"
+echo "[launch07] gate 4/6  rule-0 honesty control (the audit names the UNBUILT item)"
 # Audit THE SLATE BEING LAUNCHED. The item is DERIVED from the audit, never hard-coded:
 # a brief that names one rots the day it lands (trap 39).
 UNBUILT=$(python3 - "${MANIFESTS[@]}" <<'PY'
@@ -184,7 +206,7 @@ else
 fi
 
 
-echo "[launch07] gate 4/5  funding slack (read this, do not skip it)"
+echo "[launch07] gate 5/6  funding slack (read this, do not skip it)"
 # The dry-run MUST be run at the SAME clock as the launch. hetero_overnight's default
 # --item-timeout is 12600, which is zero-slack for a 4,200 s leg (13,500 cost = the wall),
 # so a dry-run at a DIFFERENT clock than the launch reports a slate that launches fine as

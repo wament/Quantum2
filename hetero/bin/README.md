@@ -137,7 +137,7 @@ hetero/
     hetero_EXAMPLES.md     ← worked command examples, copy-pasteable.
     hetero_quickstartprompt.md
                            ← the prompt you paste to start an agent inside this framework.
-    hetero_launch07.sh     the 0.7 queue: 5 gates, then launch. --check rehearses; --go A / B / C.
+    hetero_launch07.sh     the 0.7 queue: 6 gates, then launch. --check rehearses; --go A / B / C.
     hetero_launch06.sh     the 0.6 queue: 5 gates, then launch.  --check rehearses.
     hetero_launch.sh       the 0.5 slate launcher (same gates, hard-coded slate).
     hetero_stop.sh         stops a running queue AND every coder leg's own session.
@@ -180,7 +180,7 @@ From the **repo root**, in this order:
 # 1. is the box safe to launch on?  (servers, ports, tree, budgets, vacuity)
 python3 hetero/lib/hetero_healthcheck.py
 
-# 2. rehearse: run all five gates, print the plan, launch NOTHING
+# 2. rehearse: run all six gates, print the plan, launch NOTHING
 hetero/bin/hetero_launch07.sh --check
 
 # 3. launch, unattended (0.7 is three nights: A = 1-9, B = 10-17, C = 18-25)
@@ -212,19 +212,20 @@ the dynamic half (a real `sh hetero_stop.sh` must reach its `VERDICT:` line).
 
 ---
 
-## The five gates, and what each one catches
+## The six gates, and what each one catches
 
 The launcher refuses to launch on a red gate. That is the point.
 
 | Gate | Runs | What it catches |
 |---|---|---|
-| **0** | `hetero/lib/hetero_requote.py --check` | A `READ_BUDGET` claim that no longer matches the tree. A claim goes stale the day an item lands and grows a file a later manifest quotes. Measured: re-measured by hand at 17:40Z, re-rotted by 22:06Z, two items PREFLIGHT-halted with **no leg ever run**. |
-| **1** | `hetero/lib/hetero_healthcheck.py` | Servers unreachable, a model id that does not match, a dirty tree with unexplained files, and — the important one — **a check whose denominator is zero**. A guard watching nothing prints `ok` forever. |
-| **2** | `hetero/lib/hetero_replay.py --verify-rows --expect landed` | That "landed" is real. It re-runs each landed item's **own** POSTCHECK blocks. A row that says landed and fails its own checks is a lie in the ledger. |
-| **3** | `hetero/lib/hetero_replay.py --item <unbuilt> --expect unlanded` | **Rule 0: can the gate go red at all?** It takes an item the audit says is *unbuilt* and demands its checks fail. An unbuilt item whose checks pass is a gate that passes everything. The item is derived from the slate, never hard-coded, so it cannot rot. |
-| **4** | `--dry-run` funding slack | Arithmetic that funds a round it cannot finish. `rounds_fundable = (wall-900-leg)//leg`, so **raising** the item wall funds more legs, which re-consumes the wall. A `WILL RUN WITH NO GATE SLACK` line means the round will be funded, run, and killed mid-build. |
+| **0** | the orchestrator brief resolves | A handoff dir with no `handoff_prompt.md`. Every leg then exits 2 **before a coder starts**, the queue calls it "no source work to preserve", spends the retry, and moves on — a whole slate burns at ~26 s/item with zero code written. Measured 2026-11-28 on 0.7: gates 0-4 all green, launch died 15 times in six minutes, 15 junk commits. 0.6's brief is a symlink to `../0.5/handoff_prompt.md`; a new slate dir must make that link. |
+| **1** | `hetero/lib/hetero_requote.py --check` | A `READ_BUDGET` claim that no longer matches the tree. A claim goes stale the day an item lands and grows a file a later manifest quotes. Measured: re-measured by hand at 17:40Z, re-rotted by 22:06Z, two items PREFLIGHT-halted with **no leg ever run**. |
+| **2** | `hetero/lib/hetero_healthcheck.py` | Servers unreachable, a model id that does not match, a dirty tree with unexplained files, and — the important one — **a check whose denominator is zero**. A guard watching nothing prints `ok` forever. |
+| **3** | `hetero/lib/hetero_replay.py --verify-rows --expect landed` | That "landed" is real. It re-runs each landed item's **own** POSTCHECK blocks. A row that says landed and fails its own checks is a lie in the ledger. |
+| **4** | `hetero/lib/hetero_replay.py --item <unbuilt> --expect unlanded` | **Rule 0: can the gate go red at all?** It takes an item the audit says is *unbuilt* and demands its checks fail. An unbuilt item whose checks pass is a gate that passes everything. The item is derived from the slate, never hard-coded, so it cannot rot. |
+| **5** | `--dry-run` funding slack | Arithmetic that funds a round it cannot finish. `rounds_fundable = (wall-900-leg)//leg`, so **raising** the item wall funds more legs, which re-consumes the wall. A `WILL RUN WITH NO GATE SLACK` line means the round will be funded, run, and killed mid-build. |
 
-Gate 4 is the one that bites at launch time, and it is why `--check` is not optional.
+Gate 5 is the one that bites at launch time, and it is why `--check` is not optional. Gate 0 is the one that bites hardest when you forget it — and on 2026-11-28 it was forgotten, so it now exists.
 ---
 
 ## What every file does
@@ -233,7 +234,7 @@ Gate 4 is the one that bites at launch time, and it is why `--check` is not opti
 
 | File | What it is |
 |---|---|
-| `hetero_launch07.sh` | The 0.7 queue launcher (25 items, `.summaries/0.7/PHASE_D*.md`). Gates 0-4, then `hetero_overnight.py --cascade --retry-passes 1 --xvfb` under `systemd-inhibit`. `--check` rehearses; `--go A` (items 1-9), `--go B` (10-17), `--go C` (18-25) split the slate so a 72 h cap never cuts a night mid-slate. Measured 2026-11-28: 13,500 s is the slack-clean item wall for the 3,600/4,200/5,400 legs (all 25 rows); 12,600 is ZERO-slack on 15 of 25 and gate 4 halts on it (trap 26). Worst 2-pass per night: A 67.5 h, B 60.0 h, C 60.0 h. |
+| `hetero_launch07.sh` | The 0.7 queue launcher (26 items, `.summaries/0.7/PHASE_D*.md`). Gates 0-5, then `hetero_overnight.py --cascade --retry-passes 1 --xvfb` under `systemd-inhibit`. `--check` rehearses; `--go A` (files 1-9), `--go B` (10-17), `--go C` (18-26) split the slate by FILENAME — the harness re-sorts each phase by ORDER — so a 72 h cap never cuts a night mid-slate. Measured 2026-11-28: 13,500 s is the slack-clean item wall for the 3,600/4,200/5,400 legs (all 26 rows); 12,600 is ZERO-slack on 15 of 26 and gate 5 halts on it (trap 26). Worst 2-pass per night: A 67.5 h, B 60.0 h, C 67.5 h. |
 | `hetero_launch06.sh` | The 0.6 queue launcher. Gates 0-4, then `hetero_overnight.py --cascade --retry-passes 1 --xvfb` under `systemd-inhibit` so the box does not sleep mid-round. `--check` runs every gate and launches nothing. It states the item clock and the budget from measurements, not guesses. |
 | `hetero_launch.sh` | The same shape for the 0.5 slate (hard-coded manifest, 12,600 s item wall). Kept because 0.5 is the slate that landed and is what gate 2 replays. |
 | `hetero_stop.sh` | Stops a queue **and every coder leg's own session**. Killing the queue parent alone leaves legs running: they are separate process groups, and a leg that outlives its queue writes into a tree nobody is grading. TERM first, KILL on survivors; `--hard` skips TERM. |
