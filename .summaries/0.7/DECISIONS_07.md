@@ -36,6 +36,8 @@ Options: (a) `T` -- free in every mode; (b) `R` -- mnemonic, free in the Lab, bu
 key (`:866`) and D7b wants R = "round"; (c) `Shift+Enter` -- no new letter, easy to miss.
 Rec: (a). Footer becomes `Enter: new seed   T: repeat this seed   Esc: main menu`.
 YOUR CALL:
+re-running the same shoe never gives us a different result, so I don't know why it exists to begin with. Lets remove that functionality and then bind the open R key to running the sim with the same settings, but a new shuffle seed. The new shuffle seed is how we can get a variety of data. We also will need to record the stats of each simulation run. We do not need to save the action tree.
+
 
 ### D2a-2 · How is a NEW seed minted?
 Context: the seed is a pure function of the setup today, so the same setup always deals the same
@@ -46,6 +48,7 @@ reproducible as a series (run 3 is always the same shoe); (b) a monotonic draw f
 Rec: (a)+(c) -- "run it five times and average" is the Lab's purpose, and a series you can replay
 is the difference between an experiment and a slot machine.
 YOUR CALL:
+i like the idea of a + c
 
 ### D6b-1 · Which key reveals the hidden count in the counting drill?
 Context: the drill prints the count from the first card -- `live.countLabel() + ": " + trueCount +
@@ -57,7 +60,7 @@ handler, so it is free here; (b) `T` -- free globally, one reveal key app-wide; 
 the drill (Tab is the dashboard's tab key at `:1394`).
 Rec: (a) `C` in the drill, named in the footer. Pick (b) if you want one key that means "reveal"
 everywhere.
-YOUR CALL:
+YOUR CALL: i like option a, using the "C" key.
 
 ### D7b-1 · "H" walks player by player -- what does it do at a round's very end?
 Context: the operator specified the mid-shoe sequence; the boundaries are open. In `ReplayPlaying`
@@ -66,12 +69,12 @@ fork-branch keys in `ReplayFork` (`:862-866`).
 Options: (a) advance to the next round's first ACTION point (skips the deal); (b) advance to the
 next round's START (you see the deal); (c) advance to the next round's dealer up-card.
 Rec: (b) -- the deal is where the count moves; skipping it loses the thing you are replaying for.
-YOUR CALL:
+YOUR CALL: b
 
 ### D7b-2 · What does "R" do at the shoe's end?
 Options: (a) stop and say so; (b) wrap to the shoe's start; (c) do nothing.
 Rec: (a) -- a replay is a record, not a loop, and silence at the end reads as a bug.
-YOUR CALL:
+YOUR CALL: a
 
 ---
 
@@ -86,7 +89,24 @@ Options: (a) `pair 7,7 vs 2`; (b) the total only, `15 vs 2`, once 15 is a real p
 `pair 7,7 (15) vs 2`.
 Rec: (c) -- the strategy chart is keyed on the TOTAL, so hiding it makes the row unverifiable against
 the chart the row is grading you with.
-YOUR CALL:
+YOUR CALL: I think I agree with C but I Want to clarify. Splitting 7,7 against 2 is the right decision, if the first hand got an 8 (15 total) against a 2, and then stands. That is the correct action. The leak row should not be incorrectly classifying these as mistakes. Also when splitting aces, if they both get 10s, the "soft 21" is forced to stand. There is not reason it should be recorded as a leak.
+FINDINGS (2026-11-28, measured -- these turn the clarification into two new items):
+1. The row's exact wording is `src/StatsDashboard.cpp:679-682`:
+   `"<situation>   you <actionTaken>, <correctAction> was right   <dollars> at $ <stake>"`, plus
+   `" N plays"` when `leak.plays > 1`. So the operator's example renders as
+   `15 vs 2   you split, stood was right   -$50 at $100` -- two action words in one clause, reading
+   as an accusation, over a situation that is the POST-SPLIT pair. D3a fixes the situation; the
+   wording is a separate seam.
+2. `DeviationRecord` (`include/GameRecord.hpp:14-24`) carries 9 fields -- `playerValue`,
+   `dealerUpValue`, `wasSoft`, `wasPair`, `pairValue`, `actionTaken`, `correctAction`, `bet`, `won`.
+   There is **no split flag and no forced-action flag**, so the ledger CANNOT express "this stand was
+   forced" or "this hand is a split hand". The signals exist elsewhere: `Hand::isSplitAce()` and
+   `Hand::splitAceNeedsMoreCards()` (`include/Hand.hpp:22,24`, `splitAce` at `:72`), and the replay
+   record already carries `isSplit` (`include/Replay.hpp:72`). Per D3a-2 = (a), the schema field is
+   its OWN item -- so the split-ace exclusion is a new item, not a widening of D3a.
+3. Standing on 15 vs 2 is correct basic strategy, and the row's own text says "stood was right" --
+   so the row is not flagging a mistake, it is rendering a correct sequence as one. That is a
+   wording-and-grouping defect, distinct from the reconstruction defect D3a fixes.
 
 ### D3a-2 · If the audit finds the SCHEMA at fault, is the schema fix its own item?
 Context: `DeviationRecord` carries 9 fields (`include/GameRecord.hpp`); the manifest forbids widening
@@ -94,6 +114,7 @@ D3a, and a schema change touches every serialized shoe.
 Options: (a) yes, own item (as written); (b) let D3a add fields.
 Rec: (a) -- a schema change is a migration, and a migration hidden inside a bugfix is how profiles get lost.
 YOUR CALL:
+I agree with part A.
 
 ### D3b-1 · Which sessions should be allowed to write leak rows?
 Context: leaks are Regular-only BY STRUCTURE today -- `leakDeviationsFromShoes` skips `mode != Regular`
@@ -104,7 +125,7 @@ run. That asymmetry is the question.
 Options: (a) Regular career only (today, made provable); (b) Regular + Daily; (c) every source the
 picker offers.
 Rec: (a) -- a leak is "you deviated from the chart in real play". A drill deviation is a lesson.
-YOUR CALL:
+YOUR CALL: a
 
 ### D4a-2 · Does "easier" mean lower targets, or new kinds?
 Context: the 4 shipped defs are "Tight Shoe" target 8 (`src/Challenge.cpp:36,42`), "Give Up The Free
@@ -114,7 +135,7 @@ predicate unreachable under its own constraints; every new def must pass it.
 Options: (a) lower targets on the same kinds; (b) new kinds needing no surrender and no rare shoe;
 (c) both.
 Rec: (c), every new target <= 2 in its unit (the manifest asserts that floor).
-YOUR CALL:
+YOUR CALL: c
 
 ### D5a-1 · Under AutoPlay, does the next tournament stage start by itself, or need a key?
 Context: C4b landed `Game::startNextTournamentStage()` (`src/Game.cpp:2274`), called from
@@ -127,14 +148,14 @@ Options: (a) auto-advance at the shoe end under autoplay, key still works; (b) k
 the key reachable in autoplay; (c) auto-advance always, drop the key.
 Rec: (a) -- AutoPlay means "I am not touching the keyboard"; a stage gate that needs a key there is
 the defect you reported.
-YOUR CALL:
+YOUR CALL: a
 
 ### D5a-2 · Should AutoPlay be refused on tournament entry?
 Options: (a) allow it and fix the seam; (b) refuse, or step down to Normal on entry; (c) allow, but
 pause at each stage boundary for a decision.
 Rec: (a), paired with D5a-1 = (a). Refusing a speed the player chose is a policy surprise; the seam
 is the bug, not the speed.
-YOUR CALL:
+YOUR CALL: A for now. I like autoplay for testing but in the real tournament I would not want someone autoplaying. We will disable autoplay in tournaments in a future task. The tournament-specific speed variable is for when the player cannot autoplay, but also doesn't want to wait for npcs to take a long turn. On the otherhand the player might like to autoplay the regular game frequently. The tournament-specific speed should be easily modified on the hud by clicking or pressing a key. You choose a key to bind the speed toggle to.
 
 ### D6a-1 · In the drill's live table, do you play a 4th seat, or watch 3 NPCs?
 Context: the drill is text-only today (`src/StrategyTrainer.cpp:508-545`, drawn at `:314-330`) -- no
@@ -144,20 +165,36 @@ Options: (a) watch-only: 3 NPCs, you track; (b) you play a 4th seat and the dril
 (c) watch, with a key that asks "what should seat N have done?".
 Rec: (a) for 0.7 -- tracking a count needs your whole attention, and a seat of your own splits it.
 (b) is a clean follow-up item.
-YOUR CALL:
+YOUR CALL: I Want to do C, where I just count only. But at the end of every round, the drills asks the user what the count is via a input box that takes the users input. You get instant feedback if the count you entered is correct or not. If its not correct, the input box border is highlighted red, and the actual count is revealed (running count). If the running count is correct, then ask the true count. IF they get this right, all green. If not, reveal the actual true count. If they are practicing a counting method that does not have separate running count and a true counts (like reko), just ask for the running count and highlight the box green if they're correct. 
+
+This modifier should be optional. It adds a level of distraction to the drill. Randomly throughout the shoe, at random times during the hand, potentially multiple times a hand, the npcs will ask the user "what should i do". The user must click a box that corresponds with the correct basic strategy action, at whatever step the npc is at during their hand. If they're wrong, turn the box they clicked red, and highlight the correct basic strategy action green. If they clicked the correct box, turn the box green. 
 
 ### D6a-2 · What ends a drill shoe?
 Options: (a) the cut card, like real play; (b) a fixed number of rounds; (c) you press Escape.
 Rec: (a) -- the cut card is part of what a counter learns, and it is what a real shoe does.
-YOUR CALL:
+YOUR CALL: a, with a summary at the end.
 
 ### D6a-3 · How does the drill's shoe relate to the chooser's deck count?
-Context: the trainer's own deck is `deck.create(deckCount)` (`src/StrategyTrainer.cpp:124`) and the
-chooser sets a deck count (`include/PracticeChooser.hpp:54-58,136`).
+Context: CORRECTED after the operator answered -- the chooser does NOT set a deck count.
+`include/PracticeChooser.hpp:54-58` is `chooserRows()` returning `{ Counting, BasicStrategy }`:
+branch rows only. The counting drill's deck count is a **hard-coded literal 6** at the two production
+call sites, `src/InputHandler.cpp:744` (click path) and `:784` (Enter path), both passing
+`beginDrill(DrillType::BetToEdge, 6, 0xB5B5ULL, scale)` to `DrillScorer::beginDrill`
+(`src/DrillScorer.cpp:41-49`). The trainer's own deck (`deck.create(deckCount)`,
+`src/StrategyTrainer.cpp:124`) is a SEPARATE deck used by the Basic Strategy branch, defaulted to 6
+by `startSession(int deckCount = 6, ...)` (`include/StrategyTrainer.hpp:77-79`).
 Options: (a) the drill uses the chooser's value as-is; (b) the drill pins 6 decks (casino standard);
 (c) the drill exposes its own deck count.
 Rec: (a) -- one knob, already on screen. A second deck control is a second truth to disagree with.
-YOUR CALL:
+YOUR CALL: c. I want the option to be exclusive to the counting drill. IT should be easy to change,
+just like the tournament-specific speed.
+FINDING (2026-11-28, from the same two lines): the drill's SEED is also a literal -- `0xB5B5ULL` at
+`src/InputHandler.cpp:744` and `:784`, consumed by `shoe_.shuffleWithSeed(seed)`
+(`src/DrillScorer.cpp:47`). So **every counting-drill session deals the identical 6-deck shoe**.
+For a tool whose purpose is tracking a count, that means practising the same shoe forever. The seam
+is clean: `beginDrill` already TAKES a seed, so the fix is at the two call sites, not the scorer --
+and the tests keep the literal (`tests/test_practice_drill.cpp:150,264,296,362`,
+`test_practice_chooser.cpp:424`, `test_drill_scorer.cpp:307`) so determinism is preserved.
 
 ### D7a-1 · On a step that reveals NO card (a round boundary, a settlement), what animates?
 Context: `ReplayAnim::animAge` (`include/Replay.hpp:130-136`) computes `behind = cardsShown - 1 -
@@ -166,21 +203,21 @@ animates per step" -- a step with no new card has no "one", so the rule needs a 
 Options: (a) nothing animates, every card stays finished; (b) chips/stack movement animates, no card
 does; (c) the dealer's settlement motion animates.
 Rec: (a) for cards, with (b) allowed for chips. The rule is about cards -- say so in the test.
-YOUR CALL:
+YOUR CALL: your reccomendation 
 
 ### D7a-2 · After a jump/skip lands mid-hand, what animates?
 Options: (a) only the LAST card the jump revealed; (b) nothing -- a jump is not a step; (c) every
 card the jump revealed, staggered.
 Rec: (a) -- one card, so the rule holds at every jump distance. (c) is the defect you reported,
 dressed as a feature.
-YOUR CALL:
+YOUR CALL: a
 
 ### D6b-2 · Does the count auto-reveal at the shoe's end?
 Options: (a) no, reveal is manual only; (b) yes, at the shoe end; (c) yes, at the shoe end and after
 each round.
 Rec: (a) -- the shoe end is where you check your running total in your head; auto-reveal pre-empts
 the exact moment the drill exists to train.
-YOUR CALL:
+YOUR CALL:  
 
 ### D1a-2 · Do the per-round profit bars scroll with the curve, or stay whole-shoe?
 Context: the bars are `(w * 0.76f) / perRoundProfit.size()` wide (`src/StatsDashboard.cpp:1251`) --
@@ -189,7 +226,7 @@ curve is scaled to the whole series (`:1218-1220`).
 Options: (a) bars scroll with the window (one x axis, one truth); (b) bars stay whole-shoe as a
 separate strip under the curve; (c) drop the bars when the window is narrower than the bar count.
 Rec: (a) -- two x axes in one pane is how a graph starts lying about where a bar sits.
-YOUR CALL:
+YOUR CALL: a but the y axis resizes to scale the graph
 
 ### D8a-1 · The audit's follow-up items: what ordering rule?
 Context: D8a must name follow-ups with the file each needs. The audit produces the list, so the items
@@ -197,7 +234,7 @@ cannot be pre-answered -- what you can set is the ranking rule.
 Options: (a) by severity (overlap on a primary screen first); (b) by screen, most-used first
 (Profits, Progress, Replay, Lab); (c) by cheapest fix first.
 Rec: (b) -- fix the collisions you walk into every day before the ones in a corner.
-YOUR CALL:
+YOUR CALL: b
 
 
 ---
@@ -212,7 +249,7 @@ is **0**: no tick spacing exists anywhere in the tree. Every chart hand-places o
 Options: (a) fixed 4 y / 5 x; (b) fixed 5 / 5; (c) density-driven -- one y tick per ~60 world units,
 clamped 3-7.
 Rec: (c) with a clamp. A fixed count is unreadable at 1024x640 and wasteful at 1920x1080.
-YOUR CALL:
+YOUR CALL: c
 
 ### D0a-2 · Legend inside the frame, or beside it?
 Context: the rubric (`critiques.md:28-32`) demands a key when more than one series is drawn. The
@@ -222,7 +259,7 @@ Options: (a) inside, top-right, over the plot; (b) beside, in the frame's right 
 frame.
 Rec: (b) -- inside occludes data on a thin plot, which is exactly the Lab's shape; below costs the
 vertical space the Lab's 12 rows are already fighting for.
-YOUR CALL:
+YOUR CALL: Lets do B, but you do not need to create a legend for the graphs on the hud panel in the regular gameplay screen.
 
 ### D1a-1 · Wheel direction and page size on the Profits tab?
 Context: there is no scroll at all today (`grep -niE 'scroll|wheel|viewport' src/StatsDashboard.cpp`
@@ -233,6 +270,7 @@ Options: (a) wheel up = older, one screen per notch; (b) wheel up = newer, one s
 Rec: (b), plus Home/End to jump. "Up = newer" matches every chart tool; a fixed sample step makes
 the page size depend on the series length.
 YOUR CALL:
+b
 
 ### D1a-3 · The bold title's height, in world units?
 Context: the only text on the pane today is a plain 15 px caption (`src/StatsDashboard.cpp:1236`,
@@ -415,4 +453,121 @@ YOUR CALL:
    fix), it becomes a NEW manifest -- it does not widen the item.
 4. After the answers land I re-run the slate checker, the audit, and
    `hetero/bin/hetero_launch07.sh --check`, and commit. Nothing launches until you say so.
+
+
+---
+
+# NEW SCOPE CREATED BY THE GROUP 1 / GROUP 2 ANSWERS
+
+Nine new items and three redefines. Outlined here, not yet manifested -- four have a blocking
+question each (marked **Q**). Slate math is re-run after they are written.
+
+## Redefines (edit the existing manifest, no new item)
+
+- **D2a** -- DELETE the same-seed re-run (`src/InputHandler.cpp:331-342`); bind **R** = same
+  settings, NEW seed; mint it as `seed + runIndex` and print `seed #N` (D2a-1, D2a-2). Rewrite the
+  footer at `src/GameRenderer.cpp:2333`. The repeat-this-seed path is gone, so D2a's red test (b)
+  ("the repeat path reproduces the exact seed") is replaced by "the counter reproduces run #3
+  exactly".
+- **D6a** -- watch-only 3 NPC seats (D6a-1 = c), shoe ends at the **cut card** with an **end-of-shoe
+  summary** (D6a-2). The quiz (D6c), the NPC prompt (D6d) and the deck control (D6e) are NOT folded
+  in -- D6a is already the largest item on the slate.
+- **D1a** -- "the y axis resizes to scale the graph" is already the manifest's assertion (b); no
+  change, recorded as confirmed.
+
+## D0b -- the shared on-screen editable-value control (foundation)
+**Created by:** D5a-2 ("easily modified on the hud by clicking or pressing a key") and D6a-3 ("easy
+to change, just like the tournament-specific speed"). Two consumers, one mechanism -- building it
+twice is how two controls drift apart.
+**Seam:** a small named control in the layout layer -- a value, a click rect, a key, a step, a range,
+and a `--print-layout` key so the visual checks resolve it by name (the D0a discipline).
+**Consumers:** D5b (tournament speed), D6e (drill deck count). D6c's input box reuses its focus rule.
+**Red test:** `Stepper:basic:` -- a value steps within a range, wraps per its rule, and its rect
+resolves by name at 1280x720 and 1024x640.
+
+## D2c -- Simulation Lab run history
+**Created by:** D2a-1 ("we will need to record the stats of each simulation run. We do not need to
+save the action tree").
+**Today:** the Lab keeps ONE `simlab::RunSummary` (`include/Game.hpp:638`,
+`include/SimLabSurface.hpp:39-81`) and overwrites it every run; the Lab writes nothing
+(`persistsProgress(false)`, `src/InputHandler.cpp:337`) and the footer says "results are not saved"
+(`src/GameRenderer.cpp:2333`).
+**Scope:** a run log of summaries (not the action tree), an aggregate over runs (mean net, spread,
+min/max, count), and a surface to read them on.
+**Q (blocking):** session-scoped, or durable in the profile? Durable breaks the Lab's write
+invariant and needs a schema list like `dailyShoes` / `tournamentShoes`; session-scoped keeps the
+invariant and loses the history on Escape.
+
+## D3c -- leak rows must not flag forced actions, and must group a split hand honestly
+**Created by:** D3a-1's clarification (split aces forced stand; standing on 15 vs 2 is correct).
+**Seam:** `leakDeviationsFromShoes` (`src/StatsDashboard.cpp:523-624`) and `formatLeakRows`
+(`:672-690`). Depends on D3d for the signal.
+**Red test:** `Leaks:forced:` -- a seeded shoe with split aces each receiving a ten produces ZERO
+leak rows for the forced stands; a seeded 7,7 vs 2 split where the first hand stands on 15 produces
+no row claiming a mistake.
+
+## D3d -- the schema signal D3c needs
+**Created by:** D3a-2 = (a) (schema fix is its own item) plus the D3a-1 finding that
+`DeviationRecord` (`include/GameRecord.hpp:14-24`) has no split/forced field. The signals exist at
+`include/Hand.hpp:22,24,72` and `include/Replay.hpp:72`.
+**Scope:** the fields, the save/load round-trip, and a migration for serialized shoes -- the profile
+stays untouched.
+**Red test:** `Record:split:` -- a recorded split hand round-trips `isSplit` and `forcedAction`
+through save/load.
+
+## D5b -- tournament-only speed, editable on the HUD
+**Created by:** D5a-2. "The tournament-specific speed variable is for when the player cannot
+autoplay, but also doesn't want to wait for npcs to take a long turn."
+**Seam:** a stored value on the tournament run, NOT a new `GameSpeed` value -- the enum is
+`{ Fast, Normal, Slow, AutoPlay, Hyper, Gamer }` (`include/Constants.hpp`) and `cycleGameSpeed()` is
+`src/InputHandler.cpp:506-560`. HUD click target plus a key. Uses D0b.
+**Key I propose: `T`** -- free in every mode (never bound in `src/InputHandler.cpp`), mnemonic
+"tempo", and it does not collide with the Lab's new `R` or replay's `R`.
+**Red test:** `Tournament:speed:` -- T cycles the tournament speed through its own values, the main
+game's `gameSpeed` is byte-identical before and after, and the HUD control's rect resolves by name
+at 1280x720 and 1024x640.
+
+## D5c -- disable AutoPlay in tournaments
+**Created by:** D5a-2 ("We will disable autoplay in tournaments in a future task"). Small, and it
+pairs with D5b: once the tournament has its own speed, AutoPlay has no job there.
+**Q:** is this 0.7, or parked for 0.8?
+
+## D6c -- the count quiz overlay
+**Created by:** D6a-1. End of every round: an input box asks the running count. Wrong = red border
+plus reveal the running count. Right = ask the true count; right = all green. Reko (no separate true
+count) asks once and goes green.
+**Seam:** the drill's line accessor (`src/StrategyTrainer.cpp:508-545`), its updater (`:229-260`),
+and a new focus rule. Measured: **digits, `Plus` and `Subtract` are entirely unbound in
+`src/InputHandler.cpp`**, so numeric entry is free -- but **Enter is bound** to the drill's five
+plays (`:829-830`), so while the quiz box has focus Enter must submit the ANSWER and the plays must
+be suspended. Negative counts need a minus sign. Uses D0b's focus rule.
+**Q (blocking):** does the shoe PAUSE while the box is open, or keep dealing?
+
+## D6d -- the NPC "what should I do" prompt (optional modifier)
+**Created by:** D6a-1's second paragraph. Random prompts, mid-hand, possibly several per hand; the
+user clicks the box matching the correct basic-strategy action; clicked-wrong = red on the click and
+green on the truth; clicked-right = green.
+**Seam:** the trainer already builds action-button rects (`src/StrategyTrainer.cpp:452`) and the
+chart is `BasicStrategy::getRecommendedAction` (`include/BasicStrategy.hpp:15,20`), so the click
+target and the truth both exist.
+**Q (blocking):** where does the modifier's toggle live -- a chooser row
+(`include/PracticeChooser.hpp:54-58` is the row table) or a settings row on the drill screen? And is
+the prompt scored into a practice stat -- and does that stat persist?
+
+## D6e -- the drill's own deck count, and a per-session drill seed
+**Created by:** D6a-3 = (c), plus the finding that the deck count is a literal `6` at
+`src/InputHandler.cpp:744` and `:784` and the seed is a literal `0xB5B5ULL` at the same two lines
+(consumed by `shoe_.shuffleWithSeed(seed)`, `src/DrillScorer.cpp:47`) -- so **every counting-drill
+session deals the identical 6-deck shoe**. Uses D0b.
+**Seam:** the two call sites only; `beginDrill(type, decks, seed, scale)` (`src/DrillScorer.cpp:41`)
+already takes both. The tests keep the literals
+(`tests/test_practice_drill.cpp:150,264,296,362`, `test_practice_chooser.cpp:424`,
+`test_drill_scorer.cpp:307`) so determinism is preserved.
+**Q (blocking):** the deck range (1-8?), and does changing decks mid-shoe restart the shoe or apply
+to the next one?
+
+## Slate math, to be re-measured once these are written
+16 items today (legs 70,800 s = 19.7 h). Adding 9 at a 3,600-5,400 leg mix puts the slate near
+25 items and ~110,000 s = 30 h of legs, so 2 passes = 61 h -- **phase A/B becomes three nights**,
+and the 13,500 s wall must be re-scanned with `funding_warnings()` before anything launches.
 
