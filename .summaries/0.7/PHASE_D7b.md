@@ -14,7 +14,7 @@ HARD_RULES:
 - Suite floor: `n=$(ctest --test-dir build -N | grep -c "Test *#")` asserted `-ge 686` (measured at c815905, 2026-11-28). The floor is the harness's, not the coder's; it COUNTS tests, the `-R "<tag>"` check RUNS them (trap 32).
 
 ```step0
-ORDER: 13
+ORDER: 22
 ITEM: D7b
 TITLE: Replay -- "H" walks player by player; "R" lands at a round's start, not its end
 GOAL: Make the skip keys step the way the operator described. "H" on a fresh round skips the initial deal and stops where every player has two cards and the first player has the first action; each further "H" finishes the CURRENT player and stops at the NEXT player. "R" once reaches the end of the current round; "R" again reaches the BEGINNING of the next round, not its end. Reproduce the two reported jumps red first.
@@ -54,7 +54,7 @@ POSTCHECK:
   - bash -c 'grep -q "Replay:skip:" tests/test_deal_timing.cpp && echo "the cases are tagged and named"'
   # RED TODAY: RESULT.md carries no SKIP-CONTRACT: line
   - bash -c 'grep -q "^SKIP-CONTRACT:" RESULT.md && echo "the per-key landing rules are on the record"'
-  # FLOOR, not the feature gate: it counts tests, green at baseline (trap 32); the gate is the -R check. Floor measured at c815905, never written by the coder.
+  # FLOOR, not the gate: it counts tests, green at baseline (trap 32). Floor measured at c815905, never by the coder.
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 686 at c815905)"; test "$n" -ge 686'
 DONE_WHEN: The tagged cases went red first, printed the landing table, and are green; "H" walks post-deal then player by player; "R" once ends the round and twice reaches the NEXT round's start; one cursor; D7a's one-card rule holds; the single-step path is unchanged; suite >= floor. Write the report at `.summaries/0.7/RESULT_D7b.md`; the harness folds it into root RESULT.md before the postchecks. Do NOT rewrite root RESULT.md.
 COMMIT: fix(D7b): replay H walks player by player; R lands at the next round's start

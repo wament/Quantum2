@@ -14,7 +14,7 @@ HARD_RULES:
 - Suite floor: `n=$(ctest --test-dir build -N | grep -c "Test *#")` asserted `-ge 686` (measured by the harness at c815905, 2026-11-28). The floor is the harness's, NOT a number the coder writes. The floor COUNTS tests; the `-R "<tag>"` check is what RUNS them (trap 32).
 
 ```step0
-ORDER: 5
+ORDER: 6
 ITEM: D2b
 TITLE: Simulation Lab -- the plot gets real height and the result labels stop stacking
 GOAL: The plot is the leftover of a 12-row stack, so it is a thin band (~1:20 against its width), and the row labels use a world-height-scaled font against a pitch floored at a constant, so numbers stack. Give the plot a MINIMUM height the layout must honour, and derive the pitch from each row's measured text box, so a label cannot overlap its neighbour at any window size. Reproduce both red first, with the measured numbers printed.

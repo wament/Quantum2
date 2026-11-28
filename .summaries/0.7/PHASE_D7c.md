@@ -14,7 +14,7 @@ HARD_RULES:
 - Suite floor: `n=$(ctest --test-dir build -N | grep -c "Test *#")` asserted `-ge 686` (measured at c815905, 2026-11-28). The floor is the harness's, not the coder's; it COUNTS tests, the `-R "<tag>"` check RUNS them (trap 32).
 
 ```step0
-ORDER: 14
+ORDER: 23
 ITEM: D7c
 TITLE: Replay -- the Analysis panel's stats text is spaced out and sits clear of the table
 GOAL: The replay Analysis panel stacks its lines on a hard-coded 22-unit pitch with a hard-coded 45-unit start, inside a 260-unit-wide panel, so the stats text overlaps at small windows. Derive the pitch from the MEASURED text box, start the stack where the panel geometry says it starts, and prove no two lines intersect at 1280x720 or 1024x640.
@@ -55,7 +55,7 @@ POSTCHECK:
   - bash -c 'grep -q "Replay:analysis:" tests/test_replay_layout.cpp && echo "the cases are tagged and named"'
   # RED TODAY: RESULT.md carries no ANALYSIS-PITCH: line
   - bash -c 'grep -q "^ANALYSIS-PITCH:" RESULT.md && echo "the pitch before and after is on the record"'
-  # FLOOR, not the feature gate: it counts tests, green at baseline (trap 32); the gate is the -R check. Floor measured at c815905, never written by the coder.
+  # FLOOR, not the gate: it counts tests, green at baseline (trap 32). Floor measured at c815905, never by the coder.
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 686 at c815905)"; test "$n" -ge 686'
 DONE_WHEN: The tagged cases went red first, printed the colliding boxes, and are green; no adjacent line box intersects at 1600x900, 1280x720 or 1024x640; every box sits inside the panel; the widest string fits; the geometry fields are appended, not reordered; suite >= floor. Write the report at `.summaries/0.7/RESULT_D7c.md`; the harness folds it into root RESULT.md before the postchecks. Do NOT rewrite root RESULT.md.
 COMMIT: fix(D7c): replay Analysis panel derives its pitch from measured text; no overlap

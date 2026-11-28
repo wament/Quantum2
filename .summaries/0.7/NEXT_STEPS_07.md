@@ -3,28 +3,41 @@
 ## WHAT EXISTS
 | item | surface | manifest | order | night | status |
 |---|---|---|---|---|---|
-| D0a | chart:: axis/tick/axis-label/legend furniture | `.summaries/0.7/PHASE_D0a.md` | 1 | A | scheduled |
-| D1a | Profits tab: scroll, rescale to the window, label the graph | `.summaries/0.7/PHASE_D1a.md` | 2 | A | scheduled |
-| D1b | Progress tab: colour the positive swings | `.summaries/0.7/PHASE_D1b.md` | 3 | A | scheduled |
-| D2a | Sim Lab: a NEW seed per re-run; the printed seed stays repeatable | `.summaries/0.7/PHASE_D2a.md` | 4 | A | scheduled |
-| D2b | Sim Lab: plot gets real height; labels stop stacking | `.summaries/0.7/PHASE_D2b.md` | 5 | A | scheduled |
-| D3a | Leak rows that describe an impossible hand | `.summaries/0.7/PHASE_D3a.md` | 6 | A | scheduled |
-| D3b | Leak rows: which sessions may write, every writer named | `.summaries/0.7/PHASE_D3b.md` | 7 | A | scheduled |
-| D4a | Menu reads "Achievements & Challenges"; easier challenges | `.summaries/0.7/PHASE_D4a.md` | 8 | A | scheduled |
-| D5a | Tournament: the next stage at EVERY speed, AutoPlay included | `.summaries/0.7/PHASE_D5a.md` | 9 | A | scheduled |
-| D6a | Counting drill: a live table, 3 NPC seats on basic strategy | `.summaries/0.7/PHASE_D6a.md` | 10 | B | scheduled |
-| D6b | Counting drill: count hidden behind a reveal key, 3 own speeds | `.summaries/0.7/PHASE_D6b.md` | 11 | B | scheduled |
-| D7a | Replay: animate EXACTLY one card per step | `.summaries/0.7/PHASE_D7a.md` | 12 | B | scheduled |
-| D7b | Replay: "H" walks player by player; "R" lands at a round's start | `.summaries/0.7/PHASE_D7b.md` | 13 | B | scheduled |
-| D7c | Replay: the Analysis panel's text stops overlapping | `.summaries/0.7/PHASE_D7c.md` | 14 | B | scheduled |
-| D8a | Full text-overlap audit + a layout guard | `.summaries/0.7/PHASE_D8a.md` | 15 | B | scheduled |
-| D8b | Full graph audit against the five-point rubric | `.summaries/0.7/PHASE_D8b.md` | 16 | B | scheduled |
-| D9a | Full data reset: archive the profile, prove the graphs refill | `.summaries/0.7/PARKED_D9a.md` | — | — | **DROPPED 2026-11-28: operator resets by hand** |
+| D0a | chart:: axis / tick / axis-label / legend primitives -- the shared graph furniture | `PHASE_D0a.md` | 1 | A | scheduled |
+| D0b | A shared on-screen editable-value control -- value, click rect, key, step, range, name | `PHASE_D0b.md` | 2 | A | scheduled |
+| D1a | Profits tab -- scroll the full history, rescale to the visible window, label the graph | `PHASE_D1a.md` | 3 | A | scheduled |
+| D1b | Progress tab -- give the gains an encoding as visible as the losses | `PHASE_D1b.md` | 4 | A | scheduled |
+| D2a | Lab -- R runs a NEW seed; the same-seed re-run is DELETED | `PHASE_D2a.md` | 5 | A | scheduled |
+| D2b | Simulation Lab -- the plot gets real height and the result labels stop stacking | `PHASE_D2b.md` | 6 | A | scheduled |
+| D2c | Lab run history -- a capped log of summaries and an aggregate, behind an opt-in switch (default OFF) | `PHASE_D2c.md` | 7 | A | scheduled |
+| D3a | Leak report -- reproduce the impossible rows, name the wrong field, fix the reconstruction | `PHASE_D3a.md` | 8 | A | scheduled |
+| D3b | Leak report -- prove which sessions may write a leak row, and enumerate every writer | `PHASE_D3b.md` | 9 | A | scheduled |
+| D3d | The record's split and forced-action signal, with the save/load round-trip and a migration | `PHASE_D3d.md` | 10 | B | scheduled |
+| D3c | Leak rows never flag a forced action, and never accuse a split hand | `PHASE_D3c.md` | 11 | B | scheduled |
+| D4a | Menu reads "Achievements & Challenges"; append easier challenges to the table | `PHASE_D4a.md` | 12 | B | scheduled |
+| D5a | Tournament -- the next stage must be reachable at EVERY game speed, AutoPlay included | `PHASE_D5a.md` | 13 | B | scheduled |
+| D5b | A tournament-only speed, editable on the HUD by click or by key `T` | `PHASE_D5b.md` | 14 | B | scheduled |
+| D5c | AutoPlay, Hyper and Gamer are refused inside a tournament, and the main speed is restored on exit | `PHASE_D5c.md` | 15 | B | scheduled |
+| D6a | Counting drill -- a live table: cards dealt, 3 NPC seats on basic strategy, shoe ends at the cut card | `PHASE_D6a.md` | 16 | B | scheduled |
+| D6b | Counting drill -- count hidden by default, revealed on demand, with 3 drill-only speeds | `PHASE_D6b.md` | 17 | B | scheduled |
+| D6c | The count quiz -- asked at the end of every round, red on wrong, green on right, Reko asks once | `PHASE_D6c.md` | 18 | C | scheduled |
+| D6d | The NPC what-should-I-do prompt -- click the right action; red on the click, green on the truth | `PHASE_D6d.md` | 19 | C | scheduled |
+| D6e | The drill's own deck count on screen, and a per-session drill seed (no more 0xB5B5 shoe) | `PHASE_D6e.md` | 20 | C | scheduled |
+| D7a | Replay -- animate EXACTLY one card per step; older cards stay still | `PHASE_D7a.md` | 21 | C | scheduled |
+| D7b | Replay -- "H" walks player by player; "R" lands at a round's start, not its end | `PHASE_D7b.md` | 22 | C | scheduled |
+| D7c | Replay -- the Analysis panel's stats text is spaced out and sits clear of the table | `PHASE_D7c.md` | 23 | C | scheduled |
+| D8a | Full text-overlap audit -- document every collision, fix what is provable, land a guard | `PHASE_D8a.md` | 24 | C | scheduled |
+| D8b | Full graph audit -- every graph scored against the five-point rubric, then fixed | `PHASE_D8b.md` | 25 | C | scheduled |
+| D9a | Full data reset: archive the profile, prove the graphs refill | `PARKED_D9a.md` | — | — | **DROPPED 2026-11-28: operator resets by hand** |
 
-The A/B split is a BUDGET split, not a dependency split: 9 items x 2 passes x 13,500 s =
-67.5 h inside the 72 h cap; 16 items are 120 h and the cap cuts the late ones off mid-night.
-Every dependency points backward, so phase A is self-contained and phase B starts on a
-tree where A landed.
+The A/B/C split is a BUDGET split, not a dependency split, measured 2026-11-28 with the
+harness's own model (`hetero_overnight.funding_warnings()`): worst 2-pass per night at the
+13,500 s wall is A (9 items) 243,000 s = 67.5 h inside the 72 h cap, B (8) 216,000 s = 60.0 h,
+C (8) 216,000 s = 60.0 h. ALL 25 in one night is 675,000 s = 187.5 h, which the cap cuts
+mid-slate. The 25 legs sum to 108,600 s = 30.2 h; 2 passes = 60.3 h. Every dependency points
+backward (D0b before D5b/D6e/D2c; D3d before D3c; D6a before D6c/D6d/D6e), so each night
+starts on a tree where the previous one landed.
+
 
 ## SOURCE OF TRUTH
 - Operator's words: `.summaries/0.7/critiques.md` (5,383 B, ~1,350 tok) -- read whole. Line
@@ -113,25 +126,36 @@ tree where A landed.
   C4a's round destroyed C2a's and C3b's reports).
 
 ## OPERATOR CHOICES LEFT OPEN (in OPEN_DECISIONS, not decided here)
-D0a tick count, legend side. D1a wheel/page, do the bars scroll, title height. D2a the repeat
-key, how a new seed is minted. D2b the plot's min height, the 1024x640 squeeze. D3a name the
-pair? a schema fix is its OWN item. D4a the new defs and the label string. D5a auto-advance vs a
-key under autoplay. D6a a 4th human seat, what ends a shoe. D6b the reveal key, the 3 speed names.
-D7b "H" at a round's end, "R" at the shoe's end. D8a the follow-up list and the box rule. D8b each
-axis's unit, are Hands/Overview graphs at all. D9a is CLOSED -- dropped from 0.7 on 2026-11-28, the
-operator resets by hand (`.summaries/0.7/PHASE_LEDGER.md`), so its trigger/scope/archive/confirm
-questions are moot for this phase.
+GROUPS 1-2 ARE ANSWERED (`.summaries/0.7/DECISIONS_07.md`): D2a, D2c, D3a, D3b, D4a, D5a, D6a,
+D6b-1 are the OPERATOR's calls, written into the manifests. Still open, per manifest OPEN_DECISIONS:
+D0a tick count, legend side. D1a wheel direction/page size, do the bars scroll, title height.
+D1b the gain colours. D2a what **Enter** does on the results screen now that same-seed is gone.
+D2b the plot's min height, the 1024x640 squeeze, the ratio floor. D2c where the aggregate shows,
+and does the history survive a profile reset. D3a name the pair in a row? D3d is `forcedAction`
+ONE flag or a named cause. D3c the wording of a correct-by-chart row that reads as an accusation.
+D4a the new defs, the label string. D5a auto-advance vs a key under autoplay. D5b the value set,
+does it persist, is it shown only in a tournament. D5c clamp vs refuse, and is this 0.7 at all.
+D6b-2 does the count auto-reveal at the shoe's end (left blank). D6c does the shoe PAUSE while the
+quiz box is open, is the quiz on by default, is a streak scored. D6d where the modifier's toggle
+lives, is the prompt scored, does that stat persist. D6e the deck range, mid-shoe restart vs next
+shoe, how the per-session seed is minted. D7b "H" at a round's end, "R" at the shoe's end.
+D8a the follow-up list and the box rule. D8b each axis's unit, are Hands/Overview graphs at all.
+GROUPS 3-4 (19 questions: tick counts, the Lab plot's min height, the gain colours, the challenge
+list, the axis units) are UNANSWERED. D9a is CLOSED -- dropped from 0.7 on 2026-11-28; the operator
+resets by hand (`.summaries/0.7/PHASE_LEDGER.md`), so its questions are moot for this phase.
 
 ## HOW TO LAUNCH (measured 2026-11-28)
 `hetero/bin/hetero_launch07.sh --check` runs the five gates and the dry-run and launches nothing;
-`--go A` = items 1-9, `--go B` = 10-16. Overridable env: `ITEM_TIMEOUT=13500 TOTAL_BUDGET=259200`.
-The wall was scanned with the harness's OWN model (`hetero_overnight.funding_warnings()`, every
-wall 11,700-29,700 in 900 s steps): **12,600 is ZERO-slack** for this leg mix (the 3,600 and 5,400
-legs cost the whole 11,700 s wall -- gate 4 HALTED the rehearsal on 2026-11-28, exactly trap 26),
-and **13,500 is slack-clean for all 16 rows**. Phase A = 9 x 2 passes x 13,500 = 243,000 s =
-**67.5 h inside 72 h**; phase B = 7 items = 189,000 s = 52.5 h. ALL 16 in one night is 432,000 s =
-120 h worst case, which the cap cuts mid-slate -- that is why 0.7 is two nights. The 16 legs sum to
-70,800 s = 19.7 h.
+`--go A` = items 1-9, `--go B` = 10-17, `--go C` = 18-25. Overridable env:
+`ITEM_TIMEOUT=13500 TOTAL_BUDGET=259200`. The wall was scanned with the harness's OWN model
+(`hetero_overnight.funding_warnings()`, every wall 11,700-29,700 in 900 s steps, re-run on
+2026-11-28 after the 9 new items landed): **12,600 is ZERO-slack on 15 of 25 rows** (5 in A, 4 in
+B, 6 in C -- the 3,600 and 5,400 legs cost the whole 11,700 s wall; gate 4 HALTED the rehearsal on
+2026-11-28, exactly trap 26), and **13,500 is slack-clean for all 25 rows**. Worst 2-pass per
+night: A (9) 243,000 s = **67.5 h inside 72 h**, 4.5 h spare; B (8) 216,000 s = 60.0 h;
+C (8) 216,000 s = 60.0 h. ALL 25 in one night is 675,000 s = 187.5 h, which the cap cuts
+mid-slate -- that is why 0.7 is THREE nights. The 25 legs sum to 108,600 s = 30.2 h; 2 passes =
+60.3 h.
 Re-measure before every launch; never shorten a leg to buy slack. Watch
 `tail -f /tmp/overnight.out` · `python3 hetero/lib/hetero_overnight.py --status`; stop
 `hetero/bin/hetero_stop.sh`; do not poll a live queue (trap 28).

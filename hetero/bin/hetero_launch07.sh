@@ -3,7 +3,7 @@
 #
 # Why a 0.7 launcher at all: hetero_launch06.sh hard-codes the 0.6 slate
 # (.summaries/0.6/PHASE_C*.md) and the 13,500 s item wall. 0.7's manifests are
-# PHASE_D*.md, 16 items, TIMEOUTs 3,600-5,400, and the wall has to be re-derived for
+# PHASE_D*.md, 25 items, TIMEOUTs 3,600-5,400, and the wall has to be re-derived for
 # that leg mix (see the clock block). Every one of them needs gate slack, so the slate
 # and the clock are both stated here. Read the dry-run BEFORE the launch: a
 # `WILL RUN WITH NO GATE SLACK` line means the round will be funded, run, and killed
@@ -19,9 +19,11 @@
 # Usage (from the repo root):
 #   hetero/bin/hetero_launch07.sh --check          # gates + dry-run of the WHOLE slate, launches nothing
 #   hetero/bin/hetero_launch07.sh --check A        # gates + dry-run of the first 9 items only
-#   hetero/bin/hetero_launch07.sh --go A           # gates, then launch items 1-9 (D0a..D5a)
+#   hetero/bin/hetero_launch07.sh --go A           # gates, then launch items 1-9   (D0a..D3b)
+#   hetero/bin/hetero_launch07.sh --go B           # gates, then launch items 10-17 (D3d..D6b)
+#   hetero/bin/hetero_launch07.sh --go C           # gates, then launch items 18-25 (D6c..D8b)
 #   hetero/bin/hetero_launch07.sh --go B           # gates, then launch items 10-16 (D6a..D8b)
-#   hetero/bin/hetero_launch07.sh --go ALL         # one night, all 16 -- see the budget note
+#   hetero/bin/hetero_launch07.sh --go ALL         # one night, all 25 -- the cap CUTS it, see the note
 # D9a (full data reset) is NOT in this slate: the operator dropped it from 0.7 on
 # 2026-11-28 and will reset by hand. Its authored manifest is parked at
 # .summaries/0.7/PARKED_D9a.md -- the PARKED_ prefix keeps it out of the PHASE_D*.md
@@ -56,25 +58,34 @@ cd "$REPO" || { echo "[launch07] HALT: cannot cd to repo root $REPO"; exit 1; }
 export PATH="$HOME/.local/bin:$PATH"
 set -a; source "$REPO/hetero/.hetero.env"; set +a
 
-# THE CLOCK AND THE BUDGET, measured 2026-11-28 against this slate (16 dispatch rows,
-# TIMEOUTs 3,600 / 4,200 / 5,400; sum of the legs = 70,800 s = 19.7 h; 2 passes = 39.3 h).
+# THE CLOCK AND THE BUDGET, measured 2026-11-28 against this slate (25 dispatch rows,
+# TIMEOUTs 3,600 / 4,200 / 5,400; sum of the legs = 108,600 s = 30.2 h; 2 passes = 60.3 h).
 #
 # The slack is a SAWTOOTH, not a slope: the funded legs re-consume the wall. The numbers
 # below are the harness's OWN model -- `hetero_overnight.funding_warnings()` was run over
-# this slate at every wall from 11,700 to 29,700 in 900 s steps (2026-11-28). It reported
-# ZERO-SLACK rows at 11,700 and 12,600 and CLEAN from 13,500 up. Measured points:
-#   12,600 -> ZERO slack on 9 of 16 rows (the 3,600 and 5,400 legs cost the whole 11,700 s
+# this slate at every wall from 11,700 to 29,700 in 900 s steps, and re-run on 2026-11-28
+# after the 9 new items landed. It reported ZERO-SLACK rows at 11,700 and 12,600 and CLEAN
+#   12,600 -> ZERO slack on 15 of 25 rows (5 in phase A, 4 in B, 6 in C): the 3,600 and
+#            the 5,400 legs cost the whole 11,700 s wall. Gate 4/4 HALTED the rehearsal on
+#            2026-11-28. This is the 0.5 B4b value
 #            wall). Gate 4/4 HALTED the rehearsal on 2026-11-28. This is the 0.5 B4b value
 #            (trap 26: funded, not finishable) and it is NOT a safe default here.
-#   13,500 -> ALL 16 rows slack-clean. A 9-item phase x 2 passes = 243,000 s = 67.5 h,
-#            inside 72 h with 4.5 h to spare. A 7-item phase = 189,000 s = 52.5 h.
+#   13,500 -> ALL 25 rows slack-clean. Worst 2-pass per phase: A (9 items) 243,000 s =
+#            67.5 h inside 72 h with 4.5 h spare; B (8) 216,000 s = 60.0 h; C (8) 60.0 h.
+
 #   15,300 -> clean, but 9 x 2 = 76.5 h, so the 72 h cap cuts the late items off.
 # The BUDGET alone does not buy retries -- the item clock must be chosen so the funded
 # legs leave gate slack. Do NOT shorten a leg (a manifest TIMEOUT) to buy slack: a short
 # leg is a worse round, not a cheaper one (trap 8). The retry pass runs a FRESH
 # planner+coder context, which is the cure for a round that burned its context on a dead end.
 ITEM_TIMEOUT="${ITEM_TIMEOUT:-13500}"     # 3.75 h/item: slack-clean for every 0.7 row
-TOTAL_BUDGET="${TOTAL_BUDGET:-259200}"    # 72 h CAP, PER PHASE. Phase A is 9 items:
+TOTAL_BUDGET="${TOTAL_BUDGET:-259200}"    # 72 h CAP, PER PHASE. Worst 2-pass per phase:
+                                          # A (9 items) 243,000 s = 67.5 h, 4.5 h spare;
+                                          # B (8) 216,000 s = 60.0 h; C (8) 216,000 s = 60.0 h.
+                                          # ALL 25 in one night is 675,000 s = 187.5 h worst
+                                          # case, which the cap CUTS MID-SLATE -- that is why
+                                          # 0.7 runs as THREE nights: A, then B, then C. The
+                                          # 25 legs sum to 108,600 s = 30.2 h; 2 passes = 60.3.
                                           # 9 x 2 passes x 13,500 s = 243,000 s = 67.5 h,
                                           # 4.5 h spare. Phase B is 7 items = 189,000 s =
                                           # 52.5 h. ALL 16 in one night is 432,000 s = 120 h
@@ -88,11 +99,12 @@ MODE="${1:---check}"
 PHASE="${2:-ALL}"
 
 # ---------------------------------------------------------------------------
-# THE SLATE. 16 items, ORDER 1..16 in the manifests. Phase A = the first 9
-# (D0a D1a D1b D2a D2b D3a D3b D4a D5a), phase B = the last 7
-# (D6a D6b D7a D7b D7c D8a D8b). The split is a BUDGET split, not a
+# THE SLATE. 25 items, ORDER 1..25 in the manifests. Phase A = the first 9
+# (D0a D0b D1a D1b D2a D2b D2c D3a D3b), phase B = items 10-17
+# (D3d D3c D4a D5a D5b D5c D6a D6b), phase C = items 18-25 (D6c D6d D6e D7a D7b D7c D8a D8b).
+# The split is a BUDGET split, not a
 # dependency split: 9 items x 2 passes x 13,500 s = 67.5 h fits the 72 h cap,
-# 16 items do not (120 h) and the cap cuts the late ones off mid-night.
+# 25 items in one night do not (187.5 h) and the cap cuts the late ones off mid-night.
 ALL_SLATE=()
 for f in .summaries/0.7/PHASE_D*.md; do
   [ -e "$f" ] && ALL_SLATE+=("$f")
@@ -102,10 +114,11 @@ if [ ${#ALL_SLATE[@]} -eq 0 ]; then
   exit 1
 fi
 case "$PHASE" in
-  A)     SLATE=("${ALL_SLATE[@]:0:9}") ;;
-  B)     SLATE=("${ALL_SLATE[@]:9}") ;;
+  A)     SLATE=("${ALL_SLATE[@]:0:9}") ;;    # items 1-9   D0a..D3b
+  B)     SLATE=("${ALL_SLATE[@]:9:8}") ;;   # items 10-17 D3d..D6b
+  C)     SLATE=("${ALL_SLATE[@]:17}") ;;   # items 18-25 D6c..D8b
   ALL)   SLATE=("${ALL_SLATE[@]}") ;;
-  *) echo "[launch07] HALT: phase must be A, B or ALL (got '$PHASE')"; exit 1 ;;
+  *) echo "[launch07] HALT: phase must be A, B, C or ALL (got '$PHASE')"; exit 1 ;;
 esac
 if [ ${#SLATE[@]} -eq 0 ]; then
   echo "[launch07] HALT: phase '$PHASE' selected no manifests (slate has ${#ALL_SLATE[@]} files)"; exit 1

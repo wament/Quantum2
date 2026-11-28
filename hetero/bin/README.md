@@ -137,7 +137,7 @@ hetero/
     hetero_EXAMPLES.md     ← worked command examples, copy-pasteable.
     hetero_quickstartprompt.md
                            ← the prompt you paste to start an agent inside this framework.
-    hetero_launch07.sh     the 0.7 queue: 5 gates, then launch. --check rehearses; --go A / --go B.
+    hetero_launch07.sh     the 0.7 queue: 5 gates, then launch. --check rehearses; --go A / B / C.
     hetero_launch06.sh     the 0.6 queue: 5 gates, then launch.  --check rehearses.
     hetero_launch.sh       the 0.5 slate launcher (same gates, hard-coded slate).
     hetero_stop.sh         stops a running queue AND every coder leg's own session.
@@ -183,7 +183,7 @@ python3 hetero/lib/hetero_healthcheck.py
 # 2. rehearse: run all five gates, print the plan, launch NOTHING
 hetero/bin/hetero_launch07.sh --check
 
-# 3. launch, unattended (0.7 is two nights: A = items 1-9, B = 10-16)
+# 3. launch, unattended (0.7 is three nights: A = 1-9, B = 10-17, C = 18-25)
 hetero/bin/hetero_launch07.sh --go A
 
 # 4. while it runs
@@ -233,7 +233,7 @@ Gate 4 is the one that bites at launch time, and it is why `--check` is not opti
 
 | File | What it is |
 |---|---|
-| `hetero_launch07.sh` | The 0.7 queue launcher (16 items, `.summaries/0.7/PHASE_D*.md`). Gates 0-4, then `hetero_overnight.py --cascade --retry-passes 1 --xvfb` under `systemd-inhibit`. `--check` rehearses; `--go A` (items 1-9) and `--go B` (10-16) split the slate so a 72 h cap never cuts a night mid-slate. Measured 2026-11-28: 13,500 s is the slack-clean item wall for the 3,600/4,200/5,400 legs; 12,600 is ZERO-slack and gate 4 halts on it (trap 26). D9a (full data reset) is parked at `PARKED_D9a.md` -- the prefix keeps it out of the glob. |
+| `hetero_launch07.sh` | The 0.7 queue launcher (25 items, `.summaries/0.7/PHASE_D*.md`). Gates 0-4, then `hetero_overnight.py --cascade --retry-passes 1 --xvfb` under `systemd-inhibit`. `--check` rehearses; `--go A` (items 1-9), `--go B` (10-17), `--go C` (18-25) split the slate so a 72 h cap never cuts a night mid-slate. Measured 2026-11-28: 13,500 s is the slack-clean item wall for the 3,600/4,200/5,400 legs (all 25 rows); 12,600 is ZERO-slack on 15 of 25 and gate 4 halts on it (trap 26). Worst 2-pass per night: A 67.5 h, B 60.0 h, C 60.0 h. |
 | `hetero_launch06.sh` | The 0.6 queue launcher. Gates 0-4, then `hetero_overnight.py --cascade --retry-passes 1 --xvfb` under `systemd-inhibit` so the box does not sleep mid-round. `--check` runs every gate and launches nothing. It states the item clock and the budget from measurements, not guesses. |
 | `hetero_launch.sh` | The same shape for the 0.5 slate (hard-coded manifest, 12,600 s item wall). Kept because 0.5 is the slate that landed and is what gate 2 replays. |
 | `hetero_stop.sh` | Stops a queue **and every coder leg's own session**. Killing the queue parent alone leaves legs running: they are separate process groups, and a leg that outlives its queue writes into a tree nobody is grading. TERM first, KILL on survivors; `--hard` skips TERM. |

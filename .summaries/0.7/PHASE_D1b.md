@@ -14,7 +14,7 @@ HARD_RULES:
 - Suite floor: `n=$(ctest --test-dir build -N | grep -c "Test *#")` asserted `-ge 686` (measured by the harness at c815905, 2026-11-28). The floor is the harness's, NOT a number the coder writes. The floor COUNTS tests; the `-R "<tag>"` check is what RUNS them (trap 32).
 
 ```step0
-ORDER: 3
+ORDER: 4
 ITEM: D1b
 TITLE: Progress tab -- give the gains an encoding as visible as the losses
 GOAL: The panel shades drawdown (a dark red band from the running peak down to the curve) and strokes the rise as one thin gold line, so a rising account reads flat and a falling one reads loud. Give the positive direction its own encoding -- a fill under the curve, a distinct gain band, or a two-tone curve split at the start bankroll -- and add the legend that names every series and band on the panel. Keep the drawdown shading honest: shading must mean drawdown, not "everything red".

@@ -14,7 +14,7 @@ HARD_RULES:
 - Suite floor: `n=$(ctest --test-dir build -N | grep -c "Test *#")` asserted `-ge 686` (measured at c815905, 2026-11-28). The floor is the harness's, not the coder's; it COUNTS tests, the `-R "<tag>"` check RUNS them (trap 32).
 
 ```step0
-ORDER: 2
+ORDER: 3
 ITEM: D1a
 TITLE: Profits tab -- scroll the full history, rescale to the visible window, label the graph
 GOAL: Give the Profits tab a scrollable window over the full history (wheel and arrow keys), scale the y axis to the MIN/MAX OF THE VISIBLE WINDOW, and draw the graph with a bold title, a labelled y axis with its unit (currency), a labelled x axis with its unit (rounds), and a legend naming both series. `profitsPlotRect` and the bars must keep working inside the window. Reproduce the vanishing-line defect red first.
@@ -56,7 +56,7 @@ POSTCHECK:
   - bash -c 'test -f tools/visual_check/check_dashboard_profits.py && echo "a visual check photographs the Profits tab at a small window size"'
   # RED TODAY: RESULT.md carries no VANISH-CAUSE: line
   - bash -c 'grep -q "^VANISH-CAUSE:" RESULT.md && echo "the cause of the disappearing line is on the record"'
-  # FLOOR, not the feature gate: it counts tests, green at baseline (trap 32); the gate is the -R check. Floor measured at c815905, never written by the coder.
+  # FLOOR, not the gate: it counts tests, green at baseline (trap 32). Floor measured at c815905, never by the coder.
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 686 at c815905)"; test "$n" -ge 686'
 DONE_WHEN: The tagged cases went red first, printed both ranges, and are green; the window is smaller than the series so no bar is sub-pixel; the y range comes from the visible samples; the pane coupling survives; title, axis labels, units and legend resolve by name from --print-layout at 1280x720 and 1024x640; suite >= floor. Write the report at `.summaries/0.7/RESULT_D1a.md`; the harness folds it into root RESULT.md before the postchecks. Do NOT rewrite root RESULT.md.
 COMMIT: fix(D1a): Profits tab scrolls, rescales to the visible window, labels its graph

@@ -14,7 +14,7 @@ HARD_RULES:
 - Suite floor: `n=$(ctest --test-dir build -N | grep -c "Test *#")` asserted `-ge 686` (measured at c815905, 2026-11-28). The floor is the harness's, not the coder's; it COUNTS tests, the `-R "<tag>"` check RUNS them (trap 32).
 
 ```step0
-ORDER: 15
+ORDER: 24
 ITEM: D8a
 TITLE: Full text-overlap audit -- document every collision, fix what is provable, land a guard
 GOAL: Walk every screen the layout tables describe, DOCUMENT every text-on-text collision with its screen, size and file:line, fix the collisions that live in the layout tables, and land ONE guard that fails the build when any registered section's rows collide at any supported size. The audit is the deliverable; the guard keeps it from rotting.
@@ -57,7 +57,7 @@ POSTCHECK:
   - bash -c 'test "$(grep -c "^INSTANCE:" .summaries/0.7/TEXT_OVERLAP_AUDIT.md 2>/dev/null)" -ge 3 && echo "the audit documents 3+ instances with file:line"'
   # RED TODAY: RESULT.md carries no GUARD-SEAMS: line
   - bash -c 'grep -q "^GUARD-SEAMS:" RESULT.md && echo "the guard coverage and its box rule are on the record"'
-  # FLOOR, not the feature gate: it counts tests, green at baseline (trap 32); the gate is the -R check. Floor measured at c815905, never written by the coder.
+  # FLOOR, not the gate: it counts tests, green at baseline (trap 32). Floor measured at c815905, never by the coder.
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 686 at c815905)"; test "$n" -ge 686'
 DONE_WHEN: The tagged cases went red first, printed the collision list, and are green; the audit doc lists every instance with file:line and a verdict; every `--print-layout` section is registered or excluded with a reason; FIX-NOW instances are fixed in the layout tables only; suite >= floor. Write the report at `.summaries/0.7/RESULT_D8a.md`; the harness folds it into root RESULT.md before the postchecks. Do NOT rewrite root RESULT.md.
 COMMIT: audit(D8a): text-overlap inventory + a layout guard that fails on collision

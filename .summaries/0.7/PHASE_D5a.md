@@ -14,7 +14,7 @@ HARD_RULES:
 - Suite floor: `n=$(ctest --test-dir build -N | grep -c "Test *#")` asserted `-ge 686` (measured at c815905, 2026-11-28). The floor is the harness's, not the coder's; it COUNTS tests, the `-R "<tag>"` check RUNS them (trap 32).
 
 ```step0
-ORDER: 9
+ORDER: 13
 ITEM: D5a
 TITLE: Tournament -- the next stage must be reachable at EVERY game speed, AutoPlay included
 GOAL: Drive a headless tournament to a stage boundary at each game speed and find why the operator still cannot advance. Name the gate that blocks it, fix the seam so the next stage begins (min bet escalates, stage label moves, play is not parked at GameOver), and make the operator's control reachable in the state they were actually playing in. Answer the autoplay question with the measured gate.
@@ -57,7 +57,7 @@ POSTCHECK:
   - bash -c 'grep -q "Tournament:stage2:" tests/test_tournament_mode.cpp && echo "the cases are tagged and named"'
   # RED TODAY: RESULT.md carries no STAGE-GATE2: line
   - bash -c 'grep -q "^STAGE-GATE2:" RESULT.md && echo "the autoplay answer is on the record"'
-  # FLOOR, not the feature gate: it counts tests, green at baseline (trap 32); the gate is the -R check. Floor measured at c815905, never written by the coder.
+  # FLOOR, not the gate: it counts tests, green at baseline (trap 32). Floor measured at c815905, never by the coder.
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 686 at c815905)"; test "$n" -ge 686'
 DONE_WHEN: The tagged cases went red first, printed the per-speed table, and are green; at Normal, AutoPlay, Hyper and Gamer a stage boundary advances with the escalated min bet and is not parked at GameOver; the control resolves by name on screen; the pure machine is untouched; one shoe record per stage with career stats unmoved; suite >= floor. Write the report at `.summaries/0.7/RESULT_D5a.md`; the harness folds it into root RESULT.md before the postchecks. Do NOT rewrite root RESULT.md.
 COMMIT: fix(D5a): tournament stages advance at every game speed

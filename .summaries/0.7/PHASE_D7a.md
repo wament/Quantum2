@@ -14,7 +14,7 @@ HARD_RULES:
 - Suite floor: `n=$(ctest --test-dir build -N | grep -c "Test *#")` asserted `-ge 686` (measured at c815905, 2026-11-28). The floor is the harness's, not the coder's; it COUNTS tests, the `-R "<tag>"` check RUNS them (trap 32).
 
 ```step0
-ORDER: 12
+ORDER: 21
 ITEM: D7a
 TITLE: Replay -- animate EXACTLY one card per step; older cards stay still
 GOAL: At any replay step, exactly the newly revealed card animates. Every card already on the table is finished and must not move again. Today the operator sees all cards animate, or the last hand plus the dealer's. Fix the age so one step means one card, and keep the age a function of the STEPPED position, never of wall-clock time.
@@ -54,7 +54,7 @@ POSTCHECK:
   - bash -c 'grep -q "Replay:one-card:" tests/test_deal_timing.cpp && echo "the cases are tagged and named"'
   # RED TODAY: RESULT.md carries no ANIM-AGE-RULE: line
   - bash -c 'grep -q "^ANIM-AGE-RULE:" RESULT.md && echo "the age rule is on the record"'
-  # FLOOR, not the feature gate: it counts tests, green at baseline (trap 32); the gate is the -R check. Floor measured at c815905, never written by the coder.
+  # FLOOR, not the gate: it counts tests, green at baseline (trap 32). Floor measured at c815905, never by the coder.
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 686 at c815905)"; test "$n" -ge 686'
 DONE_WHEN: The tagged cases went red first, printed the per-card ages, and are green; at every step exactly one card animates; older cards are finished; un-revealed cards have no age; the age is position-derived and route-independent; the public surface is appended, not reordered; suite >= floor. Write the report at `.summaries/0.7/RESULT_D7a.md`; the harness folds it into root RESULT.md before the postchecks. Do NOT rewrite root RESULT.md.
 COMMIT: fix(D7a): replay animates exactly one card per step

@@ -277,7 +277,7 @@ Context: the only text on the pane today is a plain 15 px caption (`src/StatsDas
 `:1264`). Layout is in world units, never window pixels.
 Options: (a) 20; (b) 24; (c) 28.
 Rec: (b) 24 world units, bold -- legible at 1024x640 without out-shouting the tab headers.
-YOUR CALL:
+YOUR CALL:b
 
 ### D2b-1 · The Lab plot's minimum height, as a fraction of world height?
 Context: the plot is the row block's LEFTOVER -- `simlab::plotFrame()` (`src/SimLabSurface.cpp:218-231`)
@@ -288,7 +288,7 @@ x `kSimLabRowMinPitch = 22.f` (`:702`) eats ~264 units, leaving a band the opera
 Options: (a) 0.22; (b) 0.30; (c) 0.38.
 Rec: (b) 0.30 -- fits at 1024x640 once D2b-2 caps the row block, and gives a plot you can read a
 trend in.
-YOUR CALL:
+YOUR CALL: b
 
 ### D2b-2 · When 12 rows + a real plot cannot both fit at 1024x640?
 Context: the Lab emits 12 result rows (`src/SimLabSurface.cpp:165-167`); the row table is append-only,
@@ -297,13 +297,13 @@ Options: (a) scroll the rows; (b) shrink the row font; (c) drop the least import
 columns of rows.
 Rec: (d) -- no scroll state to own, no font shrink, nothing dropped. A column split is layout, not
 data, so the append-only rule is untouched.
-YOUR CALL:
+YOUR CALL: d
 
 ### D2b-3 · The plot's minimum height:width ratio?
 Options: (a) 1:6; (b) 1:4; (c) 1:3.
 Rec: (a) 1:6 as the floor -- the 0.30 height fraction of D2b-1 does the real work at normal window
 sizes, and a hard 1:3 will fail on a wide Lab pane at 1920x1080.
-YOUR CALL:
+YOUR CALL: a
 
 ### D6b-3 · The 3 drill speed names and their pacing?
 Context: the app has ONE speed, `GameSpeed { Fast, Normal, Slow, AutoPlay, Hyper, Gamer }`
@@ -313,7 +313,7 @@ Options: (a) Slow / Normal / Fast = 1.6 / 0.9 / 0.45 s per step; (b) Tracker / S
 2.0 / 1.0 / 0.5 s; (c) 1x / 2x / 4x multipliers on the drill's current pacing.
 Rec: (c) -- a multiplier cannot drift from the base pacing, and it reads as speed rather than as a
 mood. Name them 1x / 2x / 4x on screen.
-YOUR CALL:
+YOUR CALL: c
 
 ### D7c-1 · The Analysis panel's width -- grow it for the widest string?
 Context: `src/ReplayView.cpp:297` fixes the panel at `sf::Vector2f(260.f, g.panelH)` at
@@ -323,7 +323,7 @@ Options: (a) keep 260 and truncate/wrap; (b) a named measured width in `geometry
 (c) width = widest measured string + padding, computed per step.
 Rec: (b) -- a per-string width makes the panel jitter between steps, which is a new animation defect
 wearing a layout fix.
-YOUR CALL:
+YOUR CALL: b
 
 ### D7c-3 · When the panel's content exceeds its height at 1024x640?
 Context: the stack is `float y = 45.f` with `const float lineHeight = 22.f` (`src/ReplayView.cpp:292-293`)
@@ -333,7 +333,7 @@ Options: (a) shrink the font; (b) drop the least important line, in a named prio
 the panel; (d) scroll.
 Rec: (b), with the dropped line reported in the layout dump. Silent truncation is exactly the defect
 class D8a is auditing.
-YOUR CALL:
+YOUR CALL: d
 
 ### D8a-2 · The guard's box-height rule for a proportional font?
 Context: the guard is new (`include/TextOverlapGuard.hpp` does not exist). Overlap is asserted only
@@ -343,7 +343,7 @@ Options: (a) ascent + descent from the font metrics; (b) a fixed 1.35 x point si
 bounds of the actual string.
 Rec: (a) -- it is what the renderer lays out with. (c) is tighter but changes per string, so the
 guard flaps as text changes and gets ignored.
-YOUR CALL:
+YOUR CALL: a
 
 ### D8a-3 · Does the overlap guard run on every build, or as a named test group?
 Context: `--print-layout` (`main.cpp:39-46`, `include/LayoutDump.hpp`) already emits TSV
@@ -354,7 +354,7 @@ Options: (a) every build, as a normal ctest test; (b) a named group, run nightly
 nightly and lenient per-build.
 Rec: (a) -- a guard that runs nightly catches a collision a day late, which is a day of code built
 on top of it.
-YOUR CALL:
+YOUR CALL: a, but I don't want it if the guard will take a long time to process through. For example I do not want you to use vision and reason. It must be done programatically.
 
 ### D8b-3 · Tick count at 1024x640?
 Context: D8b scores every graph against the rubric's "evenly spaced intervals" at the small size, not
@@ -363,7 +363,7 @@ Options: (a) 3 y / 4 x; (b) 4 y / 5 x; (c) inherit D0a-1's rule.
 Rec: (c) -- one rule for every graph, asserted at 1024x640. If you pick a fixed count in D0a-1, then
 (a) here.
 YOUR CALL:
-
+c
 
 ---
 
@@ -383,7 +383,7 @@ and is the pair deuteranopes cannot separate; (ii) blue `(33,102,172,90)` + oran
 -- the Okabe-Ito colour-blind-safe pair, and it keeps the drawdown red as the only red on screen.
 Rec: (a) + (ii). The drawdown red is already load-bearing; adding a second red as "the good news" is
 how a chart stops being readable by half the audience.
-YOUR CALL:
+YOUR CALL: a + ii
 
 ### D4a-1 · The exact new challenges and their targets?
 Context: 4 defs today (`src/Challenge.cpp:36-89`); ids are saved progress, so new ids APPEND and
@@ -396,7 +396,7 @@ Candidate list -- pick, edit, replace:
 - "No Free Money" -- take 0 surrenders in a shoe (target 0)
 - "Clean Hands" -- finish a shoe with 0 leaks
 - "Double Down Once" -- 1 double in a shoe
-YOUR CALL: ___
+YOUR CALL: The challenges your proposed could be good additions to the achievments tab, but are two simple for a challenge. The challenges should be something unique, and somewhat difficult to pull off. Not necessarily winning a lot, but doing something special.
 
 ### D4a-3 · The exact menu label string?
 Context: the label literal is `label = "Achievements"` at `src/GameRenderer.cpp:1898`. The harness key
@@ -408,7 +408,7 @@ Options: (a) `Achievements & Challenges` (25 chars); (b) `Achievements and Chall
 (c) `Trophies & Challenges` (21).
 Rec: (a) -- it is the words you used. The round must prove it fits at 1024x640 and that the ampersand
 renders, not assume it.
-YOUR CALL:
+YOUR CALL: try the ampersand, and if it doesn't appear we will change it.
 
 ### D7c-2 · Is the Basic Strategy block its own section with a header gap?
 Context: the panel stacks "Running Count", "True Count", "Cards Remaining", then the "Basic Strategy:"
@@ -417,7 +417,7 @@ invisible and the block reads as one run-on list.
 Options: (a) yes, own header plus a one-line gap; (b) no, keep one flat list; (c) yes, plus a divider
 line.
 Rec: (a) -- a gap is layout; a divider is a new element to collide with, which hands work to D8a.
-YOUR CALL:
+YOUR CALL: a 
 
 ### D8b-1 · Each axis's unit string?
 Context: the rubric's example units are "seconds, dollars, or percentage" (`critiques.md:29`), but this
@@ -427,7 +427,7 @@ Proposed: Profits y `Net (chips)`, x `Round` · Progress y `Bankroll (chips)`, x
 `Net (chips)`, x `Hands`.
 Options: (a) as proposed; (b) same with "dollars" to match the rubric's wording; (c) your strings.
 Rec: (a) -- "dollars" would be a label the data cannot honour.
-YOUR CALL: ___
+YOUR CALL: a
 
 ### D8b-2 · Are the Hands and Overview tabs graphs at all?
 Context: Overview is `src/StatsDashboard.cpp:1571` and Hands is `:1638` -- today both are tables of
@@ -437,7 +437,7 @@ Options: (a) full axis set on both; (b) declare them "not a graph" and exclude e
 reason; (c) add a real graph to each.
 Rec: (b) for 0.7 -- the audit's job is to say which screens ARE graphs. (c) is a follow-up item, and
 D8a-1's ranking rule decides where it sits.
-YOUR CALL:
+YOUR CALL: b 
 
 ---
 
@@ -459,8 +459,12 @@ YOUR CALL:
 
 # NEW SCOPE CREATED BY THE GROUP 1 / GROUP 2 ANSWERS
 
-Nine new items and three redefines. Outlined here, not yet manifested -- four have a blocking
-question each (marked **Q**). Slate math is re-run after they are written.
+Nine new items and three redefines. **ALL NINE ARE NOW MANIFESTED** (2026-11-28): `PHASE_D0b.md`
+`PHASE_D2c.md` `PHASE_D3c.md` `PHASE_D3d.md` `PHASE_D5b.md` `PHASE_D5c.md` `PHASE_D6c.md`
+`PHASE_D6d.md` `PHASE_D6e.md`, and D2a / D6a are REDEFINED in place. The slate is 25 items,
+ORDER 1..25, and the launcher runs it as three nights: `--go A` (1-9), `--go B` (10-17),
+`--go C` (18-25). Every **Q** below is now an OPEN_DECISIONS line in its manifest -- the coder
+must record it, not choose it.
 
 ## Redefines (edit the existing manifest, no new item)
 
@@ -497,6 +501,33 @@ min/max, count), and a surface to read them on.
 **Q (blocking):** session-scoped, or durable in the profile? Durable breaks the Lab's write
 invariant and needs a schema list like `dailyShoes` / `tournamentShoes`; session-scoped keeps the
 invariant and loses the history on Escape.
+ANSWER: **durable behind an opt-in toggle ("keep run history"), default OFF** -- the ephemeral Lab
+stays the default, and the invariant becomes a named predicate.
+CONSEQUENCES (measured 2026-11-28, these shape D2c's manifest):
+1. **The Lab's write gate must stay FALSE, always.** Two gates compose and a write happens only when
+   BOTH allow it: `Player::isPersistable()` (`include/Player.hpp:106-111`, "The two compose (a write
+   happens only when both allow it) and the Daily / tournament own this one, so the seam must never
+   mirror it") and `Game::persistsProgress()` (`include/Game.hpp:447-448`, member `persistsProgress_`
+   at `:865`, "The shared non-persisting-session predicate ... True by default"). The Lab sets it
+   false before anything runs (`src/InputHandler.cpp:337`). So the run-history write **cannot** go
+   through `Player::saveProfile()` -- with the gate false, `saveProfile()` returns early
+   (`src/Player.cpp:85-98`).
+2. **Therefore the history is a SECOND FILE, not a list in the profile.** Measured: the app writes
+   exactly ONE file today -- the only `std::ofstream` in `src/*.cpp` is `src/PlayerProfile.cpp:238`,
+   inside the atomic tmp-then-rename write (`:233-248`), and `Logger` writes to stdout, not a file
+   (no log files exist under `~/.local/share/blackjack/`). A new file needs a new resolver, and the
+   app's rule is ONE `$HOME` logic: `getSavePath()` (`src/Player.cpp:14-26`), exposed as
+   `Player::savePath()` with the comment "Delegates to the same resolver saveProfile() uses, so there
+   is one $HOME logic" (`src/Player.cpp:28-30`). D2c must EXTEND that resolver, not fork it.
+3. **The toggle is a third consumer of D0b** (a switch is a 2-value stepper), and its default is OFF.
+4. **The named predicate is the testable part.** D2c's gate: with history ON, a Lab run still reports
+   `persistsProgress() == false` AND `isPersistable() == false`, the profile's bytes are unchanged,
+   and the history file gained exactly one row. With history OFF, the history file is untouched.
+   That is the invariant, made provable instead of asserted.
+5. **The hand reset grows from one file to two.** `PHASE_LEDGER.md`'s recipe now has to archive and
+   clear the Lab history too -- updated.
+6. **Cap it.** The profile is already 1,936,532 B; the history needs a stated cap (proposed: last 200
+   runs) and the aggregate is computed over the retained runs, with the retained count on screen.
 
 ## D3c -- leak rows must not flag forced actions, and must group a split hand honestly
 **Created by:** D3a-1's clarification (split aces forced stand; standing on 15 vs 2 is correct).
@@ -566,8 +597,12 @@ already takes both. The tests keep the literals
 **Q (blocking):** the deck range (1-8?), and does changing decks mid-shoe restart the shoe or apply
 to the next one?
 
-## Slate math, to be re-measured once these are written
-16 items today (legs 70,800 s = 19.7 h). Adding 9 at a 3,600-5,400 leg mix puts the slate near
-25 items and ~110,000 s = 30 h of legs, so 2 passes = 61 h -- **phase A/B becomes three nights**,
-and the 13,500 s wall must be re-scanned with `funding_warnings()` before anything launches.
+## Slate math, MEASURED 2026-11-28 (the 9 items are written)
+25 items, legs 108,600 s = **30.2 h**; 2 passes = **60.3 h**. Re-scanned with
+`hetero_overnight.funding_warnings()` at every wall 11,700-29,700 in 900 s steps: **12,600 is
+ZERO-slack on 15 of 25 rows** (5 in A, 4 in B, 6 in C) and **13,500 is slack-clean on all 25**.
+Worst 2-pass per night at 13,500: A (9 items) 243,000 s = 67.5 h inside the 72 h cap with 4.5 h
+spare; B (8) 216,000 s = 60.0 h; C (8) 216,000 s = 60.0 h. ALL 25 in one night is 675,000 s =
+187.5 h, which the cap cuts mid-slate -- so 0.7 is **three nights**. The launcher's clock block
+carries these numbers; re-measure before every launch.
 

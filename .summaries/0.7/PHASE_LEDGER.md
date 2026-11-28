@@ -21,6 +21,14 @@
 
 ## THE HAND RESET -- the recipe D9a would have automated (measured 2026-11-28; NOT run)
 
+**UPDATE 2026-11-28, from the D2c answer: this is now TWO files, not one.** The operator chose a
+durable Lab run history behind an opt-in toggle (default OFF). Because the Lab's write gate stays
+false, that history CANNOT live in `player_profile.json` -- it is a sibling file written by its own
+resolver. So a "full data reset" must archive and clear BOTH:
+`~/.local/share/blackjack/saves/player_profile.json` AND the Lab history file D2c creates
+(proposed `~/.local/share/blackjack/saves/simlab_history.json`). The commands below archive the
+whole `saves/` directory, so they already cover both -- verify with `ls` after D2c lands.
+
 **The one file.** `$HOME/.local/share/blackjack/saves/player_profile.json` -- 1,936,532 B on
 2026-11-28. One `$HOME` logic resolves it: `getSavePath()` at `src/Player.cpp:14-26`, exposed as
 `Player::savePath()`. It calls `fs::create_directories` on every resolve, and

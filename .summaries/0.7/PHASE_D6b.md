@@ -14,7 +14,7 @@ HARD_RULES:
 - Suite floor: `n=$(ctest --test-dir build -N | grep -c "Test *#")` asserted `-ge 686` (measured at c815905, 2026-11-28). The floor is the harness's, not the coder's; it COUNTS tests, the `-R "<tag>"` check RUNS them (trap 32).
 
 ```step0
-ORDER: 11
+ORDER: 17
 ITEM: D6b
 TITLE: Counting drill -- count hidden by default, revealed on demand, with 3 drill-only speeds
 GOAL: The drill's whole point is that the user tracks the count in their head. Hide the number by default, reveal it on demand so the user can check it, and give the drill 3 speeds of its own. The main game's speed setting must be untouched in both directions: entering the drill must not change it, and changing it must not change the drill.
@@ -56,7 +56,7 @@ POSTCHECK:
   - bash -c 'ctest --test-dir build -R "Counting:hide:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the hide/reveal and speed cases are GREEN, not merely registered"'
   # RED TODAY: RESULT.md carries no REVEAL-CONTRACT: line
   - bash -c 'grep -q "^REVEAL-CONTRACT:" RESULT.md && echo "the default, the key and the 3 speeds are on the record"'
-  # FLOOR, not the feature gate: it counts tests, green at baseline (trap 32); the gate is the -R check. Floor measured at c815905, never written by the coder.
+  # FLOOR, not the gate: it counts tests, green at baseline (trap 32). Floor measured at c815905, never by the coder.
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 686 at c815905)"; test "$n" -ge 686'
 DONE_WHEN: The tagged cases went red first, printed the visible count, and are green; the default lines carry no count; the reveal shows the labelled count and hides again; the drill's 3 speeds are distinct, ordered and separate from `GameSpeed` in both directions; no new `GameSpeed` value; the reveal control resolves by name on screen; suite >= floor. Write the report at `.summaries/0.7/RESULT_D6b.md`; the harness folds it into root RESULT.md before the postchecks. Do NOT rewrite root RESULT.md.
 COMMIT: feat(D6b): counting drill hides the count behind a reveal key, with 3 own speeds
