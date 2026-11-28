@@ -1,3 +1,10 @@
+<!-- PARKED 2026-11-28 by operator decision: DROPPED from the 0.7 slate. The reset will be done
+BY HAND -- the recipe is `.summaries/0.7/PHASE_LEDGER.md` ("THE HAND RESET"). The slate ends at
+D8b (16 items, ORDER 1..16). This file is kept intact so the authored work is not lost and so the
+item can be revived in a later phase; the `PARKED_` prefix keeps it out of the launcher's
+`PHASE_D*.md` glob, so `hetero_launch07.sh` cannot pick it up. Do NOT rename it back to
+PHASE_D9a.md without re-measuring the item wall (see the launcher's clock block). -->
+
 # PHASE D9a -- Full data reset: a fresh start that archives the profile, so the graphs are new (critiques.md:34)
 
 PHASE: D9a. GOAL: a real "fresh start" -- archive the profile, start clean, prove the statistics/graphs come up empty and then refill. DEPENDS_ON: D1a, D1b, D2b, D8b (the graphs must be the fixed ones). Exemplar: `.summaries/0.6/PHASE_C1b.md`.

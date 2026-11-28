@@ -19,10 +19,10 @@
 | D7c | Replay: the Analysis panel's text stops overlapping | `.summaries/0.7/PHASE_D7c.md` | 14 | B | scheduled |
 | D8a | Full text-overlap audit + a layout guard | `.summaries/0.7/PHASE_D8a.md` | 15 | B | scheduled |
 | D8b | Full graph audit against the five-point rubric | `.summaries/0.7/PHASE_D8b.md` | 16 | B | scheduled |
-| D9a | Full data reset: archive the profile, prove the graphs refill | `.summaries/0.7/PHASE_D9a.md` | 17 | B | scheduled |
+| D9a | Full data reset: archive the profile, prove the graphs refill | `.summaries/0.7/PARKED_D9a.md` | — | — | **DROPPED 2026-11-28: operator resets by hand** |
 
-The A/B split is a BUDGET split, not a dependency split: 9 items x 2 passes x 12,600 s =
-63 h inside the 72 h cap; 17 items are 119 h and the cap cuts the late ones off mid-night.
+The A/B split is a BUDGET split, not a dependency split: 9 items x 2 passes x 13,500 s =
+67.5 h inside the 72 h cap; 16 items are 120 h and the cap cuts the late ones off mid-night.
 Every dependency points backward, so phase A is self-contained and phase B starts on a
 tree where A landed.
 
@@ -40,6 +40,9 @@ tree where A landed.
   WINDOW), `.summaries/0.6/METRICS.jsonl`, anything under `build/`.
 - No 0.7 LEDGER.md by design: the harness writes it. Evidence lands in each item's
   `RESULT_D<x>.md`; the harness folds that into root RESULT.md before the postchecks.
+- `.summaries/0.7/PHASE_LEDGER.md` is the phase's append-only PROSE ledger (the healthcheck knows
+  the name and skips it as a manifest). It carries the operator's decisions and the hand-reset
+  recipe for the dropped D9a -- read it before touching `~/.local/share/blackjack/saves/`.
 
 ## OPEN BEFORE ANY LEG RUNS
 1. `build/` must be configured and SYNCED so the `-R "<tag>"` gates can run. A gate whose tag
@@ -53,9 +56,10 @@ tree where A landed.
    `SEED-SOURCE:` (D2a), `PLOT-GEOMETRY:` (D2b), `VERDICT:` (D3a), `WRITERS:` (D3b),
    `CHALLENGE-TABLE:` (D4a), `STAGE-GATE2:` (D5a), `TABLE-SEAM:` (D6a), `REVEAL-CONTRACT:` (D6b),
    `ANIM-AGE-RULE:` (D7a), `SKIP-CONTRACT:` (D7b), `ANALYSIS-PITCH:` (D7c), `GUARD-SEAMS:` (D8a),
-   `RUBRIC-SEAM:` (D8b), `RESET-SCOPE:` (D9a).
-4. D9a is NOT launch-ready as written: it needs the operator's answer on the reset's scope and
-   trigger (see OPERATOR CHOICES). It is ordered last so a late answer never blocks a leg.
+   `RUBRIC-SEAM:` (D8b).
+4. D9a (full data reset) is DROPPED from 0.7 by operator decision, 2026-11-28: the operator resets
+   by hand. The manifest is parked at `.summaries/0.7/PARKED_D9a.md` and the recipe is
+   `.summaries/0.7/PHASE_LEDGER.md`. The slate is 16 items, ORDER 1..16, ending at D8b.
 
 ## WHERE THE SUSPECTS LIVE (pointers, not conclusions)
 - Profits: `src/StatsDashboard.cpp:1187-1268` -- curve scaled to the WHOLE series `:1218-1220`,
@@ -109,17 +113,20 @@ key, how a new seed is minted. D2b the plot's min height, the 1024x640 squeeze. 
 pair? a schema fix is its OWN item. D4a the new defs and the label string. D5a auto-advance vs a
 key under autoplay. D6a a 4th human seat, what ends a shoe. D6b the reveal key, the 3 speed names.
 D7b "H" at a round's end, "R" at the shoe's end. D8a the follow-up list and the box rule. D8b each
-axis's unit, are Hands/Overview graphs at all. **D9a NEEDS OK** -- trigger, scope, archive, confirm.
+axis's unit, are Hands/Overview graphs at all. D9a is CLOSED -- dropped from 0.7 on 2026-11-28, the
+operator resets by hand (`.summaries/0.7/PHASE_LEDGER.md`), so its trigger/scope/archive/confirm
+questions are moot for this phase.
 
 ## HOW TO LAUNCH (measured 2026-11-28)
 `hetero/bin/hetero_launch07.sh --check` runs the five gates and the dry-run and launches nothing;
-`--go A` = items 1-9, `--go B` = 10-17. Overridable env: `ITEM_TIMEOUT=13500 TOTAL_BUDGET=259200`.
+`--go A` = items 1-9, `--go B` = 10-16. Overridable env: `ITEM_TIMEOUT=13500 TOTAL_BUDGET=259200`.
 The wall was scanned with the harness's OWN model (`hetero_overnight.funding_warnings()`, every
-wall 12,600-29,700 in 900 s steps): **12,600 is ZERO-slack** for this leg mix (the 3,600 and 5,400
+wall 11,700-29,700 in 900 s steps): **12,600 is ZERO-slack** for this leg mix (the 3,600 and 5,400
 legs cost the whole 11,700 s wall -- gate 4 HALTED the rehearsal on 2026-11-28, exactly trap 26),
-and **13,500 is slack-clean for all 17 rows**. Phase A = 9 x 2 passes x 13,500 = 243,000 s =
-**67.5 h inside 72 h**; phase B = 8 items = 60 h. ALL 17 in one night is 127.5 h worst case, which
-the cap cuts mid-slate -- that is why 0.7 is two nights. The 17 legs sum to 75,000 s = 20.8 h.
+and **13,500 is slack-clean for all 16 rows**. Phase A = 9 x 2 passes x 13,500 = 243,000 s =
+**67.5 h inside 72 h**; phase B = 7 items = 189,000 s = 52.5 h. ALL 16 in one night is 432,000 s =
+120 h worst case, which the cap cuts mid-slate -- that is why 0.7 is two nights. The 16 legs sum to
+70,800 s = 19.7 h.
 Re-measure before every launch; never shorten a leg to buy slack. Watch
 `tail -f /tmp/overnight.out` · `python3 hetero/lib/hetero_overnight.py --status`; stop
 `hetero/bin/hetero_stop.sh`; do not poll a live queue (trap 28).
