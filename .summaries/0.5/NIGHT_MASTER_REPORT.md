@@ -5,7 +5,9 @@ Started 2026-11-28T18:35:41Z   manifests: PHASE_D0a.md, PHASE_D0b.md, PHASE_D1a.
 | pass | item | verdict | postchecks | tests | gate | commit | secs |
 |---|---|---|---|---|---|---|---|
 | 0 | D0a | FAIL | 1/5 | 686->686 | None | None | 1675.5 |
+| 0 | D0b | FAIL | 4/5 | 694->702 | None | None | 2660.1 |
 | 1 | D0a | FAIL | 5/5 | 686->694 | True | 910fca3 | 4470.5 |
+| 1 | D0b | DONE | 5/5 | 694->702 | True | 3163347 | 2013.8 |
 
 - `PHASE_D0a.md` -> `.summaries/0.5/NIGHT_REPORT_D0a.md`
 - `PHASE_D0b.md` -> `.summaries/0.5/NIGHT_REPORT_D0b.md`
@@ -19,10 +21,11 @@ Started 2026-11-28T18:35:41Z   manifests: PHASE_D0a.md, PHASE_D0b.md, PHASE_D1a.
 
 ## NOT FINISHED
 
-**1 of 2 rows are neither DONE nor committed.**
+**2 of 4 rows are neither DONE nor committed.**
 
 | item | pass | verdict | commit | why |
 |---|---|---|---|---|
 | D0a | 0 | FAIL | PRESERVED | postcheck RED: bash -c 'grep -qE "axisTicks|axisLabels|legendRows" include/ChartPrimi; postcheck RED: bash -c  |
+| D0b | 0 | FAIL | PRESERVED | postcheck RED: bash -c 'grep -q "^CONTROL-SURFACE:" RESULT.md && echo "the published  |
 
 Resume: `python3 hetero/lib/hetero_overnight.py --manifest <the manifests that did not finish> --cascade --retry-passes 1 --yes`
