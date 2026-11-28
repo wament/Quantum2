@@ -43,6 +43,11 @@ tree where A landed.
 - `.summaries/0.7/PHASE_LEDGER.md` is the phase's append-only PROSE ledger (the healthcheck knows
   the name and skips it as a manifest). It carries the operator's decisions and the hand-reset
   recipe for the dropped D9a -- read it before touching `~/.local/share/blackjack/saves/`.
+- `.summaries/0.7/DECISIONS_07.md` is the OPERATOR DECISION SHEET: all 38 open decisions across the
+  16 manifests, grouped (keys / behaviour / numbers / wording), each with the context and citations
+  it needs and a `YOUR CALL:` line. The manifests' `OPEN_DECISIONS` blocks are the source; this file
+  is the organized view. Answers get written back into each manifest as `OPERATOR DECISION` before
+  any leg runs, so the coder records the operator's call instead of inventing one.
 
 ## OPEN BEFORE ANY LEG RUNS
 1. `build/` must be configured and SYNCED so the `-R "<tag>"` gates can run. A gate whose tag
