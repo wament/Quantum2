@@ -19,10 +19,17 @@
 # Usage (from the repo root):
 #   hetero/bin/hetero_launch07.sh --check          # gates + dry-run of the WHOLE slate, launches nothing
 #   hetero/bin/hetero_launch07.sh --check A        # gates + dry-run of the first 9 items only
-#   hetero/bin/hetero_launch07.sh --go A           # gates, then launch items 1-9   (D0a..D3b)
-#   hetero/bin/hetero_launch07.sh --go B           # gates, then launch items 10-17 (D3d..D6b)
-#   hetero/bin/hetero_launch07.sh --go C           # gates, then launch items 18-26 (D6c..D8b, D4b)
+#   hetero/bin/hetero_launch07.sh --go A           # gates, then launch files 1-9  (D0a D0b D1a D1b D2a D2b D2c D3a D3b = ORDER 1-9)
+#   hetero/bin/hetero_launch07.sh --go B           # gates, then launch files 10-17 (D3c D3d D4a D4b D5a D5b D5c D6a = ORDER 10,11,12,13,14,15,16,26)
+#   hetero/bin/hetero_launch07.sh --go C           # gates, then launch files 18-26 (D6b D6c D6d D6e D7a D7b D7c D8a D8b = ORDER 17..25)
 #   hetero/bin/hetero_launch07.sh --go ALL         # one night, all 26 -- the cap CUTS it, see the note
+# The slice is by FILENAME (the glob sorts D3c before D3d, and D4b sits between
+# D4a and D5a), so the file ranges are NOT the ORDER ranges. The harness re-sorts
+# every phase by ORDER internally (hetero_phase.py:500 `items.sort(key=order)`), so
+# the RUN order inside a night is correct: D3d(10) before D3c(11), D4a(12) before
+# D4b(26). D4b lands on night B, not night C, and D6b(17) lands on night C.
+# Verified 2026-11-28: no phase-A item depends on a B/C item, and every intra-phase
+# dependency is satisfied by the ORDER sort.
 # D9a (full data reset) is NOT in this slate: the operator dropped it from 0.7 on
 # 2026-11-28 and will reset by hand. Its authored manifest is parked at
 # .summaries/0.7/PARKED_D9a.md -- the PARKED_ prefix keeps it out of the PHASE_D*.md
@@ -94,12 +101,14 @@ MODE="${1:---check}"
 PHASE="${2:-ALL}"
 
 # ---------------------------------------------------------------------------
-# THE SLATE. 26 items, ORDER 1..26 in the manifests. Phase A = the first 9
-# (D0a D0b D1a D1b D2a D2b D2c D3a D3b), phase B = items 10-17
-# (D3d D3c D4a D5a D5b D5c D6a D6b), phase C = items 18-26 (D6c D6d D6e D7a D7b D7c D8a D8b D4b).
+# THE SLATE. 26 items, ORDER 1..26. Phase A = files 1-9 (D0a D0b D1a D1b D2a D2b D2c
+# D3a D3b = ORDER 1-9), phase B = files 10-17 (D3c D3d D4a D4b D5a D5b D5c D6a =
+# ORDER 10,11,12,13,14,15,16,26), phase C = files 18-26 (D6b D6c D6d D6e D7a D7b D7c
+# D8a D8b = ORDER 17..25). The slice is by FILENAME; the harness re-sorts by ORDER
+# (hetero_phase.py:500), so the run order inside each night is 10,11,12,...,26.
 # The split is a BUDGET split, not a
 # dependency split: 9 items x 2 passes x 13,500 s = 67.5 h fits the 72 h cap,
-# 25 items in one night do not (187.5 h) and the cap cuts the late ones off mid-night.
+# 26 items in one night do not (195 h) and the cap cuts the late ones off mid-night.
 ALL_SLATE=()
 for f in .summaries/0.7/PHASE_D*.md; do
   [ -e "$f" ] && ALL_SLATE+=("$f")

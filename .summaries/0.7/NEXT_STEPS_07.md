@@ -19,7 +19,7 @@
 | D5b | A tournament-only speed, editable on the HUD by click or by key `T` | `PHASE_D5b.md` | 14 | B | scheduled |
 | D5c | AutoPlay, Hyper and Gamer are refused inside a tournament, and the main speed is restored on exit | `PHASE_D5c.md` | 15 | B | scheduled |
 | D6a | Counting drill -- a live table: cards dealt, 3 NPC seats on basic strategy, shoe ends at the cut card | `PHASE_D6a.md` | 16 | B | scheduled |
-| D6b | Counting drill -- count hidden by default, revealed on demand, with 3 drill-only speeds | `PHASE_D6b.md` | 17 | B | scheduled |
+| D6b | Counting drill -- count hidden by default, revealed on demand, with 3 drill-only speeds | `PHASE_D6b.md` | 17 | C | scheduled (night C: the launcher slices by filename, and D6b is file 18) |
 | D6c | The count quiz -- asked at the end of every round, red on wrong, green on right, Reko asks once | `PHASE_D6c.md` | 18 | C | scheduled |
 | D6d | The NPC what-should-I-do prompt -- click the right action; red on the click, green on the truth | `PHASE_D6d.md` | 19 | C | scheduled |
 | D6e | The drill's own deck count on screen, and a per-session drill seed (no more 0xB5B5 shoe) | `PHASE_D6e.md` | 20 | C | scheduled |
@@ -28,13 +28,13 @@
 | D7c | Replay -- the Analysis panel's stats text is spaced out and sits clear of the table | `PHASE_D7c.md` | 23 | C | scheduled |
 | D8a | Full text-overlap audit -- document every collision, fix what is provable, land a guard | `PHASE_D8a.md` | 24 | C | scheduled |
 | D8b | Full graph audit -- every graph scored against the five-point rubric, then fixed | `PHASE_D8b.md` | 25 | C | scheduled |
-| D4b | Achievements tier -- the simple feats the operator moved out of challenges, appended with near-miss tests | `PHASE_D4b.md` | 26 | C | scheduled (created by D4a-1, 2026-11-28) |
+| D4b | Achievements tier -- the simple feats the operator moved out of challenges, appended with near-miss tests | `PHASE_D4b.md` | 26 | B | scheduled (created by D4a-1, 2026-11-28; runs on night B, right after D4a, because the launcher slices by filename and D4b sorts between D4a and D5a) |
 | D9a | Full data reset: archive the profile, prove the graphs refill | `PARKED_D9a.md` | — | — | **DROPPED 2026-11-28: operator resets by hand** |
 
 The A/B/C split is a BUDGET split, not a dependency split, measured 2026-11-28 with the
 harness's own model (`hetero_overnight.funding_warnings()`): worst 2-pass per night at the
 13,500 s wall is A (9 items) 243,000 s = 67.5 h inside the 72 h cap, B (8) 216,000 s = 60.0 h,
-C (9, with D4b) 243,000 s = 67.5 h. ALL 26 in one night is 702,000 s = 195 h, which the cap cuts
+C (9) 243,000 s = 67.5 h. ALL 26 in one night is 702,000 s = 195 h, which the cap cuts
 mid-slate. The 26 legs sum to 112,200 s = 31.2 h; 2 passes = 62.3 h. Every dependency points
 backward (D0b before D5b/D6e/D2c; D3d before D3c; D6a before D6c/D6d/D6e), so each night
 starts on a tree where the previous one landed.
@@ -159,16 +159,20 @@ resets by hand (`.summaries/0.7/PHASE_LEDGER.md`), so its questions are moot for
 
 ## HOW TO LAUNCH (measured 2026-11-28)
 `hetero/bin/hetero_launch07.sh --check` runs the five gates and the dry-run and launches nothing;
-`--go A` = items 1-9, `--go B` = 10-17, `--go C` = 18-25. Overridable env:
+`--go A` = files 1-9 (D0a D0b D1a D1b D2a D2b D2c D3a D3b = ORDER 1-9), `--go B` = files 10-17
+(D3c D3d D4a D4b D5a D5b D5c D6a = ORDER 10,11,12,13,14,15,16,26), `--go C` = files 18-26
+(D6b D6c D6d D6e D7a D7b D7c D8a D8b = ORDER 17..25). The slice is by FILENAME; the harness
+re-sorts each phase by ORDER (`hetero_phase.py:500`), so D4b runs on night B after D4a, and
+D6b runs on night C. Overridable env:
 `ITEM_TIMEOUT=13500 TOTAL_BUDGET=259200`. The wall was scanned with the harness's OWN model
 (`hetero_overnight.funding_warnings()`, every wall 11,700-29,700 in 900 s steps, re-run on
-2026-11-28 after the 9 new items landed): **12,600 is ZERO-slack on 15 of 25 rows** (5 in A, 4 in
-B, 6 in C -- the 3,600 and 5,400 legs cost the whole 11,700 s wall; gate 4 HALTED the rehearsal on
-2026-11-28, exactly trap 26), and **13,500 is slack-clean for all 25 rows**. Worst 2-pass per
+2026-11-28 after the 9 new items landed): **12,600 is ZERO-slack on 15 of 26 rows** (the 3,600
+and 5,400 legs cost the whole 11,700 s wall; gate 4 HALTED the rehearsal on
+2026-11-28, exactly trap 26), and **13,500 is slack-clean for all 26 rows**. Worst 2-pass per
 night: A (9) 243,000 s = **67.5 h inside 72 h**, 4.5 h spare; B (8) 216,000 s = 60.0 h;
-C (8) 216,000 s = 60.0 h. ALL 25 in one night is 675,000 s = 187.5 h, which the cap cuts
-mid-slate -- that is why 0.7 is THREE nights. The 25 legs sum to 108,600 s = 30.2 h; 2 passes =
-60.3 h.
+C (9) 243,000 s = 67.5 h. ALL 26 in one night is 702,000 s = 195 h, which the cap cuts
+mid-slate -- that is why 0.7 is THREE nights. The 26 legs sum to 112,200 s = 31.2 h; 2 passes =
+62.3 h.
 Re-measure before every launch; never shorten a leg to buy slack. Watch
 `tail -f /tmp/overnight.out` · `python3 hetero/lib/hetero_overnight.py --status`; stop
 `hetero/bin/hetero_stop.sh`; do not poll a live queue (trap 28).
