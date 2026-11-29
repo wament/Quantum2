@@ -126,3 +126,5 @@ real data to be judged on, and phase B (replay, drills, audits) does not read th
 - 2026-11-29 05:47Z D2c FAIL: tests 721->728, gate True, commit -, 2279.6s -- orchestrator exit 1; acceptance FAIL: read_budget
 - 2026-11-29 06:44Z D3a FAIL: tests 728->736, gate True, commit -, 3401.5s -- orchestrator exit 1; acceptance FAIL: read_budget
 - 2026-11-29 08:12Z D3b FAIL: tests 736->736, gate True, commit -, 5281.5s -- orchestrator exit 1; acceptance FAIL: scope_complete,read_budget,whole_file_reads,coder_finished_clean; postcheck failed: bash -c 'grep -q leakSourceExcluded src/StatsDashboard.cpp
+- 2026-11-29 08:12Z D3b PRE-AUDIT: PARTIAL 1/5 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
+- 2026-11-29 09:05Z D3b FAIL: tests 736->736, gate True, commit -, 3166.8s -- orchestrator exit 1; acceptance FAIL: scope_complete,read_budget,whole_file_reads; postcheck failed: bash -c 'ctest --test-dir build -R "Leaks:source:" 2>&1 | tail -4 | grep -q "10
