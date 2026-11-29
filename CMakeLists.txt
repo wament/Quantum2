@@ -312,6 +312,11 @@ add_executable(Blackjack2Tests
     # the module's production sources, so the first build names the missing symbols (see RESULT.md).
     tests/test_toast_queue.cpp
     tests/test_challenge_screen.cpp
+    # D4a: the special-tier challenge cases (Challenges:special:) -- the eight appended one-shoe
+    # feats, the record-side measures they read, and the ampersand-glyph proof for the menu label.
+    # The suite is an EXPLICIT source list, not a glob -- an unregistered TU looks like coverage
+    # and is nothing.
+    tests/test_challenge_special.cpp
     # D0b: the shared on-screen editable-value control's own TU. catch_discover_tests then
     # turns each Stepper:basic: name into a ctest test.
     tests/test_value_control.cpp

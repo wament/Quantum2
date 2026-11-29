@@ -1896,7 +1896,7 @@ void GameRenderer::drawMainMenu(Game& game)
             break;
         }
         case MenuOption::Achievements:
-            label = "Achievements";
+            label = "Achievements & Challenges";
             break;
         case MenuOption::GameRules:
             label = "Custom Game Rules";

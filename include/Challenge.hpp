@@ -128,6 +128,16 @@ struct ShoeAttempt
     int bestPositiveCountStreak = 0;  // the shoe's peak run of those
     bool anyBust = false;             // at least one human hand busted
     bool anyDeviation = false;        // at least one round departed from basic strategy
+    // --- appended by D4a for the special tier (ids 4-11). Appended, never inserted: the fields
+    // above are the shipped feed and stay exactly as they were. Every one defaults to "did not
+    // happen", so a test may still feed a partial HandEvent exactly as the achievement feed allows.
+    // `feed` sets these from the HandEvent's OWN fields only -- it never reads a live counter,
+    // never moves a streak and never resolves anything.
+    int fullKellyRounds = 0;        // rounds whose wager was full Kelly (HandEvent::kellyFull)
+    int naturalsAtNegativeCount = 0; // naturals dealt while the true count was negative
+    int standsOnSixteenVsTen = 0;   // rounds that stood on a hard 16 against a dealer ten
+    int surrenderOpportunities = 0; // rounds the chart names a surrender on (16 vs 9/10/A)
+    int doubledHardTenVsTen = 0;    // rounds that doubled a hard 10 against a dealer ten
 };
 
 // ---------------------------------------------------------------------------
@@ -145,6 +155,20 @@ struct RecordFacts
     int naturals = 0;            // naturals the human seat was dealt
     int busts = 0;               // rounds on which a human hand busted
     bool completed = true;       // the cut card was reached rather than the player quitting
+    // --- appended by D4a for the special tier (ids 4-11). Appended, never inserted: the fields
+    // above are the shipped record read and stay exactly as they were. Every one is filled by
+    // Challenge::factsFromRecord from the BOOKED shoe only -- the boundary is the only place a
+    // measure may be read from (the B26 shape), so a near-miss stays correct after resetPerShoe()
+    // has run. `shoeDecks` is the shoe's own construction (GameRecord carries it); the bankroll
+    // pair is the shoe's cumulative RoundRecord::netProfit() walk; the decision measures are read
+    // off the record's own cards, dealer cards and action tokens -- never off a live counter.
+    int shoeDecks = 0;               // the shoe's deck count (ShoeRecord::shoeDecks)
+    int netProfitLow = 0;            // the shoe's deepest cumulative net (a negative number)
+    int recovery = 0;                // net units climbed back off that deepest point
+    int naturalsAtNegativeCount = 0; // naturals in rounds whose recorded true count was negative
+    int standsOnSixteenVsTen = 0;    // human hands that ended on a hard 16 vs a dealer ten
+    int surrenderOpportunities = 0;  // rounds whose first two cards name a chart surrender
+    int doubledHardTenVsTen = 0;     // doubled hard-ten hands that beat a dealer ten
 };
 
 // ---------------------------------------------------------------------------
@@ -185,6 +209,15 @@ class Challenge
     // The unit a predicate's target is counted in, so a caller can label a `byHowMuch` honestly:
     // 0 = hands won, 1 = hands the human seat surrendered, 2 = naturals dealt,
     // 3 = rounds that departed from basic strategy.
+    //
+    // The special tier (ids 4-11) extends that unit space, appended in the same order the
+    // predicates are declared: 4 = net units of recovery off the shoe's deepest loss,
+    // 4 = net units of loss the shoe must reach and climb back out of, 5 = rounds that departed
+    // from the chart's own full-Kelly wager, 6 = naturals dealt at a negative true count,
+    // 7 = stand-on-16-vs-dealer-ten rounds, 8 = chart-named surrender opportunities,
+    // 9 = decks short of the shoe the feat names, 10 = doubled hard-ten-vs-ten wins,
+    // 11 = rounds on which a pair was split. A caller labels a `byHowMuch` with the def's OWN
+    // unit, which is what makes the number honest rather than a guess.
     static int predicateUnit(int id);
 
     // The requirement a predicate reads FROM THE RECORD rather than from the feed, in that same

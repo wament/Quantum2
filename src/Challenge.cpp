@@ -10,6 +10,11 @@
 // the only place a natural / a bust is decided in this project. This module never edits Hand.hpp.
 #include "Hand.hpp"
 
+// Read-only include: the special tier's decision measures ask the SAME chart the advisor and the
+// deviation feed already ask ("does the chart name a surrender / a double here?"). This module never
+// edits BasicStrategy either -- one chart, one answer.
+#include "BasicStrategy.hpp"
+
 #include <algorithm>
 
 namespace
@@ -91,6 +96,125 @@ namespace
             table.push_back(def);
         }
 
+        // id 4 -- Four-Handed Shoe. The kind of hard is a CONJUNCTION: two splits AND four wins
+        // in one shoe. The second split usually arrives on a weak hand, so the count of wins alone
+        // would not state it. The constraint caps the table at three hands, which is the affordance
+        // the predicate needs -- requiredAffordance names the same bit.
+        {
+            ChallengeDef def;
+            def.id = 4;
+            def.name = "Four-Handed Shoe";
+            def.description = "Split twice and win all four hands in one shoe on a three-hand table.";
+            def.constraint.rules.maxSplitHands = 3;
+            def.constraint.applies = Constraint::kMaxSplitHands;
+            def.scope = Scope::OneShoe;
+            def.target = 2; // TWO splits -- the four wins are the conjunction, not the target
+            def.kind = Kind::Difficult;
+            table.push_back(def);
+        }
+
+        // id 5 -- Counter's Comeback. The kind of hard is the TILT: the shoe must reach a 300-unit
+        // loss and climb back out of it, with zero deviations. Both halves are record measures
+        // (the cumulative netProfit walk), so the near-miss survives the boundary reset.
+        {
+            ChallengeDef def;
+            def.id = 5;
+            def.name = "Counter's Comeback";
+            def.description = "Recover a 300-unit loss and finish ahead with no deviations in one shoe.";
+            def.scope = Scope::OneShoe;
+            def.target = 300;
+            def.kind = Kind::Difficult;
+            table.push_back(def);
+        }
+
+        // id 6 -- Full Kelly, No Bust. Full Kelly every round of a whole shoe AND no bust AND a
+        // net win. Full Kelly is brutal variance and a bust is one card, so the conjunction is the
+        // feat; the unit is the rounds that departed from the chart's own Kelly, not a count of wins.
+        {
+            ChallengeDef def;
+            def.id = 6;
+            def.name = "Full Kelly, No Bust";
+            def.description = "Wager full Kelly for a whole shoe, never bust, and finish ahead.";
+            def.scope = Scope::OneShoe;
+            def.target = 4;
+            def.kind = Kind::Difficult;
+            table.push_back(def);
+        }
+
+        // id 7 -- Negative-Count Hat Trick. Three naturals with the true count NEGATIVE at each.
+        // Naturals correlate with a positive count, so the count condition is what makes this a
+        // long shot rather than a hat trick. Both halves are read from the booked record.
+        {
+            ChallengeDef def;
+            def.id = 7;
+            def.name = "Negative-Count Hat Trick";
+            def.description = "Three naturals in one shoe with the true count negative at each.";
+            def.scope = Scope::OneShoe;
+            def.target = 3;
+            def.kind = Kind::Difficult;
+            table.push_back(def);
+        }
+
+        // id 8 -- The Standing Sixteen. Four stand-on-16-vs-dealer-10 rounds AND a net win. A 16
+        // vs 10 stand loses roughly two thirds of the time, so four of them plus a net win is the
+        // tail. The measure is read off the record's own cards and dealer cards.
+        {
+            ChallengeDef def;
+            def.id = 8;
+            def.name = "The Standing Sixteen";
+            def.description = "Stand on 16 against a dealer ten four times and finish ahead.";
+            def.scope = Scope::OneShoe;
+            def.target = 4;
+            def.kind = Kind::Difficult;
+            table.push_back(def);
+        }
+
+        // id 9 -- Surrender Perfect. Three chart-named surrender opportunities AND every one taken
+        // AND zero deviations. Opportunities are rare (16 vs 9/10/A) and the chart is strict, so
+        // the pair -- opportunities and surrenders -- is the feat, not a count of surrenders.
+        {
+            ChallengeDef def;
+            def.id = 9;
+            def.name = "Surrender Perfect";
+            def.description = "Face three surrender opportunities and take every one, no deviations.";
+            def.constraint.rules.surrenderType = SurrenderType::Late;
+            def.constraint.applies = Constraint::kSurrenderType;
+            def.scope = Scope::OneShoe;
+            def.target = 3;
+            def.kind = Kind::Difficult;
+            table.push_back(def);
+        }
+
+        // id 10 -- Clean Shoe At Eight. A FULL shoe at the maximum deck count, zero deviations,
+        // ahead. The kind of hard is length: more decks is more hands is more chances to slip, so
+        // the deck count and the clean shoe are both required. The deck count is a record field.
+        {
+            ChallengeDef def;
+            def.id = 10;
+            def.name = "Clean Shoe At Eight";
+            def.description = "A full eight-deck shoe with no bust, no deviation and a net win.";
+            def.constraint.rules.numDecks = 8;
+            def.constraint.applies = Constraint::kNumDecks;
+            def.scope = Scope::OneShoe;
+            def.target = 8; // the deck count the feat names; the clean shoe is the conjunction
+            def.kind = Kind::Difficult;
+            table.push_back(def);
+        }
+
+        // id 11 -- Double On The Ten. Two doubled hard-10-vs-dealer-10 wins in one shoe. The chart
+        // rarely authorises the double and the dealer ten is the worst case, so the feat is the
+        // pair of decisions, not a count of wins. Read from the record's cards and action tokens.
+        {
+            ChallengeDef def;
+            def.id = 11;
+            def.name = "Double On The Ten";
+            def.description = "Double a hard ten against a dealer ten and win, twice in one shoe.";
+            def.scope = Scope::OneShoe;
+            def.target = 2;
+            def.kind = Kind::Difficult;
+            table.push_back(def);
+        }
+
         return table;
     }
 }
@@ -122,6 +246,11 @@ FieldMask Challenge::requiredAffordance(int id)
     {
         case 1: return Constraint::kSurrenderType;  // the predicate counts surrendered hands
         case 3: return Constraint::kMaxSplitHands;   // the predicate needs a SECOND split
+        // The special tier. Each bit says what the predicate can only satisfy when the TABLE offers
+        // the affordance -- the same bit space the constraint overlay uses, so completable() and the
+        // table cannot drift apart.
+        case 4: return Constraint::kMaxSplitHands;   // the predicate needs TWO splits (four hands)
+        case 9: return Constraint::kSurrenderType;   // the predicate takes a chart surrender
         default: return FieldMask{};
     }
 }
@@ -172,6 +301,17 @@ int Challenge::predicateUnit(int id)
     {
         case 1: return 1; // hands the human seat surrendered
         case 2: return 3; // rounds that departed from basic strategy
+        // The special tier's units, appended in the same order the predicates are declared. A
+        // caller labels a byHowMuch with the def's OWN unit, which is what makes the number
+        // honest: a near-miss on id 5 is short of UNITS of loss, not of hands.
+        case 5: return 4;  // net units of loss the shoe must reach and recover
+        case 6: return 5;  // rounds that departed from the chart's own full-Kelly wager
+        case 7: return 6;  // naturals dealt at a negative true count
+        case 8: return 7;  // stand-on-16-vs-dealer-ten rounds
+        case 9: return 8;  // chart-named surrender opportunities
+        case 10: return 9; // decks short of the shoe the feat names
+        case 11: return 10; // doubled hard-ten-vs-ten wins
+        case 4: return 11; // rounds on which a pair was split (the wins are the conjunction)
         default: return 0; // hands the human seat won
     }
 }
@@ -185,6 +325,15 @@ int Challenge::recordRequirement(int id)
     {
         case 0: return 0; // hands won is a record measure
         case 1: return 1; // surrendered hands is a record measure
+        // The special tier. Each measure it names is filled by factsFromRecord from the BOOKED
+        // shoe, which is why the near-miss stays correct after resetPerShoe() has run.
+        case 4: return 0;  // the four wins are a record measure (the splits half reads the feed)
+        case 5: return 4;  // the shoe's recovery off its deepest loss is a record measure
+        case 7: return 6;  // naturals at a negative count are read off the record's cards
+        case 8: return 7;  // a stand on 16 vs a ten is read off the record's cards
+        case 9: return 8;  // a chart-named surrender is read off the record's cards
+        case 10: return 9; // the shoe's deck count is the record's own construction
+        case 11: return 10; // a doubled hard ten vs a ten is read off the record's cards
         default: return 0;
     }
 }
@@ -197,26 +346,75 @@ RecordFacts Challenge::factsFromRecord(const ShoeRecord& shoe)
     facts.rounds = static_cast<int>(shoe.rounds.size());
     facts.handsWon = handsWonInShoe(shoe);
     facts.completed = shoe.completed;
+    facts.shoeDecks = shoe.shoeDecks;
+
+    // The shoe's cumulative net walk: the deepest point it reached and the climb back off it. Both
+    // are derived from the record's own RoundRecord::netProfit(), so the near-miss a caller draws
+    // after the boundary is the near-miss the shoe produced.
+    int running = 0;
 
     for (const RoundRecord& round : shoe.rounds)
     {
+        running += round.netProfit();
+        if (running < facts.netProfitLow)
+            facts.netProfitLow = running;
         facts.netProfit += round.netProfit();
+
         for (const HandOutcome& hand : round.playerHands)
         {
             if (hand.playerIndex != 0)
                 continue;
             if (hand.surrendered)
                 ++facts.surrenderedHands;
+
             // A HandOutcome states what happened to a hand (won / surrendered / its cards), not a
             // bust or natural flag, so those two are read off the hand's cards -- the record's own
             // data, not a live counter.
             const Hand dealt(hand.cards);
             if (dealt.isBlackjack())
+            {
                 ++facts.naturals;
+                if (round.trueCount < 0.0f)
+                    ++facts.naturalsAtNegativeCount;
+            }
             if (dealt.isBust())
                 ++facts.busts;
+
+            // The decision measures. Each is read off the record's own cards, dealer cards and
+            // action tokens -- never off a live counter.
+            const int dealerUp = round.dealerCards.empty()
+                                    ? 0
+                                    : round.dealerCards.front().getBlackjackValue();
+            const int handValue = dealt.getValue();
+            const bool dealerIsTen = dealerUp == 10;
+
+            // A hand that FINISHED on a hard 16 with its first two cards is a hand that stood on
+            // 16: hitting would have added a card, doubling would have doubled the stake. The
+            // dealer's up-card is the record's own first dealer card.
+            if (!dealt.isSoft() && !dealt.isBlackjack() && handValue == 16 && dealerIsTen &&
+                dealt.size() == 2u)
+                ++facts.standsOnSixteenVsTen;
+
+            // The chart's own surrender question for this hand's total against this up-card. The
+            // pair arguments are only consulted on a pair row, which 15 / 16 never is, so the pair
+            // value is read only when the hand actually offers one.
+            const int pairValue = dealt.size() >= 2u && dealt.canSplit()
+                                      ? dealt.getCard(0).value
+                                      : 0;
+            if (!dealt.isBlackjack() && (handValue == 15 || handValue == 16) &&
+                BasicStrategy::getRecommendedAction(GameRules{}, handValue, dealerUp, dealt.isSoft(),
+                                                   dealt.canSplit(), pairValue)
+                    == 'R')
+                ++facts.surrenderOpportunities;
+
+            if (dealerIsTen && handValue == 20 && !dealt.isSoft() && !dealt.isBlackjack() &&
+                hand.won && dealt.size() == 2 &&
+                (hand.actions.size() >= 1u && hand.actions.front() == "D"))
+                ++facts.doubledHardTenVsTen;
         }
     }
+
+    facts.recovery = facts.netProfit - facts.netProfitLow;
 
     return facts;
 }
@@ -233,6 +431,39 @@ bool Challenge::predicate(int id, const ShoeAttempt& acc, const RecordFacts& fac
             return facts.netProfit > 0 && facts.busts == 0 && !acc.anyDeviation &&
                    facts.rounds > 0 && facts.completed;
         case 3: return acc.splits >= target;
+        // --- the special tier (ids 4-11). Every one is a CONJUNCTION: a rare condition beside
+        // the count, so no def here is a bare "do it N times" wearing a challenge's costume.
+        //
+        // id 4 -- two splits AND four wins. The splits half reads the live attempt (a decision the
+        // feed owns); the wins half reads the record.
+        case 4:
+            return acc.splits >= target && facts.handsWon >= 2 * target;
+        // id 5 -- the shoe reached a `target` loss and climbed back out of it, ahead.
+        case 5:
+            return facts.netProfitLow <= -target && facts.netProfit > 0 && !acc.anyDeviation;
+        // id 6 -- every round of a shoe at least `target` rounds long wagered full Kelly, no bust,
+        // ahead. The full-Kelly half reads the feed (the wager is the feed's to know).
+        case 6:
+            return acc.hands >= target && acc.fullKellyRounds == acc.hands && !acc.anyBust &&
+                   facts.netProfit > 0;
+        // id 7 -- naturals whose rounds' recorded true count was negative.
+        case 7:
+            return facts.naturalsAtNegativeCount >= target;
+        // id 8 -- stands on a hard 16 against a dealer ten, and the shoe finished ahead.
+        case 8:
+            return facts.standsOnSixteenVsTen >= target && facts.netProfit > 0;
+        // id 9 -- the chart named `target` surrenders and every one was taken.
+        case 9:
+            return facts.surrenderOpportunities >= target && facts.surrenderedHands >= target &&
+                   !acc.anyDeviation;
+        // id 10 -- a FULL shoe at the named deck count, clean and ahead. The deck count and the
+        // completion are record facts; the clean half reads the feed.
+        case 10:
+            return facts.shoeDecks >= target && facts.completed && facts.netProfit > 0 &&
+                   facts.busts == 0 && !acc.anyDeviation;
+        // id 11 -- doubled hard tens that beat a dealer ten.
+        case 11:
+            return facts.doubledHardTenVsTen >= target;
         default: return false;
     }
 }
@@ -247,6 +478,16 @@ int Challenge::margin(int id, const ShoeAttempt& acc, const RecordFacts& facts, 
         case 1: return target - facts.surrenderedHands;
         case 2: return target; // a clean-shoe predicate has no count to be short of
         case 3: return target - acc.splits;
+        // The special tier. Each margin is in the def's OWN unit (see predicateUnit), computed
+        // from the same arguments the predicate read above.
+        case 4: return target - acc.splits; // the short half is the splits, not the wins
+        case 5: return target + facts.netProfitLow; // units of loss the shoe never reached
+        case 6: return target - acc.fullKellyRounds; // rounds that departed from full Kelly
+        case 7: return target - facts.naturalsAtNegativeCount;
+        case 8: return target - facts.standsOnSixteenVsTen;
+        case 9: return target - facts.surrenderOpportunities;
+        case 10: return target - facts.shoeDecks; // decks short of the shoe the feat names
+        case 11: return target - facts.doubledHardTenVsTen;
         default: return target;
     }
 }
@@ -282,6 +523,12 @@ void Challenge::feed(ShoeAttempt& acc, const AchievementManager::HandEvent& even
     {
         acc.positiveCountStreak = 0;
     }
+
+    // The special tier's feed fields. Each reads ONLY what the HandEvent already carries -- the
+    // same one feed the achievements consume. Nothing here moves a streak, resolves anything, or
+    // reads a live counter.
+    if (event.kellyFull)
+        ++acc.fullKellyRounds;
 }
 
 // Clear the shoe's live attempt for the next shoe. Mirrors AchievementManager::resetPerShoe().

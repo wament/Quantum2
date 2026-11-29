@@ -1,120 +1,78 @@
-# TASK: D3d — append `isSplit` + `forcedAction` to `DeviationRecord`, fill them from the hand, round-trip them, migrate pre-item shoes
-
+# TASK: D4a — restore the preserved special-tier work, land the menu label, and put the CHALLENGE-TABLE: block on the record
 ## Files in scope
-- `include/GameRecord.hpp`
-- `include/Serialization.hpp`
-- `src/Game.cpp`
-- `tests/test_game_record_roundtrip.cpp`
-- `tests/fixtures/record_pre_split.json`
-- `CMakeLists.txt`
-- `.summaries/0.7/RESULT_D3d.md`
+- src/GameRenderer.cpp
+- src/Challenge.cpp
+- include/Challenge.hpp
+- tests/test_challenge_special.cpp
+- CMakeLists.txt
+- .summaries/0.7/RESULT_D4a.md
 
 **DROPPED from the manifest's SCOPE**
-- `src/GameRecord.cpp` — **the file does not exist** (`ls src/GameRecord.cpp` → No such file; `GameRecord.hpp` is header-only inline logic). A declared literal file that cannot be written fails `scope_complete`, so it is dropped, not skipped.
-- `src/PlayerProfile.cpp` — the save/load schema lives in the ADL `to_json`/`from_json` hooks in `include/Serialization.hpp`; `PlayerProfile.cpp` writes no `DeviationRecord` field (its `save()` only recomputes record-derivable career counters, `src/PlayerProfile.cpp:198-236`). Declaring it demands an edit that must not happen.
-- `src/StatsDashboard.cpp` — milestone 4 requires `leakDeviationsFromShoes` and `formatLeakRows` to stay **byte-identical**; D3c (ORDER 11) owns that file. This item ships the signal, not the policy.
-- `src/Replay.cpp` — the replay record already carries `isSplit` (`include/Replay.hpp:72`); nothing in this item writes it.
-- `include/Hand.hpp` — read-only. The signals (`isSplit()`, `isSplitAce()`, `splitAceNeedsMoreCards()`) already exist; the writer **reads** them, it must not modify them.
-- `RESULT.md` (repo root) — the report goes in `.summaries/0.7/RESULT_D3d.md`; the harness folds that fragment into root `RESULT.md` after the leg and before the postchecks. Root `RESULT.md` is ONE shared file: rewriting it erases predecessor rounds' reports.
-
+- include/PresentationLayout.hpp — the menu pill is sized from the row's own text bounds (`menuRowPill`, :132), so the longer label needs no layout change; the prior attempt did not touch it and no postcheck demands it.
+- src/ChallengeManager.cpp — `arm()`/`onShoeBooked()` are id-generic (`Challenge::find(def->id)`, `def->target`); the eight appended defs need no manager change. The prior attempt did not touch it and the suite passed.
+- tests/test_challenge.cpp — the special-tier cases live in their own TU (`tests/test_challenge_special.cpp`); the shipped B6a cases must stay untouched (they are the byte-identical-defs proof).
+- tests/test_challenge_screen.cpp — its `Achievements:room:` cases already drive `Challenge::table().size()` through `achievementsLayout`, so 12 rows are covered by the existing pitch-floor assertions.
+- tools/visual_check/check_challenges.py — no postcheck touches it; it navigates by the harness key `"Achievements"`, which does not change, so the row still resolves.
 ## Read first
-- `.summaries/0.7/PHASE_D3d.md` lines 1-64 — this item's manifest: HARD_RULES, milestones, FIRST_RED_TEST, postchecks, DONE_WHEN
-- `include/GameRecord.hpp` lines 14-26 — `DeviationRecord`'s nine fields, the struct being appended to
-- `include/Serialization.hpp` lines 1-40 — the file's shape and the `using json = nlohmann::json` alias; the hooks are `inline` free functions here
-- `include/Serialization.hpp` lines 105-235 — `to_json`/`from_json` for `HandOutcome`, `RoundRecord`, `ShoeRecord`: the additive-read convention (`j.value(key, default)`), the `j.at()` strictness of the nested reads, and the exact key set a pre-item shoe must carry
-- `include/Hand.hpp` lines 10-73 — `isSplitAce()` :22, `splitAceNeedsMoreCards()` :24, `isSplit()` :63, members `split`/`splitAce` :71-72 (READ ONLY)
-- `src/Hand.cpp` lines 60-140 — `isSplitAce()`, `splitAceNeedsMoreCards()`, `setSplit(value, cardValue)` (sets `splitAce` only when `cardValue == 11`), `isSplit()` (READ ONLY)
-- `src/Game.cpp` lines 1758-1790 — `Game::hit()`: the split-ace forced stand (refuses the hit, pushes `"S"`, auto-finishes) and the auto-finish at 21 (READ ONLY)
-- `src/Game.cpp` lines 1810-1835 — `Game::doubleDown()`'s refusals: split ace :1823, double-after-split :1831 (READ ONLY)
-- `src/Game.cpp` lines 1890-1935 — `Game::split()`: `logStrategyDeviation('P')` at :1902 fires **before** `setSplit(true, …)` at :1914/:1926 — the reason the split play's own record is not flagged
-- `src/Game.cpp` lines 1991-2056 — `Game::logStrategyDeviation()`: the ONE writer of `DeviationRecord` in live play (:2032-2050) — **this is the file and the site to change**
-- `src/RoundEngine.cpp` lines 118-152 — a split hand's single permitted card and the auto-finish of a split ace (:143) (READ ONLY)
-- `src/HandEvaluator.cpp` lines 40-60 — how `HandOutcome` is built from the FINISHED hand (READ ONLY; `HandOutcome` gains no field this round)
-- `src/HandEvaluator.cpp` lines 105-135 — the `won` stamping on `game.handDeviations_` (READ ONLY; the flags ride along by value, no change needed)
-- `src/StatsDashboard.cpp` lines 700-760 — the reader's header comment: `DeviationRecord` is not serialized into the profile; the leak ledger is rebuilt from shoes (READ ONLY, byte-identical)
-- `src/StatsDashboard.cpp` lines 835-870 — the rebuild site that fills the nine fields from a recorded hand: the two new fields must default false here, and this block must not be edited (READ ONLY)
-- `src/BasicStrategy.cpp` lines 8-55 — `HARD`/`SOFT` tables: pick test hands from these rows, never from a guess (READ ONLY)
-- `src/BasicStrategy.cpp` lines 56-110 — `PAIRS` (A,A row = all `Y`) and `getRecommendedAction`'s fall-through default (`playerValue >= 17 ? 'S' : 'H'`) (READ ONLY)
-- `include/Replay.hpp` lines 60-80 — `HandSnapshot::isSplit` :72, the existing precedent for the flag's name and meaning
-- `include/Game.hpp` lines 160-215 — `testPlayer(int)`, `currentRoundRecordForTest()`, the test seams the writer test drives
-- `include/Game.hpp` lines 265-280 — `setGameRulesForTest` (READ ONLY)
-- `tests/test_advisor_feedback.cpp` lines 1-60 — the headless `Game(true)` + `test_support::start_round` pattern and how `stats.recentDeviations.back()` is read
-- `tests/test_max_split_hand_rules.cpp` lines 1-62 — the `to_json`/`from_json` round-trip + absent-key-defaults pattern to copy, and the split-aces deal order to reuse
-- `tests/test_max_split_hand_rules.cpp` lines 121-163 — the proven four-aces deal sequence (READ ONLY)
-- `tests/test_leak_report.cpp` lines 1-60 — includes and the hand-built `DeviationRecord` helper
-- `tests/test_leak_report.cpp` lines 480-540 — the fixture-from-disk pattern: `fs::path(__FILE__).parent_path() / "fixtures" / …` (the binary runs from `build/`)
-- `tests/fixtures/leak_impossible.json` lines 1-33 — the nine field names as JSON keys, with `actionTaken`/`correctAction` as **one-character strings** — the fixture's key names and value types must match this
-- `tests/test_support.hpp` lines 60-130 — `make_card`, `start_round`, `tickFrame`, `temp_path`
-- `CMakeLists.txt` lines 225-300 — the EXPLICIT test source list (no glob); register the new TU here
-
-Estimated read ≈ 16,700 tokens, BY RANGE ONLY. Never open `include/nlohmann/json.hpp` (~230,000 tok, bigger than the whole window → HTTP 400), `src/GameRenderer.cpp`, `src/InputHandler.cpp`, `src/Game.cpp` beyond the three ranges, `src/StatsDashboard.cpp` beyond the two ranges, `.summaries/0.4/CONTEXT.md`, `.summaries/0.6/METRICS.jsonl`, `CONTEXT.md`, `NEXT_STEPS.md`.
-
+- /home/william-ament/.cache/hetero_phase/halted/D4a-20261129-172552/MANIFEST.txt lines 1-16 (whole) — the preserved attempt, its failure reasons, and the exact restore commands
+- src/Challenge.cpp whole file (290 lines now, ~415 after the restore) — the table (ids 0-3 shipped, 4-11 appended), `requiredAffordance`, `completable`, `predicateUnit`, `recordRequirement`, `factsFromRecord`, `predicate`, `margin`, `feed`
+- include/Challenge.hpp whole file (199 lines now, ~238 after the restore) — `ChallengeDef`, `Constraint::FieldMask`, `ShoeAttempt`, `RecordFacts`, the predicate/unit contract
+- tests/test_challenge_special.cpp whole file (~640 lines) — the restored `Challenges:special:` TU: its fixtures, the per-def Met/Missed cases, and the ampersand-glyph case
+- include/GameRecord.hpp lines 140-235 — `HandOutcome` (cards/actions/won/surrendered/playerIndex), `RoundRecord` (dealerCards/trueCount/netProfit), `ShoeRecord` (completed/shoeDecks)
+- include/Hand.hpp lines 1-83 (whole) — `getValue/isBlackjack/isBust/isSoft/canSplit/size/getCard`, the only place a natural/bust is decided
+- include/BasicStrategy.hpp lines 1-62 (whole) — `getRecommendedAction(rules, value, dealerUp, hasAce, isPair, pairValue)`, the one chart the surrender/double measures ask
+- include/Achievement.hpp lines 45-65 — `HandEvent` fields, incl. `kellyFull` and `positiveTrueCount` (one feed, two evaluators)
+- src/GameRenderer.cpp lines 1890-1905 — the `MenuOption::Achievements` label literal (the one line this round edits)
+- src/GameRenderer.cpp lines 236-330 — the challenges section draws `Challenge::table().size()` rows clipped to `L.visibleRows`; proves 12 rows need no renderer change
+- include/PresentationLayout.hpp lines 105-140 — `isSfmlSafeAscii` (the U13 ASCII predicate the ampersand case asserts) and `menuRowPill` (pill sized from text bounds)
+- include/PresentationLayout.hpp lines 300-315 — `achievementsSectionLabel`: the in-screen section labels stay "Achievements" / "Challenges"
+- include/LayoutDump.hpp lines 40-60 — `menuOptionName(MenuOption::Achievements)` returns "Achievements": the harness key, which must NOT change
+- tests/test_challenge_screen.cpp lines 370-455 — the `Achievements:room:` cases that drive the challenges layout off `table().size()` at 1280x720 and 1024x640
+- CMakeLists.txt lines 300-330 — the explicit test source list (not a glob); the restore already inserts `tests/test_challenge_special.cpp` at :314
+- Estimated read: ~85,000 chars ≈ 21,300 tokens. Read NOTHING outside this list.
 ## Do exactly
-1. **Write the failing test FIRST and confirm it is red.** Create `tests/test_game_record_roundtrip.cpp`, register it in `CMakeLists.txt` (the explicit list, near line 278), and write five cases whose **TEST_CASE names begin `Record:split: `** (the gate runs `ctest -R`, which matches names, not tags):
-   - **`Record:split: a split hand's record round-trips isSplit and forcedAction`** ← the named red test. It sets `rec.isSplit = true; rec.forcedAction = true;`, serializes with `nlohmann::to_json`, reads it back with `nlohmann::from_json`, and asserts both flags survive exactly. **Red today because `DeviationRecord::isSplit` / `::forcedAction` do not exist → the TU does not compile → `ctest --test-dir build -R "Record:split:"` matches nothing.** Capture that output as the red-first evidence; do NOT weaken the test to make it compile.
-   - `Record:split: the nine existing fields round-trip unchanged and the two new ones append` — the nine keys survive by name and value; `static_assert(offsetof(DeviationRecord, isSplit) > offsetof(DeviationRecord, won))` and `offsetof(…, forcedAction) > offsetof(…, isSplit)` prove APPEND, not INSERT (a renumbered field is a broken save).
-   - `Record:split: a pre-item record loads with safe defaults and loses nothing` — read `tests/fixtures/record_pre_split.json` through `__FILE__/fixtures`; assert the nine values are exact and `isSplit == false`, `forcedAction == false`; also load the fixture's `shoe` object as a `ShoeRecord` and assert its rounds/hands survive, then `PlayerProfile::save`/`load` it at `test_support::temp_path("record","pre_split")` and assert the shoe is unchanged.
-   - `Record:split: an unknown extra key in a record's JSON does not throw` — add `"tomorrowField": 7` to a record object and assert `from_json` succeeds.
-   - `Record:split: the writer fills the flags from the hand, not from a guess` — headless `Game(true)` + `test_support::start_round`. (i) Split-ace forced stand: deal `A, 6(dealer up), A, 10(hole), 6, …` → `game.split()` → `test_support::tickFrame(game)` (RoundEngine gives each ace its one card and auto-finishes) → `game.stand()` on hand 0, which is soft 17 (A,6) vs 6: the chart says `D` (`SOFT` A6 row, dealer 6), the engine refuses the double (`src/Game.cpp:1823`) and the hit (`:1768`), so the logged `S` is a deviation with **`isSplit == true, forcedAction == true`**. (ii) The ordinary case: 16 (10+6) vs 10, `game.hit()` → chart says `S` → a deviation with **`isSplit == false, forcedAction == false`**. Read both from `game.testPlayer(0).getStats().recentDeviations.back()`.
-   Print the serialized record JSON **before and after** the round-trip (stdout, `printEvidence` style) — paste that print into the report.
-2. **Write `.summaries/0.7/RESULT_D3d.md`** (that file, NOT root `RESULT.md`) with a line starting at column 0 `SCHEMA:` giving the record's field list **old and new, in order** (the nine, then `isSplit`, then `forcedAction`), the JSON key names, the read rule (`j.value(key, default)`), and the migration rule (a shoe/record serialized before this item loads with `isSplit = false, forcedAction = false` and loses nothing). Include the two OPEN_DECISIONS answers (below) and the before/after serialized record.
-3. **Append the two fields** to `DeviationRecord` (`include/GameRecord.hpp:14-25`): `bool isSplit = false;` then `bool forcedAction = false;` after `won`. The nine existing fields keep their names, order and types. The token `forcedAction` must appear as a **real field declaration** — postcheck 1 greps this file for it, so do not satisfy the grep with a comment.
-4. **Add `to_json(json&, const DeviationRecord&)` / `from_json(const json&, DeviationRecord&)`** to `include/Serialization.hpp` (next to the `HandOutcome` hooks, :109-145). Write the nine keys in the struct's order, then `isSplit` and `forcedAction`, all written unconditionally. `actionTaken`/`correctAction` are `char`: write them as **one-character strings** (`std::string(1, s.actionTaken)`) and read them as strings (`j.value("actionTaken", std::string{})`, take `.front()` when non-empty) — that is the existing fixture convention (`tests/fixtures/leak_impossible.json`) and it keeps an old file readable. Read the two new keys with `j.value("isSplit", false)` / `j.value("forcedAction", false)`. Do not touch `to_json(PlayerStats&)` — the profile gains no key.
-5. **Fill the flags from the hand** in `Game::logStrategyDeviation` (`src/Game.cpp:2032-2050`), the one live writer:
-   - `record.isSplit = hand.isSplit();`
-   - `record.forcedAction = (hand.isSplitAce() && !hand.splitAceNeedsMoreCards()) || playerValue == 21 || hand.isBust();` — the three causes, each naming its site: the split-ace forced stand (hit refused `src/Game.cpp:1768-1775`, double refused `:1823-1828`), the engine's auto-finish at 21 (`:1785-1788`, `src/RoundEngine.cpp:143`), and a finished bust hand.
-6. **Check in `tests/fixtures/record_pre_split.json`** — a real pre-item artifact, not generated at test time: a `"record"` object carrying **exactly the nine keys** (no `isSplit`, no `forcedAction`, actions as one-character strings) plus a `"shoe"` object in the exact `ShoeRecord` wire shape (all six `RoundRecord` keys via `j.at()`, and every required `HandOutcome` key — read `include/Serialization.hpp:105-235` for the set).
-7. **Answer the OPEN_DECISIONS in the report, naming the choice and its consequence:** (a) `forcedAction` is **ONE bool**, not a cause enum — its meaning is "the engine left the player no legal alternative at that moment". Consequence: D3c's rule can skip forced plays, and the cause stays derivable from the record it already carries (`isSplit` + `wasSoft` + `playerValue == 21`), which is exactly what D3c's wording rule needs for `split A,A -> 21, stand (forced)`; if D3c ever needs a cause it cannot derive, that is a new appended field, not a renumbering. (b) The flags ride on **`DeviationRecord` only** — `RoundRecord`/`HandOutcome`/`ShoeRecord` gain no field, so a saved shoe's bytes are unchanged and the profile stays untouched. Consequence: a leak row's parent-pair provenance per hand (`split 7,7 -> hand 1: 15 vs 9`) is not readable from the shoe; D3c reads `rec.isSplit`/`rec.pairValue`, and a per-hand parent field is a named follow-up, not this round.
-8. **Prove no leak policy landed**: `git diff --stat src/StatsDashboard.cpp include/StatsDashboard.hpp src/BasicStrategy.cpp` prints nothing.
-9. **Re-run the full suite**: `cmake --build build -j4 && ctest --test-dir build --output-on-failure`, then `ctest --test-dir build -N | grep -c "Test *#"` (started at **736** at `ad46a25`; never finish below the starting count), then the four RED checks: `grep -q forcedAction include/GameRecord.hpp`; `ctest --test-dir build -R "Record:split:" 2>&1 | tail -4 | grep -q "100% tests passed"`; `test -f tests/fixtures/record_pre_split.json`; `grep -q "^SCHEMA:" RESULT.md` (the harness appends your fragment into root `RESULT.md` — check it after the append, and never rewrite root `RESULT.md` yourself).
-
+1. **Confirm the red state FIRST and name the test id.** Run `ctest --test-dir build -R "Challenges:special:" 2>&1 | tail -4` — it prints `No tests were found!!!`, so the case **`Challenges:special: the table carries 12 appended rare one-shoe feats`** cannot pass today; also record that `grep -c "def.name =" src/Challenge.cpp` is 4 and `grep -q "Achievements & Challenges" src/GameRenderer.cpp` fails. Paste that red output verbatim into `.summaries/0.7/RESULT_D4a.md` before touching anything. Do not "fix" the red by writing a new test — the test already exists in the preserved cache.
+2. **Restore the preserved attempt verbatim** (milestone 1: the test is red, then green, and it prints the 4-entry table). Run exactly the two restore commands from that MANIFEST.txt:
+   - `cd /home/william-ament/Documents/Quantum2 && git apply /home/william-ament/.cache/hetero_phase/halted/D4a-20261129-172552/work.patch` (verified to apply cleanly against the current blobs of CMakeLists.txt, include/Challenge.hpp, src/Challenge.cpp, src/GameRenderer.cpp)
+   - `cp -a /home/william-ament/.cache/hetero_phase/halted/D4a-20261129-172552/untracked/tests/test_challenge_special.cpp tests/test_challenge_special.cpp`
+   Then `rm -rf /home/william-ament/.cache/hetero_phase/halted/D4a-20261129-172552`. **Do not rewrite, reformat, rename, renumber, re-order or "tidy" any restored line** — 2 of the 5 post-round checks are already green and are satisfied by exactly this content; rebuilding them is the failure mode this round is here to avoid.
+3. **Build and run the tagged group** (milestone 1, continued): `cmake --build build -j4` then `ctest --test-dir build -R "Challenges:special:" 2>&1 | tail -4` → must read `100% tests passed`. Capture the `CHALLENGE-TABLE (name | unit | target | why-hard)` block the suite prints, and the printed ampersand line (`ampersand at 24pt: hasGlyph=1 advance=...`).
+4. **Write the report** at `.summaries/0.7/RESULT_D4a.md` (milestone 2). Its FIRST non-blank line must be exactly `CHALLENGE-TABLE:` at column 0 (no leading space, no `#`, no code fence) — the harness folds this fragment into the repo-root `RESULT.md` after the leg and before the postchecks, and the postcheck greps for `^CHALLENGE-TABLE:`. Under it, 12 rows, 4 shipped (ids 0-3) then 8 appended (ids 4-11), each `id | name | unit | target | why-hard`, the why-hard line copied from DECISIONS_07.md R2-1 (Four-Handed Shoe, Counter's Comeback, Full Kelly No Bust, Negative-Count Hat Trick, The Standing Sixteen, Surrender Perfect, Clean Shoe At Eight, Double On The Ten). Then answer the three open decisions in the report: (a) the exact new defs with their targets; (b) "easier" = **NEW kinds that need no surrender and no rare shoe, NOT lower targets on the shipped kinds** — the operator rejected the simple tier for challenges (D4a-1) and the "<= 2" bar belongs to D4b; (c) the exact label string `"Achievements & Challenges"` with the **measured** ampersand advance from step 3's output, plus `isSfmlSafeAscii` = true. Also paste step 1's red output. **Write only this file — never the repo-root `RESULT.md`.**
+5. **Milestone 3 — the label is a rendered string, not a key.** Confirm `include/LayoutDump.hpp:47` still returns `"Achievements"` (do not edit it), and that the row resolves by name at 1024x640: `./build/Blackjack2 --print-layout=1024x640 | grep -i achiev` prints the `Achievements` key. Record the line in the report.
+6. **Milestone 4 — nothing shipped moved.** Run `git diff -- src/Challenge.cpp include/Challenge.hpp` and confirm every hunk is an APPEND: ids 0-3 keep their name, description, target, scope, constraint and predicate byte-identical; the new ids are 4..11, unique, and greater than the shipped count; the new `ShoeAttempt`/`RecordFacts` fields are appended after the shipped ones. Paste the diffstat into the report.
+7. **Milestone 5 — token hygiene.** Postcheck 1 greps `src/GameRenderer.cpp` for `Achievements & Challenges` and Postcheck 2 counts `def.name =` in `src/Challenge.cpp`: do not write either token in a comment in those files. Postcheck 4 greps root `RESULT.md` for `^CHALLENGE-TABLE:` — it is satisfied only by the fragment from step 4.
+8. **Full suite, once, in the background** (the full leg does not fit a foreground tool call): `ctest --test-dir build -j8 --output=none > /tmp/d4a_suite.log 2>&1` then read only the verdict lines (`grep -c 'Test *#' /tmp/d4a_suite.log`, `grep -c 'Passed' /tmp/d4a_suite.log`, `grep -i 'failed' /tmp/d4a_suite.log`). Record the count in the report (baseline 741; the restored TU takes it to ~751; floor 686).
+9. **Finish clean.** `git status --porcelain` must list ONLY the six declared files. No commit, no temp file in the repo, no harness command, no doc edits. Report what landed and what is carried.
 ## Acceptance
-- The `Record:split:` cases went **red first** (the TU did not compile; `-R "Record:split:"` matched nothing), printed the nine-key record, and are green — `-R "Record:split:"` reports **100% tests passed**, not "no tests matched".
-- Both flags round-trip through `to_json`/`from_json` exactly, and through a file save/load.
-- The nine existing fields are unchanged in name, order, type and value — the `offsetof` asserts show the two new fields **append**.
-- A pre-item record and a pre-item shoe, read from the checked-in `tests/fixtures/record_pre_split.json`, load with `isSplit = false, forcedAction = false` and lose no existing value.
-- An unknown extra key does not throw.
-- The writer fills the flags from the hand: the split-ace forced stand yields `isSplit = true, forcedAction = true`; an ordinary 16-vs-10 hit yields `false, false`.
-- **No leak policy added**: `leakDeviationsFromShoes` and `formatLeakRows` are byte-identical; `src/StatsDashboard.cpp`, `include/StatsDashboard.hpp`, `src/BasicStrategy.cpp` untouched.
-- `.summaries/0.7/RESULT_D3d.md` exists, carries a `SCHEMA:` line at column 0 (fields old and new, in order, plus the migration rule), the before/after serialized record, and both OPEN_DECISIONS answers; root `RESULT.md` is not rewritten.
-- Suite at or above the starting count (736 at `ad46a25`; the 686 floor at `c815905` is the harness's, never yours to chase by editing tests).
-
+- The `Challenges:special:` cases went red first (0 tests found, recorded), and after the restore are green: `ctest --test-dir build -R "Challenges:special:" 2>&1 | tail -4` prints `100% tests passed`.
+- `grep -q "Achievements & Challenges" src/GameRenderer.cpp` succeeds — the menu row names both sections, and the harness key `menuOptionName(MenuOption::Achievements)` == "Achievements" is unchanged; the row resolves by name at 1024x640.
+- `grep -c "def.name =" src/Challenge.cpp` is >= 12; ids are unique and appended (4..11); every new def passes `Challenge::completable()`, books `Met` through `ChallengeManager::onShoeBooked` on a satisfying hand-built record, and books `Missed` with `byHowMuch > 0` in its own `predicateUnit` on a near-miss.
+- Each new def is a named rare ONE-SHOE FEAT (a conjunction with a rare condition beside the count), not a count of wins; the "<= 2 target" bar is NOT applied here (that is D4b's achievements bar).
+- `.summaries/0.7/RESULT_D4a.md` exists, its first non-blank line is `CHALLENGE-TABLE:` at column 0, it carries all 12 rows with unit/target/why-hard, the red-first output, the measured ampersand advance, and the three open-decision answers.
+- No existing challenge id, target, predicate, constraint, description or name is edited; the suite is >= 741 and >= the 686 floor; `git status --porcelain` shows only the six declared files.
 ## Guardrails
-- Read budget ≈ 16,700 tokens, BY RANGE ONLY, the list above and nothing else; the 25,000-token cap is a project rule, not a fraction of the window — a bigger window does not fix a reading round, it enlarges it.
-- **APPEND, never INSERT**: the two fields go after `won`; the nine keep their names, order and types. A renumbered field is a broken save.
-- **New fields default safe on load**: `j.value(key, default)`; a shoe serialized before this item loads with `false/false` and loses nothing; an unknown key must not throw. Known trap: `j.value()` does NOT cover a **wrong-typed** key — do not put a wrong-typed `isSplit` in the fixture; that is not this item.
-- **No leak-rule change here.** This item ships the SIGNAL; D3c consumes it. Do not add a filter, a label, a row, or a `Tab`.
-- ONE ENGINE, ONE RNG: headless `Game(true)`, `test_support::start_round`/`setDeck`; `persistsProgress()` is the ONE write predicate. No display, no audio.
-- NEVER write `~/.local/share/blackjack/saves/` in a test; use `test_support::temp_path` / `IsolatedHome`; **no per-test `$HOME` guard** (isolation is process-scope).
-- A POSTCHECK greps `include/GameRecord.hpp` for `forcedAction`: the token must be a real field, and must not be planted in a comment to satisfy a grep.
-- Point-in-time claims use `git cat-file -e <sha>:<path>`, never `! test -f <path>` (trap 31). Gates RUN their cases; counting tests is not a gate (trap 32).
-- Register the new TU in `CMakeLists.txt` — the suite is an explicit source list, not a glob; an unregistered TU looks like coverage and is nothing.
-- ASCII only in any string that reaches `sf::Text` or the report.
-- One item only: no other Part A/B item, nothing written outside the declared scope. TIMEOUT 4200.
-
+- APPEND, never INSERT: new `ChallengeDef` entries append with new ids; saved progress is keyed by id, so renumbering silently rewrites every saved run. `MenuOption`/`AppMode` need NO new value this round.
+- Do NOT widen `GameRules`; the constraint stays a `GameRules` value + `FieldMask`. One engine, one RNG: headless `Game(true)`, seed via `Deck::shuffleWithSeed`; `persistsProgress()` is the one write predicate. No new currency, no payout field (A9 #7: challenges are cosmetic-only for v1).
+- ASCII only into `sf::Text`; the label is one contiguous ASCII literal. Layout is world units, never window pixels. NEVER touch `~/.local/share/blackjack/saves/`.
+- READ BUDGET: the last round failed `read_budget`. Read only the ranged list above. NEVER open `src/GameRenderer.cpp` whole, `src/Game.cpp`, `src/InputHandler.cpp`, `src/StatsDashboard.cpp`, `include/nlohmann/json.hpp`, root `RESULT.md` (196 KB), `/home/william-ament/.cache/hetero_phase/halted/D4a-20261129-172552/work.patch` (apply it, do not read it), `.summaries/0.4/CONTEXT.md`, `.summaries/0.7/LEDGER.md`, any `METRICS.jsonl`, `DECISIONS_07.md`.
+- The report goes in `.summaries/0.7/RESULT_D4a.md` ONLY. Root `RESULT.md` is one shared file; a round that rewrites it erases its predecessors.
+- Do not start any other Part A / Part B item, and write nothing outside the six declared files. Do not commit; the driver commits a round it has measured.
+- Amendment recorded (planner, 2026-11-29): **TIMEOUT 4200 → 7200** — the prior leg ran 5,817 s and failed `coder_finished_clean`; the full-suite leg is the long pole, so run it once, in the background, per step 8. **Added POSTCHECK** (additive, nothing narrowed): `bash -c 'test -f .summaries/0.7/RESULT_D4a.md && grep -q "^CHALLENGE-TABLE:" .summaries/0.7/RESULT_D4a.md && echo "the fragment carries the table before the fold"'` — RED TODAY: `.summaries/0.7/RESULT_D4a.md` does not exist.
 ## Do NOT touch
-- src/GameRenderer.cpp
+- src/Game.cpp
 - src/InputHandler.cpp
-- src/StrategyTrainer.cpp
+- src/StatsDashboard.cpp
+- include/LayoutDump.hpp
 - include/nlohmann/json.hpp
 - .summaries/0.4/CONTEXT.md
 - .summaries/0.6/LEDGER.md
 - .summaries/0.6/METRICS.jsonl
-
-plus, added by this plan (each path exists in the tree):
-- RESULT.md
-- src/StatsDashboard.cpp
-- include/StatsDashboard.hpp
-- src/BasicStrategy.cpp
-- include/Hand.hpp
-- src/HandEvaluator.cpp
-- src/Replay.cpp
-- src/PlayerProfile.cpp
-
+- (also off-limits, added by this round): RESULT.md (repo root), tests/test_challenge.cpp, tests/test_challenge_streak.cpp, tests/test_challenge_screen.cpp, include/ChallengeManager.hpp, tools/visual_check/check_challenges.py
 ## Carry over
-- D3c (ORDER 11) should read `rec.forcedAction` / `rec.isSplit` in `forcedActionSkipped` instead of re-deriving from `Hand` — the signal now exists on the record.
-- `forcedAction` is ONE bool; the cause is derivable from `isSplit` + `wasSoft` + `playerValue == 21`. A cause the record cannot express is a NEW appended field, never a renumbering.
-- The `'P'` record has `isSplit == false`: `logStrategyDeviation('P')` fires at `src/Game.cpp:1902`, before `setSplit(true, …)` at `:1914`/`:1926`. `isSplit` means "this play was made on a hand produced by a split"; the split play's own record carries `wasPair`/`pairValue`.
-- `DeviationRecord` is still NOT part of the saved profile (`to_json(PlayerStats&)` writes no deviations key); its serialization is standalone, and the leak ledger is still rebuilt from recorded shoes (`src/StatsDashboard.cpp:709-727`).
-- The manifest's `src/GameRecord.cpp` does not exist; the writer is `Game::logStrategyDeviation` (`src/Game.cpp:1991-2056`) and the schema is `include/Serialization.hpp`, not `src/PlayerProfile.cpp`.
-- Suite is 736 at `ad46a25`; floor 686 at `c815905`. Root `RESULT.md` is one shared file — the harness appends `.summaries/0.7/RESULT_D3d.md` into it after the leg and before the postchecks.
+- The prior attempt is now IN the tree and the cache copy is deleted; if this round is halted, the harness takes a fresh snapshot — the old one is consumed by the `rm -rf` in step 2.
+- The label is rendered text; the harness key stays `"Achievements"` (`include/LayoutDump.hpp:47`), so every visual script that navigates by row name keeps working — do not "fix" them.
+- The challenges screen draws `Challenge::table().size()` rows clipped to `L.visibleRows`; at 1024x640 the 12 rows rely on C2b's 26-unit pitch floor, asserted by `tests/test_challenge_screen.cpp:370-455` — if a future round changes the row count, that is the case to watch.
+- The new `RecordFacts` fields (`shoeDecks`, `netProfitLow`, `recovery`, `naturalsAtNegativeCount`, `standsOnSixteenVsTen`, `surrenderOpportunities`, `doubledHardTenVsTen`) are filled ONLY by `Challenge::factsFromRecord`; `src/StatsDashboard.cpp` fills the nine shipped fields only and stays byte-identical.
+- D4b inherits the seven simple candidates from DECISIONS_07.md R2-2 (First Win, Two In A Row, First Split, First Double, No Free Money, Eight-Deck Debut, Patience Pays) and the "<= 2" bar; Count Checked / History Keeper / Speed Reader are feature-gated to D6c / D2c / D6b.
+- `factsFromRecord` now asks `BasicStrategy::getRecommendedAction(GameRules{}, ...)` for the surrender row — a future `GameRules` change to surrender rules must re-check that the chart's 'R' row still matches the challenge's own constraint.
+- The manifest's SCOPE listed five files this round does not write; they are in the labelled DROPPED block above so `scope_complete` does not demand them (the C4b lesson: inline drops score as unmet demands).
