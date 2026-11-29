@@ -11,6 +11,7 @@ Started 2026-11-28T18:35:41Z   manifests: PHASE_D0a.md, PHASE_D0b.md, PHASE_D1a.
 | 0 | D2a | FAIL | 5/5 | 711->716 | True | 2204ebc | 3223.8 |
 | 0 | D2b | FAIL | 5/5 | 716->721 | True | 0027fc1 | 4387.5 |
 | 0 | D2c | FAIL | 6/6 | 721->728 | None | None | 3280.0 |
+| 0 | D3a | FAIL | 5/5 | 728->736 | True | d923913 | 3401.5 |
 | 1 | D0a | FAIL | 5/5 | 686->694 | True | 910fca3 | 4470.5 |
 | 1 | D0b | DONE | 5/5 | 694->702 | True | 3163347 | 2013.8 |
 | 1 | D1a | FAIL | 6/6 | 702->707 | True | 9a425ef | 6720.7 |
@@ -28,7 +29,7 @@ Started 2026-11-28T18:35:41Z   manifests: PHASE_D0a.md, PHASE_D0b.md, PHASE_D1a.
 
 ## NOT FINISHED
 
-**4 of 11 rows are neither DONE nor committed.**
+**4 of 12 rows are neither DONE nor committed.**
 
 | item | pass | verdict | commit | why |
 |---|---|---|---|---|
