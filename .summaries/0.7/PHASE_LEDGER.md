@@ -188,3 +188,4 @@ refill from clean data and B/C's visual checks judge real data.
   no data, leak ledger no rows; play one shoe -- the series refill by exactly that shoe; `wc -c`
   the profile grows back from ~0. If old curves show, the game was running during the reset.
 
+- 2026-11-29 11:35Z D3b PRE-AUDIT: PARTIAL 2/5 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
