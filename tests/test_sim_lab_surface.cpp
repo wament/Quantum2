@@ -28,6 +28,9 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+// D2a: the measured seed series is printed into the run's output (the same
+// convention tests/test_simulator.cpp uses), so the report can quote the numbers.
+#include <iostream>
 #include <set>
 #include <sstream>
 #include <string>
@@ -364,6 +367,7 @@ TEST_CASE("SimLab surface: a Lab run leaves the saved profile byte-identical",
     CHECK(game.testPlayer(0).saveWriteCount > writesBefore);
     CHECK(readWholeFile(profilePath) != before);
 }
+
 
 // ---------------------------------------------------------------------------
 // 9. Results are EPHEMERAL: no run is stored, so the profile bytes are unchanged.
@@ -708,38 +712,6 @@ TEST_CASE("SimLab:rerun: Enter on the results screen starts a second run with th
     REQUIRE(polls > 0);
 }
 
-TEST_CASE("SimLab:rerun: the re-run prints the same seed with its result", "[SimLab][Rerun]")
-{
-    Game game(true);
-    InputHandler input(game);
-
-    game.startSimulationLabSession(120, 4, BetPolicyId::Kelly, 250);
-    game.finishSimulationLabSession();
-    REQUIRE(game.simulationLabPhaseForTest() == simlab::Phase::Results);
-
-    const unsigned long long firstSeed = game.simulationLabSummaryForTest().seed;
-    const std::string firstSeedLine = simlab::seedLine(game.simulationLabSummaryForTest());
-    REQUIRE_FALSE(firstSeedLine.empty());
-
-    input.processSimulationEvents(keyEvent(sf::Keyboard::Key::Enter));
-    REQUIRE(game.simulationLabPhaseForTest() == simlab::Phase::Running);
-    game.finishSimulationLabSession();
-    REQUIRE(game.simulationLabPhaseForTest() == simlab::Phase::Results);
-
-    // Same setup, same derived seed, printed WITH the result — the run is reproducible.
-    REQUIRE(game.simulationLabSummaryForTest().seed == firstSeed);
-    REQUIRE(simlab::seedLine(game.simulationLabSummaryForTest()) == firstSeedLine);
-    // The row table is a pure function of the summary, so the same seed means the
-    // same printed values — the re-run's result is the run the seed describes.
-    const std::vector<simlab::Row> again = simlab::resultRows(game.simulationLabSummaryForTest());
-    const simlab::Row* hands = rowFor(again, "hands");
-    REQUIRE(hands != nullptr);
-    REQUIRE(hands->value == std::to_string(game.simulationLabSummaryForTest().hands));
-    const simlab::Row* seedRow = rowFor(again, "seed");
-    REQUIRE(seedRow != nullptr);
-    REQUIRE(seedRow->value == simlab::formatSeed(firstSeed));
-}
-
 TEST_CASE("SimLab:rerun: the re-run leaves the saved profile byte-identical", "[SimLab][Rerun]")
 {
     test_support::IsolatedHome home("simlab_rerun_bytes");
@@ -769,6 +741,203 @@ TEST_CASE("SimLab:rerun: the re-run leaves the saved profile byte-identical", "[
     CHECK_FALSE(game.persistsProgress());
     input.processSimulationEvents(keyEvent(sf::Keyboard::Key::Enter));
     REQUIRE(game.simulationLabPhaseForTest() == simlab::Phase::Running);
+    game.finishSimulationLabSession();
+    CHECK_FALSE(game.persistsProgress());
+    drive_rounds(game, 12);
+    game.startNewShoeWithSeedForTest(0xC0FFEEULL);
+    // B18/B20: a test that crosses a shoe boundary re-seeds the deck afterwards.
+    test_support::seed_deck(game, neutral_shoe());
+    game.persistOnExit();
+    CHECK(game.testPlayer(0).saveWriteCount == writesBefore);
+    CHECK(readWholeFile(profilePath) == before);
+    CHECK(readWholeFile(profilePath).find("simulations") == std::string::npos);
+
+    // Phase 3 — the gate is reversible: the next ordinary session writes again.
+    game.setPersistsProgress(true);
+    REQUIRE(game.persistsProgress());
+    drive_rounds(game, static_cast<int>(Constants::AUTO_SAVE_EVERY_HANDS) + 1);
+    CHECK(game.testPlayer(0).saveWriteCount > writesBefore);
+    CHECK(readWholeFile(profilePath) != before);
+}
+
+
+// ---------------------------------------------------------------------------
+// D2a — the same-seed re-run is DELETED (DECISIONS_07.md D2a-1: "re-running the
+// same shoe never gives us a different result"). Enter on the results screen now
+// means the SAME settings with a NEW seed, and the seed is minted as baseSeed +
+// runIndex so a session's runs are a reproducible SERIES. These six cases are the
+// item's red-first proof: they do not compile today (no simlab::resultsFooter, no
+// RunSummary::runIndex), and the first one prints two IDENTICAL seeds while red.
+// All headless: Game(true), no window, IsolatedHome only where a profile is read.
+// ---------------------------------------------------------------------------
+
+TEST_CASE("SimLab:seed: Enter on the results screen starts a run with a NEW seed",
+          "[SimLab][Seed]")
+{
+    Game game(true);
+    InputHandler input(game);
+
+    game.startSimulationLabSession(120, 4, BetPolicyId::Kelly, 250);
+    REQUIRE(game.simulationLabPhaseForTest() == simlab::Phase::Running);
+    game.finishSimulationLabSession();
+    REQUIRE(game.simulationLabPhaseForTest() == simlab::Phase::Results);
+
+    const unsigned long long first = game.simulationLabSummaryForTest().seed;
+
+    input.processSimulationEvents(keyEvent(sf::Keyboard::Key::Enter));
+    REQUIRE(game.simulationLabPhaseForTest() == simlab::Phase::Running);
+    game.finishSimulationLabSession();
+    REQUIRE(game.simulationLabPhaseForTest() == simlab::Phase::Results);
+
+    const unsigned long long second = game.simulationLabSummaryForTest().seed;
+
+    // The named red assertion: today simlabSeedFor is a PURE function of an
+    // unchanged setup, so first == second and this is red.
+    REQUIRE(second != first);
+}
+
+TEST_CASE("SimLab:seed: the run counter reproduces run #3 exactly",
+          "[SimLab][Seed]")
+{
+    Game game(true);
+    InputHandler input(game);
+
+    // Series one: three runs of the same setup, Enter between each.
+    game.startSimulationLabSession(120, 4, BetPolicyId::Kelly, 250);
+    game.finishSimulationLabSession();
+    const unsigned long long s0 = game.simulationLabSummaryForTest().seed;
+    const long long n0 = game.simulationLabSummaryForTest().net;
+
+    input.processSimulationEvents(keyEvent(sf::Keyboard::Key::Enter));
+    game.finishSimulationLabSession();
+    const unsigned long long s1 = game.simulationLabSummaryForTest().seed;
+    const long long n1 = game.simulationLabSummaryForTest().net;
+    input.processSimulationEvents(keyEvent(sf::Keyboard::Key::Enter));
+    game.finishSimulationLabSession();
+    const unsigned long long s2 = game.simulationLabSummaryForTest().seed;
+    const long long n2 = game.simulationLabSummaryForTest().net;
+    // The measured series is printed into the run's output (the same convention
+    // tests/test_simulator.cpp uses for CONVERGENCE), so the report can quote the
+    // three seeds and the three nets rather only assert them.
+    std::cout << "D2A-SERIES run#1 seed=0x" << std::hex << s0 << " net=" << std::dec << n0
+              << " | run#2 seed=0x" << std::hex << s1 << " net=" << std::dec << n1
+              << " | run#3 seed=0x" << std::hex << s2 << " net=" << std::dec << n2
+              << " | seedLine(run#3)=" << simlab::seedLine(game.simulationLabSummaryForTest())
+              << " | runIndex=" << game.simulationLabSummaryForTest().runIndex << "\n";
+
+    // Series two: the SAME setup after leaving the mode. The counter, not a draw,
+    // is what makes run #3 re-derivable, so the triple must match exactly.
+    game.exitSimulationLabSession();
+    game.startSimulationLabSession(120, 4, BetPolicyId::Kelly, 250);
+    game.finishSimulationLabSession();
+    REQUIRE(game.simulationLabSummaryForTest().seed == s0);
+    REQUIRE(game.simulationLabSummaryForTest().net == n0);
+    input.processSimulationEvents(keyEvent(sf::Keyboard::Key::Enter));
+    game.finishSimulationLabSession();
+    REQUIRE(game.simulationLabSummaryForTest().seed == s1);
+    REQUIRE(game.simulationLabSummaryForTest().net == n1);
+    input.processSimulationEvents(keyEvent(sf::Keyboard::Key::Enter));
+    game.finishSimulationLabSession();
+    REQUIRE(game.simulationLabSummaryForTest().seed == s2);
+    REQUIRE(game.simulationLabSummaryForTest().net == n2);
+    REQUIRE(game.simulationLabSummaryForTest().runIndex == 2u);
+}
+
+TEST_CASE("SimLab:seed: the same seed reproduces the same summary numbers",
+          "[SimLab][Seed]")
+{
+    // Determinism is PROTECTED, not removed: the mint moves the seed, it does not
+    // make a seed stop meaning one shoe.
+    const simlab::RunSummary a = simlab::demoSummary(0xB4C5EEDULL, 120, BetPolicyId::Kelly, 250, 4);
+    const simlab::RunSummary b = simlab::demoSummary(0xB4C5EEDULL, 120, BetPolicyId::Kelly, 250, 4);
+
+    REQUIRE(a.hands == b.hands);
+    REQUIRE(a.net == b.net);
+    REQUIRE(a.maxDrawdown == b.maxDrawdown);
+}
+
+TEST_CASE("SimLab:seed: the setup survives a re-run and the run number is printed with the result",
+          "[SimLab][Seed]")
+{
+    Game game(true);
+    InputHandler input(game);
+
+    game.startSimulationLabSession(120, 4, BetPolicyId::Kelly, 250);
+    game.finishSimulationLabSession();
+    REQUIRE(game.simulationLabPhaseForTest() == simlab::Phase::Results);
+
+    const std::size_t hands = game.simulationLabHandsForTest();
+    const int decks = game.simulationLabDecksForTest();
+    const int bankroll = game.simulationLabBankrollForTest();
+    const BetPolicyId policy = game.simulationLabPolicyForTest();
+    const std::string firstSeedText = simlab::formatSeed(game.simulationLabSummaryForTest().seed);
+
+    input.processSimulationEvents(keyEvent(sf::Keyboard::Key::Enter));
+    REQUIRE(game.simulationLabPhaseForTest() == simlab::Phase::Running);
+    game.finishSimulationLabSession();
+    REQUIRE(game.simulationLabPhaseForTest() == simlab::Phase::Results);
+
+    // The re-run must NOT go through exitSimulationLabSession() — that zeroes the
+    // setup, and a re-run of 0 hands answers nothing.
+    REQUIRE(game.simulationLabHandsForTest() == hands);
+    REQUIRE(game.simulationLabDecksForTest() == decks);
+    REQUIRE(game.simulationLabBankrollForTest() == bankroll);
+    REQUIRE(game.simulationLabPolicyForTest() == policy);
+
+    // The summary carries the run number OF THE RESULT SHOWN, never the next run's.
+    const simlab::RunSummary& shown = game.simulationLabSummaryForTest();
+    REQUIRE(shown.runIndex == 1u);
+    const std::string line = simlab::seedLine(shown);
+    REQUIRE(line.find("seed #2") != std::string::npos);
+    REQUIRE(line.find(firstSeedText) == std::string::npos);
+    REQUIRE(line.find(simlab::formatSeed(shown.seed)) != std::string::npos);
+}
+
+TEST_CASE("SimLab:seed: the results footer names the new-seed run and never promises a repeat of the same seed",
+          "[SimLab][Seed]")
+{
+    const std::string f = simlab::resultsFooter();
+
+    // The deleted promise must not survive anywhere the player can read.
+    REQUIRE(f.find("same seed") == std::string::npos);
+    REQUIRE(f.find("Enter") != std::string::npos);
+    REQUIRE(f.find("new seed") != std::string::npos);
+    // R is NOT bound in the Lab: with the same-seed path gone there is nothing
+    // left for it to do, so the footer must not offer it.
+    REQUIRE(f.find("R:") == std::string::npos);
+    REQUIRE(PresentationLayout::isSfmlSafeAscii(f));
+}
+
+TEST_CASE("SimLab:seed: a re-run writes no profile",
+          "[SimLab][Seed]")
+{
+    test_support::IsolatedHome home("simlab_seed_rerun_bytes");
+    const std::filesystem::path profilePath = home.profilePath();
+
+    Game game(true);
+    InputHandler input(game);
+
+    // Phase 1 — ordinary play, so a real career file exists with rounds in it.
+    seat_persisting_human(game);
+    drive_rounds(game, static_cast<int>(Constants::AUTO_SAVE_EVERY_HANDS) + 1);
+    REQUIRE(game.testPlayer(0).saveWriteCount >= 1);
+    REQUIRE(std::filesystem::exists(profilePath));
+    const std::string before = readWholeFile(profilePath);
+    REQUIRE_FALSE(before.empty());
+    const int writesBefore = game.testPlayer(0).saveWriteCount;
+
+    // Phase 2 — a run and TWO Enter re-runs. The gate is set by the ONE session
+    // starter on every entry, so no write path runs while the Lab is open.
+    game.startSimulationLabSession(120, 4, BetPolicyId::Flat, 250);
+    CHECK_FALSE(game.persistsProgress());
+    game.finishSimulationLabSession();
+    input.processSimulationEvents(keyEvent(sf::Keyboard::Key::Enter));
+    REQUIRE(game.simulationLabPhaseForTest() == simlab::Phase::Running);
+    CHECK_FALSE(game.persistsProgress());
+    game.finishSimulationLabSession();
+    input.processSimulationEvents(keyEvent(sf::Keyboard::Key::Enter));
+    REQUIRE(game.simulationLabPhaseForTest() == simlab::Phase::Running);
+    CHECK_FALSE(game.persistsProgress());
     game.finishSimulationLabSession();
     CHECK_FALSE(game.persistsProgress());
     drive_rounds(game, 12);

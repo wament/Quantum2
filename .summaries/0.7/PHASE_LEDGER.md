@@ -119,3 +119,4 @@ real data to be judged on, and phase B (replay, drills, audits) does not read th
 - 2026-11-28 22:45Z D1a PRE-AUDIT: PARTIAL 2/6 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
 - 2026-11-29 00:38Z D1a FAIL: tests 702->707, gate True, commit -, 6720.7s -- orchestrator exit 1; acceptance FAIL: scope_complete,read_budget,whole_file_reads
 - 2026-11-29 02:07Z D1b FAIL: tests 707->711, gate True, commit -, 5383.0s -- orchestrator exit 1; acceptance FAIL: scope_complete,do_not_touch_clean
+- 2026-11-29 03:01Z D2a FAIL: tests 711->716, gate True, commit -, 3223.8s -- orchestrator exit 1; acceptance FAIL: scope_complete,do_not_touch_clean,read_budget,forbidden_whole_reads

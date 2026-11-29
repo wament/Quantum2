@@ -2328,8 +2328,10 @@ void GameRenderer::drawSimulationLab(Game& game)
     }
 
     // C2a — the footer must say what Enter now DOES: the re-run goes through
-    // Game::startSimulationLabSession with the SAME setup, so the seed it prints is the
-    // same derived seed and the second run is the same run. ASCII only (U13).
-    center("Enter: re-run same seed   Esc: main menu   results are not saved",
+    // D2a — the footer's string now lives in the surface, simlab::resultsFooter(),
+    // so changing what a key DOES is a one-line edit there and not a hunt through
+    // the draw code. The draw site keeps its world-units position (0.92f * world.y)
+    // and its 14u size; the string is ASCII by construction (U13).
+    center(simlab::resultsFooter(),
            14u, sf::Color(140, 140, 140), 0.92f * world.y);
 }

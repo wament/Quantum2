@@ -317,17 +317,21 @@ void InputHandler::processSimulationEvents(const sf::Event& event)
     }
 
     // C2a — the results screen's Enter re-runs the SAME seeded run, in place.
+    // D2a — the results screen's Enter starts the SAME settings with a NEW seed.
     //
-    // The decision (recorded in RESULT.md): Results -> Running DIRECTLY, not back through
-    // Setup. The screen's own footer already promises "Enter: run it again", and the
-    // operator's complaint (critiques.MD:5) is that the promise is not performed; going
-    // through Setup would make Enter mean "edit the setup", a different promise, and would
-    // leave the player staring at a form they never asked to re-fill. The re-run goes
-    // through the ONE session starter, Game::startSimulationLabSession, which re-derives
-    // the seed from the same setup via simlabSeedFor() (src/Game.cpp:614-622), sets
+    // The operator's decision (DECISIONS_07.md D2a-1 + D2a-2, ANSWER 1): re-running the
+    // same shoe never gives a different result, so the same-seed path is DELETED — there
+    // is no key, no branch and no dead path left for it. Enter keeps its shape (Results
+    // -> Running DIRECTLY, not back through Setup: the settings stay editable where they
+    // are today, on simlab::Phase::Setup, and Enter from Results does NOT return there)
+    // but what it starts is the NEXT run of the series: the seed is minted as
+    // simlabSeedFor(setup) + the run counter, so the screen prints "seed #N" and run #3
+    // of a setup is always the same shoe. The run goes through the ONE session starter,
+    // Game::startSimulationLabSession, which calls the ONE run-begin helper, sets
     // persistsProgress(false) before anything runs, and owns the Daily refusal. No new
-    // Game method, no new seed source, no second RNG, and NOT exitSimulationLabSession()
-    // (that zeroes the setup, so the re-run would silently run 0 hands).
+    // session starter, no new seed source, no second RNG, no OS RNG, and NOT
+    // exitSimulationLabSession() (that zeroes the setup, so the re-run would silently
+    // run 0 hands).
     if (game.simulationLabPhaseForTest() == simlab::Phase::Results)
     {
         if (pressed->code == sf::Keyboard::Key::Enter ||

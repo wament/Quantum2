@@ -77,6 +77,13 @@ struct RunSummary
     // Honest labelling: the demo path fills this summary because B4b's run engine is not
     // in the tree; the results header says DEMO on screen rather than claiming otherwise.
     bool demo = true;
+
+    // D2a — the run's position in its series. A session's runs are minted as
+    // baseSeed + runIndex, so the screen can name WHICH run a result belongs to
+    // ("seed #N") and a later item (D2c's capped run-history log) can read it.
+    // Appended, never inserted: every construction site is simlab::RunSummary{}
+    // or a demoSummary return, so no positional brace-init sees this field.
+    std::size_t runIndex = 0;
 };
 
 // One results row: a stable key (the harness resolves a row BY NAME, never by a rendered
@@ -113,6 +120,11 @@ std::vector<Row> resultRows(const RunSummary& summary);
 std::string seedLine(const RunSummary& summary);
 std::string realTimeLine(const RunSummary& summary);
 std::string headerLine(const RunSummary& summary);
+
+// D2a — the results screen's footer, in the surface rather than in the renderer:
+// the string is what the keys DO, so changing what a key does is a one-line edit
+// here and not a hunt through the draw code. ASCII only (U13).
+std::string resultsFooter();
 
 // The plot's ONLY sources: the renderer feeds these to chart::polyline / chart::drawdownBands.
 std::vector<double> convergenceSeries(const RunSummary& summary);

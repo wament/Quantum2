@@ -354,6 +354,10 @@ class Game
     int simulationLabBankrollForTest() const;
     BetPolicyId simulationLabPolicyForTest() const;
     const simlab::RunSummary& simulationLabSummaryForTest() const;
+    // D2a — the run index of the series (appended at the END of the Lab's readout
+    // block). The summary carries the index of the result shown; this is the LIVE
+    // counter, so a headless test can name which run of a series it is on.
+    std::size_t simulationLabRunIndexForTest() const;
     // The setup values the player edits. Shared by keyboard and click so both agree,
     // exactly like setMenuSelectionForTest() does for the main menu.
     void setSimulationLabHandsForTest(std::size_t hands);
@@ -637,6 +641,17 @@ class Game
     unsigned long long simulationLabSeed_ = 0;
     simlab::RunSummary simulationLabSummary_;
     std::string simulationLabRefusal_;
+    // D2a — the run counter of the current series. It is the ONLY thing that makes a
+    // session's runs a reproducible SERIES: the seed of a run is
+    // simlabSeedFor(setup) + this index, so run #3 of a setup is always the same
+    // shoe. Reset ONLY by exitSimulationLabSession() and by the menu row's hands == 0
+    // entry, i.e. a new session starts a new series.
+    std::size_t simulationLabRunIndex_ = 0;
+    // D2a — the Lab's ONE run-begin and run-complete helpers. Every entry (the menu
+    // row, the setup screen's Return, the results screen's Enter) reaches them through
+    // the ONE session starter, so there is exactly one mint and one summary fill.
+    void beginSimulationLabRun();
+    void completeSimulationLabRun();
     // Text currently being typed on the NameEntry screen (U7). Appended/backspaced by InputHandler via nameEntryAppendChar/
     // nameEntryBackspace and read by GameRenderer via nameEntryText(); clamped to Constants::MAX_PLAYER_NAME_LENGTH.
     std::string m_nameBuffer_;

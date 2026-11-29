@@ -621,6 +621,48 @@ static unsigned long long simlabSeedFor(std::size_t hands, int decks, int bankro
             static_cast<unsigned long long>(static_cast<int>(policy)));
 }
 
+// D2a — the ONE mint. simlabSeedFor above stays the ONE BASE (it is unchanged: a
+// setup still implies one base seed), and this is the only thing that turns a base
+// into the seed of a particular run: base + the run's index in the series. Index 0
+// is the first run of a series, so the first run of a session keeps the base seed
+// exactly as it was before. A counter, not a draw (DECISIONS_07.md D2a-2 = a+c):
+// run #3 of a setup is always the same shoe, so a series can be replayed and
+// averaged — which is the difference between an experiment and a slot machine.
+// Still no OS RNG and no second generator: the value feeds Deck::shuffleWithSeed.
+static unsigned long long simlabNextSeedFor(unsigned long long baseSeed, std::size_t runIndex)
+{
+    return baseSeed + runIndex;
+}
+
+// D2a — the ONE run-begin helper. Every entry (the menu row, the setup screen's
+// Return, the results screen's Enter) goes through the ONE session starter, which
+// calls this: it mints the seed of the NEXT run of the series and then advances
+// the counter, so the counter names the run that has just been minted. It also
+// resets the run's own work — the same three fields every previous starter reset.
+void Game::beginSimulationLabRun()
+{
+    const unsigned long long baseSeed =
+        simlabSeedFor(simulationLabHands_, simulationLabDecks_, simulationLabBankroll_,
+                      simulationLabPolicy_);
+    simulationLabSeed_ = simlabNextSeedFor(baseSeed, simulationLabRunIndex_);
+    ++simulationLabRunIndex_;
+    simulationLabHandsDone_ = 0;
+    simulationLabPolls_ = 0;
+    simulationLabSummary_ = simlab::RunSummary{};
+}
+
+// D2a — the ONE run-complete helper. It fills the summary from the run's own data
+// AND stamps the run number OF THE RESULT SHOWN (runIndex_ has already advanced
+// past the run that just finished, so the result is the one before it). The seed
+// line and the seed row print that index, so the screen never shows the next run.
+void Game::completeSimulationLabRun()
+{
+    simulationLabSummary_ = simlab::demoSummary(
+        simulationLabSeed_, simulationLabHands_, simulationLabPolicy_,
+        simulationLabBankroll_, simulationLabDecks_);
+    simulationLabSummary_.runIndex = simulationLabRunIndex_ - 1u;
+}
+
 // Enter the mode. Refuse FIRST and return WITHOUT touching appMode or the gate: a Daily is
 // a solved puzzle to anyone who knows its seed (rule 8), so a Lab run beside one would
 // answer a question the player is not free to ask. The refusal is recorded BY NAME so the
@@ -654,15 +696,23 @@ void Game::startSimulationLabSession(std::size_t hands, int decks, BetPolicyId p
     simulationLabBankroll_ = bankroll > 0 ? bankroll : GameConfig::STARTING_BANKROLL;
     simulationLabPolicy_ = policy;
     simulationLabRow_ = 0;
-    // The seed is DERIVED from the setup, so the same configuration reproduces the same run
-    // (rule 1/3: a shoe is its seed, and a seed means the same shoe on every machine) — and
-    // it is printed WITH the result so a run can be re-run or argued about. No OS RNG here.
-    simulationLabSeed_ = simlabSeedFor(hands, simulationLabDecks_, simulationLabBankroll_,
-                                       simulationLabPolicy_);
-
-    simulationLabHandsDone_ = 0;
-    simulationLabPolls_ = 0;
-    simulationLabSummary_ = simlab::RunSummary{};
+    // D2a — the seed of a run is the setup's base seed PLUS the run's index in the
+    // series, and the ONE run-begin helper does that. hands > 0 is a configured run
+    // (the setup screen's Return, the results screen's Enter, or a test): it begins
+    // the next run of the series. hands == 0 is the MENU row's entry: it opens the
+    // SETUP screen and starts a NEW series, so the counter is reset here — the only
+    // other reset is exitSimulationLabSession(), leaving the mode.
+    if (hands > 0)
+    {
+        beginSimulationLabRun();
+    }
+    else
+    {
+        simulationLabRunIndex_ = 0;
+        simulationLabHandsDone_ = 0;
+        simulationLabPolls_ = 0;
+        simulationLabSummary_ = simlab::RunSummary{};
+    }
     simulationLabPhase_ = hands > 0 ? simlab::Phase::Running : simlab::Phase::Setup;
     appMode = AppMode::Simulation;
 
@@ -682,11 +732,7 @@ void Game::confirmSimulationLabSetup()
         simulationLabRefusal_ = "no-hands";
         return;
     }
-    simulationLabSeed_ = simlabSeedFor(simulationLabHands_, simulationLabDecks_,
-                                       simulationLabBankroll_, simulationLabPolicy_);
-    simulationLabHandsDone_ = 0;
-    simulationLabPolls_ = 0;
-    simulationLabSummary_ = simlab::RunSummary{};
+    beginSimulationLabRun();
     simulationLabPhase_ = simlab::Phase::Running;
     Logger::info() << "Starting the Simulation Lab run: " << simulationLabHands_
                    << " hands, policy " << betPolicyName(simulationLabPolicy_) << ".";
@@ -716,9 +762,7 @@ void Game::advanceSimulationLab(float deltaTime)
     if (simulationLabHandsDone_ >= simulationLabHands_)
     {
         // The run is complete: fill the summary from the run's own data and move to Results.
-        simulationLabSummary_ = simlab::demoSummary(
-            simulationLabSeed_, simulationLabHands_, simulationLabPolicy_,
-            simulationLabBankroll_, simulationLabDecks_);
+        completeSimulationLabRun();
         simulationLabPhase_ = simlab::Phase::Results;
     }
 }
@@ -730,9 +774,7 @@ void Game::finishSimulationLabSession()
 {
     if (simulationLabRefusal_ == "daily-active" || simulationLabHands_ == 0)
         return;
-    simulationLabSummary_ = simlab::demoSummary(
-        simulationLabSeed_, simulationLabHands_, simulationLabPolicy_,
-        simulationLabBankroll_, simulationLabDecks_);
+    completeSimulationLabRun();
     simulationLabHandsDone_ = simulationLabHands_;
     simulationLabPhase_ = simlab::Phase::Results;
 }
@@ -752,6 +794,7 @@ void Game::exitSimulationLabSession()
     simulationLabSeed_ = 0;
     simulationLabSummary_ = simlab::RunSummary{};
     simulationLabPolls_ = 0;
+    simulationLabRunIndex_ = 0;
     simulationLabRefusal_.clear();
     setPersistsProgress(true);
     appMode = AppMode::MainMenu;
@@ -835,6 +878,15 @@ BetPolicyId Game::simulationLabPolicyForTest() const
 const simlab::RunSummary& Game::simulationLabSummaryForTest() const
 {
     return simulationLabSummary_;
+}
+
+// D2a — the run-index readout, appended at the END of the Lab's *ForTest() block
+// (the *ForTest() convention). It is what lets a headless test name WHICH run of a
+// series a result belongs to, and what makes the series reproducible across a
+// session reset: the counter, not a draw.
+std::size_t Game::simulationLabRunIndexForTest() const
+{
+    return simulationLabRunIndex_;
 }
 
 // B28: the profile read happens HERE, once per entry, not once per frame. The seat's profile is a

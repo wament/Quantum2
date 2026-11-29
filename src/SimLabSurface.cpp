@@ -81,7 +81,7 @@ std::vector<Row> resultRows(const RunSummary& summary)
     std::vector<Row> rows;
     rows.push_back({"policy", "Betting policy",
                     std::string(betPolicyName(summary.policy))});
-    rows.push_back({"seed", "Seed (same shoe on every machine)",
+    rows.push_back({"seed", "Seed of run #" + std::to_string(summary.runIndex + 1u),
                     formatSeed(summary.seed)});
     rows.push_back({"hands", "Hands run", std::to_string(summary.hands)});
     rows.push_back({"shoes", "Shoes", std::to_string(summary.shoes)});
@@ -104,9 +104,12 @@ std::vector<Row> resultRows(const RunSummary& summary)
 
 std::string seedLine(const RunSummary& summary)
 {
-    // The seed rides WITH the result: a run can be re-run or argued about. The word
-    // "simlab" is in the line so the on-screen check can grep for it.
-    return "seed " + formatSeed(summary.seed) + "  simlab  " +
+    // D2a — the seed rides WITH the result AND the run number of the result shown
+    // (never the next run's: Game::completeSimulationLabRun stamps the summary, not
+    // the live counter). The "0x..." substring stays so the seed-display case keeps
+    // passing, and the word "simlab" stays so the on-screen check can grep for it.
+    return "seed #" + std::to_string(summary.runIndex + 1u) + " " +
+           formatSeed(summary.seed) + "  simlab  " +
            std::to_string(summary.decks) + "-deck shoe";
 }
 
@@ -125,6 +128,15 @@ std::string headerLine(const RunSummary& summary)
     return "SIMULATION LAB";
 }
 
+
+// D2a — the results footer. It must say what the keys DO: Enter starts the SAME
+// settings with the NEXT seed of the series, so the string never promises a repeat
+// of the seed on screen. R is NOT bound in the Lab (with the same-seed path gone
+// there is nothing left for it to do), so it is not offered here. ASCII only (U13).
+std::string resultsFooter()
+{
+    return "Enter: new seed (run #N)   Esc: main menu   results are not saved";
+}
 // The plot's ONLY sources. The renderer feeds these to chart::polyline and chart::drawdownBands;
 // nothing else reaches the plot, so the curve on screen and the series under test cannot drift.
 std::vector<double> convergenceSeries(const RunSummary& summary)
