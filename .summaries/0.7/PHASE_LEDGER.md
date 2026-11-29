@@ -201,3 +201,4 @@ refill from clean data and B/C's visual checks judge real data.
 - 2026-11-29 19:51Z D5a FAIL: tests 763->763, gate True, commit -, 1703.9s -- orchestrator exit 1; acceptance FAIL: scope_complete; NO-OP: the round touched 0 files -- a green gate over an empty tree is the suite sitting exactly where it started; postcheck f
 - 2026-11-29 19:51Z D5a PRE-AUDIT: PARTIAL 1/5 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
 - 2026-11-29 21:08Z D5a FAIL: tests 763->769, gate True, commit -, 4614.0s -- orchestrator exit 1; acceptance FAIL: read_budget
+- 2026-11-29 23:33Z D5b FAIL: tests 769->776, gate True, commit -, 8677.7s -- orchestrator exit 1; acceptance FAIL: scope_complete,read_budget; postcheck failed: bash -c 'test "$(grep -c -E "Fast|Normal|Slow|AutoPlay|Hyper|Gamer" include/Constants.hpp)" -le 
