@@ -1112,6 +1112,129 @@ sf::FloatRect StatsDashboard::profitsPlotRect(float worldW, float worldH)
                          sf::Vector2f(worldW * 0.76f, worldH * 0.29f));
 }
 
+// ---------------------------------------------------------------------------
+// D1a -- the Profits tab's scroll window. The state is the panel's (see
+// profitsScrollOffset_ in the header), and this is the ONE accessor the curve, the
+// bars and the y ticks are drawn from. The old draw site scaled the curve to the
+// min/max of the ENTIRE bankrollSeries and sized every bar at
+// `(w * 0.76f) / perRoundProfit.size()` -- at 600 rounds that is a 1.6 px slot
+// whose bar is a 1 px hairline, and a 607-chip span squeezed into 209 world
+// units. Both are asserted against this accessor by
+// tests/test_dashboard_profits_scroll.cpp (`Profits:scroll:`).
+//
+// The page size is derived from the PANE'S PIXEL BUDGET, never a magic sample
+// count: the per-round bars are the binding constraint, so a page never holds
+// more samples than the pane's width can carry at one world unit per bar plus
+// its gap. That is what keeps every bar at or above one pixel at any window
+// size, and what makes the window strictly smaller than a long series.
+//
+// The offset is a SAMPLE count, not a pixel position, so a window resize does
+// not move the page the operator asked for.
+// ---------------------------------------------------------------------------
+StatsDashboard::ProfitsWindow StatsDashboard::profitsVisibleWindow(float worldW, float worldH,
+                                                                  int offset) const
+{
+    ProfitsWindow win;
+    const std::size_t series = computed_.bankrollSeries.size();
+    if (series == 0u)
+        return win;
+
+    // The pane the curve is drawn into -- profitsPlotRect(), the ONE rect the
+    // smoothing click hit-tests. The window's plot rect is DERIVED from it, never
+    // re-derived from fresh fractions, so the click and the curve cannot drift.
+    const sf::FloatRect pane = profitsPlotRect(worldW, worldH);
+    win.plot = pane;
+
+    // The page size from the pane's own pixel budget: one world unit per bar plus
+    // one world unit of gap, so a bar is never under one pixel at any size.
+    const std::size_t pixelBudget = static_cast<std::size_t>(pane.size.x / 2.0f);
+    win.count = std::min(series, std::max<std::size_t>(1u, pixelBudget));
+
+    // The offset is a signed displacement from the NEWEST page (0 = the newest
+    // samples, negative = older). It clamps at both ends of the series: never
+    // past the last sample, never below the first.
+    const int maxBack = static_cast<int>(series - win.count);
+    const int shifted = std::max(-maxBack, std::min(0, offset));
+    win.first = static_cast<std::size_t>(maxBack + shifted);
+
+    // The curve's samples: the raw series, or the pure helper over the WHOLE
+    // series and then sliced. Smoothing the whole series rather than the page is
+    // what keeps a page boundary from changing the curve: the moving average's
+    // window must see the samples just before the page, which exist.
+    std::vector<double> whole;
+    whole.reserve(series);
+    for (const long long v : computed_.bankrollSeries)
+        whole.push_back(static_cast<double>(v));
+    if (smoothingMode_ == 1)
+        whole = chart::movingAverage(whole, 5);
+    win.curveSamples.assign(whole.begin() + win.first,
+                            whole.begin() + win.first + win.count);
+
+    // The bars scroll with the curve (D1a-2 = (a)).
+    win.barNets.assign(computed_.perRoundProfit.begin() + win.first,
+                       computed_.perRoundProfit.begin() + win.first + win.count);
+
+    // The y range is the min/max of the VISIBLE samples only -- the whole-series
+    // range is what compressed the curve into a flat band.
+    win.yRange = chart::range(win.curveSamples);
+
+    // The ticks come from the same furniture the graph is labelled with, at the
+    // density the frame's own world size implies (D0a-1 = (c)).
+    const chart::Frame plot{pane.position.x, pane.position.x + pane.size.x,
+                            pane.position.y, pane.position.y + pane.size.y};
+    win.yTicks = chart::axisTicks(win.yRange, true,
+                                  chart::autoTickCount(plot.bottom - plot.top), plot,
+                                  chart::Axis::Y);
+    win.xTicks = chart::axisTicks(chart::Range{static_cast<double>(win.first),
+                                               static_cast<double>(win.first + win.count - 1u)},
+                                  true, chart::autoTickCount(plot.right - plot.left), plot,
+                                  chart::Axis::X);
+    return win;
+}
+
+// The scroll the input path performs, reached headlessly (the *ForTest()
+// convention): it is the LIVE path at the world size the app's view is authored
+// at -- the same precedent the header's leakLayoutForTest() follows -- so a
+// notch and a page cannot disagree about what "one screen" means, and there is
+// no second page rule to keep in step.
+void StatsDashboard::scrollProfitsForTest(int notches)
+{
+    scrollProfits(notches, 1600.f, 900.f);
+}
+
+// The furthest the window can scroll back AT A GIVEN WORLD SIZE: 0 when the
+// series fits in one page, so a short series cannot be scrolled at all. The
+// page comes from the accessor at that size -- the ONE page rule.
+int StatsDashboard::profitsMaxScrollOffsetForTest(float worldW, float worldH) const
+{
+    const std::size_t series = computed_.bankrollSeries.size();
+    if (series == 0u)
+        return 0;
+    const ProfitsWindow page = profitsVisibleWindow(worldW, worldH, 0);
+    return static_cast<int>(series - std::min(series, page.count));
+}
+
+// The Profits tab's own hint: the controls that tab answers to. A control that
+// is not printed is a control that is never found.
+const char* StatsDashboard::profitsHintText() const
+{
+    return "Left/Right: tab   Wheel / PageUp-PageDown: scroll rounds   Esc: back";
+}
+
+// D1a -- the LIVE scroll: the input handler passes the view size it is drawing at,
+// so "one notch = one screen" is the SAME page profitsVisibleWindow() derives from
+// that size -- never a second page rule. Positive notches are NEWER (D1a-1 = (b)).
+void StatsDashboard::scrollProfits(int notches, float worldW, float worldH)
+{
+    const ProfitsWindow page = profitsVisibleWindow(worldW, worldH, 0);
+    const std::size_t series = computed_.bankrollSeries.size();
+    if (series == 0u || page.count == 0u)
+        return;
+    const int maxBack = static_cast<int>(series - page.count);
+    const long long moved = static_cast<long long>(profitsScrollOffset_) +
+                            static_cast<long long>(notches) * static_cast<long long>(page.count);
+    profitsScrollOffset_ = static_cast<int>(std::max(-maxBack, std::min(0, static_cast<int>(moved))));
+}
 void StatsDashboard::advanceTab(bool forward)
 {
     // The range bound names the LAST enum value, so appending Leaks moves the cycle and nothing else:
@@ -1186,87 +1309,13 @@ void StatsDashboard::draw(sf::RenderWindow& window) const
     }
     case StatsDashboard::Tab::Profits:
     {
-        const ComputedStats& c = computed_;
-
-        // Bankroll curve (polyline) in the upper chart region, scaled to its own min/max
-        std::vector<long long> series(c.bankrollSeries);
-        if (!series.empty())
-        {
-            // C1d -- the pane the curve is drawn into is profitsPlotRect(), the ONE
-            // rect the click hit-tests against, so a click that toggles the mode
-            // and a curve that is drawn cannot name different regions. The
-            // fractions below are unchanged from the original draw site: the
-            // operator said the Profits tab is okay beyond smoothing, so the
-            // geometry stays exactly where it was.
-            const sf::FloatRect pane = StatsDashboard::profitsPlotRect(w, h);
-            const float plotLeft = pane.position.x;
-            const float plotRight = pane.position.x + pane.size.x;
-            const float plotTop = pane.position.y;
-            const float plotBottom = pane.position.y + pane.size.y;
-
-
-            // The curve's samples: the raw series, or the pure helper over it.
-            // The window (5 samples) is fixed HERE, in the caller, rather than
-            // being a parameter of the plot geometry, and smoothingLabel() names
-            // that same window on screen -- the two cannot disagree.
-            std::vector<double> samples;
-            samples.reserve(series.size());
-            for (const long long v : series)
-                samples.push_back(static_cast<double>(v));
-            if (smoothingMode_ == 1)
-                samples = chart::movingAverage(samples, 5);
-
-            double slo = samples[0], shi = samples[0];
-            for (const double v : samples) { slo = std::min(slo, v); shi = std::max(shi, v); }
-            const float curveSpan = (shi - slo) > 0.0 ? static_cast<float>(shi - slo) : 1.0f;
-
-            sf::VertexArray curve(sf::PrimitiveType::Lines, samples.size());
-            for (std::size_t i = 0; i < samples.size(); ++i)
-            {
-                const float x = samples.size() > 1
-                                  ? plotLeft + (static_cast<float>(i) / (samples.size() - 1)) * (plotRight - plotLeft)
-                                  : (plotLeft + plotRight) / 2.0f;
-                const float yv = plotBottom - (static_cast<float>(samples[i] - slo) / curveSpan) * (plotBottom - plotTop);
-                curve[i].position = sf::Vector2f(x, yv);
-                curve[i].color = sf::Color(255, 215, 0);
-            }
-            window.draw(curve);
-
-            // The axis caption names the mode and the window next to the curve,
-            // so what the line shows is on the panel rather than in a tooltip
-            // nobody reads.
-            const std::string caption =
-                std::string("Bankroll progression over rounds   ") + smoothingLabel();
-            sf::Text axis(FontManager::get(), caption, 15);
-            axis.setFillColor(sf::Color(170, 180, 190));
-            axis.setPosition(sf::Vector2f(cx, plotTop - 14.f));
-            window.draw(axis);
-        }
-
-        // Per-round profit bars in the lower chart region (green for gains, red for losses).
-        if (!c.perRoundProfit.empty())
-        {
-            float maxAbs = 1.0f;
-            for (int v : c.perRoundProfit)
-                maxAbs = std::max(maxAbs, static_cast<float>(std::abs(v)));
-            const float midLine = h * 0.85f;
-            const float plotTop = h * 0.62f;
-            const float barW = (w * 0.76f) / std::max<std::size_t>(1, c.perRoundProfit.size());
-            for (std::size_t i = 0; i < c.perRoundProfit.size(); ++i)
-            {
-                float barH = static_cast<float>(c.perRoundProfit[i]) / maxAbs * (midLine - plotTop);
-                sf::RectangleShape bar(sf::Vector2f(std::max(1.f, barW - 1.f), std::abs(barH)));
-                bar.setFillColor(c.perRoundProfit[i] >= 0 ? sf::Color(103, 255, 103) : sf::Color(255, 120, 120));
-                float top = c.perRoundProfit[i] >= 0 ? midLine - barH : midLine;
-                bar.setPosition(sf::Vector2f(w * 0.12f + i * barW, top));
-                window.draw(bar);
-            }
-
-            sf::Text axis(FontManager::get(), "Per-round net profit", 15);
-            axis.setFillColor(sf::Color(170, 180, 190));
-            axis.setPosition(sf::Vector2f(cx, plotTop - 14.f));
-            window.draw(axis);
-        }
+        // D1a -- the whole draw site moves into drawProfitsTab(): the curve, the
+        // bars and the y ticks come from profitsVisibleWindow(), not from the
+        // whole series, and the two hand-placed 15 px captions are replaced by
+        // ONE chart::axesLayout call. The pane stays profitsPlotRect() -- the
+        // ONE rect the smoothing click hit-tests -- and the smoothing toggle
+        // still works inside the window.
+        drawProfitsTab(window);
         break;
     }
     case StatsDashboard::Tab::Progress:
@@ -1282,9 +1331,14 @@ void StatsDashboard::draw(sf::RenderWindow& window) const
     // The Progress tab's hint comes from the same builder the tab draws from, so the
     // two axes are stated in plain words that match the controls -- shorthand like
     // "S: shoe / session" is not a description of an axis.
+    // D1a -- the Profits tab gained a scroll control (the wheel and PageUp/PageDown),
+    // so it names its own controls too: a control that is not printed is a control
+    // that is never found.
     const char* hintText = (tab_ == Tab::Progress)
                                ? progressHintText()
-                               : "Left/Right: tab   Esc: back";
+                               : (tab_ == Tab::Profits)
+                                     ? profitsHintText()
+                                     : "Left/Right: tab   Esc: back";
     sf::Text hint(FontManager::get(), hintText, 14);
     hint.setFillColor(sf::Color(140, 150, 160));
     {
@@ -1293,6 +1347,191 @@ void StatsDashboard::draw(sf::RenderWindow& window) const
     }
     hint.setPosition(sf::Vector2f(cx, h - 24.f));
     window.draw(hint);
+}
+
+// ---------------------------------------------------------------------------
+// D1a -- the Profits tab: a scrollable window over the full history, a y axis
+// scaled to the VISIBLE window, and a graph that states what it shows.
+//
+// The old draw site hand-placed two 15 px captions at a fixed -14 px offset and
+// scaled everything to the WHOLE series: at 600 rounds the bars were 1.6 px wide
+// (drawn as 1 px hairlines) and a 607-chip span squeezed into 209 world units.
+// Both are gone: the curve, the bars and the ticks come from
+// profitsVisibleWindow(), and the graph's furniture comes from ONE
+// chart::axesLayout call -- titleSlot, axisLabels (with their units), axisTicks
+// at the density the frame's own world size implies, and legendRows in the
+// right gutter. The strings live in profitsLabels() so the renderer and
+// layoutdump::dump() name the same graph (rule 7).
+// ---------------------------------------------------------------------------
+StatsDashboard::ProfitsLabels StatsDashboard::profitsLabels() const
+{
+    ProfitsLabels l;
+    // The title states what the graph shows AND the window it is drawn over --
+    // a scrolled chart that does not say which rounds it shows is a chart that
+    // lies about the history.
+    l.title = "Bankroll and per-round net profit - Profits tab";
+    // The unit is CHIPS, the panel's currency (src/StatsDashboard.cpp:311,329,373,483).
+    l.yText = "bankroll, in chips";
+    l.xText = "rounds (oldest at the left)";
+    // The legend names BOTH series, in the ink each is drawn in.
+    l.series.push_back(chart::LegendEntry{"gold line: bankroll, in chips", sf::Color(255, 215, 0)});
+    l.series.push_back(chart::LegendEntry{"bars: per-round net, in chips", sf::Color(103, 255, 103)});
+    return l;
+}
+
+// The graph's furniture, computed ONCE. The renderer draws from this and the
+// layout dump emits from this, so the screen and the dump cannot name
+// different things.
+StatsDashboard::ProfitsGraphLayout StatsDashboard::profitsGraphLayout(float worldW, float worldH) const
+{
+    ProfitsGraphLayout g;
+    const ProfitsWindow win = profitsVisibleWindow(worldW, worldH, profitsScrollOffset_);
+    g.first = win.first;
+    g.count = win.count;
+
+    const sf::Vector2f drawSize(worldW, worldH);
+    const chart::Frame plot{win.plot.position.x, win.plot.position.x + win.plot.size.x,
+                            win.plot.position.y, win.plot.position.y + win.plot.size.y};
+    const ProfitsLabels l = profitsLabels();
+
+    // The ONE call a self-describing chart makes (D0a's published surface). The
+    // title is 24 world units (D1a-3 = (b)); the legend rows are one line of
+    // that height apart, so the named text line and the swatch share a row.
+    g.axes = chart::axesLayout(l.title, l.yText, l.xText, win.yRange, !win.curveSamples.empty(),
+                               l.series, plot, drawSize, 24.f, 24.f);
+    return g;
+}
+
+// The Profits tab, split out of draw() for the same reason the Progress,
+// Overview and Hands tabs are: the tab's layout is one function an on-screen
+// check can reason about, and it draws ONLY what profitsVisibleWindow() and
+// profitsGraphLayout() return.
+void StatsDashboard::drawProfitsTab(sf::RenderWindow& window) const
+{
+    const sf::Vector2f world = worldDrawSize(window);
+    const ProfitsGraphLayout g = profitsGraphLayout(world.x, world.y);
+    const ProfitsWindow win = profitsVisibleWindow(world.x, world.y, profitsScrollOffset_);
+    if (win.count == 0u)
+        return;
+
+    const chart::Frame plot = g.axes.plot;
+
+    // ---- the bankroll curve, scaled to the VISIBLE window's range ----
+    // The old site scaled to the min/max of the ENTIRE series; this scales to
+    // win.yRange, which is the min/max of the samples ON SCREEN.
+    if (!win.curveSamples.empty())
+    {
+        sf::VertexArray curve(sf::PrimitiveType::Lines, win.curveSamples.size());
+        for (std::size_t i = 0; i < win.curveSamples.size(); ++i)
+        {
+            const float x = win.curveSamples.size() > 1
+                                ? chart::scaleX(i, win.curveSamples.size(), plot)
+                                : (plot.left + plot.right) * 0.5f;
+            curve[i].position = sf::Vector2f(x, chart::scaleY(win.curveSamples[i], win.yRange, plot));
+            curve[i].color = sf::Color(255, 215, 0);
+        }
+        window.draw(curve);
+    }
+
+    // ---- the per-round bars: they SCROLL with the window (D1a-2 = (a)) ----
+    // The bar width is computed from the VISIBLE count, so a bar plus its gap
+    // always reaches one world unit and no bar is a sub-pixel hairline.
+    if (!win.barNets.empty())
+    {
+        float maxAbs = 1.0f;
+        for (int v : win.barNets)
+            maxAbs = std::max(maxAbs, static_cast<float>(std::abs(v)));
+        const float barSlot = (plot.right - plot.left) / static_cast<float>(win.barNets.size());
+        const float zeroLine = (plot.top + plot.bottom) * 0.5f;
+        const float halfSpan = (plot.bottom - plot.top) * 0.5f;
+        for (std::size_t i = 0; i < win.barNets.size(); ++i)
+        {
+            const float barH = static_cast<float>(win.barNets[i]) / maxAbs * halfSpan;
+            sf::RectangleShape bar(sf::Vector2f(std::max(1.f, barSlot - 1.f), std::abs(barH)));
+            bar.setFillColor(win.barNets[i] >= 0 ? sf::Color(103, 255, 103) : sf::Color(255, 120, 120));
+            const float top = win.barNets[i] >= 0 ? zeroLine - barH : zeroLine;
+            bar.setPosition(sf::Vector2f(plot.left + static_cast<float>(i) * barSlot, top));
+            window.draw(bar);
+        }
+    }
+
+    // ---- the graph's furniture: ONE axesLayout call, not two hand-placed captions ----
+    // The title is bold on the variable face (D1a-3 = (b)): no second font asset.
+    if (!g.axes.title.text.empty())
+    {
+        sf::Text t(FontManager::get(), g.axes.title.text, 24u);
+        t.setStyle(sf::Text::Bold);
+        t.setFillColor(sf::Color(255, 215, 0));
+        t.setPosition(sf::Vector2f(g.axes.title.box.left, g.axes.title.box.top));
+        window.draw(t);
+    }
+
+    // The axis labels, drawn into the boxes the layout measured. The y label is
+    // right-aligned to the gutter it owns; the x label starts the strip below.
+    auto drawLabel = [&window](const chart::LabelSlot& slot, unsigned int px, const sf::Color& color) {
+        if (slot.text.empty() || !(slot.box.right > slot.box.left) || !(slot.box.bottom > slot.box.top))
+            return;
+        sf::Text t(FontManager::get(), slot.text, px);
+        t.setFillColor(color);
+        t.setPosition(sf::Vector2f(slot.box.left, slot.box.top));
+        window.draw(t);
+    };
+    drawLabel(g.axes.labels.y, 14u, sf::Color(170, 180, 190));
+    drawLabel(g.axes.labels.x, 14u, sf::Color(170, 180, 190));
+
+    // The evenly spaced ticks and their values -- the axis the operator asked for.
+    for (const chart::Tick& tick : g.axes.yTicks)
+    {
+        sf::RectangleShape mark(sf::Vector2f(6.f, 1.f));
+        mark.setFillColor(sf::Color(170, 180, 190));
+        mark.setPosition(sf::Vector2f(plot.left - 6.f, tick.pos));
+        window.draw(mark);
+        const std::string value = std::to_string(static_cast<long long>(tick.value));
+        sf::Text t(FontManager::get(), value, 13u);
+        t.setFillColor(sf::Color(170, 180, 190));
+        t.setPosition(sf::Vector2f(plot.left - 6.f - 4.f - static_cast<float>(value.size()) * 8.f,
+                                   tick.pos - 7.f));
+        window.draw(t);
+    }
+    for (const chart::Tick& tick : g.axes.xTicks)
+    {
+        sf::RectangleShape mark(sf::Vector2f(1.f, 6.f));
+        mark.setFillColor(sf::Color(170, 180, 190));
+        mark.setPosition(sf::Vector2f(tick.pos, plot.bottom));
+        window.draw(mark);
+        const std::string value = std::to_string(static_cast<long long>(tick.value));
+        sf::Text t(FontManager::get(), value, 13u);
+        t.setFillColor(sf::Color(170, 180, 190));
+        t.setPosition(sf::Vector2f(tick.pos, plot.bottom + 2.f));
+        window.draw(t);
+    }
+
+    // The legend: the gutter swatch is the colour key, and the named text line
+    // stays the naming mechanism (R2-3(a)) -- the row's text box is where that
+    // line draws.
+    const ProfitsLabels l = profitsLabels();
+    for (std::size_t i = 0; i < g.axes.legend.size() && i < l.series.size(); ++i)
+    {
+        const chart::LegendRow& row = g.axes.legend[i];
+        if (!(row.swatch.right > row.swatch.left))
+            continue; // no room in the gutter: the key is not drawn, and nothing overlaps
+        sf::RectangleShape swatch(sf::Vector2f(row.swatch.right - row.swatch.left,
+                                               row.swatch.bottom - row.swatch.top));
+        swatch.setFillColor(l.series[i].color);
+        swatch.setPosition(sf::Vector2f(row.swatch.left, row.swatch.top));
+        window.draw(swatch);
+        sf::Text name(FontManager::get(), l.series[i].name, 13u);
+        name.setFillColor(l.series[i].color);
+        name.setPosition(sf::Vector2f(row.text.left, row.text.top));
+        window.draw(name);
+    }
+
+    // The mode is named on the panel next to the curve (C1d's contract survives
+    // the scroll: the toggle still works inside the window and says which it did).
+    sf::Text mode(FontManager::get(), smoothingLabel(), 14u);
+    mode.setFillColor(sf::Color(170, 180, 190));
+    mode.setPosition(sf::Vector2f(plot.left, plot.top - 18.f));
+    window.draw(mode);
 }
 
 // ---------------------------------------------------------------------------

@@ -912,6 +912,10 @@ void InputHandler::processTournamentEvents(const sf::Event& event)
 // keyboard drives the tabbed browse view. Left/Right cycle tabs (advanceTab); Escape
 // returns to the main menu. Guards the shared dashboard
 // is processed, mirroring processTournamentEvents().
+// D1a -- the Profits tab's scroll rate limit, the same pattern as
+// gameRulesScrollRateLimitSeconds below: the cooldown decays by real time once per
+// frame in processEvents() (:603), so a fast wheel cannot skip the whole history.
+constexpr float profitsScrollRateLimitSeconds = 0.15f; // ~6 scrolls/sec cap
 void InputHandler::processStatsDashboardEvents(const sf::Event& event)
 {
     if (auto pressed = event.getIf<sf::Event::KeyPressed>())
@@ -943,10 +947,58 @@ void InputHandler::processStatsDashboardEvents(const sf::Event& event)
             if (game.statsDashboard)
                 game.statsDashboard->toggleProgressScope();
             break;
+        // D1a -- the Profits tab's scroll, on the keyboard. Left/Right already cycle
+        // tabs (:921-928), so the scroll is PageUp/PageDown -- up = NEWER, one screen
+        // per press (D1a-1 = (b)); the wheel does the same thing. A control that is
+        // not printed in the tab's hint is a control that is never found, and the
+        // Profits hint prints these two.
+        case sf::Keyboard::Key::PageUp:
+            if (game.statsDashboard && game.statsDashboard->currentTabForTest() == StatsDashboard::Tab::Profits &&
+                scrollCooldown_ <= 0.f)
+            {
+                const sf::Vector2f view = game.window.getView().getSize();
+                game.statsDashboard->scrollProfits(1, view.x, view.y);
+                scrollCooldown_ = profitsScrollRateLimitSeconds;
+            }
+            break;
+        case sf::Keyboard::Key::PageDown:
+            if (game.statsDashboard && game.statsDashboard->currentTabForTest() == StatsDashboard::Tab::Profits &&
+                scrollCooldown_ <= 0.f)
+            {
+                const sf::Vector2f view = game.window.getView().getSize();
+                game.statsDashboard->scrollProfits(-1, view.x, view.y);
+                scrollCooldown_ = profitsScrollRateLimitSeconds;
+            }
+            break;
         case sf::Keyboard::Key::Escape:
             returnToMainMenu(game, "statistics dashboard");
             break;
         }
+    }
+
+    // D1a -- the wheel scrolls the Profits tab through the full history. The
+    // hit-test and the rate limit are the same world-unit idiom the Game Rules
+    // wheel uses (:1427-1438, decayed once per frame at :603) -- one pattern,
+    // two call sites, so a fast wheel cannot skip the whole history in a frame.
+    // Wheel up = NEWER (the operator's answer, D1a-1 = (b)); the replay shoe
+    // list's wheel stays up = EARLIER (R2-5 = (a): each direction is right for
+    // its content, and the replay list's is covered by a green test).
+    if (auto wheel = event.getIf<sf::Event::MouseWheelScrolled>())
+    {
+        if (game.appMode != AppMode::StatsDashboard)
+            return;
+        if (!game.statsDashboard)
+            return;
+        if (game.statsDashboard->currentTabForTest() != StatsDashboard::Tab::Profits)
+            return;
+        if (scrollCooldown_ > 0.f)
+            return;
+        const sf::Vector2f view = game.window.getView().getSize();
+        game.statsDashboard->scrollProfits(wheel->delta > 0.f ? 1 : -1, view.x, view.y);
+        scrollCooldown_ = profitsScrollRateLimitSeconds;
+        Logger::info() << "Statistics dashboard: Profits window scrolled "
+                       << (wheel->delta > 0.f ? "newer" : "older") << ", offset "
+                       << game.statsDashboard->profitsScrollOffsetForTest() << ".";
     }
 
     // C1d -- the operator's ask: "clicking the graph pane toggles smoothing".

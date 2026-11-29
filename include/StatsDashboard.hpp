@@ -7,6 +7,10 @@
 // GameRecord.hpp is pure logic (no SFML anywhere) and defines PlayerStats / RoundRecord
 // the ComputedStats/feed() signatures to see those types. Kept first because this header stays headless-safe.
 #include "GameRecord.hpp"
+// D1a: the Profits tab CONSUMES D0a's published axis furniture (chart::Range, chart::Tick,
+// chart::axesLayout) -- it does not extend it. Include-order rule as in LayoutDump.hpp: this
+// header is not the first of the pair; StatsDashboard.cpp already includes it after this one.
+#include "ChartPrimitives.hpp"
 
 // The Progress tab's source switch IS the Replay browser's three-way split, reused rather than
 // re-invented: one model for "which recorded history am I reading", shared by the browser, the chart
@@ -304,6 +308,85 @@ class StatsDashboard
     // units, and the same fractions the curve is drawn into. One helper, so the
     // hit-test and the draw site cannot drift apart -- a click that toggles the
     // mode where the curve is not drawn is the defect this exists to prevent.
+
+    // ---- D1a: the Profits tab's scroll window and its labelled graph -------------
+    // The window state lives in the panel (see profitsScrollOffset_ at the end of the
+    // private section); everything below is the panel's PUBLIC surface for it, following
+    // the smoothingModeForTest() convention so a headless test drives the scroll the
+    // input path performs rather than a window.
+    //
+    // The page size is NEVER a magic sample count: profitsVisibleWindow() derives it from
+    // the pane's own pixel budget, so a bar plus its gap always reaches one pixel and the
+    // window is strictly smaller than the series when the series exceeds that budget.
+    struct ProfitsWindow
+    {
+        std::size_t first = 0;      // the first visible sample
+        std::size_t count = 0;      // the page size, from the pane's pixel budget
+        sf::FloatRect plot{};       // the plot rect -- profitsPlotRect(), never a re-derivation
+        chart::Range yRange{};      // the min/max of the VISIBLE samples only
+        std::vector<double> curveSamples; // the visible bankroll curve (smoothed when the mode is on)
+        std::vector<int> barNets;   // the visible per-round nets -- the bars scroll with the curve
+        std::vector<chart::Tick> yTicks;
+        std::vector<chart::Tick> xTicks;
+    };
+
+    // The visible slice of BOTH series and the y range of the VISIBLE samples. The ONE
+    // source the curve, the bars and the y ticks are drawn from -- the whole-series
+    // min/max at the old draw site is what compressed the curve into a flat band.
+    ProfitsWindow profitsVisibleWindow(float worldW, float worldH, int offset) const;
+
+    // The same state through the *ForTest() convention: a test drives the scroll,
+    // queries the offset and queries the maximum offset -- the clamp the window
+    // applies at the series' end is asserted, not assumed.
+    int profitsScrollOffsetForTest() const { return profitsScrollOffset_; }
+    void scrollProfitsForTest(int notches);
+    // The furthest the window can scroll back AT A GIVEN WORLD SIZE -- the same
+    // size the live scrollProfits() clamps at, so a test that scrolls past the
+    // oldest page can assert the clamp against the same number the panel uses.
+    // The header's leakLayoutForTest() precedent: the world size the app's view
+    // is authored at is the default a headless test asks for.
+    int profitsMaxScrollOffsetForTest(float worldW, float worldH) const;
+
+    // D1a -- the live path: the input handler passes the view size it is drawing at,
+    // so "one notch = one screen" is the SAME page profitsVisibleWindow() derives
+    // from that size, never a second page rule.
+    void scrollProfits(int notches, float worldW, float worldH);
+
+    // D1a -- the strings the graph is labelled with, in ONE place: the draw site and
+    // the layout dump both read this, so a label cannot move on the screen without
+    // the dump following it (rule 7). The unit is CHIPS -- the panel's currency
+    // (src/StatsDashboard.cpp:311,329,373,483); the `$` form at :668/:1518 is the
+    // leak report's dollars, not the bankroll curve's. ASCII only (U13).
+    struct ProfitsLabels
+    {
+        std::string title;
+        std::string yText;
+        std::string xText;
+        std::vector<chart::LegendEntry> series; // the legend names BOTH series
+    };
+    ProfitsLabels profitsLabels() const;
+
+    // D1a -- the graph's furniture, computed ONCE: the renderer draws from this and
+    // layoutdump::dump() emits from this, so a label cannot move on the screen
+    // without the dump following it (rule 7). The ONE chart::axesLayout call the
+    // tab makes -- the two hand-placed 15 px captions at the old draw site are the
+    // defect this replaces.
+    struct ProfitsGraphLayout
+    {
+        chart::AxisLayout axes;   // title slot, axis labels, ticks, legend rows
+        std::size_t first = 0;    // the window it was computed for
+        std::size_t count = 0;    // the page it was computed for
+    };
+    ProfitsGraphLayout profitsGraphLayout(float worldW, float worldH) const;
+
+    // D1a -- the Profits tab's own hint, naming the controls that tab answers to.
+    // A control that is not printed is a control that is never found.
+    const char* profitsHintText() const;
+
+    // D1a -- the Profits tab, split out of draw() for the same reason the Progress,
+    // Overview and Hands tabs are: the tab's layout is one function an on-screen check
+    // can reason about, and it draws ONLY what profitsVisibleWindow() returns.
+    void drawProfitsTab(sf::RenderWindow& window) const;
     static sf::FloatRect profitsPlotRect(float worldW, float worldH);
 
     // ---- Hands tab: the extremes builder (C1d) --------------------------------
@@ -412,4 +495,15 @@ class StatsDashboard
     // The Progress tab's two charts, drawn from the accessors above. Split out of draw() so the tab's
     // layout is one function a screenshot check can reason about.
     void drawProgressTab(sf::RenderWindow& window) const;
+
+    // D1a -- the Profits tab's scroll window over the full history. The state lives HERE,
+    // not in the renderer: the panel owns it (the same rule the smoothing mode follows at
+    // smoothingMode_), and the draw site reads it. The offset is a sample count, not a
+    // pixel position, so a resize does not move the window the operator asked for.
+    //
+    // The page size is NEVER a magic sample count: profitsVisibleWindow() derives it from
+    // the pane's own pixel budget, so a bar plus its gap always reaches one pixel and the
+    // window is strictly smaller than the series when the series exceeds that budget.
+    int profitsScrollOffset_ = 0;
+
 };

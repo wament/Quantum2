@@ -26,6 +26,11 @@
 #include "GameRules.hpp"
 #include "Achievement.hpp"
 #include "PresentationLayout.hpp"
+// D1a: the Profits tab's graph furniture -- the SAME profitsGraphLayout() the renderer
+// draws from, so --print-layout emits the title slot, the axis labels and the legend
+// rows at the y the graph draws them at, and the harness resolves them BY NAME
+// (rule 7). Include-order rule as above: this header is not the first of its pair.
+#include "StatsDashboard.hpp"
 // B4c: the Lab's own row geometry — the same table drawSimulationLab and the Lab's test
 // read, so --print-layout emits the Lab's rows at the y the renderer draws them at.
 #include "SimLabSurface.hpp"
@@ -192,6 +197,63 @@ inline std::string dump(float worldW, float worldH)
     // index the same rect. Only the controls VISIBLE in this context are emitted: a
     // tournament-scoped control is ABSENT from the default dump, not greyed (D5b answer 5).
     out << valuecontrol::dumpSection(worldW, worldH, valuecontrol::Context{});
+
+    // D1a: the Profits tab's graph furniture, appended as ONE new section at the END
+    // of dump() -- no existing section's line changes a byte, which is what keeps
+    // tests/test_layout_dump.cpp, tests/test_daily_summary.cpp and tests/test_tournament_mode.cpp
+    // green. The geometry is the panel's OWN profitsGraphLayout() -- the same call
+    // drawProfitsTab() draws from -- so the harness resolves the title slot, the y
+    // axis label, the x axis label and the legend rows BY NAME at the y the graph
+    // draws them at, and a label cannot move on the screen without this table
+    // following it (rule 7). The keys are stable and generic so D1b appends its own
+    // section rather than editing this one.
+    {
+        // The layout is DATA-DEPENDENT: axisTicks() returns EMPTY for a chart with
+        // no data (there is nothing to read a scale off), and an empty tick set is
+        // what tells the caller to draw no axis at all -- so a default-constructed
+        // panel would emit a title slot at y 0 and no ticks at all, which is a
+        // table the harness cannot resolve. feed() is pure (no window, no font, no
+        // render target -- the same contract the *ForTest() accessors drive), so
+        // the dump feeds the SAME shape of fixture the headless case uses: a
+        // career long enough that the window is strictly smaller than the series
+        // at every size the harness measures at. The fixture's LENGTH cannot move
+        // a label: titleSlot/axisLabels/legendRows read only the plot, the draw
+        // size and the text, so the ys here are the ys the renderer draws at for
+        // any career. Only the tick slots depend on the data -- and a chart with
+        // no data draws no ticks, so a fixture-free dump would verify nothing.
+        StatsDashboard dashboard;
+        std::vector<RoundRecord> fixture;
+        fixture.reserve(600u);
+        for (int i = 0; i < 600; ++i)
+        {
+            RoundRecord round;
+            HandOutcome hand;
+            // The same two cards the headless case's fixture carries: feed() runs
+            // handFromCards(hand.cards).isBust() over every hand, so an empty
+            // hand is a hand the bust detection reads a card-less total of.
+            hand.cards = {Card{10, Suit::Hearts}, Card{7, Suit::Spades}};
+            const int net = (i < 300) ? ((i % 2 == 0) ? -25 : 1) : ((i % 2 == 0) ? 11 : -9);
+            hand.wager = 25;
+            hand.payout = 25 + net;
+            hand.won = net > 0;
+            round.playerHands.push_back(hand);
+            fixture.push_back(round);
+        }
+        dashboard.feed(PlayerStats{}, fixture);
+        const StatsDashboard::ProfitsGraphLayout g = dashboard.profitsGraphLayout(worldW, worldH);
+        out << "profits\t-1\ttitle\t" << g.axes.title.box.top << '\n';
+        out << "profits\t-1\tylabel\t" << g.axes.labels.y.box.top << '\n';
+        out << "profits\t-1\txlabel\t" << g.axes.labels.x.box.top << '\n';
+        for (std::size_t i = 0; i < g.axes.legend.size(); ++i)
+        {
+            out << "profits\t" << i << "\tlegend_row" << i << "\t" << g.axes.legend[i].text.top << '\n';
+            out << "profits\t" << i << "\tlegend_swatch" << i << "\t" << g.axes.legend[i].swatch.top << '\n';
+        }
+        for (std::size_t i = 0; i < g.axes.yTicks.size(); ++i)
+            out << "profits\t" << i << "\tytick" << i << "\t" << g.axes.yTicks[i].pos << '\n';
+        for (std::size_t i = 0; i < g.axes.xTicks.size(); ++i)
+            out << "profits\t" << i << "\txtick" << i << "\t" << g.axes.xTicks[i].pos << '\n';
+    }
 
     return out.str();
 }

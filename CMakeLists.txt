@@ -311,6 +311,9 @@ add_executable(Blackjack2Tests
     # D0b: the shared on-screen editable-value control's own TU. catch_discover_tests then
     # turns each Stepper:basic: name into a ctest test.
     tests/test_value_control.cpp
+    # D1a: the Profits tab's scroll/rescale/label surface. The suite is an explicit source
+    # list, not a glob -- an unregistered TU looks like coverage and is nothing.
+    tests/test_dashboard_profits_scroll.cpp
 )
 
 target_include_directories(Blackjack2Tests PRIVATE include)
