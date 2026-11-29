@@ -21,6 +21,7 @@
 #include <cstddef>
 
 #include "BetPolicy.hpp"
+#include "SimLabHistory.hpp" // D2c: the run record and the aggregate this surface draws (pure, no window type)
 
 namespace simlab
 {
@@ -30,7 +31,12 @@ enum class Phase
 {
     Setup,     // configuring: hand count, bet policy, bankroll — nothing has run
     Running,   // the run is advancing; update() polls it and the progress bar moves
-    Results    // the run is over; the rows below are what the screen draws
+    Results,   // the run is over; the rows below are what the screen draws
+    History    // D2c — the retained run log and its aggregate, reached from Results.
+               // Appended, never inserted: the operator's answer 2 is a separate
+               // screen in the Lab area, not a row block on the results screen, and
+               // not a new AppMode (the AppMode enum's last value keys the
+               // renderer's dispatch, so appending there is a bigger blast radius).
 };
 
 // ---------------------------------------------------------------------------
@@ -133,6 +139,15 @@ std::string resultsFooter();
 // The plot's ONLY sources: the renderer feeds these to chart::polyline / chart::drawdownBands.
 std::vector<double> convergenceSeries(const RunSummary& summary);
 std::vector<double> bandSeries(const RunSummary& summary);
+
+// D2c — the retained-run log's rows and its aggregate rows (the operator's answer 2:
+// a separate screen reached from Results, so these rows are drawn there and NEVER
+// folded into resultRows(), whose 12 rows are byte-frozen by the SimLab:layout: cases).
+// All ASCII (U13). The retained count is named on screen, which is what the cap test
+// reads.
+std::vector<Row> aggregateRows(const history::HistoryAggregate& aggregate);
+std::vector<Row> historyRows(const std::vector<history::RunRecord>& retained, std::size_t cap);
+std::string historyFooter(std::size_t retained, std::size_t cap);
 
 // The row geometry — one table, so drawing, hit-testing and --print-layout index the same
 // slots. Appended, never inserted: a new row is a one-line edit at the end.

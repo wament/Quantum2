@@ -122,3 +122,5 @@ real data to be judged on, and phase B (replay, drills, audits) does not read th
 - 2026-11-29 03:01Z D2a FAIL: tests 711->716, gate True, commit -, 3223.8s -- orchestrator exit 1; acceptance FAIL: scope_complete,do_not_touch_clean,read_budget,forbidden_whole_reads
 - 2026-11-29 04:14Z D2b FAIL: tests 716->721, gate True, commit -, 4387.5s -- orchestrator exit 1; acceptance FAIL: do_not_touch_clean,read_budget
 - 2026-11-29 05:09Z D2c FAIL: tests 721->728, gate None, commit -, 3280.0s -- orchestrator exit -15; no new record in /home/william-ament/Documents/Quantum2/.summaries/0.7/METRICS.jsonl -- this round produced no measurement
+- 2026-11-29 05:09Z D2c PRE-AUDIT: PARTIAL 2/6 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
+- 2026-11-29 05:47Z D2c FAIL: tests 721->728, gate True, commit -, 2279.6s -- orchestrator exit 1; acceptance FAIL: read_budget

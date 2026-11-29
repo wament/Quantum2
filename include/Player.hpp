@@ -100,6 +100,11 @@ class Player
     // $HOME fallback at that call site is how a second, subtly-different path gets born.
     static std::string savePath();
 
+    // The Simulation Lab's run-history file, resolved by the SAME $HOME logic savePath() uses --
+    // the history is a sibling of the career profile, never a write inside it, because the Lab's
+    // write gate stays false and the two predicates above are the only ones that allow a write.
+    static std::string labHistoryPath();
+
     // When false, saveProfile() is a no-op: the seat's in-memory state must never be written to disk. The human session persists
     // (default true); NPCs, the ephemeral tournament run and the Daily Challenge set it false so their throwaway chips/stats/rules
     // cannot clobber the career file.

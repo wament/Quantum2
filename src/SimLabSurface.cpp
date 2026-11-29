@@ -19,6 +19,7 @@
 #include "Constants.hpp"
 #include "Deck.hpp"
 #include "Card.hpp"
+#include "SimLabHistory.hpp" // D2c: the run record and the aggregate the history screen draws (pure, no window type)
 
 // The design-world height the menu rows are authored against — the same scaling constant
 // every other screen uses, so the Lab's setup pitch is not a magic number.
@@ -137,6 +138,65 @@ std::string resultsFooter()
 {
     return "Enter: new seed (run #N)   Esc: main menu   results are not saved";
 }
+
+// D2c — the history screen's rows. The operator's answer 2 put the aggregate on its
+// OWN screen reached from Results, so these rows are NOT part of resultRows(): the
+// 12 Results rows stay byte-frozen. Every string is ASCII (U13), and every value is
+// formatted by the formatters above so the drawn text and the asserted text agree.
+std::vector<Row> aggregateRows(const history::HistoryAggregate& aggregate)
+{
+    std::ostringstream mean;
+    mean.precision(2);
+    mean << std::showpos << aggregate.meanNet;
+    std::ostringstream spread;
+    spread.precision(2);
+    spread << aggregate.spread;
+
+    return {
+        Row{"history_aggregate", "Aggregate over retained runs", "count " + std::to_string(aggregate.count)},
+        Row{"history_retained", "Retained runs", std::to_string(aggregate.count)},
+        Row{"history_mean", "Mean net per run", mean.str()},
+        Row{"history_spread", "Spread (max - min)", spread.str()},
+        Row{"history_min", "Min net", std::to_string(aggregate.minNet)},
+        Row{"history_max", "Max net", std::to_string(aggregate.maxNet)},
+    };
+}
+
+// The last few summaries, newest last, so the player can point at a run and argue
+// about it. A row is a SUMMARY: the action tree and the per-hand records are not
+// here, and the size bound in the test is the proof.
+std::vector<Row> historyRows(const std::vector<history::RunRecord>& retained, std::size_t cap)
+{
+    std::vector<Row> rows;
+    rows.push_back(Row{"history_header", "Run history", ""});
+    // The retained count is the number the cap test reads; the cap itself is named
+    // in the label and the footer, so the value stays a bare count.
+    rows.push_back(Row{"history_retained",
+                       "Retained runs (cap " + std::to_string(cap) + ")",
+                       std::to_string(retained.size())});
+
+    const std::size_t shown = retained.size() < 4u ? retained.size() : 4u;
+    const std::size_t first = retained.size() - shown;
+    for (std::size_t i = 0; i < shown; ++i)
+    {
+        const history::RunRecord& r = retained[first + i];
+        const std::string label = "run #" + std::to_string(r.runIndex) +
+                                  " seed " + formatSeed(r.seed) +
+                                  " hands " + std::to_string(r.hands) +
+                                  " net " + std::to_string(r.net);
+        rows.push_back(Row{"history_row" + std::to_string(i), label, ""});
+    }
+    return rows;
+}
+
+// The footer names the cap and the switch, because that is what the keys DO here:
+// the log is bounded, and the only way to grow it is the switch. ASCII only (U13).
+std::string historyFooter(std::size_t retained, std::size_t cap)
+{
+    return "H/Enter: back to results   Esc: results   log holds the last " +
+           std::to_string(cap) + " runs (" + std::to_string(retained) +
+           " retained)   keep_run_history switch: on";
+}
 // The plot's ONLY sources. The renderer feeds these to chart::polyline and chart::drawdownBands;
 // nothing else reaches the plot, so the curve on screen and the series under test cannot drift.
 std::vector<double> convergenceSeries(const RunSummary& summary)
@@ -194,6 +254,30 @@ const std::vector<Slot>& rowGeometry()
                              (static_cast<std::size_t>(i) < L.rowCentresX.size())
                                  ? L.rowCentresX[static_cast<std::size_t>(i)] / 1600.f
                                  : 0.5f});
+        // D2c — the history screen's slots, APPENDED after the 12 result keys. The
+        // result keys and their order are unchanged, so slotYAt()/slotXAt() resolve
+        // them exactly as before and the Results rows stay byte-frozen. The history
+        // rows hang off their own band at the SAME world-scaled pitch the setup rows
+        // use, so the pitch is measured world units and not a fraction of the window
+        // (the A5 defect class), and the screen reflows at 1280x720 and 1024x640.
+        const char* historyKeys[] = {"history_header", "history_aggregate",
+                                     "history_retained", "history_mean",
+                                     "history_spread",   "history_min",
+                                     "history_max",      "history_row0",
+                                     "history_row1",     "history_row2",
+                                     "history_row3",     "history_footer"};
+        const int historyCount = static_cast<int>(sizeof(historyKeys) / sizeof(historyKeys[0]));
+        // The pitch is the setup band's convention: a MEASURED world-unit line box
+        // (28 design units, the same floor the menu and setup rows use) scaled by
+        // the world height, so the pitch never shrinks with the window.
+        const float bandTop = 0.18f;
+        const float pitch = static_cast<float>(historyCount + 1) *
+                            (28.f / PresentationLayout::kDesignWorldHeight);
+        (bandTop + pitch);   // the band's extent, kept here so the block reads as one layout step
+        for (int i = 0; i < historyCount; ++i)
+            fixed.push_back({historyKeys[i],
+                             bandTop + (28.f / PresentationLayout::kDesignWorldHeight) * static_cast<float>(i),
+                             0.5f});
         return fixed;
     }();
     return slots;

@@ -191,6 +191,27 @@ const std::vector<Spec>& authoredControls()
              0.30f,
              0.36f,
              14.f},
+        // D2c: the Lab's run-history switch, key 'K', visible ONLY in the Lab (the
+        // operator's answer 3 is "just one flag", default OFF) -- so it is ABSENT
+        // from the default dump, not greyed, and the absence is asserted rather
+        // than eyeballed. A switch is a 2-value stepper (DECISIONS_07.md:525), so
+        // this is D0b's fourth consumer and the ONLY Lab control: no per-detail
+        // history flags.
+        Spec{"keep_run_history",
+             "Keep history",
+             0.0,
+             1.0,
+             1.0,
+             0.0,
+             75, // 'K'
+             Scope::Lab,
+             "On",
+             "Off",
+             0.70f,
+             0.90f,
+             0.30f,
+             0.36f,
+             14.f},
     };
     return controls;
 }

@@ -34,6 +34,7 @@
 
 #include "SimLabSurface.hpp"
 #include "ChartPrimitives.hpp"
+#include "ValueControl.hpp" // D0b's authored controls: D2c's run-history switch row is drawn from that table
 
 #include <algorithm>
 #include <functional>
@@ -2227,6 +2228,22 @@ void GameRenderer::drawSimulationLab(Game& game)
         }
         center("Up/Down: choose a row   Left/Right: change it   Enter: run it   Esc: main menu",
                14u, sf::Color(140, 140, 140), 0.92f * world.y);
+        // D2c — the run-history switch, drawn from the authored table: the label and
+        // the value string are the Spec's, and the y is valuecontrol::slotYAt, so the
+        // screen, --print-layout and the test agree on where it is. It is NOT a 4th
+        // simlab::setupRows() entry — the 3-row setup band and its tests do not move.
+        for (const valuecontrol::Spec& s : valuecontrol::authoredControls())
+        {
+            if (s.name != "keep_run_history")
+                continue;
+            const float switchY = valuecontrol::slotYAt(s.name, world.y);
+            center(s.label + "   " + valuecontrol::valueString(
+                       s, game.keepRunHistory() ? 1.0 : 0.0),
+                   static_cast<unsigned>(s.fontPx * scale),
+                   game.keepRunHistory() ? sf::Color(255, 215, 0) : sf::Color(160, 160, 160),
+                   switchY);
+            break;
+        }
         return;
     }
 
@@ -2253,6 +2270,45 @@ void GameRenderer::drawSimulationLab(Game& game)
         center("running   " + std::to_string(game.simulationLabHandsDone_) + " of " +
                    std::to_string(game.simulationLabHands_) + " hands",
                20u, sf::Color(220, 220, 220), bandY - 24.f * scale);
+        return;
+    }
+
+    // D2c — the history screen. A History phase would otherwise fall through into the
+    // Results draw below, so this block is explicit and returns. Every position comes
+    // from simlab::slotYAt/slotXAt times worldSizeOf(game) — world units, never
+    // window pixels (A3) — and every string is ASCII (U13).
+    if (game.simulationLabPhase_ == simlab::Phase::History)
+    {
+        const std::vector<simlab::history::RunRecord>& retained = game.simulationLabHistory_;
+        const simlab::history::HistoryAggregate agg =
+            simlab::history::aggregateOf(retained);
+
+        centerAt(simlab::slotXAt("history_header", world.x),
+                 "SIMULATION LAB - RUN HISTORY", 22u, sf::Color(255, 215, 0),
+                 simlab::slotYAt("history_header", world.y));
+
+        for (const simlab::Row& row : simlab::aggregateRows(agg))
+        {
+            const float y = simlab::slotYAt(row.key, world.y);
+            if (y < 0.f)
+                continue;
+            const auto pt = static_cast<unsigned>(simlab::kResultRowFontPt * scale);
+            centerAt(simlab::slotXAt(row.key, world.x), row.label + "   " + row.value,
+                     pt, sf::Color(220, 220, 220), y);
+        }
+
+        for (const simlab::Row& row : simlab::historyRows(retained, simlab::history::kHistoryCap))
+        {
+            const float y = simlab::slotYAt(row.key, world.y);
+            if (y < 0.f)
+                continue;
+            const auto pt = static_cast<unsigned>(simlab::kResultRowFontPt * scale);
+            centerAt(simlab::slotXAt(row.key, world.x), row.label + "   " + row.value,
+                     pt, sf::Color(180, 200, 190), y);
+        }
+
+        center(simlab::historyFooter(retained.size(), simlab::history::kHistoryCap),
+               14u, sf::Color(140, 140, 140), 0.92f * world.y);
         return;
     }
 

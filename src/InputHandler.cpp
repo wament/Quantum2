@@ -30,6 +30,10 @@
 // The Lab's rows, series and geometry — the pure surface helper (rule 7), so the screen,
 // the input path and the test all index the same setup rows.
 #include "SimLabSurface.hpp"
+// D0b: the shared on-screen editable-value control. D2c's run-history switch is one of
+// its authored Specs, so the click rect, the hit test and the value string come from
+// that table rather than from a hand-placed band here.
+#include "ValueControl.hpp"
 // The Daily summary's Copy-shoe row writes a shoe RECORD (not a code) through the same guarded
 // format the Replay paste reads. IDEAS.md #4 milestone 4a.
 #include "ShoeShare.hpp"
@@ -299,6 +303,33 @@ void InputHandler::processSimulationEvents(const sf::Event& event)
                 game.setSimulationLabRowForTest(hovered);
                 activateSimulationLabOption(hovered);
             }
+            // D2c — the run-history switch's click path. The rect, the hit test and
+            // the click's meaning are the authored table's (valuecontrol::rect /
+            // valuecontrol::clickAction), in WORLD units from mapPixelToCoords —
+            // never window pixels (A3). The draw size is the view's own rect, read
+            // through the same view transform the cursor uses, so the two cannot
+            // separate at any window size.
+            const sf::Vector2f topLeft =
+                game.window.mapPixelToCoords(sf::Vector2i(0, 0));
+            const sf::Vector2f bottomRight =
+                game.window.mapPixelToCoords(
+                    sf::Vector2i(static_cast<int>(game.window.getSize().x),
+                                 static_cast<int>(game.window.getSize().y)));
+            const sf::Vector2f world(bottomRight.x - topLeft.x, bottomRight.y - topLeft.y);
+            const sf::Vector2f cursor =
+                game.window.mapPixelToCoords(sf::Mouse::getPosition(game.window));
+            for (const valuecontrol::Spec& s : valuecontrol::authoredControls())
+            {
+                if (s.name != "keep_run_history")
+                    continue;
+                const valuecontrol::ClickAction action =
+                    valuecontrol::clickAction(s, cursor, world);
+                if (action == valuecontrol::ClickAction::Up)
+                    game.setKeepRunHistoryForTest(true);
+                else if (action == valuecontrol::ClickAction::Down)
+                    game.setKeepRunHistoryForTest(false);
+                break;
+            }
         }
         return;
     }
@@ -312,7 +343,12 @@ void InputHandler::processSimulationEvents(const sf::Event& event)
         // The Lab's own exit: it writes nothing, so this is the one Escape path that must
         // NOT route through returnToMainMenu() (that path persists, and a Lab run has
         // nothing to persist — results are ephemeral).
-        game.exitSimulationLabSession();
+        // D2c — from the history screen, Escape returns to Results; from Results it still
+        // exits the Lab. The Results path is unchanged.
+        if (game.simulationLabPhaseForTest() == simlab::Phase::History)
+            game.returnSimulationLabToResults();
+        else
+            game.exitSimulationLabSession();
         return;
     }
 
@@ -343,14 +379,39 @@ void InputHandler::processSimulationEvents(const sf::Event& event)
                                           game.simulationLabPolicyForTest(),
                                           game.simulationLabBankrollForTest());
         }
+        // D2c — the history screen is reached FROM Results (the operator's answer 2).
+        // The Enter/Space path above is unchanged, byte for byte.
+        else if (pressed->code == sf::Keyboard::Key::H)
+            game.openSimulationLabHistory();
         return;
     }
-
     // Phase::Running: a run in flight swallows everything but Escape, so the app stays
     // responsive while the progress bar advances.
     if (game.simulationLabPhaseForTest() == simlab::Phase::Running)
         return;
 
+    // D2c — the history screen's own keys. H or Enter returns to Results; everything
+    // else is swallowed there, so the Results/Running paths below stay byte-identical.
+    if (game.simulationLabPhaseForTest() == simlab::Phase::History)
+    {
+        if (pressed->code == sf::Keyboard::Key::H || pressed->code == sf::Keyboard::Key::Enter)
+            game.returnSimulationLabToResults();
+        return;
+    }
+
+    // D2c — the run-history switch, toggled by its authored key. The Spec's key and
+    // its value strings are the table's, so nothing here repeats them.
+    for (const valuecontrol::Spec& s : valuecontrol::authoredControls())
+    {
+        if (s.name != "keep_run_history")
+            continue;
+        if (pressed->code == static_cast<sf::Keyboard::Key>(s.key))
+        {
+            game.setKeepRunHistoryForTest(!game.keepRunHistory());
+            return;
+        }
+        break;
+    }
     const int n = static_cast<int>(simlab::setupRows().size());
     switch (pressed->code)
     {

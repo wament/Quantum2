@@ -33,6 +33,23 @@ std::string Player::savePath()
     return getSavePath();
 }
 
+// The Lab's run-history file, derived from the SAME resolver saveProfile() uses -- there is one
+// $HOME logic, so this takes that path's parent directory and names the sibling file. When HOME
+// is unset the resolver's fallback parent is inherited, which is why nothing here repeats the
+// environment read or a literal path. The history is a SECOND file, never a write inside the
+// career profile: the Lab's write gate stays false, so the summary cannot go through saveProfile().
+std::string Player::labHistoryPath()
+{
+    const std::string profile = getSavePath();
+    std::error_code ec;
+    const fs::path parent = fs::path(profile).parent_path();
+    if (!parent.empty())
+        fs::create_directories(parent, ec);
+    const fs::path sibling = parent.empty() ? fs::path("simlab_history.json")
+                                            : parent / "simlab_history.json";
+    return sibling.string();
+}
+
 Player::Player(const std::string& playerName)
     : name(playerName)
 {

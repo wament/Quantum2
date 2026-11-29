@@ -137,6 +137,8 @@ target_sources(Blackjack2 PRIVATE
     src/ChallengeManager.cpp
     # D0b: the shared on-screen editable-value control (the app's source list).
     src/ValueControl.cpp
+    # D2c: the Lab run-history second file (the app's source list).
+    src/SimLabHistory.cpp
 
 
 )
@@ -214,6 +216,8 @@ add_executable(Blackjack2Tests
     src/ChallengeManager.cpp
     # D0b: the shared on-screen editable-value control (the test binary's production list).
     src/ValueControl.cpp
+    # D2c: the Lab run-history second file (the test binary's production list).
+    src/SimLabHistory.cpp
 
 
     tests/test_card.cpp
@@ -314,6 +318,8 @@ add_executable(Blackjack2Tests
     # D1a: the Profits tab's scroll/rescale/label surface. The suite is an explicit source
     # list, not a glob -- an unregistered TU looks like coverage and is nothing.
     tests/test_dashboard_profits_scroll.cpp
+    # D2c: the Lab run-history cases (tag SimLab:history:) -- the second file's contract.
+    tests/test_lab_history.cpp
 )
 
 target_include_directories(Blackjack2Tests PRIVATE include)

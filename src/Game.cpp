@@ -661,6 +661,37 @@ void Game::completeSimulationLabRun()
         simulationLabSeed_, simulationLabHands_, simulationLabPolicy_,
         simulationLabBankroll_, simulationLabDecks_);
     simulationLabSummary_.runIndex = simulationLabRunIndex_ - 1u;
+    recordSimulationLabRunHistory();
+}
+
+// D2c — the ONE append site. The record is built from the summary the run already
+// produced, so there is no second run and no second engine. The flag gates the
+// history FILE only: the Lab's write gate stays false in both states, so this is
+// never a write predicate and never a write inside the career profile.
+void Game::recordSimulationLabRunHistory()
+{
+    if (!keepRunHistory_)
+        return;
+
+    simlab::history::RunRecord record;
+    record.seed = simulationLabSummary_.seed;
+    record.runIndex = simulationLabSummary_.runIndex;
+    record.decks = simulationLabSummary_.decks;
+    record.policy = betPolicyName(simulationLabSummary_.policy);
+    record.hands = simulationLabSummary_.hands;
+    record.shoes = simulationLabSummary_.shoes;
+    record.bankroll = simulationLabSummary_.bankroll;
+    record.net = simulationLabSummary_.net;
+    record.peak = simulationLabSummary_.peak;
+    record.maxDrawdown = simulationLabSummary_.maxDrawdown;
+    record.ruinCount = simulationLabSummary_.ruinCount;
+    record.realisedEdge = simulationLabSummary_.realisedEdge;
+    record.riskOfRuin = simulationLabSummary_.riskOfRuin;
+    record.demo = simulationLabSummary_.demo;
+
+    simulationLabHistory_ =
+        simlab::history::appendCapped(simulationLabHistory_, record, simlab::history::kHistoryCap);
+    simlab::history::save(Player::labHistoryPath(), simulationLabHistory_);
 }
 
 // Enter the mode. Refuse FIRST and return WITHOUT touching appMode or the gate: a Daily is
@@ -687,6 +718,12 @@ void Game::startSimulationLabSession(std::size_t hands, int decks, BetPolicyId p
     // the mode opens Running. Both enter the mode and both set the gate.
     sessionLifecycle_.beginExclusiveSession();
     setPersistsProgress(false);
+
+    // D2c — the retained log is read ONCE here, at Lab entry, and cached. A per-frame
+    // reader of the file is a B28 defect on arrival; the screen reads this cache. The
+    // read is not a write: the gate above stays false and stays the only predicate
+    // that allows one.
+    simulationLabHistory_ = simlab::history::load(Player::labHistoryPath());
 
     // The setup. The seed is DERIVED from the setup, so the same configuration reproduces
     // the same run (rule 1/3: a shoe is its seed, and a seed means the same shoe on every
@@ -796,8 +833,29 @@ void Game::exitSimulationLabSession()
     simulationLabPolls_ = 0;
     simulationLabRunIndex_ = 0;
     simulationLabRefusal_.clear();
+    // D2c — leaving the Lab drops the cached log; the NEXT entry reads the file once.
+    // It writes nothing: the run's summary was already appended at the ONE run-complete
+    // helper, and results stay ephemeral in the profile.
+    simulationLabHistory_.clear();
     setPersistsProgress(true);
     appMode = AppMode::MainMenu;
+}
+
+// D2c — the history screen's two transitions. The mode owns them (the mode owns its
+// state machine), so InputHandler only asks for one. Neither writes: the log was
+// already appended at the ONE run-complete helper, and the gate stays false.
+void Game::openSimulationLabHistory()
+{
+    if (simulationLabPhase_ != simlab::Phase::Results)
+        return;
+    simulationLabPhase_ = simlab::Phase::History;
+}
+
+void Game::returnSimulationLabToResults()
+{
+    if (simulationLabPhase_ != simlab::Phase::History)
+        return;
+    simulationLabPhase_ = simlab::Phase::Results;
 }
 
 // The mode's own readouts (the *ForTest() convention). simulationLabPollsForTest() is what
@@ -887,6 +945,35 @@ const simlab::RunSummary& Game::simulationLabSummaryForTest() const
 std::size_t Game::simulationLabRunIndexForTest() const
 {
     return simulationLabRunIndex_;
+}
+
+// D2c — the history switch and the retained log (appended at the END of the Lab's
+// *ForTest() block, after D2a's run index). The flag is the ONE flag the operator
+// asked for; it gates the history file and nothing else, so neither write predicate
+// is read, flipped or mirrored through here.
+bool Game::keepRunHistory() const
+{
+    return keepRunHistory_;
+}
+
+void Game::setKeepRunHistoryForTest(bool value)
+{
+    keepRunHistory_ = value;
+}
+
+std::size_t Game::simulationLabHistoryCountForTest() const
+{
+    return simulationLabHistory_.size();
+}
+
+simlab::history::HistoryAggregate Game::simulationLabHistoryAggregateForTest() const
+{
+    return simlab::history::aggregateOf(simulationLabHistory_);
+}
+
+const std::vector<simlab::history::RunRecord>& Game::simulationLabHistoryForTest() const
+{
+    return simulationLabHistory_;
 }
 
 // B28: the profile read happens HERE, once per entry, not once per frame. The seat's profile is a

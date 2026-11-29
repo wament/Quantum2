@@ -132,6 +132,7 @@ class BettingHandler;
 // *ForTest() accessors. It pulls in BetPolicy only: no window type, no Game&, no RNG (rule 7),
 // so it adds no cycle (BetPolicy.hpp pulls nothing).
 #include "SimLabSurface.hpp"
+#include "SimLabHistory.hpp" // D2c: the run-history record, the aggregate and the cap (pure, no window type)
 
 enum class RoundState
 {
@@ -358,6 +359,16 @@ class Game
     // block). The summary carries the index of the result shown; this is the LIVE
     // counter, so a headless test can name which run of a series it is on.
     std::size_t simulationLabRunIndexForTest() const;
+    // D2c — the run-history switch and the retained log (appended at the END of the
+    // Lab's readout block, after D2a's run index). ONE flag: the operator's answer 3
+    // is "just one flag", so there is no per-detail history flag. The flag gates the
+    // history FILE and nothing else -- persistsProgress() and isPersistable() stay the
+    // only write predicates, and neither is read, flipped or mirrored here.
+    bool keepRunHistory() const;
+    void setKeepRunHistoryForTest(bool value);
+    std::size_t simulationLabHistoryCountForTest() const;
+    simlab::history::HistoryAggregate simulationLabHistoryAggregateForTest() const;
+    const std::vector<simlab::history::RunRecord>& simulationLabHistoryForTest() const;
     // The setup values the player edits. Shared by keyboard and click so both agree,
     // exactly like setMenuSelectionForTest() does for the main menu.
     void setSimulationLabHandsForTest(std::size_t hands);
@@ -651,6 +662,18 @@ class Game
     // row, the setup screen's Return, the results screen's Enter) reaches them through
     // the ONE session starter, so there is exactly one mint and one summary fill.
     void beginSimulationLabRun();
+    // D2c — the run-history switch (OFF by default, the operator's answer 3) and the
+    // retained log. The log is loaded ONCE at Lab entry and cached here; a per-frame
+    // reader of the file is a B28 defect on arrival. The flag gates the history FILE
+    // only -- it is not a write predicate, and the two write predicates are never read
+    // from here.
+    bool keepRunHistory_ = false;
+    std::vector<simlab::history::RunRecord> simulationLabHistory_;
+    void recordSimulationLabRunHistory();
+    // D2c — the history screen's two transitions (the operator's answer 2: a separate
+    // screen reached from Results). The mode owns them, so the input path only asks.
+    void openSimulationLabHistory();
+    void returnSimulationLabToResults();
     void completeSimulationLabRun();
     // Text currently being typed on the NameEntry screen (U7). Appended/backspaced by InputHandler via nameEntryAppendChar/
     // nameEntryBackspace and read by GameRenderer via nameEntryText(); clamped to Constants::MAX_PLAYER_NAME_LENGTH.
