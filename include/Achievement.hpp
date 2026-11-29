@@ -27,7 +27,14 @@ struct Achievement
         SplitMaster = 8,        // Performance - split 5 pairs in a single shoe (shoe)
         BlackJackStreak = 9,    // Performance - get 3 blackjacks in one shoe (shoe)
         TextbookPlayer = 10,    // Strategy - play 50 consecutive hands perfectly per basic strategy (career)
-        DeviationFree = 11      // Strategy - complete a full shoe with zero strategy deviations (shoe)
+        DeviationFree = 11,     // Strategy - complete a full shoe with zero strategy deviations (shoe)
+        FirstWin = 12,          // Career - win your first hand
+        TwoInARow = 13,         // Career - win two hands in a row
+        FirstSplit = 14,        // Career - split a pair for the first time
+        FirstDouble = 15,       // Career - double a hand for the first time
+        NoFreeMoney = 16,       // Shoe - finish a shoe without surrendering a single hand
+        EightDeckDebut = 17,    // Shoe - play a shoe built from eight decks
+        PatiencePays = 18       // Career - stand on a hard 16 against a dealer ten and win
     };
 
     Id id = Id::FirstDeal;
@@ -58,6 +65,15 @@ class AchievementManager
         float bankrollAfter = 0.0f;   // human bankroll immediately after the round
         bool kellyFull = false;       // the human's bet this round was full Kelly (fraction == 1.0)
         bool positiveTrueCount = false;  // true count > 0 for this hand (Counter's Edge needs a run of these)
+        // --- appended by D4b for the simple feats (ids 12..18). Appended, never inserted: the fields
+        // above are the shipped feed and stay exactly as they were. Every one defaults to "did not
+        // happen", so a test may still feed a partial HandEvent exactly as the achievement feed allows.
+        // The feeder derives these from the record's own cards/actions and the shoe's own construction
+        // -- the same record-derived shape Challenge::factsFromRecord uses -- never off a live counter.
+        bool doubled = false;             // the human doubled a hand this round (the record's "D" action token)
+        bool surrendered = false;         // the human surrendered a hand this round (HandOutcome::surrendered)
+        bool stoodSixteenVsTen = false;   // the human stood on a hard 16 vs a dealer ten (record cards + dealer up-card)
+        int  shoeDecks = 0;               // the deck count the shoe in play was built from (0 = unknown)
     };
 
     AchievementManager();
@@ -107,6 +123,15 @@ class AchievementManager
         int blackjacks = 0;
         int splitWins = 0;
         int perfectStreak = 0;   // consecutive strategy-following hands, ever (spans shoes)
+        // --- appended by D4b for the simple feats (ids 12..18). Appended, never inserted: the
+        // counters above are the shipped career feed and stay exactly as they were. These are
+        // career-long (never reset by onNewShoe()), which is why the win/split/double/patience
+        // tallies live here rather than in ShoeProgress.
+        int wins = 0;            // rounds on which at least one human hand won
+        int winStreak = 0;       // consecutive winning rounds (a non-win resets it to 0)
+        int splits = 0;          // rounds on which the human split a pair (win or loss: the feat is the attempt)
+        int doubles = 0;         // rounds on which the human doubled a hand
+        int patienceStands = 0;  // rounds that stood on a hard 16 vs a dealer ten AND won
     };
 
     CareerProgress career_;
@@ -121,6 +146,11 @@ class AchievementManager
         bool kellyFullAllShoe = true;  // stays true only while every fed hand was full Kelly
         int kellyHands = 0;            // number of hands told full-kelly (so an empty shoe can't "win")
         bool anyBustThisShoe = false;
+        // --- appended by D4b for the shoe-end feats (No Free Money, Eight-Deck Debut). Appended,
+        // never inserted. Both are per-shoe, so both are reset in resetPerShoe() -- the standing
+        // rule that no per-shoe counter may exist without a reset.
+        int surrenders = 0;      // hands the human surrendered this shoe (No Free Money wants 0)
+        int shoeDecks = 0;       // the deck count this shoe was built from (0 = unknown; first non-zero wins)
     };
 
     ShoeProgress shoe_;

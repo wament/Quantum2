@@ -31,10 +31,10 @@ std::vector<Card> twoCards(int v0, int v1)
 
 } // namespace
 
-TEST_CASE("AchievementManager defines all 12 achievements, none unlocked initially", "[Achievement][Definitions]")
+TEST_CASE("AchievementManager defines all 19 achievements, none unlocked initially", "[Achievement][Definitions]")
 {
     AchievementManager m;
-    CHECK(m.totalAchievements() == 12);
+    CHECK(m.totalAchievements() == 19);
     CHECK(m.unlockedCount() == 0);
     for (const auto& def : m.all())
         CHECK(def.name[0] != '\0');
@@ -304,7 +304,7 @@ TEST_CASE("A profile saved before achievements existed still loads with an empty
     AchievementManager mgr;
     mgr.loadUnlockedFrom(loaded.unlockedAchievementIds);
     CHECK(mgr.unlockedCount() == 0);
-    CHECK(mgr.totalAchievements() == 12);                   // definitions unaffected by the missing field
+    CHECK(mgr.totalAchievements() == 19);                   // definitions unaffected by the missing field
 
     fs::remove(path);
 }

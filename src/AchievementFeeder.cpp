@@ -41,7 +41,28 @@ void AchievementFeeder::recordHandAchievements(const RoundRecord& round)
         // enters the round path. One HandEvent, two evaluators.
         if (h.won)
             ++handsWonThisRound;
+        // --- appended by D4b: the four new signals for the simple-feat tier, derived IN THIS
+        // SAME loop from the record's own data -- no second pass, no new call site, no new
+        // event, no Game header change. Each mirrors the shipped record-derived read it shares:
+        // the "D" action token is the one src/Challenge.cpp's doubledHardTenVsTen read looks at,
+        // h.surrendered is HandOutcome's own field, and the hard-16-vs-ten stand is the exact
+        // predicate Challenge::factsFromRecord uses for standsOnSixteenVsTen -- the same cards,
+        // the same dealer up-card, never a live counter.
+        e.doubled = e.doubled || h.actions.end() !=
+                                      std::find(h.actions.begin(), h.actions.end(), std::string("D"));
+        e.surrendered = e.surrendered || h.surrendered;
+        // The Hand above (`hand`) is already built from h.cards in this loop, so the stand read
+        // reuses it rather than constructing a second one -- still one pass over the record.
+        const int dealerUp = round.dealerCards.empty()
+                                ? 0
+                                : round.dealerCards.front().getBlackjackValue();
+        e.stoodSixteenVsTen = e.stoodSixteenVsTen ||
+                              (!hand.isSoft() && !hand.isBlackjack() && hand.getValue() == 16 &&
+                               dealerUp == 10 && hand.size() == 2u);
     }
+    // The deck count is the shoe's own construction -- Deck::shoeDecks(), the same value
+    // ShoeRecord::shoeDecks is stamped from -- read once after the loop, not per hand.
+    e.shoeDecks = game.deck.shoeDecks();
     e.splitHand = seat0Outcomes > 1;                   // a split produces more than one seat-0 outcome on the record
     e.followedStrategy = (game.deviationsThisRound_ == 0); // whole round matched basic strategy if no deviation was logged
     e.bet = bet;

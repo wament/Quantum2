@@ -237,6 +237,8 @@ add_executable(Blackjack2Tests
     tests/test_deal_timing.cpp
     # C3b: the Replay:anim: sync cases (the deal-animation age from the stepped position) live in this TU
     tests/test_achievements.cpp
+    # D4b: the achievements-tier cases (the seven simple feats with a near-miss each) live in this TU
+    tests/test_achievements_tier.cpp
     tests/test_rendering.cpp
     tests/test_replay_layout.cpp
     tests/test_session_lifecycle.cpp
