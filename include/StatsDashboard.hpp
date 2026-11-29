@@ -28,6 +28,11 @@
 // from it and a headless test asserts on it -- one source of truth, never two.
 #include "PresentationLayout.hpp"
 
+// The Leaks tab's reader rebuilds a Hand from a recorded hand's cards and asks
+// whether the player could have faced a split there -- so the header needs the
+// same Hand the game scored, not a second copy of the card maths.
+#include "Hand.hpp"
+
 // The Leaks tab's data source. DeviationRecord is NOT serialized (src/PlayerProfile.cpp:206 keeps the
 // strategy-deviation trackers on the in-memory profile) and PlayerStats::recentDeviations is capped at
 // ten (src/Game.cpp:1351-1353) and cleared at the shoe boundary (src/HandEvaluator.cpp:194), so a
@@ -39,8 +44,14 @@ namespace statsdashboard
 {
     std::vector<DeviationRecord> leakDeviationsFromShoes(const std::vector<ShoeRecord>& shoes,
                                                          const GameRules& rules);
-}
 
+    // D3a: can a player have faced a split at this hand? The question the reader
+    // asks before it prints "you split", and the answer the row must agree with.
+    // It mirrors Hand::canSplit() -- exactly two cards with equal blackjack
+    // values -- because that is the gate Game::split() refuses on (src/Game.cpp:1886).
+    // Named and exported so a test can assert the guard itself, not just a row.
+    bool handIsSplittable(const Hand& hand);
+}
 // GameRecord.hpp is pure logic (no SFML anywhere)
 // runs over the Graphics-only test binary, exactly like Tournament / StrategyTrainer. The dashboard reads existing career
 // stats (PlayerStats) + round history (RoundRecord) and derives analytics; presentation lives in draw() only (no game

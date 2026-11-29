@@ -1,0 +1,68 @@
+{
+  "shoe": {
+    "mode": "Regular",
+    "isContinuation": false,
+    "rounds": [
+      {
+        "dealerUp": 2,
+        "hands": [
+          {
+            "cards": [7, 8],
+            "actions": ["P", "S"],
+            "playerIndex": 0,
+            "wager": 100,
+            "note": "7,7 split vs 2: Game::split() pushes 'P' into THIS hand's vector and moves the second seven into the new hand, so this hand's cards are the POST-split 7+8 while actions[0] is the split. The player saw 7,7 (a splittable pair) at that decision."
+          },
+          {
+            "cards": [7, 8],
+            "actions": ["S"],
+            "playerIndex": 0,
+            "wager": 100,
+            "note": "the second half of the same split: its own first two cards, no split attributed to it."
+          }
+        ],
+        "note": "7,7 vs 2 -- the chart says split (PAIRS row 9,9 = 11 - pairValue = 2, dealer 2 -> 'Y' -> 'P'), so the split is correct-by-chart and must not be priced as a leak."
+      },
+      {
+        "dealerUp": 4,
+        "hands": [
+          {
+            "cards": [1, 10],
+            "actions": ["P", "S"],
+            "playerIndex": 0,
+            "wager": 100,
+            "note": "split aces vs 4, both drew a ten: the original hand keeps its first ace and is dealt the ten, so its cards are A,10 while actions[0] is the 'P' Game::split() pushed into it. The pair the player split was A,A -- reconstructible only from this hand's first card plus the sibling hand's first card."
+          },
+          {
+            "cards": [1, 10],
+            "actions": ["S"],
+            "playerIndex": 0,
+            "wager": 100,
+            "note": "the second split-ace hand: one card then a forced stand, so its stand is not a decision the player could have refused."
+          }
+        ],
+        "note": "A,A vs 4 -- the split-ace pair: priced as a split, and its forced stand is not a leak."
+      },
+      {
+        "dealerUp": 6,
+        "hands": [
+          {
+            "cards": [10, 10],
+            "actions": ["P", "S"],
+            "playerIndex": 0,
+            "wager": 100,
+            "note": "tens split vs 6: a real leak -- the advisor never splits tens (PAIRS row 1 is all 'N'), so the row must read 'pair 10,10 (20) vs 6   you split, stood was right'."
+          },
+          {
+            "cards": [10, 10],
+            "actions": ["S"],
+            "playerIndex": 0,
+            "wager": 100,
+            "note": "the second ten hand: its own first two cards, no split attributed."
+          }
+        ],
+        "note": "10,10 vs 6 -- the row the operator asked for."
+      }
+    ]
+  }
+}

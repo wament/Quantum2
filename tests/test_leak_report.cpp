@@ -16,6 +16,9 @@
 #include "GameRecord.hpp"
 #include "PresentationLayout.hpp"
 #include "Hand.hpp"
+// D3a: the reader's own advisor call. The evidence print names the recommended
+// action per hand, so the test TU needs the rules-aware overload's declaration.
+#include "BasicStrategy.hpp"
 
 #include <string>
 #include <vector>
@@ -751,5 +754,401 @@ TEST_CASE("Leaks:impossible: the fixture record reproduces the row from the ship
     {
         CHECK(PresentationLayout::isSfmlSafeAscii(row));
         CHECK(row.find("21 vs 10") == std::string::npos);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// D3a -- leak rows that describe a decision a player could NOT have faced.
+//
+// C1b aligned the hit/stand phase: the reader now walks the recorded plays and
+// prices each one at the total the cards in hand add up to at that moment. The
+// residual is the SPLIT path specifically. Game::split() (src/Game.cpp:1869-1935)
+// pushes "P" into the ORIGINAL hand's action vector and moves the pair's second
+// card into a NEW hand that starts with an empty vector, and HandEvaluator::evaluateHands
+// (src/HandEvaluator.cpp:49-51) stamps outcome.cards from the FINISHED hand -- so
+// a 7,7 split that drew an 8 to each half records as cards [7,8] actions ["P","S"].
+// The reader prices actions[0] ('P') at 15, a total that is not a pair: "15 vs 2,
+// you split". A split-ace pair that drew a ten records as cards [1,10] actions
+// ["P","S"] and prices at soft 21: "soft 21 vs 4, you split". Both rows describe
+// a decision nobody was facing, and the pair the player DID face -- 7,7 and A,A --
+// is in the record: the first card of each of the seat's hands in one round.
+//
+// The fixture is the reproducing RECORD -- tests/fixtures/leak_split.json, a
+// recorded Regular shoe, read through __FILE__/fixtures exactly as C1b's
+// leak_impossible.json is read (tests/test_leak_report.cpp:490).
+namespace {
+
+fs::path splitFixturePath()
+{
+    return fs::path(__FILE__).parent_path() / "fixtures" / "leak_split.json";
+}
+
+// The fixture's shoe, in the shape the career ledger is fed: rounds of hands,
+// each hand carrying its own cards, its own actions, its seat and its wager.
+ShoeRecord readSplitShoe()
+{
+    std::ifstream in(splitFixturePath());
+    if (!in)
+        throw std::runtime_error("fixture: cannot open " + splitFixturePath().string());
+
+    nlohmann::json root;
+    in >> root;
+
+    ShoeRecord shoe;
+    shoe.mode = ShoeMode::Regular;
+    shoe.isContinuation = false;
+
+    for (const auto& item : root.at("shoe").at("rounds"))
+    {
+        RoundRecord round;
+        round.dealerCards = {Card{item.at("dealerUp").get<int>(), Suit::Hearts}};
+        for (const auto& handJson : item.at("hands"))
+        {
+            HandOutcome outcome;
+            for (const auto& c : handJson.at("cards"))
+                outcome.cards.push_back(Card{c.get<int>(), Suit::Clubs});
+            for (const auto& action : handJson.at("actions"))
+                outcome.actions.push_back(action.get<std::string>());
+            outcome.wager = handJson.at("wager").get<int>();
+            outcome.playerIndex = handJson.at("playerIndex").get<int>();
+            round.playerHands.push_back(outcome);
+        }
+        shoe.rounds.push_back(round);
+    }
+    return shoe;
+}
+
+// The fixture's third round (tens vs 6) on its own: the one round whose split
+// IS a real leak, so its row is the only way to see the reconstructed pair.
+ShoeRecord shoeWithTheTensSplit()
+{
+    ShoeRecord shoe = readSplitShoe();
+    shoe.rounds.erase(shoe.rounds.begin(), shoe.rounds.begin() + 2);
+    return shoe;
+}
+
+// The fixture's first round (7,7 vs 2) plus a round holding ONLY a hand that
+// was recorded as split but is not a splittable pair. No engine produces that
+// hand -- Game::split() refuses a hand that cannot split (src/Game.cpp:1886) --
+// and it has no sibling hand whose first card could complete the pair, so the
+// reader must refuse it rather than price it at a bare total. The 7,7 round
+// beside it is correct-by-chart, so the whole shoe must produce nothing at all.
+ShoeRecord shoeWithTheImpossibleSplit()
+{
+    ShoeRecord shoe = readSplitShoe();
+    shoe.rounds.erase(shoe.rounds.begin() + 1, shoe.rounds.end());
+    RoundRecord anomaly;
+    anomaly.dealerCards = {Card{2, Suit::Hearts}};
+    HandOutcome hand;
+    hand.cards = {Card{7, Suit::Clubs}, Card{8, Suit::Diamonds}};
+    hand.actions = {"P"};
+    hand.wager = 100;
+    hand.playerIndex = 0;
+    anomaly.playerHands.push_back(hand);
+    shoe.rounds.push_back(anomaly);
+    return shoe;
+}
+
+// The fixture's second round (split aces vs 4) on its own.
+ShoeRecord shoeWithTheAceSplit()
+{
+    ShoeRecord shoe = readSplitShoe();
+    ShoeRecord only;
+    only.mode = ShoeMode::Regular;
+    only.isContinuation = false;
+    only.rounds.push_back(shoe.rounds[1]);
+    return only;
+}
+
+// The fixture's first round (7,7 vs 2) on its own.
+ShoeRecord shoeWithTheSevenSplit()
+{
+    ShoeRecord shoe = readSplitShoe();
+    ShoeRecord only;
+    only.mode = ShoeMode::Regular;
+    only.isContinuation = false;
+    only.rounds.push_back(shoe.rounds[0]);
+    return only;
+}
+
+// The record's fields as the reader saw them, per round: the dealer's up-card,
+// then every hand of that seat -- cards, the total the cards add up to, soft,
+// splittable, pairValue, the recorded actions and the advisor's answer for the
+// hand as recorded. This is the print that names the wrong field: the verdict is
+// read from it, not from a guess.
+void printHandEvidence(const char* path, const ShoeRecord& shoe, const GameRules& rules,
+                       const std::vector<std::string>& rows)
+{
+    std::cout << "EVIDENCE[" << path << "] recorded hands:" << std::endl;
+    for (const auto& round : shoe.rounds)
+    {
+        if (round.dealerCards.empty())
+            continue;
+        const int dealerUp = round.dealerCards[0].isAce() ? 11 : round.dealerCards[0].getBlackjackValue();
+        for (const auto& hand : round.playerHands)
+        {
+            if (hand.playerIndex != 0)
+                continue;
+            const Hand finished = handFromCards(hand.cards);
+            const bool splittable = statsdashboard::handIsSplittable(finished);
+            std::cout << "  up=" << dealerUp << " cards:";
+            for (const auto& card : hand.cards)
+                std::cout << " " << card.getBlackjackValue();
+            std::cout << " total=" << finished.getValue()
+                      << " soft=" << (finished.isSoft() ? 1 : 0)
+                      << " splittable=" << (splittable ? 1 : 0)
+                      << " pairValue=" << (splittable ? finished.getCard(0).getBlackjackValue() : 0)
+                      << " actions:";
+            for (const auto& action : hand.actions)
+                std::cout << " " << action;
+            std::cout << " recommended-at-recorded-hand="
+                      << BasicStrategy::getRecommendedAction(rules, finished.getValue(), dealerUp,
+                                                             finished.isSoft(), splittable,
+                                                             splittable ? finished.getCard(0).getBlackjackValue() : 0)
+                      << std::endl;
+        }
+    }
+    std::cout << "EVIDENCE[" << path << "] produced rows:" << std::endl;
+    for (const auto& row : rows)
+        std::cout << "  " << row << std::endl;
+}
+
+} // namespace
+
+TEST_CASE("Leaks:phase: handIsSplittable is the splittability guard and refuses a non-pair split",
+          "[Leaks][phase]")
+{
+    const GameRules rules;
+    const ShoeRecord shoe = shoeWithTheImpossibleSplit();
+
+    // The guard mirrors Hand::canSplit() (src/Hand.cpp:67-70): exactly two cards
+    // with equal blackjack values. It is the reader's own question, so it is
+    // asserted directly -- a row may only name a split when this says yes.
+    CHECK(!statsdashboard::handIsSplittable(handFromCards({Card{7, Suit::Clubs}, Card{8, Suit::Diamonds}})));
+    CHECK(statsdashboard::handIsSplittable(handFromCards({Card{7, Suit::Clubs}, Card{7, Suit::Hearts}})));
+    CHECK(statsdashboard::handIsSplittable(handFromCards({Card{10, Suit::Clubs}, Card{13, Suit::Hearts}})));
+    CHECK(statsdashboard::handIsSplittable(handFromCards({Card{1, Suit::Clubs}, Card{1, Suit::Hearts}})));
+    CHECK(!statsdashboard::handIsSplittable(handFromCards({Card{7, Suit::Clubs}, Card{7, Suit::Hearts}, Card{8, Suit::Spades}})));
+    CHECK(!statsdashboard::handIsSplittable(handFromCards({Card{10, Suit::Clubs}})));
+
+    // The anomaly: a hand of 7,8 recorded as split. It is not a splittable pair,
+    // so the reader must refuse it -- an empty ledger is the only correct answer.
+    const std::vector<DeviationRecord> ledger = statsdashboard::leakDeviationsFromShoes({shoe}, rules);
+    StatsDashboard dash;
+    dash.setLeakShoes({shoe}, rules);
+    const std::vector<std::string> rows = dash.leakRowsForTest();
+    printHandEvidence("a-impossible-split", shoe, rules, rows);
+
+    CHECK(ledger.empty());
+    CHECK(rows.empty());
+}
+
+TEST_CASE("Leaks:phase: a split hand's first decision is priced at the pair it split",
+          "[Leaks][phase]")
+{
+    const GameRules rules;
+    const ShoeRecord shoe = shoeWithTheTensSplit();
+
+    const std::vector<DeviationRecord> ledger = statsdashboard::leakDeviationsFromShoes({shoe}, rules);
+    StatsDashboard dash;
+    dash.setLeakShoes({shoe}, rules);
+    const std::vector<std::string> rows = dash.leakRowsForTest();
+    printHandEvidence("b-tens-split", shoe, rules, rows);
+
+    // Splitting tens is never the advisor's answer (BasicStrategy's PAIRS row 1
+    // is all 'N'), so the round IS a leak and its row is the only way to see
+    // what the reader priced the split at.
+    REQUIRE(ledger.size() >= 1u);
+    REQUIRE(rows.size() >= 1u);
+
+    const DeviationRecord& splitPlay = ledger[0];
+    CHECK(splitPlay.actionTaken == 'P');
+    CHECK(splitPlay.wasPair);
+    CHECK(splitPlay.pairValue == 10);
+    CHECK(splitPlay.playerValue == 20);
+    CHECK(splitPlay.dealerUpValue == 6);
+    CHECK(splitPlay.correctAction == 'S');
+
+    const std::vector<ActionEV::Leak> ranked = ActionEV::leakReportFor(ledger, rules);
+    bool priced = false;
+    for (const auto& leak : ranked)
+        if (leak.actionTaken == 'P' && leak.wasPair && leak.pairValue == 10 && leak.playerValue == 20)
+            priced = true;
+    CHECK(priced);
+
+    bool namedPair = false;
+    for (const auto& row : rows)
+        if (row.find("pair 10,10 (20) vs 6") != std::string::npos)
+            namedPair = true;
+    CHECK(namedPair);
+}
+
+TEST_CASE("Leaks:phase: no leak row prints a split on a hand that is not a splittable pair",
+          "[Leaks][phase]")
+{
+    const GameRules rules;
+    const ShoeRecord shoe = shoeWithTheImpossibleSplit();
+
+    StatsDashboard dash;
+    dash.setLeakShoes({shoe}, rules);
+    const std::vector<std::string> rows = dash.leakRowsForTest();
+    printHandEvidence("c-no-impossible-split", shoe, rules, rows);
+
+    // The operator's two rows: "15 vs 2   you split" (a 7,8 hand) and
+    // "soft 21 vs 4   you split" (an A,10 hand). Neither total is a splittable
+    // pair, so neither may be printed as a split.
+    for (const auto& row : rows)
+    {
+        CHECK(row.find("15 vs 2") == std::string::npos);
+        CHECK(row.find("soft 21 vs 4") == std::string::npos);
+        CHECK(row.find("21 vs 4") == std::string::npos);
+        CHECK(row.find("21 vs 6") == std::string::npos);
+        CHECK(PresentationLayout::isSfmlSafeAscii(row));
+    }
+
+    for (const auto& leak : ActionEV::leakReportFor(statsdashboard::leakDeviationsFromShoes({shoe}, rules), rules))
+    {
+        if (leak.actionTaken == 'P')
+            CHECK(statsdashboard::handIsSplittable(handFromCards({Card{leak.pairValue, Suit::Clubs}, Card{leak.pairValue, Suit::Hearts}})));
+        if (leak.actionTaken == 'P')
+            CHECK(leak.wasPair);
+    }
+}
+
+TEST_CASE("Leaks:phase: no leak row prints a two-card 21 as a decision",
+          "[Leaks][phase]")
+{
+    const GameRules rules;
+    const ShoeRecord shoe = readSplitShoe();
+
+    StatsDashboard dash;
+    dash.setLeakShoes({shoe}, rules);
+    const std::vector<std::string> rows = dash.leakRowsForTest();
+    printHandEvidence("d-no-two-card-21", shoe, rules, rows);
+
+    // A two-card 21 is a finished hand, not a decision: the split-ace round's
+    // A,10 hand is exactly that, and it is where "soft 21 vs 4, you split" came
+    // from. No row may name a two-card 21, soft-labelled or bare.
+    for (const auto& row : rows)
+    {
+        CHECK(row.find("21 vs") == std::string::npos);
+        CHECK(PresentationLayout::isSfmlSafeAscii(row));
+    }
+    for (const auto& leak : ActionEV::leakReportFor(statsdashboard::leakDeviationsFromShoes({shoe}, rules), rules))
+    {
+        const bool twoCardTwentyOne = leak.playerValue == 21 && !leak.wasPair;
+        CHECK(!twoCardTwentyOne);
+    }
+}
+
+TEST_CASE("Leaks:phase: each post-split hand is priced at its own first two cards with no split attributed",
+          "[Leaks][phase]")
+{
+    const GameRules rules;
+    const ShoeRecord shoe = shoeWithTheSevenSplit();
+
+    const std::vector<DeviationRecord> ledger = statsdashboard::leakDeviationsFromShoes({shoe}, rules);
+    StatsDashboard dash;
+    dash.setLeakShoes({shoe}, rules);
+    const std::vector<std::string> rows = dash.leakRowsForTest();
+    printHandEvidence("e-post-split-hands", shoe, rules, rows);
+
+    // 7,7 vs 2 is correct-by-chart, so the round prices nothing at all: neither
+    // half's stand is a leak, and no row may attribute a split to a hand whose
+    // own cards are 7,8.
+    CHECK(ledger.empty());
+    CHECK(rows.empty());
+    for (const auto& row : rows)
+        CHECK(row.find("15 vs 2") == std::string::npos);
+}
+
+TEST_CASE("Leaks:phase: the split-ace pair is priced as a split and its forced stand is not a leak",
+          "[Leaks][phase]")
+{
+    const GameRules rules;
+    const ShoeRecord shoe = shoeWithTheAceSplit();
+
+    const std::vector<DeviationRecord> ledger = statsdashboard::leakDeviationsFromShoes({shoe}, rules);
+    StatsDashboard dash;
+    dash.setLeakShoes({shoe}, rules);
+    const std::vector<std::string> rows = dash.leakRowsForTest();
+    printHandEvidence("f-split-aces", shoe, rules, rows);
+
+    // The pair the player split was A,A -- reconstructible only from this hand's
+    // first card plus the sibling hand's first card, because Game::split() moved
+    // one ace into the new hand. The reader must see that pair, not the A,10 the
+    // finished hand holds.
+    CHECK(statsdashboard::handIsSplittable(handFromCards({Card{1, Suit::Clubs}, Card{1, Suit::Hearts}})));
+    CHECK(!statsdashboard::handIsSplittable(handFromCards({Card{1, Suit::Clubs}, Card{10, Suit::Hearts}})));
+
+    // Splitting aces is always the advisor's answer (PAIRS row 0 is all 'Y'), and
+    // a split ace receives exactly one card then stands, so the round is clean.
+    CHECK(ledger.empty());
+    CHECK(rows.empty());
+    for (const auto& row : rows)
+        CHECK(row.find("21 vs 4") == std::string::npos);
+}
+
+TEST_CASE("Leaks:phase: a row whose action is a split names the pair and keeps the total",
+          "[Leaks][phase]")
+{
+    const GameRules rules;
+    const ShoeRecord shoe = shoeWithTheTensSplit();
+
+    StatsDashboard dash;
+    dash.setLeakShoes({shoe}, rules);
+    const std::vector<std::string> rows = dash.leakRowsForTest();
+    printHandEvidence("g-label-names-the-pair", shoe, rules, rows);
+
+    // The operator's answer D3a-1 = (c): the pair is named AND the total is kept,
+    // because the chart that grades the row is keyed on the total. The existing
+    // "pair N,N" bytes stay the prefix.
+    REQUIRE(!rows.empty());
+    bool labelled = false;
+    for (const auto& row : rows)
+    {
+        CHECK(PresentationLayout::isSfmlSafeAscii(row));
+        if (row.find("you split") != std::string::npos)
+        {
+            CHECK(row.find("pair 10,10 (20) vs 6") != std::string::npos);
+            labelled = true;
+        }
+    }
+    CHECK(labelled);
+    CHECK(rows[0].find("you split, stood was right") != std::string::npos);
+}
+
+TEST_CASE("Leaks:phase: the rows the chart says are right are priced as correct, not as leaks",
+          "[Leaks][phase]")
+{
+    const GameRules rules;
+    const ShoeRecord shoe = readSplitShoe();
+
+    StatsDashboard dash;
+    dash.setLeakShoes({shoe}, rules);
+    const std::vector<std::string> rows = dash.leakRowsForTest();
+    printHandEvidence("h-correct-by-chart", shoe, rules, rows);
+
+    // The operator's two "wrong-looking" rows are CORRECT-BY-CHART, cited against
+    // the shipped tables (which this round does not touch, in either file):
+    //   * 9,9 vs 2 -> split. The pair branch (src/BasicStrategy.cpp:121-144) maps
+    //     row = 11 - pairValue, so pairValue 9 -> row 2, the /* 9,9 */ row;
+    //     dealerIdx = dealerUpValue - 2 = 0; PAIRS[2][0] = 'Y'; 'Y' returns 'P'.
+    //   * soft 20 vs 6 -> stand. The soft branch (:104-118) maps row = playerValue
+    //     - 13, so 20 -> row 7, the /* A9 */ row, whose every column is 'S';
+    //     SOFT[7][4] = 'S'.
+    //   * the operator's "soft 19 should be a double" is the A8 / row-6 case:
+    //     19 -> row 6, SOFT[6][4] = 'D'. That is a different row from the one the
+    //     ledger printed, so the printed row is not contradicted by the chart.
+    CHECK(BasicStrategy::getRecommendedAction(rules, 18, 2, false, true, 9) == 'P');
+    CHECK(BasicStrategy::getRecommendedAction(rules, 20, 6, true, false, 0) == 'S');
+    CHECK(BasicStrategy::getRecommendedAction(rules, 19, 6, true, false, 0) == 'D');
+
+    for (const auto& row : rows)
+    {
+        CHECK(row.find("18 vs 2") == std::string::npos);
+        CHECK(row.find("19 vs 6") == std::string::npos);
+        CHECK(row.find("soft 19 vs 6") == std::string::npos);
+        CHECK(PresentationLayout::isSfmlSafeAscii(row));
     }
 }

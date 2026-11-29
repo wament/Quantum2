@@ -757,6 +757,34 @@ std::vector<DeviationRecord> leakDeviationsFromShoes(const std::vector<ShoeRecor
                 if (outcome.insuranceTaken || outcome.surrendered)
                     continue;
 
+                // A recorded split is not a decision about THIS hand's cards.
+                // Game::split() (src/Game.cpp:1869-1935) pushes "P" into the
+                // ORIGINAL hand's action vector and moves the pair's second card
+                // into a NEW hand that starts empty (:1904 takeLastCard, :1923
+                // push_back), so the hand that carries the 'P' never holds the
+                // pair again: a 7,7 split that drew an 8 to each half records as
+                // cards [7,8] actions ["P","S"], and a split pair of aces that
+                // drew a ten records as cards [1,10] actions ["P","S"]. Pricing
+                // that 'P' at those cards describes a decision nobody was facing
+                // -- "15 vs 2, you split" and "soft 21 vs 4, you split".
+                //
+                // The pair the player DID face is in the record: for an initial
+                // split it is this hand's first card plus the sibling hand's
+                // first card of the same round and seat; for a re-split it is
+                // this hand's own first two cards. When neither reconstructs a
+                // splittable pair, no player could have faced that split, so the
+                // row is refused rather than printed at a bare total.
+                const Card* splitPartner = nullptr;
+                for (const auto& sibling : round.playerHands)
+                {
+                    if (sibling.playerIndex != outcome.playerIndex || &sibling == &outcome)
+                        continue;
+                    if (sibling.cards.empty() || sibling.cards[0].getBlackjackValue() != outcome.cards[0].getBlackjackValue())
+                        continue;
+                    splitPartner = &sibling.cards[0];
+                    break;
+                }
+
                 // The situation the player was looking at, not the finished hand.
                 // HandEvaluator::evaluateHands (src/HandEvaluator.cpp:50) stamps
                 // outcome.cards from the FINISHED hand, and Game::logStrategyDeviation
@@ -775,7 +803,17 @@ std::vector<DeviationRecord> leakDeviationsFromShoes(const std::vector<ShoeRecor
                 // cards in hand add up to at that moment.
                 for (std::size_t p = 0; p < outcome.actions.size(); ++p)
                 {
-                    const Hand hand = handFromCards(atDecision);
+                    // The cards the player was holding at this play. A split is
+                    // the exception: it is priced at the pair that was split,
+                    // never at the post-split hand's first two cards.
+                    std::vector<Card> atPlay = atDecision;
+                    if (outcome.actions[p][0] == 'P' && !handIsSplittable(handFromCards(atDecision)))
+                    {
+                        if (splitPartner == nullptr)
+                            break;
+                        atPlay = {outcome.cards[0], *splitPartner};
+                    }
+                    const Hand hand = handFromCards(atPlay);
                     const int value = hand.getValue();
                     const bool soft = hand.isSoft();
                     bool isPair = false;
@@ -794,6 +832,12 @@ std::vector<DeviationRecord> leakDeviationsFromShoes(const std::vector<ShoeRecor
                     }
 
                     const char played = outcome.actions[p][0];
+                    // A row may only name a split where the engine would have
+                    // allowed one: the guard is the same question Game::split()
+                    // asks (src/Game.cpp:1886), so an unreconstructable pair is
+                    // refused rather than priced as a bare total.
+                    if (played == 'P' && !handIsSplittable(hand))
+                        break;
                     const char correct = BasicStrategy::getRecommendedAction(rules, value, dealerUp, soft,
                                                                             isPair, pairValue);
                     if (value >= 4 && played != '\0' && correct != '\0' && played != correct)
@@ -824,6 +868,16 @@ std::vector<DeviationRecord> leakDeviationsFromShoes(const std::vector<ShoeRecor
 
     return deviations;
 }
+// The splittability guard: the question the reader asks before it prints "you
+// split", and the answer the printed row must agree with. It mirrors Hand::canSplit()
+// (src/Hand.cpp:67-70) -- exactly two cards with equal blackjack values -- because
+// that is the gate Game::split() refuses on (src/Game.cpp:1886): a row may only
+// name a split where the engine would have allowed one. Named and exported so a
+// test can assert the guard itself rather than infer it from a row.
+bool handIsSplittable(const Hand& hand)
+{
+    return hand.canSplit();
+}
 } // namespace statsdashboard
 
 void StatsDashboard::setLeakData(const std::vector<DeviationRecord>& deviations, const GameRules& rules)
@@ -844,7 +898,13 @@ void StatsDashboard::setLeakShoes(const std::vector<ShoeRecord>& shoes, const Ga
 static void appendSituationLabel(std::ostringstream& os, const ActionEV::Leak& leak)
 {
     if (leak.wasPair)
-        os << "pair " << leak.pairValue << "," << leak.pairValue;
+    {
+        // The operator's answer D3a-1 = (c): the pair is named AND the total is kept.
+        // The chart that grades the row is keyed on the TOTAL, so hiding it would make
+        // the row unverifiable against the book. The existing "pair N,N" bytes stay the
+        // prefix; the total follows in parentheses. ASCII only.
+        os << "pair " << leak.pairValue << "," << leak.pairValue << " (" << leak.playerValue << ")";
+    }
     else if (leak.wasSoft)
         os << "soft " << leak.playerValue;
     else
