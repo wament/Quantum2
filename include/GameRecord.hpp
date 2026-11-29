@@ -22,6 +22,13 @@ struct DeviationRecord
     char correctAction = 0;
     int bet = 0;
     bool won = false; // set at evaluation time: whether the hand that contained this deviation ultimately won
+    // D3d: APPENDED, never inserted -- the nine fields above keep their names, order and types, so a
+    // record written before this item still loads. isSplit means "this play was made ON a hand produced
+    // by a split" (the split play's own record carries wasPair/pairValue instead); the flag below it
+    // means "the engine left the player no legal alternative at that moment" -- the split-ace forced
+    // stand, a hand auto-finished at 21, or a finished bust hand.
+    bool isSplit = false;
+    bool forcedAction = false;
 };
 
 // Verdict shown on the Book advisor box after a player completes an action.

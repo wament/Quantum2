@@ -320,6 +320,10 @@ add_executable(Blackjack2Tests
     tests/test_dashboard_profits_scroll.cpp
     # D2c: the Lab run-history cases (tag SimLab:history:) -- the second file's contract.
     tests/test_lab_history.cpp
+    # D3d: the DeviationRecord schema's own TU (isSplit + forcedAction appended, the save/load
+    # round-trip, and the migration for records serialized before this item). The suite is an
+    # explicit source list, not a glob -- an unregistered TU looks like coverage and is nothing.
+    tests/test_game_record_roundtrip.cpp
 )
 
 target_include_directories(Blackjack2Tests PRIVATE include)

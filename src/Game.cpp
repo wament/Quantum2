@@ -2040,6 +2040,16 @@ void Game::logStrategyDeviation(char actionTaken)
         record.bet = hand.getBet();
         record.won = false; // stamped at evaluation time (see HandEvaluator::evaluateHands)
 
+        // D3d: the SIGNAL the leak ledger needs, filled from the hand that produced this record rather
+        // than re-derived downstream. isSplit() is "this play was made on a hand produced by a split" --
+        // the split play's own record is not flagged, because logStrategyDeviation('P') at :1902 runs
+        // before setSplit(true, ...) at :1914/:1926, and that record carries wasPair/pairValue instead.
+        // The second flag names the three causes, each at its own site: the split-ace forced stand (hit
+        // refused at :1768-1775, double refused at :1823-1828), the engine's auto-finish at 21 (:1785-1788
+        // and RoundEngine.cpp:143), and a finished bust hand.
+        record.isSplit = hand.isSplit();
+        record.forcedAction = (hand.isSplitAce() && !hand.splitAceNeedsMoreCards()) || playerValue == 21 || hand.isBust();
+
         // Store per global-hand index so evaluation can attribute the deviation to its hand and stamp won. This
         // mirrors handActions' indexing exactly (see split() / nextRound()).
         size_t gidx = getGlobalHandIndexForPlayer(activePlayerIndex, p.currentHand);

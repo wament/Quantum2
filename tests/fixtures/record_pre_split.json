@@ -1,0 +1,57 @@
+{
+  "note": "A pre-item (pre-D3d) artifact: the record carries EXACTLY the nine keys that existed before this item -- no isSplit, no forcedAction -- and the shoe is in the pre-item wire shape. This file is checked in, not generated at test time, so the migration is tested against a real old record.",
+  "record": {
+    "playerValue": 16,
+    "dealerUpValue": 10,
+    "wasSoft": false,
+    "wasPair": false,
+    "pairValue": 0,
+    "actionTaken": "H",
+    "correctAction": "S",
+    "bet": 100,
+    "won": false
+  },
+  "shoe": {
+    "shoeDecks": 6,
+    "shuffleSeed": 20251128,
+    "shoeCardCount": 312,
+    "isContinuation": false,
+    "mode": 0,
+    "rounds": [
+      {
+        "dealerCards": [
+          { "value": 6, "suit": 1 },
+          { "value": 10, "suit": 3 }
+        ],
+        "playerHands": [
+          {
+            "cards": [
+              { "value": 10, "suit": 0 },
+              { "value": 6, "suit": 2 }
+            ],
+            "actions": ["H", "S"],
+            "wager": 100,
+            "payout": 0,
+            "won": false,
+            "surrendered": false,
+            "insuranceBet": 0,
+            "insuranceTaken": false,
+            "playerName": "Player",
+            "sideBetKind": 0,
+            "sideBetWager": 0,
+            "sideBetPayout": 0
+          }
+        ],
+        "runningCount": -1,
+        "trueCount": -0.2,
+        "cardsRemaining": 309,
+        "timestamp": 1764950400
+      }
+    ],
+    "completed": true,
+    "bankrollAtShoeEnd": 900,
+    "dateKey": "",
+    "underConstraint": false,
+    "constraintId": -1
+  }
+}

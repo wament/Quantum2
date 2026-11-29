@@ -143,6 +143,51 @@ inline void from_json(const json& j, HandOutcome& h)
     h.sideBetPayout = j.value("sideBetPayout", int{0});
 }
 
+// DeviationRecord serialization (D3d). Standalone: the profile writes no deviations key (see
+// PlayerProfile.cpp), so this schema exists for the record itself, not for a saved career. The nine
+// original keys are written in the struct's order; the two new ones APPEND after them. The two char
+// fields ride as one-character STRINGS -- the convention tests/fixtures/leak_impossible.json already
+// uses -- so a hand-written or pre-item file keeps loading, and a null char stays a one-char string
+// rather than a number that from_json would refuse.
+inline void to_json(json& j, const DeviationRecord& s)
+{
+    j = {
+        {"playerValue", s.playerValue},
+        {"dealerUpValue", s.dealerUpValue},
+        {"wasSoft", s.wasSoft},
+        {"wasPair", s.wasPair},
+        {"pairValue", s.pairValue},
+        {"actionTaken", std::string(1, s.actionTaken)},
+        {"correctAction", std::string(1, s.correctAction)},
+        {"bet", s.bet},
+        {"won", s.won},
+        // additive (D3d): written unconditionally per the schema policy; an older file has no key and
+        // loads with the struct's own defaults (see from_json below).
+        {"isSplit", s.isSplit},
+        {"forcedAction", s.forcedAction}
+    };
+}
+
+inline void from_json(const json& j, DeviationRecord& s)
+{
+    s.playerValue = j.value("playerValue", 0);
+    s.dealerUpValue = j.value("dealerUpValue", 0);
+    s.wasSoft = j.value("wasSoft", false);
+    s.wasPair = j.value("wasPair", false);
+    s.pairValue = j.value("pairValue", 0);
+    // one-character strings, read the same way the fixture's records are read (tests/test_leak_report.cpp:524)
+    const std::string taken = j.value("actionTaken", std::string{});
+    const std::string wanted = j.value("correctAction", std::string{});
+    s.actionTaken = taken.empty() ? char{0} : taken.front();
+    s.correctAction = wanted.empty() ? char{0} : wanted.front();
+    s.bet = j.value("bet", 0);
+    s.won = j.value("won", false);
+    // NEW FIELDS MUST DEFAULT SAFE: a record serialized before this item has neither key and loads
+    // false/false, losing nothing. An unknown extra key is simply not read, so it cannot throw.
+    s.isSplit = j.value("isSplit", false);
+    s.forcedAction = j.value("forcedAction", false);
+}
+
 // RoundRecord serialization
 inline void to_json(json& j, const RoundRecord& r)
 {
