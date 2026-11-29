@@ -128,3 +128,63 @@ real data to be judged on, and phase B (replay, drills, audits) does not read th
 - 2026-11-29 08:12Z D3b FAIL: tests 736->736, gate True, commit -, 5281.5s -- orchestrator exit 1; acceptance FAIL: scope_complete,read_budget,whole_file_reads,coder_finished_clean; postcheck failed: bash -c 'grep -q leakSourceExcluded src/StatsDashboard.cpp
 - 2026-11-29 08:12Z D3b PRE-AUDIT: PARTIAL 1/5 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
 - 2026-11-29 09:05Z D3b FAIL: tests 736->736, gate True, commit -, 3166.8s -- orchestrator exit 1; acceptance FAIL: scope_complete,read_budget,whole_file_reads; postcheck failed: bash -c 'ctest --test-dir build -R "Leaks:source:" 2>&1 | tail -4 | grep -q "10
+
+## READ-BUDGET TRACKING -- baseline + growth rate (measured 2026-11-29, slate-A review)
+
+**The change.** Coder read-discipline target `HETERO_READ_BUDGET_TOKENS` tightened
+**25,000 -> 18,000** in `hetero/.hetero.env` (env var read by `hetero_metrics.py`; survives
+`hetero_setup.py` because `refresh_env()` edits only the model/provider/url keys). The HARD
+ceiling `READ_BUDGET_HARD_FRAC=0.6` (= 75,744 tok) is UNCHANGED -- it is a physical "no room
+left to edit in" constraint, not a discipline knob. Revert = delete the export line (default
+25,000). Rationale: slate A's rescue rounds read 90-154% of the 126,241-tok window (D1a 154%,
+D3b 145%, D2c 118%, D3a 90%) -- 15-25x the 7-9k tok the manifests PLAN -- and that over-read is
+what livelocked/killed the D0a/D1a/D3b legs and made rounds 3-6h. Planned reads are 7-9k, so
+18k is 2x headroom for legitimate BY-RANGE reads while forcing a tighter TASK.md "Read first"
+list. The window is headroom, not the fix; 262k will not fit the 16 GiB coder card.
+
+**Do the read estimates increase? YES -- and the rate is concentrated in the shared hub files.**
+Every file a landed item grows raises the READ_BUDGET claim of every LATER manifest that quotes
+it (trap 40). Measured over slate A (9 items, one night), the manifests' whole-read claims for
+shared files rose:
+- `src/StatsDashboard.cpp`  20,046 -> 28,055 tok  (**+40% / night**)  -- quoted by D3c, D4b, D8a
+- `include/ChartPrimitives.hpp`  1,924 -> 4,057 tok  (**+111%**)  -- D0a created, D1b extended; D8b
+- `tests/test_leak_report.cpp`  8,132 -> 12,493 tok  (**+54%**)  -- D3c
+- `include/StatsDashboard.hpp`  6,041 -> 8,200 tok  (**+36%**)  -- D3c
+- `src/SimLabSurface.cpp`  4,781 -> 6,410 tok  (**+34%**)  -- D8b
+- `include/SimLabSurface.hpp`  2,304 -> 2,829 tok  (**+23%**)  -- D8b
+
+Whole source tree grew **+6,557 net lines** (30 files, +6,834/-277) over slate A; test count
+**686 -> 736 (+7.3% / night)**. The 8 stale claims above were re-measured by
+`hetero_requote.py` on 2026-11-29 (all were UNDER-billed -- the launch-blocking direction).
+
+**The rate, stated for tracking.** ~**+40%/night on the hottest hub** (`StatsDashboard.cpp`),
+~+25-35%/night on secondary hubs (`StatsDashboard.hpp`, `SimLabSurface.*`), ~+7%/night on the
+test count. Growth is NOT uniform: hub files that many items touch (StatsDashboard,
+ChartPrimitives, SimLabSurface, PresentationLayout, InputHandler, GameRenderer) drift fast;
+leaf/isolated files (Replay.cpp/ReplayView.cpp, the drill leaf files) barely drift. The
+read-budget target (18k) is a per-ROUND cap; the per-FILE drift is what gate 0 re-measures.
+
+**Watch next night (B).** After B lands, re-run
+`python3 hetero/lib/hetero_requote.py --check .summaries/0.7/PHASE_D6*.md .summaries/0.7/PHASE_D7*.md .summaries/0.7/PHASE_D8*.md`
+and append the new deltas here. If `StatsDashboard.cpp` crosses ~25,000 tok (the readable-scope
+bound, `hetero_phase.py:62`), D8b must SPLIT (the 0.6 cure) -- it is the one C item whose read
+bill is at risk from A+B growth. Record the number here so the trend is visible, not re-derived.
+
+
+## HAND DATA RESET -- EXECUTED 2026-11-29 (the D9a hand job, run before resuming D3b)
+
+The full wipe (Option 1, "what full data reset means") was run on 2026-11-29, AFTER slate A
+landed and BEFORE night B -- the sequencing the recipe calls for, so the fixed graphs (D1a/D1b/D2b)
+refill from clean data and B/C's visual checks judge real data.
+- Rule 1 honoured: `pgrep -x Blackjack2` was empty (no game holding the file).
+- Rule 2 honoured: the WHOLE `saves/` dir was archived OUT of the repo to
+  `~/.local/share/blackjack/pre-0.7-reset-backup/saves.pre-0.7-2026-11-29/` and the archived
+  profile's md5 (`5c5f257eeb61dd627c041c02e81017a1`) was verified == the live file BEFORE the rm.
+- `player_profile.json` (1,936,532 B) removed; `saves/` is now empty. No `simlab_history.json`
+  existed (D2c's history file is written only when the opt-in toggle is ON, default OFF), so the
+  single-file wipe covered the whole record.
+- **UNDO:** `cp -a ~/.local/share/blackjack/pre-0.7-reset-backup/saves.pre-0.7-2026-11-29/player_profile.json ~/.local/share/blackjack/saves/player_profile.json`
+- **Verify after launch (not yet done):** open Progress / Profits / Leaks -- series empty, axes
+  no data, leak ledger no rows; play one shoe -- the series refill by exactly that shoe; `wc -c`
+  the profile grows back from ~0. If old curves show, the game was running during the reset.
+
