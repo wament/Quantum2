@@ -426,34 +426,56 @@ TEST_CASE("SimLab surface: no overlapping result rows at any world size",
         keys.push_back(r.key);
     REQUIRE_FALSE(keys.empty());
 
-    // The world heights the app is asked to draw into: the default, an intermediate, and
-    // the squashed one the A5 class used to break at.
+    // D2b — the rows are TWO COLUMNS, so "adjacent" is per column: the y of a row in
+    // column 1 is not below the y of a row in column 2, it is beside it. Group the
+    // keys by the x the surface resolves for them — the column is layout, and the
+    // surface's slotXAt() is the only way to name it — then assert the pitch floor
+    // WITHIN a column and every band inside the world.
     const std::vector<float> worldHeights = {900.f, 800.f, 560.f};
 
     for (const float worldH : worldHeights)
     {
-        // The font the renderer draws at, on the same world-scaled basis as the pitch.
+        const float worldW = worldH * 16.f / 9.f;
         const float scale = worldH / PresentationLayout::kDesignWorldHeight;
         const float rowHeight = simlab::kResultRowFontHeight * scale;
         const float minimumGap = rowHeight + simlab::kResultRowClearance * scale;
 
-        float previousY = -1.f;
+        // Group the keys by the x they resolve to: same x == same column.
+        std::map<float, std::vector<std::string>> columns;
         for (const std::string& key : keys)
         {
-            const float y = simlab::slotYAt(key, worldH);
-            REQUIRE(y >= 0.f);
-            // The whole set lies inside the world.
-            REQUIRE(y + rowHeight / 2.f <= worldH);
-            if (previousY >= 0.f)
-                REQUIRE(y - previousY >= minimumGap);
-            previousY = y;
+            const float x = simlab::slotXAt(key, worldW);
+            REQUIRE(x >= 0.f);
+            columns[x].push_back(key);
+        }
+        REQUIRE(columns.size() >= 2u);
+
+        for (const auto& column : columns)
+        {
+            float previousY = -1.f;
+            for (const std::string& key : column.second)
+            {
+                const float y = simlab::slotYAt(key, worldH);
+                REQUIRE(y >= 0.f);
+                // The whole set lies inside the world.
+                REQUIRE(y - rowHeight / 2.f >= 0.f);
+                REQUIRE(y + rowHeight / 2.f <= worldH);
+                if (previousY >= 0.f)
+                    REQUIRE(y - previousY >= minimumGap);
+                previousY = y;
+            }
         }
 
-        // The plot frame stays ABOVE the rows: its bottom edge cannot walk into the
-        // first result row, which is the other half of the overlap the prior attempt
-        // shipped (frame 0.46–0.86 behind a row block starting at 0.62).
+        // The plot frame stays ABOVE the first row of EVERY column — the frame is
+        // full-width, so a row in either column may not walk into it.
         const simlab::PlotFrame pf = simlab::plotFrame();
-        REQUIRE(pf.bottomFrac * worldH <= simlab::slotYAt(keys.front(), worldH) - rowHeight / 2.f);
+        for (const auto& column : columns)
+        {
+            float topMost = worldH;
+            for (const std::string& key : column.second)
+                topMost = std::min(topMost, simlab::slotYAt(key, worldH));
+            REQUIRE(pf.bottomFrac * worldH <= topMost - rowHeight / 2.f);
+        }
         // The frame itself is inside the world and below the header.
         REQUIRE(pf.topFrac * worldH >= 0.f);
         REQUIRE(pf.bottomFrac * worldH <= worldH);
@@ -490,6 +512,28 @@ static sf::Rect<float> bandAt(float worldCx, float centreY, float worldW, float 
     return PresentationLayout::rowRect(worldCx, centreY, worldW, lineHeight / 2.f);
 }
 
+// D2b — the rows are TWO COLUMNS, so a pair's floor is derived from the two rows'
+// MEASURED line boxes plus the surface's clearance: 0.5 * (own + next) + 2, i.e.
+// 22 between two 14 pt rows and 27 across a seed pair. Never a constant a smaller
+// window outruns, and never a fraction of the world.
+static float pairPitchFloor(const std::string& a, const std::string& b)
+{
+    const float aHeight = (a == "seed") ? 32.f : 20.f;
+    const float bHeight = (b == "seed") ? 32.f : 20.f;
+    return 0.5f * (aHeight + bHeight) + simlab::kResultRowClearance;
+}
+
+// The column a key belongs to, named through the surface's own x seam — the
+// column index is layout, so this is the only honest way to group the rows.
+static std::map<float, std::vector<std::string>> columnsOf(float worldW,
+                                                           const std::vector<std::string>& keys)
+{
+    std::map<float, std::vector<std::string>> columns;
+    for (const std::string& key : keys)
+        columns[simlab::slotXAt(key, worldW)].push_back(key);
+    return columns;
+}
+
 TEST_CASE("SimLab:layout: the results rows keep a measured pitch at 1280x720",
           "[SimLab][Layout]")
 {
@@ -498,30 +542,59 @@ TEST_CASE("SimLab:layout: the results rows keep a measured pitch at 1280x720",
     const std::vector<std::string> keys = resultKeys();
     REQUIRE_FALSE(keys.empty());
 
-    // The floor: the 14 pt row's MEASURED line box (the app's own font is 1.362 * pt,
-    // so 14 pt is 20 world units rounded up) plus the surface's clearance. This is a
-    // WORLD-UNIT floor, never a fraction of the world — the A5 case above scales the
-    // font with the world, which is why it never saw the defect.
+    // The floor: each row's MEASURED line box (the app's own font is 1.362 * pt, so
+    // 14 pt is 20 world units rounded up and the 22 pt seed line's band is 32) plus
+    // the surface's clearance. This is a WORLD-UNIT floor, never a fraction of the
+    // world — the A5 case above scales the font with the world, which is why it
+    // never saw the defect.
     const float rowLineHeight = 20.f;
-    const float minimumPitch = rowLineHeight + simlab::kResultRowClearance;
+    const float seedLineHeight = 32.f;
 
-    float previousY = -1.f;
-    for (const std::string& key : keys)
+    // D2b — the rows are TWO COLUMNS: adjacency is PER COLUMN and a band is as
+    // wide as the column it belongs to, centred on the x the surface resolves.
+    const std::map<float, std::vector<std::string>> columns = columnsOf(worldW, keys);
+    REQUIRE(columns.size() >= 2u);
+
+    for (const auto& column : columns)
     {
-        const float y = simlab::slotYAt(key, worldH);
-        REQUIRE(y >= 0.f);
-        // The whole row lies inside the world.
-        REQUIRE(y - rowLineHeight / 2.f >= 0.f);
-        REQUIRE(y + rowLineHeight / 2.f <= worldH);
-        if (previousY >= 0.f)
-            REQUIRE(y - previousY >= minimumPitch);
-        previousY = y;
+        const float columnCentreX = column.first;
+        const float columnWidth = (worldW * 0.80f) / static_cast<float>(columns.size());
+        for (const std::string& key : column.second)
+        {
+            const float y = simlab::slotYAt(key, worldH);
+            REQUIRE(y >= 0.f);
+            const float lineHeight = (key == "seed") ? seedLineHeight : rowLineHeight;
+            // The whole row lies inside the world.
+            REQUIRE(y - lineHeight / 2.f >= 0.f);
+            REQUIRE(y + lineHeight / 2.f <= worldH);
+            // The band lies inside its column — a row cannot run into the next
+            // column's label.
+            const sf::Rect<float> band = PresentationLayout::rowRect(
+                columnCentreX, y, columnWidth, lineHeight / 2.f);
+            REQUIRE(PresentationLayout::rectInside(
+                band,
+                sf::Rect<float>(sf::Vector2f(columnCentreX - columnWidth / 2.f, 0.f),
+                                sf::Vector2f(columnWidth, worldH))));
+        }
+        // Adjacency is PER COLUMN: consecutive rows of the SAME column must clear
+        // the pair's measured floor.
+        for (std::size_t i = 1; i < column.second.size(); ++i)
+        {
+            const std::string prev = column.second[i - 1];
+            const std::string cur = column.second[i];
+            const float dy = simlab::slotYAt(cur, worldH) - simlab::slotYAt(prev, worldH);
+            CHECK(dy >= 0.f);
+            REQUIRE(dy >= pairPitchFloor(prev, cur));
+        }
     }
 
-    // The pitch the table implies, named so the failure says what it is.
+    // The pitch the table implies, named so the failure says what it is. Both keys
+    // are in the same column, so this is a within-column pair.
+    REQUIRE(simlab::slotXAt(keys[0], worldW) == simlab::slotXAt(keys[1], worldW));
     const float pitch = simlab::slotYAt(keys[1], worldH) - simlab::slotYAt(keys[0], worldH);
-    CHECK(pitch >= minimumPitch);
+    CHECK(pitch >= pairPitchFloor(keys[0], keys[1]));
 }
+
 
 TEST_CASE("SimLab:layout: the results rows keep a measured pitch at 1024x640",
           "[SimLab][Layout]")
@@ -531,23 +604,55 @@ TEST_CASE("SimLab:layout: the results rows keep a measured pitch at 1024x640",
     const std::vector<std::string> keys = resultKeys();
     REQUIRE_FALSE(keys.empty());
 
+    // The floor: each row's MEASURED line box plus the surface's clearance — a
+    // WORLD-UNIT floor, never a fraction of the world, so the squashed window the
+    // shipped table broke at cannot outrun it.
     const float rowLineHeight = 20.f;
-    const float minimumPitch = rowLineHeight + simlab::kResultRowClearance;
+    const float seedLineHeight = 32.f;
 
-    float previousY = -1.f;
-    for (const std::string& key : keys)
+    // D2b — the rows are TWO COLUMNS: adjacency is PER COLUMN and a band is as
+    // wide as the column it belongs to, centred on the x the surface resolves.
+    const std::map<float, std::vector<std::string>> columns = columnsOf(worldW, keys);
+    REQUIRE(columns.size() >= 2u);
+
+    for (const auto& column : columns)
     {
-        const float y = simlab::slotYAt(key, worldH);
-        REQUIRE(y >= 0.f);
-        REQUIRE(y - rowLineHeight / 2.f >= 0.f);
-        REQUIRE(y + rowLineHeight / 2.f <= worldH);
-        if (previousY >= 0.f)
-            REQUIRE(y - previousY >= minimumPitch);
-        previousY = y;
+        const float columnCentreX = column.first;
+        const float columnWidth = (worldW * 0.80f) / static_cast<float>(columns.size());
+        for (const std::string& key : column.second)
+        {
+            const float y = simlab::slotYAt(key, worldH);
+            REQUIRE(y >= 0.f);
+            const float lineHeight = (key == "seed") ? seedLineHeight : rowLineHeight;
+            // The whole row lies inside the world.
+            REQUIRE(y - lineHeight / 2.f >= 0.f);
+            REQUIRE(y + lineHeight / 2.f <= worldH);
+            // The band lies inside its column — a row cannot run into the next
+            // column's label.
+            const sf::Rect<float> band = PresentationLayout::rowRect(
+                columnCentreX, y, columnWidth, lineHeight / 2.f);
+            REQUIRE(PresentationLayout::rectInside(
+                band,
+                sf::Rect<float>(sf::Vector2f(columnCentreX - columnWidth / 2.f, 0.f),
+                                sf::Vector2f(columnWidth, worldH))));
+        }
+        // Adjacency is PER COLUMN: consecutive rows of the SAME column must clear
+        // the pair's measured floor.
+        for (std::size_t i = 1; i < column.second.size(); ++i)
+        {
+            const std::string prev = column.second[i - 1];
+            const std::string cur = column.second[i];
+            const float dy = simlab::slotYAt(cur, worldH) - simlab::slotYAt(prev, worldH);
+            CHECK(dy >= 0.f);
+            REQUIRE(dy >= pairPitchFloor(prev, cur));
+        }
     }
 
+    // The pitch the table implies, named so the failure says what it is. Both keys
+    // are in the same column, so this is a within-column pair.
+    REQUIRE(simlab::slotXAt(keys[0], worldW) == simlab::slotXAt(keys[1], worldW));
     const float pitch = simlab::slotYAt(keys[1], worldH) - simlab::slotYAt(keys[0], worldH);
-    CHECK(pitch >= minimumPitch);
+    CHECK(pitch >= pairPitchFloor(keys[0], keys[1]));
 }
 
 TEST_CASE("SimLab:layout: no band touches the plot frame, the seed row, the setup rows or the footer",
@@ -579,38 +684,71 @@ TEST_CASE("SimLab:layout: no band touches the plot frame, the seed row, the setu
         // The seed line is drawn at 22 pt, so its band is taller than a row's.
         const float seedLineHeight = 30.f;
         const float seedY = simlab::slotYAt("seed", worldH);
-        const sf::Rect<float> seedBand(sf::Vector2f(worldW * 0.10f, seedY - seedLineHeight / 2.f),
-                                       sf::Vector2f(worldW * 0.80f, seedLineHeight));
+
+        // D2b — the rows are TWO COLUMNS, so every band is as wide as the COLUMN it
+        // belongs to and centred on the x the surface resolves: a full-width band
+        // would read as an overlap with a row that is beside it, not under it.
+        const std::map<float, std::vector<std::string>> columns = columnsOf(worldW, keys);
+        REQUIRE(columns.size() >= 2u);
+        const float columnWidth = (worldW * 0.80f) / static_cast<float>(columns.size());
+
+        // The seed line's band lives in the seed row's column, at the seed row's x.
+        const float seedX = simlab::slotXAt("seed", worldW);
+        REQUIRE(seedX >= 0.f);
+        const sf::Rect<float> seedBand(sf::Vector2f(seedX - columnWidth / 2.f,
+                                                    seedY - seedLineHeight / 2.f),
+                                       sf::Vector2f(columnWidth, seedLineHeight));
+
+        // The Setup screen's band, read from the model's REPORTED bottom — the
+        // results stack no longer reserves it (it is a different screen), so the
+        // model names where it ends and this case still forbids walking into it.
+        const PresentationLayout::SimLabResultsLayout model =
+            PresentationLayout::simLabResultsLayout(worldW, worldH, static_cast<int>(keys.size()));
+        REQUIRE(model.fits);
+        const sf::Rect<float> setupBandRect(
+            sf::Vector2f(worldW * 0.10f, model.setupTopY),
+            sf::Vector2f(worldW * 0.80f,
+                         model.setupBandBottom - model.setupTopY));
 
         for (const std::string& key : keys)
         {
             const float y = simlab::slotYAt(key, worldH);
+            const float x = simlab::slotXAt(key, worldW);
             REQUIRE(y >= 0.f);
+            REQUIRE(x >= 0.f);
             const float lineHeight = (key == "seed") ? seedLineHeight : 20.f;
-            const sf::Rect<float> row = bandAt(cx, y, worldW, lineHeight);
+            const sf::Rect<float> row = bandAt(x, y, columnWidth, lineHeight);
 
             REQUIRE_FALSE(PresentationLayout::rectsOverlap(row, plotBand));
             REQUIRE_FALSE(PresentationLayout::rectsOverlap(row, footerBand));
             if (key != "seed")
                 REQUIRE_FALSE(PresentationLayout::rectsOverlap(row, seedBand));
+            REQUIRE_FALSE(PresentationLayout::rectsOverlap(row, setupBandRect));
 
             // The setup rows live on the setup screen, but the results screen still
-            // reserves their band — a results row may not walk into it either.
+            // forbids a results row walking into any of them.
             for (const simlab::SetupRow& setup : simlab::setupRows())
             {
                 const float sy = simlab::setupRowYAt(setup.key, worldH);
                 if (sy < 0.f)
                     continue;
-                const sf::Rect<float> setupBand = bandAt(cx, sy, worldW, 20.f);
-                REQUIRE_FALSE(PresentationLayout::rectsOverlap(row, setupBand));
+                const sf::Rect<float> setupRow = bandAt(cx, sy, worldW, 20.f);
+                REQUIRE_FALSE(PresentationLayout::rectsOverlap(row, setupRow));
             }
         }
 
-        // The rows sit below the plot and above the footer, in order.
-        const float firstRowY = simlab::slotYAt(keys.front(), worldH);
-        const float lastRowY = simlab::slotYAt(keys.back(), worldH);
-        REQUIRE(pf.bottomFrac * worldH <= firstRowY - 20.f / 2.f);
-        REQUIRE(lastRowY + 20.f / 2.f <= footerY - 12.f);
+        // The rows sit below the plot and above the footer, in order — for EVERY
+        // column, since the plot frame is full-width.
+        float topMost = worldH;
+        float bottomMost = 0.f;
+        for (const std::string& key : keys)
+        {
+            const float y = simlab::slotYAt(key, worldH);
+            topMost = std::min(topMost, y);
+            bottomMost = std::max(bottomMost, y);
+        }
+        REQUIRE(pf.bottomFrac * worldH <= topMost - 20.f / 2.f);
+        REQUIRE(bottomMost + 20.f / 2.f <= footerY - 12.f);
     }
 }
 

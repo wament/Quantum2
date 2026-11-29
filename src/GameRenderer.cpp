@@ -2170,7 +2170,12 @@ void GameRenderer::drawSimulationLab(Game& game)
     const float cx = world.x / 2.0f;
     const float scale = world.y / PresentationLayout::kDesignWorldHeight;
 
-    auto center = [&](const std::string& text, unsigned int size, const sf::Color& color, float yWorld)
+    // D2b — the results rows are laid out in COLUMNS, so the x a string is centred
+    // on is the model's, not the world's middle. `center` keeps its old meaning --
+    // centred on cx -- by calling this with cx, so the header, the setup rows, the
+    // progress bar and the footer are unchanged.
+    auto centerAt = [&](float x, const std::string& text, unsigned int size,
+                        const sf::Color& color, float yWorld)
     {
         if (yWorld < 0.f)
             return;
@@ -2178,8 +2183,13 @@ void GameRenderer::drawSimulationLab(Game& game)
         t.setFillColor(color);
         sf::FloatRect b = t.getLocalBounds();
         t.setOrigin(sf::Vector2f(b.size.x / 2.0f, b.size.y / 2.0f));
-        t.setPosition(sf::Vector2f(cx, yWorld));
+        t.setPosition(sf::Vector2f(x, yWorld));
         game.window.draw(t);
+    };
+
+    auto center = [&](const std::string& text, unsigned int size, const sf::Color& color, float yWorld)
+    {
+        centerAt(cx, text, size, color, yWorld);
     };
 
     // The header always rides at the top slot, and it says DEMO while the run engine is
@@ -2253,7 +2263,10 @@ void GameRenderer::drawSimulationLab(Game& game)
     // It is drawn at the helper's own `seed` slot, so the on-screen check resolves it
     // by name rather than by a remembered y.
     const std::string seed = simlab::seedLine(summary);
-    center(seed, 22u, sf::Color(255, 215, 0), simlab::slotYAt("seed", world.y));
+    // D2b — the seed line rides in the column the model put the `seed` row in, so
+    // the gold line and the row it belongs to are drawn at the same x.
+    centerAt(simlab::slotXAt("seed", world.x), seed, 22u, sf::Color(255, 215, 0),
+             simlab::slotYAt("seed", world.y));
 
     for (const simlab::Row& row : simlab::resultRows(summary))
     {
@@ -2264,7 +2277,10 @@ void GameRenderer::drawSimulationLab(Game& game)
         // row pitch uses — so the pitch the test asserts and the glyph box the screen
         // draws cannot separate at 900x560 (the A5 overlap seam).
         const auto pt = static_cast<unsigned>(simlab::kResultRowFontPt * scale);
-        center(row.label + "   " + row.value, pt, sf::Color(220, 220, 220), y);
+        // D2b — the row is drawn at its column's x, which is the model's rowCentresX
+        // resolved by key. The font size, the colour and the pitch basis are unchanged.
+        centerAt(simlab::slotXAt(row.key, world.x), row.label + "   " + row.value,
+                 pt, sf::Color(220, 220, 220), y);
     }
 
     // The convergence plot, on the world-units basis: chart::frame takes fractions of the

@@ -12,6 +12,7 @@
 
 #include <string>
 #include <vector>
+#include <sstream>
 
 // Include order matters: Game.hpp owns AppMode and includes GameRenderer.hpp from inside its own guard, so
 // GameRenderer.hpp must not be the first of the pair to be included (the repo convention, see test_rendering.cpp).
@@ -22,6 +23,13 @@
 #include "PresentationLayout.hpp"
 #include "ChartPrimitives.hpp"
 #include "ReplayLayout.hpp"
+
+// D2b — the Simulation Lab's results screen: the surface owns the row strings and the
+// slot accessors, so the plot/label cases below can build the SAME strings the renderer
+// draws and assert the layout model's bands against them.
+#include "SimLabSurface.hpp"
+#include "BetPolicy.hpp"
+#include <iostream>
 
 using Catch::Approx;
 using namespace PresentationLayout;
@@ -536,5 +544,198 @@ TEST_CASE("Layout overlap Progress", "[layout][overlap][A5]")
 
         // The hint line the tab draws at worldH - 24 must clear the lower frame.
         REQUIRE(ws.y - 24.f >= bottomRect.position.y + bottomRect.size.y);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// D2b — the Lab's results screen: the plot gets a NAMED minimum height instead of
+// the row block's leftover, and the 12 result rows are laid out in TWO COLUMNS
+// whose pitch is derived from each row's measured line box rather than floored at
+// a constant. Both halves are asserted on the PURE layout: no window, no font, no
+// render target.
+// ---------------------------------------------------------------------------
+
+// The three sizes the operator's complaint names: the default, an intermediate and
+// the squashed one. Legibility is asserted at the two small ones, not at 1600x900.
+static std::vector<sf::Vector2f> labWorldSizes()
+{
+    return {
+        sf::Vector2f(1600.f, 900.f),
+        sf::Vector2f(1280.f, 720.f),
+        sf::Vector2f(1024.f, 640.f),
+    };
+}
+
+// The strings the results screen draws, built the way the draw site builds them.
+static std::vector<std::string> labRowTexts()
+{
+    const simlab::RunSummary s = simlab::demoSummary(0xB4C5EEDULL, 100, BetPolicyId::Flat);
+    std::vector<std::string> texts;
+    for (const simlab::Row& row : simlab::resultRows(s))
+        texts.push_back(row.label + "   " + row.value);
+    return texts;
+}
+
+// The row keys in draw order, read from the surface rather than typed.
+static std::vector<std::string> labRowKeys()
+{
+    const simlab::RunSummary s = simlab::demoSummary(0xB4C5EEDULL, 100, BetPolicyId::Flat);
+    std::vector<std::string> keys;
+    for (const simlab::Row& row : simlab::resultRows(s))
+        keys.push_back(row.key);
+    return keys;
+}
+
+TEST_CASE("SimLab:plot: the plot honours its minimum height at 1600x900, 1280x720 and 1024x640",
+          "[SimLab][plot][D2b]")
+{
+    // THE NAMED RED TEST. Today the plot is the row block's LEFTOVER, so it lands on
+    // the 24-unit floor at every size. Every size is measured and printed BEFORE any
+    // assertion, so the red state names the numbers rather than the first one only.
+    std::vector<std::string> lines;
+    std::vector<float> fractions;
+    for (const sf::Vector2f& ws : labWorldSizes())
+    {
+        const PresentationLayout::SimLabResultsLayout L =
+            simLabResultsLayout(ws.x, ws.y, simlab::kResultRowCount);
+        const float height = L.plotBottom - L.plotTop;
+        const float hFrac = height / ws.y;
+        fractions.push_back(hFrac);
+        std::ostringstream out;
+        out << "[SimLab:plot] " << int(ws.x) << "x" << int(ws.y)
+            << " plot height (world units): " << height
+            << "  fraction of world height: " << hFrac;
+        lines.push_back(out.str());
+    }
+    for (const std::string& line : lines)
+        std::cout << line << "\n";
+    for (const float hFrac : fractions)
+        REQUIRE(hFrac >= 0.30f);
+}
+
+TEST_CASE("SimLab:plot: the plot's height:width ratio clears the 1:6 floor at all three sizes",
+          "[SimLab][plot][D2b]")
+{
+    std::vector<std::string> lines;
+    std::vector<float> ratios;
+    for (const sf::Vector2f& ws : labWorldSizes())
+    {
+        const PresentationLayout::SimLabResultsLayout L =
+            simLabResultsLayout(ws.x, ws.y, simlab::kResultRowCount);
+        const float width = ws.x * 0.80f;
+        const float height = L.plotBottom - L.plotTop;
+        const float ratio = height / width;
+        ratios.push_back(ratio);
+        std::ostringstream out;
+        out << "[SimLab:plot] " << int(ws.x) << "x" << int(ws.y)
+            << " height:width ratio: 1:" << (1.f / ratio);
+        lines.push_back(out.str());
+    }
+    for (const std::string& line : lines)
+        std::cout << line << "\n";
+    for (const float ratio : ratios)
+        REQUIRE(ratio >= 1.f / 6.f);
+}
+
+TEST_CASE("SimLab:plot: the 12 rows sit in two columns and adjacent rows in a column never touch",
+          "[SimLab][plot][D2b]")
+{
+    const std::vector<std::string> texts = labRowTexts();
+    REQUIRE(texts.size() == static_cast<std::size_t>(simlab::kResultRowCount));
+
+    for (const sf::Vector2f& ws : labWorldSizes())
+    {
+        const PresentationLayout::SimLabResultsLayout L = simLabResultsLayout(ws.x, ws.y, texts);
+        REQUIRE(L.columns == 2);
+        REQUIRE(L.rowColumns.size() == texts.size());
+        REQUIRE(L.rowTops.size() == texts.size());
+        REQUIRE(L.rowHeights.size() == texts.size());
+
+        // The column index is layout, never data: the keys and their order are the
+        // surface's, and the surface's x seam resolves the model's column centre.
+        const std::vector<std::string> keys = labRowKeys();
+        REQUIRE(keys.size() == texts.size());
+        for (std::size_t i = 0; i < texts.size(); ++i)
+        {
+            REQUIRE(L.rowCentresX.size() == texts.size());
+            REQUIRE(simlab::slotXAt(keys[i], ws.x) >= 0.f);
+            REQUIRE(simlab::slotXAt(keys[i], ws.x) == Approx(L.rowCentresX[i]).margin(0.01f));
+        }
+
+        for (std::size_t i = 0; i + 1 < texts.size(); ++i)
+        {
+            if (L.rowColumns[i] != L.rowColumns[i + 1])
+                continue;
+            const float ownBottom = L.rowTops[i] + L.rowHeights[i];
+            const float nextTop = L.rowTops[i + 1];
+            std::cout << "[SimLab:plot] " << int(ws.x) << "x" << int(ws.y)
+                      << " column " << L.rowColumns[i] << " pair " << i << "/" << (i + 1)
+                      << " own band [" << L.rowTops[i] << ", " << ownBottom << ")"
+                      << " next band [" << nextTop << ", "
+                      << L.rowTops[i + 1] + L.rowHeights[i + 1] << ")"
+                      << " pitch " << (L.rowTops[i + 1] - L.rowTops[i]) << "\n";
+            REQUIRE(ownBottom <= nextTop + 0.01f);
+        }
+    }
+}
+
+TEST_CASE("SimLab:plot: a long value in column 1 never runs under column 2's label",
+          "[SimLab][plot][D2b]")
+{
+    const std::vector<std::string> texts = labRowTexts();
+
+    for (const sf::Vector2f& ws : labWorldSizes())
+    {
+        const PresentationLayout::SimLabResultsLayout L = simLabResultsLayout(ws.x, ws.y, texts);
+        REQUIRE(L.rowLefts.size() == texts.size());
+        REQUIRE(L.rowRights.size() == texts.size());
+
+        const float columnWidth = L.textWidth / static_cast<float>(L.columns);
+        float widest = 0.f;
+        for (std::size_t i = 0; i < texts.size(); ++i)
+            widest = std::max(widest, L.rowRights[i] - L.rowLefts[i]);
+        std::cout << "[SimLab:plot] " << int(ws.x) << "x" << int(ws.y)
+                  << " column width: " << columnWidth
+                  << "  widest measured row: " << widest << "\n";
+
+        for (std::size_t i = 0; i < texts.size(); ++i)
+            for (std::size_t j = 0; j < texts.size(); ++j)
+            {
+                if (L.rowColumns[i] == L.rowColumns[j])
+                    continue;
+                const float iBottom = L.rowTops[i] + L.rowHeights[i];
+                const float jBottom = L.rowTops[j] + L.rowHeights[j];
+                if (!(L.rowTops[i] < jBottom && L.rowTops[j] < iBottom))
+                    continue;
+                std::cout << "[SimLab:plot] " << int(ws.x) << "x" << int(ws.y)
+                          << " cross-column pair " << i << "/" << j
+                          << " x bands [" << L.rowLefts[i] << ", " << L.rowRights[i] << ")"
+                          << " and [" << L.rowLefts[j] << ", " << L.rowRights[j] << ")\n";
+                const bool disjoint = (L.rowRights[i] <= L.rowLefts[j]) ||
+                                     (L.rowRights[j] <= L.rowLefts[i]);
+                REQUIRE(disjoint);
+            }
+    }
+}
+
+TEST_CASE("SimLab:plot: the Lab's 12 rows fit at all three sizes and the layout reports what cannot fit",
+          "[SimLab][plot][D2b]")
+{
+    const std::vector<std::string> texts = labRowTexts();
+
+    for (const sf::Vector2f& ws : labWorldSizes())
+    {
+        const PresentationLayout::SimLabResultsLayout L = simLabResultsLayout(ws.x, ws.y, texts);
+        std::cout << "[SimLab:plot] " << int(ws.x) << "x" << int(ws.y)
+                  << " visibleRows: " << L.visibleRows
+                  << " fits: " << (L.fits ? "yes" : "no")
+                  << " firstOverflowingRow: " << L.firstOverflowingRow
+                  << " plot minimum (world units): " << (L.plotBottom - L.plotTop)
+                  << " pitch: " << L.rowPitch << "\n";
+        std::cout << "[SimLab:plot] " << int(ws.x) << "x" << int(ws.y)
+                  << " honoured plot minimum fraction: " << L.plotMinHeightFrac << "\n";
+        REQUIRE(L.fits);
+        REQUIRE(L.visibleRows >= 6);
+        REQUIRE(L.firstOverflowingRow == -1);
     }
 }

@@ -701,6 +701,13 @@ inline constexpr float kSimLabFooterLineHeight = 20.f;
 // the surface's own clearance (simlab::kResultRowClearance), in world units.
 inline constexpr float kSimLabRowMinPitch = 22.f;
 
+// The surface's own clearance between two rows' line boxes, mirrored here so the
+// model can derive a pair's pitch from the two boxes rather than from the floor
+// above: the pitch is 0.5 * (own + next) + this, so 22 between two 14 pt rows
+// (boxes of 20) and 28 across a seed pair (a box of 32). A smaller window cannot
+// outrun it because it is a world-unit box, not a fraction.
+inline constexpr float kSimLabRowClearance = 2.f;
+
 // The breathing room the screen promises between its last drawn row and the
 // footer hint -- the same promise the list screens make with kListFooterGap.
 inline constexpr float kSimLabFooterGap = 12.f;
@@ -717,6 +724,50 @@ inline constexpr float kSimLabPlotGap = 12.f;
 // not a result either: the rows are what the operator asked to be readable, so
 // they get their room and the frame takes the rest.
 inline constexpr float kSimLabPlotMinHeight = 24.f;
+
+// D2b -- the plot's minimum is a NAMED rule the layout must honour, not the row
+// block's leftover. The defect: the frame is what remains after a 12-row stack
+// costs rowCount * kSimLabRowMinPitch world units, so at every window size the
+// leftover lands on the 24-unit floor -- 0.027 of the world height at 1600x900,
+// 0.033 at 1280x720, 0.038 at 1024x640, i.e. a band ~1:53 against its width.
+// The operator asked for "more space", so the plot gets its minimum FIRST and the
+// row block gets the rest.
+//
+// The fraction is of the WORLD height, never of a window pixel (the world-units
+// rule this header enforces). The ratio floor below is what protects a wide /
+// short view: at 16:9 the height fraction wins and the ratio lands ~0.21, so the
+// ratio only binds on a letterboxed or non-16:9 window.
+inline constexpr float kSimLabPlotMinHeightFrac = 0.30f;
+
+// The plot's height:width floor -- 1:6.
+inline constexpr float kSimLabPlotMinRatio = 1.f / 6.f;
+
+// D2b -- the results rows are laid out in TWO COLUMNS. The Lab emits 12 rows and
+// the row table is append-only, so the answer to "12 rows plus a real plot cannot
+// both fit" is neither a scroll (no scroll state to own), nor a font shrink (the
+// font is what makes them readable), nor a dropped row: a column split is layout,
+// not data, so the keys and their order stay exactly as they are.
+inline constexpr int kSimLabRowColumns = 2;
+
+// The per-glyph ADVANCE for the Lab's 14 pt result rows, in design units: derived
+// from the measured worst-case advance above -- that constant is 0.625 em per
+// glyph, so the Lab's 14 pt row is 8.75 design units per glyph. This is what
+// makes a row's measured text box real rather than guessed.
+inline constexpr float kSimLabGlyphAdvance = 8.75f;
+
+// The longest shipped result string -- the `variance` row's label plus the
+// separator plus a percent-to-percent value. The 3-argument form of the model
+// bounds EVERY row by this authored length, so a band that clears the worst case
+// clears any string the screen can draw.
+inline constexpr int kSimLabLongestRowGlyphs = 56;
+
+// A row's measured text width in world units at a given world height: the font is
+// drawn at kResultRowFontPt SCALED by worldH / kDesignWorldHeight, so the advance
+// scales on the same basis and the box the test asserts is the box the screen draws.
+inline float simLabRowTextWidth(const std::string& text, float worldH)
+{
+    return static_cast<float>(text.size()) * kSimLabGlyphAdvance * worldH / kDesignWorldHeight;
+}
 
 // The Lab's own fractions -- every one a fraction of the WORLD rect.
 struct SimLabResultsLayout
@@ -740,15 +791,44 @@ struct SimLabResultsLayout
     float footerY = 0.f;          // centre of the footer hint
     float textLeft = 0.f;
     float textWidth = 0.f;
+    // D2b -- appended, never inserted: what the layout honoured rather than what is
+    // left over. A row that cannot fit is REPORTED here, never dropped.
+    float setupBandBottom = 0.f;  // bottom of the Setup screen's band (a different screen)
+    float plotMinHeightFrac = 0.f;   // the fraction of the world height the plot honoured
+    float plotHeight = 0.f;          // the plot's own height in world units
+    float plotHeightRatio = 0.f;     // its height:width ratio
+    int columns = 1;                 // the row block's column count (layout, not data)
+    int rowsPerColumn = 0;
+    std::vector<int> rowColumns;     // per-row column index, in the model's draw order
+    std::vector<float> rowLefts;
+    std::vector<float> rowRights;
+    std::vector<float> rowCentresX;  // per-row x centre -- what the screen draws at
+    int firstOverflowingRow = -1;    // a row whose measured width exceeds its column
+    int collidingA = -1, collidingB = -1; // first per-column y collision, else first cross-column x collision
 };
 
 // One band per string the results screen owns, at ANY world size. The shape is
-// leakLayout()'s (:397-451): the stack is solved from the footer hint UPWARD,
-// the rows cost rowCount * kSimLabRowMinPitch in WORLD units, and the plot frame
-// gets the leftover space between the header stack and the row block. Nothing
-// here reads a window pixel: every position is a fraction of the world rect or a
-// fixed world-unit line box.
+// leakLayout()'s (:397-451): the stack is solved from the footer hint UPWARD and
+// nothing here reads a window pixel -- every position is a fraction of the world
+// rect or a fixed world-unit line box.
+//
+// D2b changes the ORDER of the solve, not its basis: the plot asks for its NAMED
+// minimum first and the row block gets what remains, because the old order gave
+// the rows their cost and handed the plot the leftovers -- which is a 24-unit
+// band at every window size. The rows are then laid out in columns so the block
+// costs six rows' height rather than twelve, and each pair's pitch is the two
+// measured line boxes plus the surface's clearance rather than a constant floor.
+inline SimLabResultsLayout simLabResultsLayout(float worldW, float worldH, int rowCount,
+                                               std::size_t worstCaseGlyphs);
+
 inline SimLabResultsLayout simLabResultsLayout(float worldW, float worldH, int rowCount)
+{
+    return simLabResultsLayout(worldW, worldH, rowCount,
+                               static_cast<std::size_t>(kSimLabLongestRowGlyphs));
+}
+
+inline SimLabResultsLayout simLabResultsLayout(float worldW, float worldH, int rowCount,
+                                               std::size_t worstCaseGlyphs)
 {
     constexpr float kFooterFrac = 0.92f;      // where the hint line is drawn
     constexpr float kHeaderFrac = 0.14f;      // the results header's own slot
@@ -769,86 +849,229 @@ inline SimLabResultsLayout simLabResultsLayout(float worldW, float worldH, int r
 
     const int n = std::max(0, rowCount);
 
-    // Each row's own band, in the order the screen draws them. The seed row is the
-    // 22 pt line the screen draws there, so its band is that line's box plus the
-    // clearance -- the one row whose neighbours must be pushed further than the
-    // floor. A band always contains the glyphs it owns, so a band that clears its
-    // neighbour is no overlap on screen.
+    // The Setup screen's own band. It is a DIFFERENT screen, so the results stack
+    // no longer reserves it -- but the model still reports where it ends, and the
+    // surface's case still asserts a results row may not walk into it.
+    L.setupBandBottom = L.setupTopY + 2.f * L.setupRowPitch + 0.5f * kSimLabRowLineHeight;
+
+    // Each row's own band, in the order the screen draws them -- the measured LINE
+    // BOX, not a pitch floor: a 14 pt row owns 20 units, the 22 pt seed line owns
+    // 32. The gap between two neighbours is the surface's clearance (2), so a pair's
+    // pitch is 0.5 * (own + next) + clearance -- 22 for two rows, 28 across a seed
+    // pair -- and a smaller window cannot outrun a constant.
     L.rowHeights.reserve(static_cast<std::size_t>(n));
-    float minCost = 0.f;
     for (int i = 0; i < n; ++i)
-    {
-        const float own = (i == 1) ? kSimLabSeedLineHeight + 2.f : kSimLabRowMinPitch;
-        L.rowHeights.push_back(own);
-        minCost += own;
-    }
+        L.rowHeights.push_back((i == 1) ? kSimLabSeedLineHeight + 2.f : kSimLabRowLineHeight);
 
     // The stack is solved from the FOOTER upward: the hint line owns its band, the
     // rows keep a footer gap below it, and the block costs its measured world
-    // units. The plot then gets whatever is left between the header stack and the
-    // block -- a row can never walk into the curve because the curve is placed in
-    // the space the rows did not take.
+    // units. The plot is placed FIRST (below), so a row can never walk into the
+    // curve because the curve owns a named minimum rather than the leftovers.
     const float footerTop = L.footerY - 0.5f * kSimLabFooterLineHeight;
     L.rowBandBottom = footerTop - kSimLabFooterGap;
 
-    const float setupRows = static_cast<float>(3 - 1) * L.setupRowPitch;
-    const float stackBottom = std::max(L.headerY + 0.5f * L.headerHeight,
-                                      L.setupTopY + setupRows + 0.5f * kSimLabRowLineHeight);
+    // The results stack is bounded by the header's own bottom only -- the Setup
+    // screen's rows are a different screen and must not be paid for twice.
+    const float stackBottom = L.headerY + 0.5f * L.headerHeight;
     const float plotTop = std::max(worldH * 0.16f, stackBottom + kSimLabPlotGap);
 
-    // The rows get the space they need; the plot gets the rest, never less than
-    // its own floor. Growing the pitch beyond the floor is what keeps every string
-    // readable at 1280x720 and 1024x640 rather than clipping the list.
-    const float rowArea = std::max(0.f,
-                                   L.rowBandBottom - plotTop - kSimLabPlotGap - kSimLabPlotMinHeight);
+    // THE NAMED MINIMUM. The plot asks for 0.30 of the world height, for enough
+    // height to clear its 1:6 ratio floor against the width it is drawn across,
+    // and never for less than the absolute 24-unit floor. It gets that much, and
+    // the row block is what remains -- the opposite of the shipped model, where
+    // the rows cost a fixed number of units and the plot was the remainder.
+    const float plotMin = std::max({worldH * kSimLabPlotMinHeightFrac,
+                                    (worldW * kTextWidthFrac) * kSimLabPlotMinRatio,
+                                    kSimLabPlotMinHeight});
     L.plotTop = plotTop;
-    L.plotBottom = std::max(plotTop + kSimLabPlotMinHeight,
-                            L.rowBandBottom - rowArea - kSimLabPlotGap);
+    L.plotBottom = L.plotTop + plotMin;
+    L.plotMinHeightFrac = plotMin / worldH;
+    L.plotHeight = plotMin;
+    L.plotHeightRatio = plotMin / (worldW * kTextWidthFrac);
     L.rowBandTop = L.plotBottom + kSimLabPlotGap;
     const float room = std::max(0.f, L.rowBandBottom - L.rowBandTop);
 
-    // Spread the rows over the room they were given, never below their floor.
+    // The column split: the keys and their order never move, so the column index
+    // is layout. A short list stays one column; the Lab's 12 rows become two.
+    L.columns = (n > 6) ? kSimLabRowColumns : 1;
+    L.rowsPerColumn = (n + L.columns - 1) / L.columns;
+    L.rowColumns.reserve(static_cast<std::size_t>(n));
+    for (int i = 0; i < n; ++i)
+        L.rowColumns.push_back((L.rowsPerColumn > 0) ? (i / L.rowsPerColumn) : 0);
+
+    // The x: each column owns a slice of the text band, and a row is centred in
+    // its column. The 3-argument form bounds every row by the authored worst-case
+    // length, so a band that clears the worst case clears any string.
+    const float colW = L.textWidth / static_cast<float>(L.columns);
+    const std::string worstCase(worstCaseGlyphs, 'm');
+    const float worstWidth = simLabRowTextWidth(worstCase, worldH);
+    L.rowLefts.reserve(static_cast<std::size_t>(n));
+    L.rowRights.reserve(static_cast<std::size_t>(n));
+    L.rowCentresX.reserve(static_cast<std::size_t>(n));
+    for (int i = 0; i < n; ++i)
+    {
+        const float centre = L.textLeft + (static_cast<float>(L.rowColumns[i]) + 0.5f) * colW;
+        const float half = 0.5f * std::min(worstWidth, colW);
+        L.rowCentresX.push_back(centre);
+        L.rowLefts.push_back(centre - half);
+        L.rowRights.push_back(centre + half);
+    }
+
+    // Spread the leftover room over the rows of a column -- the cost of a column
+    // is its own rows' boxes plus the clearances between them, so the widest
+    // column decides how much room is left over.
+    float minCost = 0.f;
+    for (int c = 0; c < L.columns; ++c)
+    {
+        float columnCost = 0.f;
+        int rows = 0;
+        for (int i = 0; i < n; ++i)
+        {
+            if (L.rowColumns[i] != c)
+                continue;
+            columnCost += L.rowHeights[static_cast<std::size_t>(i)];
+            if (rows > 0)
+                columnCost += kSimLabRowClearance;
+            ++rows;
+        }
+        minCost = std::max(minCost, columnCost);
+    }
     float extra = 0.f;
     if (n > 0 && room > minCost)
-        extra = (room - minCost) / static_cast<float>(n);
+        extra = (room - minCost) / static_cast<float>(L.rowsPerColumn);
     for (int i = 0; i < n; ++i)
         L.rowHeights[static_cast<std::size_t>(i)] += extra;
 
     L.rowTops.reserve(static_cast<std::size_t>(n));
     L.rowCentres.reserve(static_cast<std::size_t>(n));
-    L.rowGaps.reserve(static_cast<std::size_t>(n));
-    float cursor = L.rowBandTop;
+    L.rowGaps.assign(static_cast<std::size_t>(n), 0.f);
+    L.rowTops.assign(static_cast<std::size_t>(n), 0.f);
+    L.rowCentres.assign(static_cast<std::size_t>(n), 0.f);
+
+    // Each column is solved down from the top of the block, so adjacency is PER
+    // COLUMN: the pair's pitch is the two measured boxes plus the clearance, and
+    // a row in column 1 never sits under a row in column 2's y band by accident.
     float pitch = 0.f;
-    for (int i = 0; i < n; ++i)
+    float deepest = L.rowBandTop;
+    for (int c = 0; c < L.columns; ++c)
     {
-        const float own = L.rowHeights[static_cast<std::size_t>(i)];
-        L.rowTops.push_back(cursor);
-        L.rowCentres.push_back(cursor + 0.5f * own);
-        cursor += own;
-        if (i + 1 < n)
+        float cursor = L.rowBandTop;
+        int prev = -1;
+        for (int i = 0; i < n; ++i)
         {
-            const float next = L.rowHeights[static_cast<std::size_t>(i + 1)];
-            const float gap = std::max(0.f, kSimLabRowMinPitch - 0.5f * (own + next));
-            L.rowGaps.push_back(gap);
-            const float step = 0.5f * (own + gap + next);
-            pitch = (pitch > 0.f) ? std::min(pitch, step) : step;
-            cursor += gap;
+            if (L.rowColumns[i] != c)
+                continue;
+            if (prev >= 0)
+            {
+                const float own = L.rowHeights[static_cast<std::size_t>(prev)];
+                const float next = L.rowHeights[static_cast<std::size_t>(i)];
+                const float gap = kSimLabRowClearance;
+                const float step = 0.5f * (own + gap + next);
+                L.rowGaps[static_cast<std::size_t>(prev)] = gap;
+                pitch = (pitch > 0.f) ? std::min(pitch, step) : step;
+                cursor += gap;
+            }
+            L.rowTops[static_cast<std::size_t>(i)] = cursor;
+            L.rowCentres[static_cast<std::size_t>(i)] =
+                cursor + 0.5f * L.rowHeights[static_cast<std::size_t>(i)];
+            cursor += L.rowHeights[static_cast<std::size_t>(i)];
+            prev = i;
         }
+        deepest = std::max(deepest, cursor);
     }
     L.rowPitch = (n > 1) ? pitch : kSimLabRowMinPitch;
 
     // The fit test: how many rows the room holds at the pitch the stack uses, and
     // whether the plot still has a band of its own -- a squeezed plot is not a
     // result either.
-    const float used = (n > 0) ? (cursor - L.rowBandTop) : 0.f;
+    const float used = deepest - L.rowBandTop;
     L.visibleRows = (L.rowPitch > 0.f)
                         ? std::max(0, static_cast<int>(room / L.rowPitch + 0.0001f))
                         : 0;
-    L.fits = (n <= L.visibleRows) && (used <= room + 0.5f) && (L.plotBottom > L.plotTop);
+    L.fits = (L.rowsPerColumn <= L.visibleRows) && (used <= room + 0.5f) && (L.plotBottom > L.plotTop);
+
+    // A row that cannot fit is REPORTED, never dropped: the first whose measured
+    // width is wider than the column it was given.
+    for (int i = 0; i < n; ++i)
+    {
+        if (L.rowRights[static_cast<std::size_t>(i)] -
+                L.rowLefts[static_cast<std::size_t>(i)] > colW + 0.01f)
+        {
+            L.firstOverflowingRow = i;
+            break;
+        }
+    }
 
     // The seed line's own centre -- the row block owns it, so the screen and the
     // test read the same y rather than a second one.
     L.seedY = (n > 1) ? L.rowCentres[1] : L.plotBottom + kSimLabPlotGap;
+    return L;
+}
+
+// The text-aware form: the SAME model, then each band refined to the width of the
+// string the screen actually draws at that row. The 3-argument form above bounds
+// every row by the authored worst case, so the two forms agree on the geometry and
+// differ only in how tight a band is. The collisions are REPORTED -- first a
+// within-column y collision, then a cross-column x collision -- because a row that
+// cannot fit is named, never dropped.
+inline SimLabResultsLayout simLabResultsLayout(float worldW, float worldH,
+                                               const std::vector<std::string>& rowTexts)
+{
+    SimLabResultsLayout L = simLabResultsLayout(worldW, worldH,
+                                                static_cast<int>(rowTexts.size()));
+    const int n = static_cast<int>(rowTexts.size());
+    const float colW = (L.columns > 0) ? L.textWidth / static_cast<float>(L.columns) : L.textWidth;
+
+    for (int i = 0; i < n && static_cast<std::size_t>(i) < L.rowCentresX.size(); ++i)
+    {
+        const float measured = simLabRowTextWidth(rowTexts[static_cast<std::size_t>(i)], worldH);
+        const float half = 0.5f * std::min(measured, colW);
+        L.rowLefts[static_cast<std::size_t>(i)] = L.rowCentresX[i] - half;
+        L.rowRights[static_cast<std::size_t>(i)] = L.rowCentresX[i] + half;
+        if (measured > colW + 0.01f && L.firstOverflowingRow < 0)
+            L.firstOverflowingRow = i;
+    }
+
+    // First: two rows in the SAME column whose y bands intersect.
+    for (int a = 0; a < n && L.collidingA < 0; ++a)
+        for (int b = a + 1; b < n; ++b)
+        {
+            if (L.rowColumns[a] != L.rowColumns[b])
+                continue;
+            const float aTop = L.rowTops[static_cast<std::size_t>(a)];
+            const float aBottom = aTop + L.rowHeights[static_cast<std::size_t>(a)];
+            const float bTop = L.rowTops[static_cast<std::size_t>(b)];
+            const float bBottom = bTop + L.rowHeights[static_cast<std::size_t>(b)];
+            if (aTop < bBottom && bTop < aBottom)
+            {
+                L.collidingA = a;
+                L.collidingB = b;
+                break;
+            }
+        }
+
+    // Then: a row in one column running under another column's label -- the y bands
+    // intersect, so the x bands must not.
+    if (L.collidingA < 0)
+        for (int a = 0; a < n && L.collidingA < 0; ++a)
+            for (int b = 0; b < n; ++b)
+            {
+                if (L.rowColumns[a] == L.rowColumns[b])
+                    continue;
+                const float aTop = L.rowTops[static_cast<std::size_t>(a)];
+                const float aBottom = aTop + L.rowHeights[static_cast<std::size_t>(a)];
+                const float bTop = L.rowTops[static_cast<std::size_t>(b)];
+                const float bBottom = bTop + L.rowHeights[static_cast<std::size_t>(b)];
+                if (!(aTop < bBottom && bTop < aBottom))
+                    continue;
+                if (L.rowRights[static_cast<std::size_t>(a)] > L.rowLefts[static_cast<std::size_t>(b)] &&
+                    L.rowRights[static_cast<std::size_t>(b)] > L.rowLefts[static_cast<std::size_t>(a)])
+                {
+                    L.collidingA = a;
+                    L.collidingB = b;
+                    break;
+                }
+            }
     return L;
 }
 

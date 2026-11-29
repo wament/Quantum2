@@ -101,6 +101,10 @@ struct Slot
 {
     std::string key;
     float yFrac = 0.f;
+    // D2b — appended, never inserted: the column's x centre as a fraction of the WORLD
+    // width. LayoutDump reads key + yFrac only, so it compiles untouched; the renderer
+    // and the test read this so the drawn x and the model's x cannot separate.
+    float xFrac = 0.f;
 };
 
 // The plot rectangle as fractions of the draw size — the same shape chart::frame() takes,
@@ -134,6 +138,7 @@ std::vector<double> bandSeries(const RunSummary& summary);
 // slots. Appended, never inserted: a new row is a one-line edit at the end.
 const std::vector<Slot>& rowGeometry();
 float slotYAt(const std::string& key, float worldH);
+float slotXAt(const std::string& key, float worldW);
 PlotFrame plotFrame();
 
 // The setup screen's editable rows — the same table pattern, so the renderer draws them,

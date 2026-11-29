@@ -166,10 +166,12 @@ const std::vector<Slot>& rowGeometry()
     static const std::vector<Slot> slots = []
     {
         std::vector<Slot> fixed = {
-            {"header",   0.14f},
-            {"setup",    0.30f},
-            {"progress", 0.42f},
-            {"plot",     0.49f},   // the frame's centre; the frame itself is plotFrame()
+            // The hand-placed slots are centred on the world, so their x fraction is
+            // the middle of the draw -- the same cx the renderer's `center` lambda uses.
+            {"header",   0.14f,   0.5f},
+            {"setup",    0.30f,   0.5f},
+            {"progress", 0.42f,   0.5f},
+            {"plot",     0.49f,   0.5f},   // the frame's centre; the frame itself is plotFrame()
         };
         // The result rows, in the order resultRows() emits them. Appending a row
         // here is the one-line edit the rule asks for: the model re-solves the
@@ -181,11 +183,17 @@ const std::vector<Slot>& rowGeometry()
         const PresentationLayout::SimLabResultsLayout L =
             PresentationLayout::simLabResultsLayout(
                 1600.f, PresentationLayout::kDesignWorldHeight, count);
+        // D2b — the SAME keys in the SAME order; the column index is layout, so the
+        // x comes from the model's per-row centre and is appended to the slot, never
+        // a reordering of the table.
         for (int i = 0; i < count &&
                     static_cast<std::size_t>(i) < L.rowCentres.size(); ++i)
             fixed.push_back({resultKeys[i],
                              L.rowCentres[static_cast<std::size_t>(i)] /
-                                 PresentationLayout::kDesignWorldHeight});
+                                 PresentationLayout::kDesignWorldHeight,
+                             (static_cast<std::size_t>(i) < L.rowCentresX.size())
+                                 ? L.rowCentresX[static_cast<std::size_t>(i)] / 1600.f
+                                 : 0.5f});
         return fixed;
     }();
     return slots;
@@ -196,6 +204,17 @@ float slotYAt(const std::string& key, float worldH)
     for (const Slot& slot : rowGeometry())
         if (slot.key == key)
             return slot.yFrac * worldH;
+    return -1.f;
+}
+
+// The x seam D2b adds: the column's centre, resolved by key exactly the way the
+// y is resolved, so the renderer draws a row where the model put it and a test
+// can name the column a row belongs to without reading a pixel.
+float slotXAt(const std::string& key, float worldW)
+{
+    for (const Slot& slot : rowGeometry())
+        if (slot.key == key)
+            return slot.xFrac * worldW;
     return -1.f;
 }
 
