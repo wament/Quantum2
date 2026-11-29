@@ -421,6 +421,11 @@ class Game
     // hints use one shared predicate; returns false outside PlaceBets. Used to decide whether to draw the side-bet control line.
     bool canPlaceBets() const;
 
+    // Whether a stage boundary is reachable right now: a live, incomplete tournament whose TABLE is parked at the shoe
+    // end (gameState GameOver). The same named predicate the shoe end, the operator's key and the autoplay path all
+    // consult, so a stage can never be advanced from a live table and the seam stays idempotent. Safe from any state.
+    bool canAdvanceTournamentStage() const;
+
     // The human seat's active side-bet kind, read off the live main hand when it exists and otherwise off the pending intent so
     // a selection made during PlaceBets (before the deal) still surfaces. Drives SideBetEvaluator::paytableText() for U9. Pure --
     // set in headless tests via placeSideBet(); mirrors canPlaceBets()/activeMinBet() as a thin state accessor.

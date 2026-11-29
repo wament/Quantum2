@@ -30,21 +30,33 @@ void RoundEngine::tick(float deltaTime, Game& game)
     game.toastQueue.tick(deltaTime);
     game.syncToastToHud();
 
-    // Auto-play: auto-advance to new shoe after shoe delay. A finished tournament holds here instead so Escape can return to the
+    // Auto-play: auto-advance past a shoe end. A finished tournament holds here instead so Escape can return to the
     // menu rather than looping into another stage.
     if (game.gameState == GameState::GameOver && GameTiming::isAutoPlaying(game.gameSpeed))
     {
         bool tournamentDone = game.tournamentActive_ && game.tournament && game.tournament->isComplete();
         if (!tournamentDone && game.hudState.afterShoeTimer <= 0.0f)
         {
-            Logger::info() << "Auto-play: starting new shoe.";
-            // startNewShoe() is the shared shoe boundary: it rebuilds + shuffles the shoe, starts a fresh shoe
-            // record, and runs resetShoeAnalytics() (shoeGeneration++, clears the bankroll/edge series, re-seeds the
-            // running count for the active style). This path used to hand-roll only part of that: it left the edge
-            // series and the recalibration signal untouched
-            // the previous shoe's drift instead of returning to baseline.
-            game.startNewShoe();
-            game.nextRound();
+            // A live tournament stage parked at the shoe end is answered by the STAGE seam, never by the ordinary
+            // shoe boundary: startNewShoe() would substitute ShoeMode::Regular at gameRules_.numDecks (src/Game.cpp:1263)
+            // and drop the stage's escalated floor back to MINIMUM_BET, so the run would silently leave the tournament.
+            // The seam re-opens betting and calls nextRound() itself, so no second nextRound() is added here.
+            if (game.canAdvanceTournamentStage())
+            {
+                Logger::info() << "Auto-play: starting the next tournament stage.";
+                game.startNextTournamentStage();
+            }
+            else
+            {
+                Logger::info() << "Auto-play: starting new shoe.";
+                // startNewShoe() is the shared shoe boundary: it rebuilds + shuffles the shoe, starts a fresh shoe
+                // record, and runs resetShoeAnalytics() (shoeGeneration++, clears the bankroll/edge series, re-seeds the
+                // running count for the active style). This path used to hand-roll only part of that: it left the edge
+                // series and the recalibration signal untouched
+                // the previous shoe's drift instead of returning to baseline.
+                game.startNewShoe();
+                game.nextRound();
+            }
         }
     }
 
@@ -52,8 +64,15 @@ void RoundEngine::tick(float deltaTime, Game& game)
     if (game.roundState == RoundState::PlaceBets && GameTiming::isAutoPlaying(game.gameSpeed))
     {
         float tc = game.activeTrueCount();
+        // The wager is priced at the ACTIVE floor, not at the table constant: a tournament
+        // escalates the minimum every stage (Game::activeMinBet reads minBetForStage(currentStage())),
+        // and Game::confirmBet refuses anything below that same floor -- so a wager pinned to
+        // Constants::MINIMUM_BET is refused from stage 2 on and the round never leaves PlaceBets.
+        // clampBet returns max(minBet, ...), so the auto-wager is >= the stage minimum at every
+        // stage, and ordinary play is byte-identical because activeMinBet() == MINIMUM_BET outside
+        // a tournament (src/Game.cpp:2109-2116).
         int optimal = game.calculateOptimalBet(tc, GameConfig::KELLY_FRACTION, game.players[0].getBankroll(),
-                                               Constants::MINIMUM_BET, Constants::MAXIMUM_BET);
+                                               game.activeMinBet(), Constants::MAXIMUM_BET);
         game.players[0].hands[0].setBet(optimal);
         Logger::info() << "Auto-play betting " << optimal << " (TC=" << tc << ")";
         game.confirmBet();

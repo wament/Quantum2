@@ -2302,6 +2302,17 @@ bool Game::canPlaceBets() const
     return roundState == RoundState::PlaceBets && activePlayerIndex == 0 && !GameTiming::isAutoPlaying(gameSpeed);
 }
 
+// Whether a stage boundary is reachable right now: a live, incomplete tournament whose TABLE is parked at the shoe
+// end. The shoe end sets GameOver before it calls the seam (the LastHand branch), and resetShoeAnalytics() restores
+// Started, so the same predicate answers the shoe end, the operator's key and the autoplay path -- a stage can never
+// be advanced from a live table and the seam stays idempotent. Safe to call from any state.
+bool Game::canAdvanceTournamentStage() const
+{
+    if (!tournamentActive_ || !tournament || tournament->isComplete())
+        return false;
+    return gameState == GameState::GameOver;
+}
+
 SideBetKind Game::activeSideBetKind() const
 {
     // Live main-hand kind when a hand exists; otherwise the pending intent set by placeSideBet()/Z-cycling during PlaceBets so a
@@ -2430,12 +2441,12 @@ void Game::startNextTournamentStage()
 // OS RNG. The record's seed is what makes a stage shoe replayable (rule 1).
 void Game::startNextTournamentStageWith(std::optional<unsigned long long> seed)
 {
-    if (!tournamentActive_ || !tournament || tournament->isComplete())
-        return;
-    // A stage is live at the table: the seam must not deal a second shoe. It only
-    // ever fires from a parked one (the shoe end sets GameOver, and the operator's
-    // key re-fires it from exactly that state).
-    if (gameState == GameState::Started)
+    // One named predicate for every caller (the shoe end, the operator's key, the autoplay
+    // path): a stage may only be dealt when the run is live AND the table is parked at the
+    // shoe end. Same behaviour as the two inline guards this replaces -- the boundary sets
+    // GameOver before calling the seam, and resetShoeAnalytics() restores Started, so the
+    // seam stays idempotent while a stage is live.
+    if (!canAdvanceTournamentStage())
         return;
 
     deck.create(tournament->decksPerShoe());

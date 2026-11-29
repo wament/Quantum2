@@ -13,6 +13,12 @@
 
 #include <sstream>
 
+// D5a: the per-speed table is printed to stdout (the precedent is
+// tests/test_challenge_special.cpp:233, which prints its table the same way) because
+// Catch2's INFO only reaches the console for FAILING assertions, and the table has to
+// survive in the ctest output whether the case is red or green.
+#include <iostream>
+
 // ---------------------------------------------------------------------------
 // Tournament mode (Feature): the rules controller + AI strategy are tested headless-first against an injected shoe,
 // mirroring test_strategy_trainer.cpp. All pure-logic cases run over the Graphics-only Blackjack2Tests binary with no SFML.
@@ -631,4 +637,418 @@ TEST_CASE("Tournament:stage: the next-stage control's label resolves by name fro
         CHECK(wideRows[i].second == Catch::Approx(baseRows[i].second * 2.0f).margin(0.01));
         INFO("slot " << baseRows[i].first << ": y " << baseRows[i].second << " -> " << wideRows[i].second);
     }
+}
+
+// ---------------------------------------------------------------------------
+// D5a: the stage boundary at EVERY game speed. C4b landed the seam and its cases are
+// green at Normal (manual play), but the operator still cannot advance when the table
+// is on AutoPlay/Hyper/Gamer. The measured gate is RoundEngine::tick's autoplay
+// auto-bet block pricing the human wager with Constants::MINIMUM_BET while
+// Game::confirmBet refuses anything below Game::activeMinBet() -- the stage-2 floor
+// (15) therefore refuses the 10-unit auto-wager and the round stays parked in
+// PlaceBets. Every case name starts with `Tournament:stage2:` so
+// `ctest -R "Tournament:stage2:"` RUNS them.
+// ---------------------------------------------------------------------------
+
+namespace
+{
+    // The four speeds the operator can be sitting in: Normal (manual, the shipped
+    // driver) plus the three continuous-autoplay tiers GameTiming::isAutoPlaying
+    // names.
+    constexpr GameSpeed stageSpeeds[] = {GameSpeed::Normal, GameSpeed::AutoPlay, GameSpeed::Hyper, GameSpeed::Gamer};
+
+    const char* stageSpeedName(GameSpeed speed)
+    {
+        switch (speed)
+        {
+        case GameSpeed::Normal:   return "Normal";
+        case GameSpeed::AutoPlay: return "AutoPlay";
+        case GameSpeed::Hyper:    return "Hyper";
+        case GameSpeed::Gamer:    return "Gamer";
+        default:                  return "other";
+        }
+    }
+
+    // The round-state name for the per-speed table (the enum has no operator<<).
+    const char* stageRoundStateName(RoundState rs)
+    {
+        switch (rs)
+        {
+        case RoundState::PlaceBets:      return "PlaceBets";
+        case RoundState::OfferInsurance: return "OfferInsurance";
+        case RoundState::PlayerTurn:     return "PlayerTurn";
+        case RoundState::DealerTurn:     return "DealerTurn";
+        case RoundState::Cleanup:        return "Cleanup";
+        }
+        return "other";
+    }
+
+    const char* stageGameStateName(GameState gs)
+    {
+        switch (gs)
+        {
+        case GameState::Started:   return "Started";
+        case GameState::LastHand:  return "LastHand";
+        case GameState::GameOver:  return "GameOver";
+        }
+        return "other";
+    }
+
+    // The stage-1 minimum that lets a run reach the boundary; the stage-2 floor is
+    // what the autoplay wager must clear afterwards (minBetGrowth 5 -> 15).
+    Tournament::TournamentConfig stageCfg()
+    {
+        Tournament::TournamentConfig cfg;
+        cfg.stages = 2;
+        cfg.decksPerShoe = 4;
+        cfg.minBetStage1 = 10;
+        cfg.minBetGrowth = 5;
+        return cfg;
+    }
+
+    // Drive the REAL machine (Game::update -> RoundEngine::tick) for at most
+    // `maxTicks` frames and report whether the round ever left PlaceBets -- i.e.
+    // whether the machine can deal a hand at all without any human input.
+    int driveUntilRoundOpens(Game& game, int maxTicks)
+    {
+        for (int t = 0; t < maxTicks; ++t)
+        {
+            game.update(100.0f);
+            if (game.roundStateForTest() != RoundState::PlaceBets)
+                return t + 1;
+        }
+        return 0;
+    }
+
+    // The gate's condition read through the PUBLIC test accessors, so the per-speed
+    // table can print it before the named predicate exists; the fourth case asserts
+    // Game::canAdvanceTournamentStage() agrees with this reading.
+    bool stageGateReached(const Game& game)
+    {
+        return game.tournamentActiveForTest() && !game.isTournamentCompleteForTest() &&
+               game.gameStateForTest() == GameState::GameOver;
+    }
+}
+
+TEST_CASE("Tournament:stage2: a full autoplay run opens stage 2 and deals its first hand at every autoplay speed",
+          "[Tournament][stage2]")
+{
+    for (const GameSpeed speed : stageSpeeds)
+    {
+        test_support::IsolatedHome home("stage2-speed");   // B17: hermetic HOME
+        Game game(true);                                   // headless: state only
+        game.startTournamentSession(stageCfg());
+        REQUIRE(game.tournamentActiveForTest());
+        REQUIRE(game.currentTournamentStageForTest() == 1);
+
+        // A deterministic stage-1 shoe: the cut card at deal index 45 ends the stage
+        // after a handful of rounds, so the boundary is reached through the real
+        // machine rather than through a hand-built record.
+        game.setDeck(stageShoe(45));
+        game.setGameSpeedForTest(speed);
+        game.deltaTime = 100.0f;   // the MEMBER the dealer-reveal pacing reads (include/Game.hpp:593)
+
+        // Reach the stage boundary the way play reaches it at this speed. At an
+        // autoplay tier the human seat is driven by RoundEngine, so game.update()
+        // alone must carry the run to the shoe end; at Normal the autoplay blocks
+        // are gated out and the shipped manual driver (the human seat acting) is
+        // what reaches the boundary.
+        const int stageAtStart = game.currentTournamentStageForTest();
+        int ticks = 0;
+        if (GameTiming::isAutoPlaying(speed))
+        {
+            while (ticks < 4000 && game.currentTournamentStageForTest() == stageAtStart && !game.isTournamentCompleteForTest())
+            {
+                game.update(100.0f);
+                ++ticks;
+            }
+        }
+        else
+        {
+            playStageToCutCard(game, 40);
+        }
+        INFO("speed " << stageSpeedName(speed) << ": ticks to the stage boundary: " << ticks);
+
+        // THE stage opened: the machine moved on and the TABLE is not parked.
+        REQUIRE(game.currentTournamentStageForTest() == 2);
+        CHECK(game.gameStateForTest() != GameState::GameOver);
+        CHECK(game.activeMinBet() == 15);
+        // A real stage shoe, not an ordinary one: a fresh four-deck shoe tagged Tournament.
+        CHECK(game.deckSizeForTest() == 4 * 52 + 1);
+        CHECK(game.currentShoeRecordForTest().mode == ShoeMode::Tournament);
+
+        // THE machine self-deals at an autoplay speed: the human seat is driven by
+        // RoundEngine, so the next hand must open on its own at the STAGE floor.
+        // At Normal the human seat acts, so the seat is only required to be legal
+        // at the new floor (the shipped `Tournament:stage:` cases prove that half).
+        if (GameTiming::isAutoPlaying(speed))
+        {
+            const int opened = driveUntilRoundOpens(game, 4000);
+            CHECK(opened != 0);
+            CHECK(game.roundStateForTest() != RoundState::PlaceBets);
+            CHECK(game.testHand(0, 0).getBet() >= game.activeMinBet());
+        }
+        else
+        {
+            CHECK(game.roundStateForTest() == RoundState::PlaceBets);
+            CHECK(game.testHand(0, 0).getBet() >= game.activeMinBet());
+        }
+
+        // The per-speed table the report carries: what the machine reached, and the
+        // gate that blocked it. `stageGateReached` reads the gate's condition
+        // through the public accessors; the fourth case asserts the named predicate
+        // agrees with it. The row is emitted as an INFO attached to the assertion
+        // below it, so it survives in the ctest output.
+        const bool blocked = GameTiming::isAutoPlaying(speed) && game.testHand(0, 0).getBet() < game.activeMinBet();
+        INFO("speed " << stageSpeedName(speed)
+             << " | stage " << game.currentTournamentStageForTest()
+             << " | gameState " << stageGameStateName(game.gameStateForTest())
+             << " | roundState " << stageRoundStateName(game.roundStateForTest())
+             << " | wager " << game.testHand(0, 0).getBet()
+             << " | activeMinBet " << game.activeMinBet()
+             << " | canAdvance " << (stageGateReached(game) ? "true" : "false")
+             << " | blocking gate "
+             << (blocked ? "RoundEngine::tick auto-bet priced below activeMinBet (src/RoundEngine.cpp:52-58)"
+                         : "none"));
+        // The stage stays 2 for the whole speed row: the run never silently rolls
+        // back, and the table is never parked at GameOver.
+        CHECK(game.currentTournamentStageForTest() == 2);
+        CHECK(game.gameStateForTest() != GameState::GameOver);
+    }
+}
+
+// The per-speed table the report carries: printed once, in one pass, so the rows
+// survive in the ctest output whether the case is red or green (the precedent is
+// tests/test_challenge_special.cpp:233, which prints its table to stdout the same
+// way). `stageGateReached` reads the gate's condition through the public accessors;
+// the fourth case asserts the named predicate agrees with it.
+TEST_CASE("Tournament:stage2: the per-speed table names the state reached and the gate that blocked it",
+          "[Tournament][stage2]")
+{
+    for (const GameSpeed speed : stageSpeeds)
+    {
+        test_support::IsolatedHome home("stage2-table");
+        Game game(true);
+        game.startTournamentSession(stageCfg());
+        game.setDeck(stageShoe(45));
+        game.setGameSpeedForTest(speed);
+        game.deltaTime = 100.0f;
+
+        const int stageAtStart = game.currentTournamentStageForTest();
+        int ticks = 0;
+        if (GameTiming::isAutoPlaying(speed))
+        {
+            while (ticks < 4000 && game.currentTournamentStageForTest() == stageAtStart && !game.isTournamentCompleteForTest())
+            {
+                game.update(100.0f);
+                ++ticks;
+            }
+        }
+        else
+        {
+            playStageToCutCard(game, 40);
+        }
+
+        // Keep ticking: at an autoplay speed the machine must self-deal the next
+        // hand; the row records whether it ever left PlaceBets.
+        const int opened = driveUntilRoundOpens(game, 4000);
+
+        std::cout << "STAGE-GATE-TABLE " << stageSpeedName(speed) << " | stage "
+                  << game.currentTournamentStageForTest() << " | gameState "
+                  << stageGameStateName(game.gameStateForTest()) << " | roundState "
+                  << stageRoundStateName(game.roundStateForTest()) << " | wager "
+                  << game.testHand(0, 0).getBet() << " | activeMinBet "
+                  << game.activeMinBet() << " | canAdvance "
+                  << (stageGateReached(game) ? "true" : "false")
+                  << " | selfDealt " << (opened != 0 ? "true" : "false")
+                  << " | blocking gate "
+                  << (GameTiming::isAutoPlaying(speed) && game.testHand(0, 0).getBet() < game.activeMinBet()
+                           ? "RoundEngine::tick auto-bet priced below activeMinBet (src/RoundEngine.cpp:52-58)"
+                           : "none")
+                  << "\n";
+        CHECK(game.currentTournamentStageForTest() == 2);
+    }
+}
+
+TEST_CASE("Tournament:stage2: autoplay never converts a parked tournament stage into an ordinary shoe",
+          "[Tournament][stage2]")
+{
+    test_support::IsolatedHome home("stage2-ordinary-shoe");
+    Game game(true);
+    game.startTournamentSession(stageCfg());
+
+    // Book the stage-1 shoe through the real boundary recorder: the machine moves to
+    // stage 2 while a stage is live, so only the TABLE is parked afterwards -- exactly
+    // what the operator was left staring at.
+    game.finishTournamentShoeForTest(makeStageShoe(1000, 1, 1));
+    parkTableAtShoeEnd(game);
+    REQUIRE(game.gameStateForTest() == GameState::GameOver);
+    REQUIRE(game.currentTournamentStageForTest() == 2);
+    CHECK_FALSE(game.isTournamentCompleteForTest());
+
+    game.setGameSpeedForTest(GameSpeed::AutoPlay);
+    game.deltaTime = 100.0f;
+    // The FIRST tick is the one that answers the parked table: the seam must deal a
+    // fresh stage shoe there, so the fresh-shoe assertions are taken at that moment
+    // (later ticks deal from it, which is the point of the following loop).
+    game.update(100.0f);
+    CHECK(game.currentShoeRecordForTest().mode == ShoeMode::Tournament);
+    // The seam's own stamped record is the fresh four-deck stage shoe; the deck itself
+    // is short only by the cards the SAME tick dealt the first hand (RoundEngine's
+    // auto-bet block follows the new-shoe block inside one tick). An ordinary
+    // startNewShoe() would stamp ShoeMode::Regular over gameRules_.numDecks = 6 -> 313
+    // cards (src/Game.cpp:1263), which fails both of these.
+    CHECK(game.currentShoeRecordForTest().shoeDecks == 4);
+    CHECK(game.currentShoeRecordForTest().shoeCardCount == 4 * 52 + 1);
+    CHECK(game.deckSizeForTest() <= 4 * 52 + 1);
+    CHECK(game.activeMinBet() == 15);
+    REQUIRE(game.currentTournamentStageForTest() == 2);
+    REQUIRE(game.gameStateForTest() == GameState::Started);
+    CHECK_FALSE(game.isTournamentCompleteForTest());
+
+    // Keep ticking: the run must stay in the tournament -- never converted into an
+    // ordinary ShoeMode::Regular shoe, never rolled back, never parked at GameOver.
+    for (int t = 0; t < 8; ++t)
+        game.update(100.0f);
+    CHECK(game.currentShoeRecordForTest().mode == ShoeMode::Tournament);
+    CHECK(game.currentTournamentStageForTest() == 2);
+    CHECK(game.activeMinBet() == 15);
+    CHECK(game.gameStateForTest() != GameState::GameOver);
+    CHECK_FALSE(game.isTournamentCompleteForTest());
+}
+
+TEST_CASE("Tournament:stage2: the named stage gate is true at the shoe end in every game speed",
+          "[Tournament][stage2]")
+{
+    for (const GameSpeed speed : stageSpeeds)
+    {
+        test_support::IsolatedHome home("stage2-gate");
+        Game game(true);
+        game.startTournamentSession(stageCfg());
+
+        // Book the stage-1 shoe through the real boundary recorder: the machine moves
+        // to stage 2 while a stage is live, so only the TABLE is parked afterwards.
+        game.finishTournamentShoeForTest(makeStageShoe(1000, 1, 1));
+        parkTableAtShoeEnd(game);
+        game.setGameSpeedForTest(speed);
+        REQUIRE(game.gameStateForTest() == GameState::GameOver);
+        REQUIRE(game.currentTournamentStageForTest() == 2);
+        CHECK_FALSE(game.isTournamentCompleteForTest());
+
+        // THE named predicate: true at the shoe end at EVERY speed -- the gate is a
+        // property of the parked table, not of the game speed.
+        CHECK(game.canAdvanceTournamentStage());
+
+        // Once the seam has run, the table is live and the gate is false again: the
+        // predicate keeps the seam idempotent, so a second call deals no second shoe.
+        game.startNextTournamentStageForTest();
+        CHECK_FALSE(game.canAdvanceTournamentStage());
+        CHECK(game.gameStateForTest() == GameState::Started);
+        CHECK(game.currentTournamentStageForTest() == 2);
+    }
+
+    // A completed run never advances: the gate is false once the machine says complete.
+    test_support::IsolatedHome home("stage2-gate-complete");
+    Game game(true);
+    game.startTournamentSession(stageCfg());
+    game.finishTournamentShoeForTest(makeStageShoe(1000, 1, 1));
+    game.finishTournamentShoeForTest(makeStageShoe(1100, 1, 1));
+    REQUIRE(game.isTournamentCompleteForTest());
+    CHECK_FALSE(game.canAdvanceTournamentStage());
+}
+
+TEST_CASE("Tournament:stage2: the next-stage control's label resolves by name at 1280x720 and 1024x640",
+          "[Tournament][stage2]")
+{
+    auto rowsOf = [](const std::string& text, const std::string& name) {
+        std::vector<std::pair<std::string, float>> out;
+        std::istringstream in(text);
+        std::string line;
+        while (std::getline(in, line))
+        {
+            if (line.empty())
+                continue;
+            std::istringstream cols(line);
+            std::string section;
+            std::string index;
+            std::string key;
+            std::string y;
+            if (!(std::getline(cols, section, '\t') && std::getline(cols, index, '\t') &&
+                  std::getline(cols, key, '\t') && std::getline(cols, y)))
+                continue;
+            if (section == name)
+                out.push_back({key, std::stof(y)});
+        }
+        return out;
+    };
+
+    // The control resolves BY NAME at both sizes the operator names, in world units.
+    for (const std::pair<float, float> view : {std::pair<float, float>{1280.f, 720.f}, std::pair<float, float>{1024.f, 640.f}})
+    {
+        const std::string text = layoutdump::dump(view.first, view.second);
+        const auto rows = rowsOf(text, "tournament");
+        REQUIRE(rows.size() == 4);
+        bool named = false;
+        for (const auto& row : rows)
+            named = named || row.first == "nextstage";
+        CHECK(named);
+        // World units: the y is a fraction of the view height, never a window pixel.
+        for (const auto& row : rows)
+            CHECK(row.second > 0.0f);
+        // The y is the shared slot fraction (LayoutDump.hpp:109-110, 74/900), so the
+        // screen reflows with the view -- never a window-pixel literal.
+        float nextstageY = 0.0f;
+        for (const auto& row : rows)
+            if (row.first == "nextstage")
+                nextstageY = row.second;
+        CHECK(nextstageY == Catch::Approx(view.second * 0.0822f).margin(0.01));
+    }
+
+    // The label itself is the same ASCII string at every speed -- the banner's three
+    // lines come from the untouched pure accessor, and the label has no speed term.
+    for (const GameSpeed speed : stageSpeeds)
+    {
+        Game game(true);
+        game.startTournamentSession(stageCfg());
+        game.setGameSpeedForTest(speed);
+        const std::vector<std::string> lines = game.tournamentScreenLines();
+        REQUIRE(lines.size() == 3);
+        CHECK(lines[2] == "N: start the next stage");
+        for (const char c : lines[2])
+        {
+            CHECK(c >= 0x20);
+            CHECK(c <= 0x7E);
+        }
+        INFO("label at " << stageSpeedName(speed) << ": \"" << lines[2] << "\"");
+    }
+}
+
+TEST_CASE("Tournament:stage2: the N key opens stage 2 at AutoPlay speed",
+          "[Tournament][stage2]")
+{
+    test_support::IsolatedHome home("stage2-key-autoplay");
+    Game game(true);
+    game.startTournamentSession(stageCfg());
+
+    game.finishTournamentShoeForTest(makeStageShoe(1000, 1, 1));
+    parkTableAtShoeEnd(game);
+    game.setGameSpeedForTest(GameSpeed::AutoPlay);
+    REQUIRE(game.gameStateForTest() == GameState::GameOver);
+    REQUIRE(game.currentTournamentStageForTest() == 2);
+    CHECK_FALSE(game.isTournamentCompleteForTest());
+
+    // The key is NOT gated out by autoplay: src/InputHandler.cpp:964-965 handles N
+    // inside processTournamentEvents BEFORE the autoplay bail-out at :1728-1729,
+    // which lives in processGameEvents and is only reached through the :966-967
+    // fall-through. This passes on the UNEDITED file -- the measured answer to the
+    // operator's "is it the key?" reading.
+    InputHandler input(game);
+    input.processTournamentEvents(keyEvent(sf::Keyboard::Key::N));
+
+    REQUIRE(game.currentTournamentStageForTest() == 2);
+    REQUIRE(game.gameStateForTest() == GameState::Started);
+    REQUIRE(game.roundStateForTest() == RoundState::PlaceBets);
+    REQUIRE(game.activeMinBet() == 15);
+    CHECK(game.deckSizeForTest() == 4 * 52 + 1);
+    CHECK(game.testHand(0, 0).getBet() >= 15);
 }
