@@ -278,4 +278,34 @@ namespace chart
                           const Range& r, bool hasData, const std::vector<LegendEntry>& series,
                           const Frame& plot, sf::Vector2f drawSize, float fontPx, float rowHeightWorld);
 
+    // =========================================================================
+    // D1b -- the gain/loss fills and the area measure that makes "empty"
+    // testable.
+    //
+    // The Progress tab's defect was that a bankroll curve's GAINS have no ink
+    // while its drawdowns are a band: the reader sees the losses and infers
+    // nothing about the wins. The encoding is a fill under the curve split at a
+    // BASELINE -- the start bankroll -- so the two directions of the same
+    // quantity get the same amount of ink.
+    //
+    // The base is a PARAMETER, never a running peak: the drawdown band above
+    // answers "how far below my best have I fallen", the gain/loss fills here
+    // answer "am I above or below where I started". Both are drawn on one panel,
+    // and a helper that quietly picked the wrong base would make one of the two
+    // a lie. The caller passes career.front(); the guard that stops a falling
+    // career claiming a gain band lives in StatsDashboard, next to hasDrawdown.
+    //
+    // Clipping: a segment that crosses the baseline is cut at the crossing by
+    // linear interpolation, so the fill never invents ink on the far side of the
+    // base and never extrapolates past the samples it has.
+    //
+    // "Empty" is measurable, not asserted by size: drawdownBands already emits
+    // 6 vertices per segment even at zero height (locked by
+    // tests/test_chart_primitives.cpp), so a size-based emptiness claim is
+    // vacuous. bandArea is the honest measure, in world units squared.
+    std::vector<sf::Vertex> gainBands(const std::vector<double>& values, const Frame& f,
+                                      const sf::Color& color, double baseline);
+    std::vector<sf::Vertex> lossBands(const std::vector<double>& values, const Frame& f,
+                                      const sf::Color& color, double baseline);
+    double bandArea(const std::vector<sf::Vertex>& triangles);
 } // namespace chart

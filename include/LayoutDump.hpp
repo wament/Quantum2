@@ -255,6 +255,48 @@ inline std::string dump(float worldW, float worldH)
             out << "profits\t" << i << "\txtick" << i << "\t" << g.axes.xTicks[i].pos << '\n';
     }
 
+    // D1b -- the Progress tab's legend rows, emitted BY NAME so the on-screen
+    // check resolves them from the binary rather than guessing a pixel. The keys
+    // are the tab's OWN spec ids -- the same strings progressChartSpec() builds
+    // and tests/test_progress_tab.cpp looks elements up by -- so D8b inherits
+    // these keys rather than re-deriving them, and a legend line that moved on
+    // the screen moves here too (rule 7). The geometry is the panel's own
+    // progressPanelLayout at the legendLines count drawProgressTab() passes
+    // (4 since D1b: the curve's line, the gain fill's, the loss fill's, the
+    // strokes'), so the two cannot disagree about where a row sits.
+    {
+        const int legendLines = 4;
+        const PresentationLayout::ProgressPanelLayout top =
+            PresentationLayout::progressPanelLayout(worldW, worldH, true, legendLines);
+        const PresentationLayout::ProgressPanelLayout bottom =
+            PresentationLayout::progressPanelLayout(worldW, worldH, false, legendLines);
+        out << "progress\t-1\tplot_top\t" << top.plotTop << '\n';
+        out << "progress\t-1\tplot_bottom\t" << top.plotBottom << '\n';
+        out << "progress\t-1\tplot_bottom_panel_top\t" << bottom.plotTop << '\n';
+        out << "progress\t-1\tplot_bottom_panel_bottom\t" << bottom.plotBottom << '\n';
+        // The rows the top chart draws, in draw order, keyed by spec id. The
+        // drawdown band has no row of its own -- it is named ON the curve's
+        // legend line, which is what the existing case at
+        // tests/test_progress_tab.cpp:315 asserts -- so its key resolves to
+        // that line's y rather than to a fifth line nobody draws. A check that
+        // looked the drawdown up would then crop the row that actually names it.
+        struct ProgressLegendRow
+        {
+            const char* key;
+            int line;
+        };
+        const ProgressLegendRow rows[] = {
+            {"top-career-curve", 0},
+            {"top-gain-shading", 1},
+            {"top-loss-shading", 2},
+            {"top-maxmin-strokes", 3},
+            {"top-drawdown-shading", 0},   // named on the curve's line
+        };
+        for (const ProgressLegendRow& r : rows)
+            out << "progress\t" << r.line << "\t" << r.key << "\t"
+                << top.legendY + static_cast<float>(r.line) * PresentationLayout::kProgressLegendHeight << '\n';
+    }
+
     return out.str();
 }
 

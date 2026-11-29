@@ -18,10 +18,17 @@
 #include "GameRecord.hpp"
 #include "PresentationLayout.hpp"
 
+// D1b -- the colour helpers live in the chart namespace, and the new cases read them
+// directly (gainBands / lossBands / bandArea) alongside the panel's own accessors.
+// StatsDashboard.hpp already includes this header; the include is stated here so the
+// TU says what it uses rather than leaning on a transitive one.
+#include "ChartPrimitives.hpp"
+
 #include <string>
 #include <vector>
 #include <algorithm>
 #include <iostream>
+#include <cmath>   // D1b: std::fmod in the hue test
 
 namespace {
 
@@ -500,4 +507,298 @@ TEST_CASE("Progress:meaning: print every string the tab draws at 1280x800 and 90
         CHECK(top.fits);
         CHECK(bottom.fits);
     }
+}
+
+// =========================================================================
+// D1b -- the COLOUR half of the Progress tab.
+//
+// The operator's complaint was that the gains are invisible while the drawdowns
+// are a red band: "shading must mean drawdown, not everything red". The
+// encoding is a fill under the curve split at the START BANKROLL, blue above
+// and orange below, and the drawdown band keeps its peak-to-trough geometry
+// while losing its red. Every colour the panel puts down has a legend entry
+// naming it, so the screen and the legend cannot drift.
+// =========================================================================
+
+TEST_CASE("Progress:color: a rising series yields a gain band with positive area and a falling one yields none",
+          "[ProgressColor]")
+{
+    // The frame is in world units, and the baseline is the START bankroll -- the
+    // same base the operator reads a bankroll curve against.
+    const chart::Frame frame{100.0f, 700.0f, 100.0f, 500.0f};
+    const sf::Color gain(33, 102, 172, 90);
+
+    const std::vector<double> rising{100.0, 200.0, 300.0};
+    const std::vector<double> falling{300.0, 200.0, 100.0};
+
+    // A rising series is ABOVE its start bankroll everywhere: the fill is real
+    // ink, so it must be non-empty AND have area. Area, never size -- see below.
+    const std::vector<sf::Vertex> up = chart::gainBands(rising, frame, gain, rising.front());
+    CHECK_FALSE(up.empty());
+    CHECK(chart::bandArea(up) > 0.0);
+
+    // A falling series never goes above its start bankroll, so it claims no gain
+    // band at all: the honest answer is an empty vector, not a zero-height one.
+    const std::vector<sf::Vertex> none = chart::gainBands(falling, frame, gain, falling.front());
+    CHECK(none.size() == 0u);
+    CHECK(chart::bandArea(none) == 0.0);
+
+    // The mirror half: a falling series fills below the start bankroll, a rising
+    // one claims no loss band.
+    const std::vector<sf::Vertex> down = chart::lossBands(falling, frame, gain, falling.front());
+    CHECK_FALSE(down.empty());
+    CHECK(chart::bandArea(down) > 0.0);
+    CHECK(chart::lossBands(rising, frame, gain, rising.front()).size() == 0u);
+
+    // The guards the rest of the file insists on: no samples, one sample, and a
+    // series that never crosses the baseline are all "nothing to fill".
+    CHECK(chart::gainBands({}, frame, gain, 0.0).size() == 0u);
+    CHECK(chart::gainBands({10.0}, frame, gain, 0.0).size() == 0u);
+    const std::vector<double> flat{250.0, 250.0, 250.0};
+    CHECK(chart::bandArea(chart::gainBands(flat, frame, gain, 250.0)) == 0.0);
+    CHECK(chart::bandArea(chart::lossBands(flat, frame, gain, 250.0)) == 0.0);
+
+    // A crossing series is clipped at the baseline, not extrapolated: the area is
+    // the part of the curve on that side of the base, so a series half above and
+    // half below yields strictly less area than the whole plot.
+    const std::vector<double> crossing{100.0, 300.0, 100.0};
+    const double clipped = chart::bandArea(chart::gainBands(crossing, frame, gain, 200.0));
+    CHECK(clipped > 0.0);
+    CHECK(clipped < chart::bandArea(chart::gainBands(crossing, frame, gain, 100.0)));
+}
+
+TEST_CASE("Progress:color: the drawdown band stays peak-to-trough: area for a falling series, zero area for a rising one",
+          "[ProgressColor]")
+{
+    const chart::Frame frame{100.0f, 700.0f, 100.0f, 500.0f};
+    const sf::Color orange(217, 119, 6, 120);
+
+    const std::vector<double> rising{100.0, 200.0, 300.0};
+    const std::vector<double> falling{300.0, 200.0, 100.0};
+
+    // The band keeps its MEANING: it is measured from the running peak, so a
+    // series that declines has area between the peak and the trough.
+    CHECK(chart::bandArea(chart::drawdownBands(falling, frame, orange)) > 0.0);
+
+    // A rising series never falls below its own peak, so the band is honest:
+    // zero AREA. Never size() -- drawdownBands emits 6 vertices per segment
+    // even at zero height (src/ChartPrimitives.cpp:100-117), which is exactly
+    // why a size-based "empty" claim here would be vacuous.
+    CHECK(chart::bandArea(chart::drawdownBands(rising, frame, orange)) == 0.0);
+
+    // The recolouring is the ONLY thing that changed: the same series gives the
+    // same area under the old red and under the new orange, so the geometry
+    // gate cannot be satisfied by a narrower band.
+    const double oldRed = chart::bandArea(chart::drawdownBands(falling, frame, sf::Color(120, 40, 40, 120)));
+    const double newOrange = chart::bandArea(chart::drawdownBands(falling, frame, orange));
+    CHECK(oldRed == newOrange);
+
+    // The two encodings are different questions: the gain fill is measured from
+    // the start bankroll, the drawdown from the running peak. A series that
+    // rises then falls has both, and neither is the other.
+    const std::vector<double> riseThenFall{100.0, 300.0, 200.0};
+    CHECK(chart::bandArea(chart::gainBands(riseThenFall, frame, orange, riseThenFall.front())) > 0.0);
+    CHECK(chart::bandArea(chart::drawdownBands(riseThenFall, frame, orange)) > 0.0);
+    CHECK(chart::bandArea(chart::gainBands(riseThenFall, frame, orange, riseThenFall.front())) !=
+          chart::bandArea(chart::drawdownBands(riseThenFall, frame, orange)));
+}
+
+TEST_CASE("Progress:color: every colour the panel emits has a legend entry naming it",
+          "[ProgressColor]")
+{
+    StatsDashboard dash;
+    dash.setProgressData(dataWith(true, false, false));
+    const std::vector<StatsDashboard::ProgressChartSpec> specs = dash.progressChartSpecForTest();
+    const std::vector<chart::LegendEntry> entries = dash.progressLegendEntries();
+    const std::vector<sf::Color> emitted = dash.progressColors();
+
+    // A colour nobody names is the defect: every colour the panel puts down
+    // appears in the legend, and the entry count can never be below it.
+    CHECK_FALSE(entries.empty());
+    CHECK(entries.size() >= emitted.size());
+    for (const sf::Color& c : emitted)
+    {
+        bool named = false;
+        for (const chart::LegendEntry& e : entries)
+            if (e.color == c)
+                named = true;
+        CHECK(named);
+    }
+
+    // Every element the tab draws is named by an entry, and the entry's name
+    // carries the element's own title -- the legend and the chart cannot call
+    // the same ink two different things.
+    for (const auto& s : specs)
+    {
+        if (!s.plotsData)
+            continue;
+        bool named = false;
+        for (const chart::LegendEntry& e : entries)
+            if (e.name.find(s.title) != std::string::npos)
+                named = true;
+        CHECK(named);
+    }
+
+    // The fills, the curve, the two strokes and the live curve are the ink on
+    // this panel; each is named by its own element's title.
+    for (const char* id : {"top-career-curve", "top-gain-shading", "top-loss-shading",
+                           "top-drawdown-shading", "top-maxmin-strokes", "bottom-live-curve"})
+    {
+        const StatsDashboard::ProgressChartSpec& s = *findSpec(specs, id);
+        CHECK(s.plotsData);
+        bool named = false;
+        for (const chart::LegendEntry& e : entries)
+            if (e.name.find(s.title) != std::string::npos)
+                named = true;
+        CHECK(named);
+    }
+
+    // The names are ASCII (U13) and never empty -- an entry that draws nothing
+    // is a colour key with no key.
+    for (const chart::LegendEntry& e : entries)
+    {
+        CHECK_FALSE(e.name.empty());
+        CHECK(PresentationLayout::isSfmlSafeAscii(e.name));
+    }
+
+    // The legend lines the new colours need must not steal the panel's stack:
+    // the count moved from 2 to 4, and the band model solves BOTH panels from
+    // ONE count, so the count is passed to both calls. Measured: plotEach 43.2
+    // world units at 900x560 and 144.0 at 1280x800, fits true at both. This is
+    // the band case above with the new count -- it is not weakened.
+    const float sizes[][2] = {{1280.f, 800.f}, {900.f, 560.f}};
+    for (const auto& s : sizes)
+    {
+        const PresentationLayout::ProgressPanelLayout top =
+            PresentationLayout::progressPanelLayout(s[0], s[1], true, 4);
+        const PresentationLayout::ProgressPanelLayout bottom =
+            PresentationLayout::progressPanelLayout(s[0], s[1], false, 4);
+        CHECK(top.fits);
+        CHECK(bottom.fits);
+        CHECK(top.plotBottom > top.plotTop);
+        CHECK(bottom.plotBottom > bottom.plotTop);
+        CHECK(top.legendY + top.legendHeight <= bottom.titleY);
+        CHECK(bottom.legendY + bottom.legendHeight <= s[1] - 24.f);
+    }
+
+    // The guards, asserted at the two extremes of the axis. A career that only
+    // climbs is ABOVE its start bankroll everywhere, so it claims a gain band
+    // and no loss band -- and no drawdown band, because it never falls below
+    // its own peak. Three questions, three answers, one series.
+    StatsDashboard rising;
+    StatsDashboard::ProgressData up;
+    up.career = {shoeEndingAt(100), shoeEndingAt(200), shoeEndingAt(300)};
+    rising.setProgressData(up);
+    // A career that only climbs is ABOVE its start bankroll everywhere: it claims
+    // a gain band and no loss band, and no drawdown band -- the three guards
+    // answer three different questions about the same series.
+    CHECK(findSpec(rising.progressChartSpecForTest(), "top-gain-shading")->plotsData);
+    CHECK_FALSE(findSpec(rising.progressChartSpecForTest(), "top-loss-shading")->plotsData);
+    CHECK_FALSE(findSpec(rising.progressChartSpecForTest(), "top-drawdown-shading")->plotsData);
+
+    // A falling career claims no gain band either: the base is the START bankroll,
+    // so "falling from the start" is all-loss.
+    StatsDashboard falling;
+    StatsDashboard::ProgressData down;
+    down.career = {shoeEndingAt(300), shoeEndingAt(200), shoeEndingAt(100)};
+    falling.setProgressData(down);
+    CHECK_FALSE(findSpec(falling.progressChartSpecForTest(), "top-gain-shading")->plotsData);
+    CHECK(findSpec(falling.progressChartSpecForTest(), "top-loss-shading")->plotsData);
+
+    // Nothing recorded: no element that needs data claims ink, and the legend
+    // emits no fill colour.
+    StatsDashboard empty;
+    empty.setProgressData(StatsDashboard::ProgressData{});
+    for (const char* id : {"top-career-curve", "top-gain-shading", "top-loss-shading",
+                           "top-drawdown-shading", "top-maxmin-strokes", "bottom-live-curve"})
+        CHECK_FALSE(findSpec(empty.progressChartSpecForTest(), id)->plotsData);
+    for (const sf::Color& c : empty.progressColors())
+        CHECK(c != sf::Color(33, 102, 172, 90));
+}
+
+TEST_CASE("Progress:color: the gain and loss encodings differ in hue by at least 90 degrees, not only in luminance",
+          "[ProgressColor]")
+{
+    // HSL hue of an sf::Color, the same maths every colour picker uses. The
+    // question the operator asked is separability, and luminance alone cannot
+    // answer it: a dark red and a dark green have the same luma.
+    auto hueOf = [](const sf::Color& c) {
+        const double r = static_cast<double>(c.r) / 255.0;
+        const double g = static_cast<double>(c.g) / 255.0;
+        const double b = static_cast<double>(c.b) / 255.0;
+        const double mx = std::max({r, g, b});
+        const double mn = std::min({r, g, b});
+        if (!(mx > mn))
+            return 0.0;   // achromatic: no hue to separate
+        const double d = mx - mn;
+        double h = 0.0;
+        if (mx == r)
+            h = std::fmod((g - b) / d, 6.0);
+        else if (mx == g)
+            h = (b - r) / d + 2.0;
+        else
+            h = (r - g) / d + 4.0;
+        double degrees = h * 60.0;
+        if (degrees < 0.0)
+            degrees += 360.0;
+        return degrees;
+    };
+    auto hueMargin = [](double a, double b) {
+        const double d = (a > b ? a - b : b - a);
+        return d > 180.0 ? 360.0 - d : d;
+    };
+
+    // A panel WITH data: progressColors() emits the ink the panel would draw,
+    // so an empty panel emits no fills and the margin below would be a margin
+    // between two constants nobody draws. The fixture's curve crosses its start
+    // bankroll, so it has ink on both sides of the base.
+    StatsDashboard dash;
+    dash.setProgressData(dataWith(true, false, false));
+    const std::vector<sf::Color> emitted = dash.progressColors();
+
+    // The two directions of the SAME quantity, separated by hue rather than by
+    // brightness: Okabe-Ito blue and orange, which deuteranopes and protanopes
+    // tell apart, unlike red/green.
+    const sf::Color gain(33, 102, 172, 90);
+    const sf::Color loss(217, 119, 6, 120);
+    CHECK(hueMargin(hueOf(gain), hueOf(loss)) >= 90.0);
+
+    // The gain encoding is blue, not green: a green-dominant fill would repeat
+    // the red/green pair the operator's screen already cannot read.
+    // The gain colour's LARGEST channel is blue, so it is not green-dominant:
+    // a green-dominant fill would put the tab back into the red/green pair the
+    // operator's screen already cannot read.
+    CHECK(gain.b > gain.g);
+    CHECK(gain.b > gain.r);
+    CHECK_FALSE(gain.g > gain.b);
+
+    // The red-fill predicate, the same shape the on-screen probe G5 counts with:
+    // a colour whose RED channel dominates is a red fill, whatever its alpha.
+    auto isRedFill = [](const sf::Color& c) {
+        const int r = c.r, g = c.g, b = c.b;
+        return r > 90 && g < 70 && b < 70 && r > 2 * g;
+    };
+
+    // The panel carries no red at all -- the old (120,40,40) drawdown fill is
+    // gone, and no second red has been added in its place.
+    for (const sf::Color& c : emitted)
+    {
+        CHECK(c != sf::Color(120, 40, 40, 120));
+        CHECK_FALSE(isRedFill(c));
+    }
+
+    // The fills are the two colours the panel emits, so the margin asserted
+    // above is a margin between INK on the screen, not between two constants
+    // nobody draws.
+    bool gainEmitted = false;
+    bool lossEmitted = false;
+    for (const sf::Color& c : emitted)
+    {
+        if (c == gain)
+            gainEmitted = true;
+        if (c == loss)
+            lossEmitted = true;
+    }
+    CHECK(gainEmitted);
+    CHECK(lossEmitted);
 }

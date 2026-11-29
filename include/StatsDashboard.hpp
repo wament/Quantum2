@@ -197,6 +197,37 @@ class StatsDashboard
     std::string bottomAxisCaption(const std::vector<double>& series, bool isSession) const;
     const char* progressHintText() const;
 
+    // D1b -- the gain/loss fills, and the legend that names every colour.
+    //
+    // The operator's complaint about this tab was that the gains are invisible
+    // while the drawdowns are a band, so the encoding is a fill under the curve
+    // split at the START BANKROLL: blue above, orange below. The names live
+    // here, next to drawdownElementTitle, because the element's name exists in
+    // exactly one place -- the spec builder, the legend and the test all read
+    // these functions, and a screen whose legend calls an ink one thing while
+    // its spec calls it another is the defect this rule exists to prevent.
+    //
+    // hasGain/hasLoss are the same shape as hasDrawdown above: the flag must
+    // never claim ink the renderer does not put down, so a falling career
+    // claims no gain band and a rising one claims no loss band. The base is the
+    // START bankroll, which is a different question from the running peak the
+    // drawdown band answers -- both are drawn on one panel, and neither may
+    // stand in for the other.
+    std::string gainElementTitle(const std::string& source) const;
+    std::string lossElementTitle(const std::string& source) const;
+    std::string gainYQuantity() const;
+    std::string lossYQuantity() const;
+    bool hasGain(const std::vector<double>& series, double baseline) const;
+    bool hasLoss(const std::vector<double>& series, double baseline) const;
+
+    // Every colour drawProgressTab() puts down at the CURRENT selection, and the
+    // legend entry that names each of them. Built from the SAME constants the
+    // renderer draws with, so the screen and the legend cannot drift: a colour
+    // with no entry is an anonymous ink, which is the defect the operator's
+    // "what is even being conveyed" question keeps landing on.
+    std::vector<sf::Color> progressColors() const;
+    std::vector<chart::LegendEntry> progressLegendEntries() const;
+
     // ---- Leaks tab -------------------------------------------------------
     // The panel's data. One source of truth: the rows are ActionEV::leakReportFor()'s output
     // formatted by formatLeakRows(), and drawLeaksTab() draws exactly what leakRows() returns --
@@ -266,6 +297,12 @@ class StatsDashboard
     // the C1c gate: a test asserts every drawn element is named, and the on-screen
     // check reads the same strings.
     std::vector<ProgressChartSpec> progressChartSpecForTest() const { return progressChartSpec(); }
+
+    // D1b -- the legend half, through the same accessors drawProgressTab() reads:
+    // a test asserts every colour the panel emits has an entry naming it, so the
+    // palette and the legend cannot drift apart on the screen.
+    std::vector<sf::Color> progressColorsForTest() const { return progressColors(); }
+    std::vector<chart::LegendEntry> progressLegendEntriesForTest() const { return progressLegendEntries(); }
 
     // Leaks-tab accessors (same *ForTest() convention): the test drives the panel's data, never a
     // window, and asserts it against ActionEV::leakReportFor() directly.

@@ -118,3 +118,4 @@ real data to be judged on, and phase B (replay, drills, audits) does not read th
 - 2026-11-28 22:45Z D1a FAIL: tests 702->707, gate True, commit -, 4178.6s -- orchestrator exit 1; acceptance FAIL: scope_complete,read_budget,whole_file_reads,coder_finished_clean; postcheck failed: bash -c 'test -f tools/visual_check/check_dashboard_profit
 - 2026-11-28 22:45Z D1a PRE-AUDIT: PARTIAL 2/6 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
 - 2026-11-29 00:38Z D1a FAIL: tests 702->707, gate True, commit -, 6720.7s -- orchestrator exit 1; acceptance FAIL: scope_complete,read_budget,whole_file_reads
+- 2026-11-29 02:07Z D1b FAIL: tests 707->711, gate True, commit -, 5383.0s -- orchestrator exit 1; acceptance FAIL: scope_complete,do_not_touch_clean

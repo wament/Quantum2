@@ -522,4 +522,150 @@ AxisLayout axesLayout(const std::string& title, const std::string& yText, const 
     return out;
 }
 
+// =============================================================================
+// D1b -- the gain/loss fills and the area measure.
+//
+// One helper draws both directions: the gain fill and the loss fill are the
+// same question asked of the two sides of the baseline, and a mirror written
+// twice is two places that can drift apart. The baseline is a parameter -- the
+// caller passes the START BANKROLL -- because "am I above where I started" is a
+// different question from "how far below my running peak", which drawdownBands
+// above already answers. Both are drawn on the same panel, so the base cannot
+// be guessed here.
+//
+// The scale is chart::range(values) -- the SAME scale the curve is drawn at --
+// so the fill's top edge sits exactly on the curve at every x. Including the
+// baseline in the range would move the curve, and a fill that does not touch
+// the line it belongs to is the defect class this file exists to prevent.
+
+// The part of one straight segment that lies strictly on one side of the
+// baseline, as a [t0, t1] sub-interval of that segment. A straight segment
+// crosses a level at most once, so the two endpoint tests are the whole answer:
+// both on the side -> the segment, neither -> nothing, one -> the crossing found
+// by linear interpolation. v0 == v1 is handled by the two endpoint tests before
+// any division, so the divisor below is never 0.
+static bool sideInterval(double v0, double v1, double baseline, bool above, double& t0, double& t1)
+{
+    const bool a0 = above ? (v0 > baseline) : (v0 < baseline);
+    const bool a1 = above ? (v1 > baseline) : (v1 < baseline);
+
+    if (a0 && a1)
+    {
+        t0 = 0.0;
+        t1 = 1.0;
+        return true;
+    }
+    if (!a0 && !a1)
+        return false;
+
+    const double t = (baseline - v0) / (v1 - v0);
+    t0 = a0 ? 0.0 : t;
+    t1 = a0 ? t : 1.0;
+    return t1 > t0;
+}
+
+// The fill between the curve and the baseline on the requested side. Triangles
+// in the same 6-per-quad shape drawdownBands emits, so the renderer's one
+// window.draw(..., Triangles) call serves every band on the panel.
+static void appendFill(std::vector<sf::Vertex>& out, const std::vector<double>& values,
+                       const Frame& f, const sf::Color& color, const chart::Range& r,
+                       double baseline, bool above)
+{
+    const float baseY = scaleY(baseline, r, f);
+    for (std::size_t i = 0; i + 1 < values.size(); ++i)
+    {
+        double t0 = 0.0;
+        double t1 = 0.0;
+        if (!sideInterval(values[i], values[i + 1], baseline, above, t0, t1))
+            continue;
+
+        // The sub-segment's endpoints, interpolated in BOTH coordinates: x is a
+        // fraction along the segment, y is the value at that fraction scaled by
+        // the curve's own range. Interpolating y through scaleY and interpolating
+        // the value then scaling are the same thing -- scaleY is affine -- so the
+        // fill's edge and the curve's edge meet exactly.
+        const float x0 = scaleX(i, values.size(), f);
+        const float x1 = scaleX(i + 1, values.size(), f);
+        const float xa = x0 + static_cast<float>(t0) * (x1 - x0);
+        const float xb = x0 + static_cast<float>(t1) * (x1 - x0);
+        const float ya = scaleY(values[i] + t0 * (values[i + 1] - values[i]), r, f);
+        const float yb = scaleY(values[i] + t1 * (values[i + 1] - values[i]), r, f);
+
+        out.push_back(sf::Vertex{sf::Vector2f(xa, ya), color});
+        out.push_back(sf::Vertex{sf::Vector2f(xa, baseY), color});
+        out.push_back(sf::Vertex{sf::Vector2f(xb, yb), color});
+
+        out.push_back(sf::Vertex{sf::Vector2f(xb, yb), color});
+        out.push_back(sf::Vertex{sf::Vector2f(xa, baseY), color});
+        out.push_back(sf::Vertex{sf::Vector2f(xb, baseY), color});
+    }
+}
+
+std::vector<sf::Vertex> gainBands(const std::vector<double>& values, const Frame& f,
+                                  const sf::Color& color, double baseline)
+{
+    std::vector<sf::Vertex> out;
+    if (values.size() < 2)
+        return out;
+
+    // The same guard as scaleY: a flat series has no span to divide by, and
+    // scaleY maps it to the frame's centre rather than dividing by zero.
+    const chart::Range r = range(values);
+
+    // "No sample above the base" is the honest empty answer -- an empty vector,
+    // not a vector of zero-area triangles. A straight segment cannot reach above
+    // the base without one of its endpoints being above it, so the endpoint test
+    // below is exhaustive and needs no second pass.
+    bool any = false;
+    for (const double v : values)
+        if (v > baseline)
+            any = true;
+    if (!any)
+        return out;
+
+    out.reserve((values.size() - 1) * 6);
+    appendFill(out, values, f, color, r, baseline, true);
+    return out;
+}
+
+std::vector<sf::Vertex> lossBands(const std::vector<double>& values, const Frame& f,
+                                  const sf::Color& color, double baseline)
+{
+    std::vector<sf::Vertex> out;
+    if (values.size() < 2)
+        return out;
+
+    const chart::Range r = range(values);
+
+    bool any = false;
+    for (const double v : values)
+        if (v < baseline)
+            any = true;
+    if (!any)
+        return out;
+
+    out.reserve((values.size() - 1) * 6);
+    appendFill(out, values, f, color, r, baseline, false);
+    return out;
+}
+
+// The summed triangle area in world units squared. This is the measure that makes
+// "the band is empty" and "the band has zero area" two different, both
+// testable, claims -- drawdownBands emits 6 vertices per segment even at zero
+// height, so a size-based emptiness claim cannot tell them apart and is vacuous.
+double bandArea(const std::vector<sf::Vertex>& triangles)
+{
+    double total = 0.0;
+    for (std::size_t i = 0; i + 2 < triangles.size(); i += 3)
+    {
+        const sf::Vector2f& a = triangles[i].position;
+        const sf::Vector2f& b = triangles[i + 1].position;
+        const sf::Vector2f& c = triangles[i + 2].position;
+        const double cross = static_cast<double>(b.x - a.x) * static_cast<double>(c.y - a.y) -
+                             static_cast<double>(b.y - a.y) * static_cast<double>(c.x - a.x);
+        total += (cross < 0.0 ? -cross : cross) * 0.5;
+    }
+    return total;
+}
+
 } // namespace chart

@@ -91,7 +91,13 @@ def md5(path):
 # ---------------------------------------------------------------------------
 
 
-def panel_layout(world_h, upper, legend_lines=2):
+def panel_layout(world_h, upper, legend_lines=4):
+    # D1b -- the count moved from 2 to 4 IN LOCKSTEP with
+    # src/StatsDashboard.cpp's `legendLines = 4`: the top chart now names its own
+    # fills (the gain band, the loss band) on their own lines. The stack is solved
+    # for BOTH panels from ONE count, so a mirror that stayed at 2 would measure
+    # the old contract -- the bands below would sit where the renderer no longer
+    # draws them, and every G-check would be vacuous.
     k_title, k_caption, k_legend = 24.0, 18.0, 20.0
     k_band_gap, k_panel_gap, k_footer = 6.0, 14.0, 12.0
     # The tab bar's height is the 24 pt label's line box + the 4-unit offset + the
@@ -189,6 +195,51 @@ def neutral(rgb):
     """
     r, g, b = rgb
     return 0.40 < r < 0.85 and abs(r - g) < 0.05 and abs(g - b) < 0.05 and b >= r
+
+
+# ---------------------------------------------------------------------------
+# D1b -- the COLOUR probes. The fills are alpha-composited over the panel's
+# backdrop, which draw() clears to sf::Color(15, 22, 30) (src/StatsDashboard.cpp
+# :1260), so the predicate is written against the COMPOSITE, never the raw
+# constant: gain (33,102,172,90) over that backdrop is (21,50,80), loss/drawdown
+# (217,119,6,120) over it is (110,68,19). The controls that must read the
+# opposite value are named with each probe -- a probe that reports ink
+# everywhere cannot pass (rule 7).
+# ---------------------------------------------------------------------------
+
+
+def gain_fill(rgb):
+    """The blue gain fill's OWN composite channels. The cyan live curve (120,220,255)
+    and the backdrop (15,22,30) both fail it, so the probe cannot be satisfied by
+    the panel's other blue."""
+    r, g, b = rgb
+    return r < 45 and 35 < g < 80 and 60 < b < 140
+
+
+def loss_fill(rgb):
+    """The orange loss/drawdown fill's OWN composite channels. Gold text (255,215,0)
+    fails it on blue and on red."""
+    r, g, b = rgb
+    return 80 < r < 170 and 45 < g < 95 and b < 45
+
+
+def red_fill(rgb):
+    """A RED fill -- the old (120,40,40,120) drawdown colour, and any second red
+    added in its place. The property is "shading must mean drawdown, not
+    everything red": the orange fill is the same family and must NOT satisfy it,
+    which is why the r > 2*g term is there (the orange composite is 110 < 2*68)."""
+    r, g, b = rgb
+    return r > 90 and g < 70 and b < 70 and r > 2 * g
+
+
+def swatch_slot(rows, Wp, Hp, ox, oy, key):
+    """The colour key's own slot, resolved BY NAME from the layout dump -- the
+    bar drawProgressTab() draws left of its legend line, at world x
+    textLeft-18 .. textLeft-6 and the row's own y. Zero pixel literals: the y
+    comes from V.row_y, the x from the layout's own textLeft."""
+    wy = V.row_y(rows, "progress", key)
+    left = V.WORLD_W * 0.12 - 18.0
+    return band(ox, oy, Wp, Hp, left, wy + 6.0, left + 12.0, wy + 14.0)
 
 
 def diff_ae(a, b):
@@ -352,6 +403,36 @@ def main():
             check("P5 bottom blue absent from top title band %s" % tag,
                   count_where(shot, bands["top-title"], blue) == 0)
 
+            # ---- D1b: the fills, the keys and the absence of red ----
+            # G1/G2 are the two directions of the SAME quantity: the gains had
+            # no ink at all before this round, so a zero here is the defect.
+            check("G1 blue gain fill in top plot band %s" % tag,
+                  count_where(shot, bands["top-plot"], gain_fill) > 0)
+            check("G2 orange loss/drawdown fill in top plot band %s" % tag,
+                  count_where(shot, bands["top-plot"], loss_fill) > 0)
+
+            # G3: the drift control. The live curve is cyan, not a fill, so the
+            # blue probe must read 0 in the BOTTOM chart's plot band -- a probe
+            # that reported blue everywhere would pass on the old panel.
+            check("G3 blue gain probe reads 0 in bottom plot band %s" % tag,
+                  count_where(shot, bands["bottom-plot"], gain_fill) == 0)
+
+            # G4: the legend resolves BY NAME, and each row's own swatch colour
+            # is present in its own slot. The gain row reads blue, the loss and
+            # drawdown rows read orange -- the key and the ink are one contract.
+            for key, pred, name in (("top-gain-shading", gain_fill, "blue"),
+                                    ("top-loss-shading", loss_fill, "orange"),
+                                    ("top-drawdown-shading", loss_fill, "orange")):
+                slot = swatch_slot(rows, Wp, Hp, ox, oy, key)
+                check("G4 %s row swatch is %s %s" % (key, name, tag),
+                      count_where(shot, slot, pred) > 0)
+
+            # G5: no red anywhere in the top plot band -- the "shading must mean
+            # drawdown, not everything red" property, measured. The orange fill
+            # is the same family and must not satisfy the red predicate.
+            check("G5 no red fill in top plot band %s" % tag,
+                  count_where(shot, bands["top-plot"], red_fill) == 0)
+
             # P6: stability -- a no-input re-capture of the legend band diffs AE 0.
             again = V.shot("c1c_progress_%s_b" % tag)
             check("P6 legend band stable %s" % tag,
@@ -365,6 +446,12 @@ def main():
             overview = V.shot("c1c_overview_%s" % tag)
             check("P7 bottom title blue absent on Overview %s" % tag,
                   count_where(overview, bands["bottom-title"], blue) == 0)
+
+            # G3's other half: the blue gain probe must read 0 on the Overview tab
+            # too -- the same drift control, so a probe that reports blue
+            # everywhere cannot pass.
+            check("G3 blue gain probe reads 0 on Overview %s" % tag,
+                  count_where(overview, bands["top-plot"], gain_fill) == 0)
 
             # Re-entry for the next size: leave the dashboard with Escape (ONCE, and
             # only ever from the dashboard -- at the main menu it closes the window),

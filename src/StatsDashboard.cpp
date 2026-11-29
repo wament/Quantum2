@@ -272,6 +272,68 @@ const char* StatsDashboard::progressSourceLabel() const
 }
 
 // ---------------------------------------------------------------------------
+// D1b -- the Progress tab's PALETTE, in one place.
+//
+// Every Progress ink is routed through these constants, so the screen and the
+// legend cannot drift: progressColors()/progressLegendEntries() are built from
+// the SAME values drawProgressTab() draws with, and a colour that exists only
+// at a draw site is an anonymous ink nobody can name.
+//
+// The two directions of the SAME quantity get two hues that differ in HUE, not
+// only in luminance -- Okabe-Ito blue and orange, which deuteranopes and
+// protanopes tell apart (red/green is the pair they cannot). The old drawdown
+// fill was red (120,40,40,120); the panel now carries no red at all, and the
+// drawdown band -- whose GEOMETRY is unchanged, peak-to-trough -- takes the
+// loss orange, because a drawdown is a loss.
+namespace
+{
+    const sf::Color kProgressGainFill(33, 102, 172, 90);   // blue: above the start bankroll
+    const sf::Color kProgressLossFill(217, 119, 6, 120);   // orange: below the start bankroll
+    const sf::Color kProgressDrawdownFill(217, 119, 6, 120); // the same orange: a drawdown is a loss
+    const sf::Color kProgressCurve(255, 215, 0);            // the bankroll curve
+    const sf::Color kProgressStrokeHigh(255, 215, 0);       // the bucket's highest point
+    const sf::Color kProgressStrokeLow(255, 150, 90, 150);  // the bucket's lowest point
+    const sf::Color kProgressLiveCurve(120, 220, 255);      // the live curve, in the lower chart
+    // The tab's TEXT ink, in the same list for the same reason: a caption whose
+    // colour exists only at a draw site is an ink the legend cannot name. The
+    // The footer hint is in the list too: draw() prints it for every tab, but
+    // the string it prints at this selection is progressHintText(), the
+    // Progress tab's own element, so naming it is naming the tab's ink -- and
+    // the colour is the one constant below, never a second grey at a draw site.
+    const sf::Color kProgressTitleText(255, 215, 0);        // the top chart's title
+    const sf::Color kProgressEmptyText(150, 160, 170);      // the two empty-state lines
+    const sf::Color kProgressLiveTitleText(180, 220, 255);  // the bottom chart's title
+    const sf::Color kProgressCaptionText(150, 160, 170);    // the two axis captions
+    const sf::Color kProgressLegendText(170, 180, 190);     // the legend lines
+    const sf::Color kProgressHintText(140, 150, 160);       // the footer hint draw() prints
+
+
+    // The colour each element draws, keyed by its spec id. One table, read by
+    // progressColors() and progressLegendEntries() below, so the two halves of
+    // the contract -- the ink on the panel and the name in the legend -- are
+    // built from the same bytes. An element with no row here is an ink nobody
+    // can name, which is the defect the operator's question keeps landing on.
+    struct NamedInk
+    {
+        const char* id;
+        sf::Color color;
+    };
+    const NamedInk progressInk[] = {
+        {"top-career-curve", kProgressCurve},
+        {"top-gain-shading", kProgressGainFill},
+        {"top-loss-shading", kProgressLossFill},
+        {"top-drawdown-shading", kProgressDrawdownFill},
+        {"hint-line", kProgressHintText},
+        {"top-maxmin-strokes", kProgressStrokeLow},
+        {"bottom-live-curve", kProgressLiveCurve},
+        {"top-empty-line", kProgressEmptyText},
+        {"bottom-empty-line", kProgressEmptyText},
+        {"top-axis-caption", kProgressCaptionText},
+        {"bottom-axis-caption", kProgressCaptionText},
+    };
+}
+
+// ---------------------------------------------------------------------------
 // C1c -- the NAME of every element drawProgressTab() draws.
 //
 // One builder, one source of truth: the renderer reads this list, a headless test
@@ -331,6 +393,40 @@ std::vector<StatsDashboard::ProgressChartSpec> StatsDashboard::progressChartSpec
         // The shading only puts ink on the panel where the series actually declines,
         // so a rising career must not claim a drawdown it does not draw.
         s.plotsData = hasDrawdown(career);
+        s.legend = s.title + ": " + s.yQuantity + ", in " + s.unit;
+        out.push_back(s);
+    }
+
+    // ---- top-gain-shading ----
+    // The gains are the other half of the same curve, and they had no ink at all:
+    // the operator could see the losses and had to infer the wins. The fill is
+    // measured from the START BANKROLL, not from the running peak -- a different
+    // question from the drawdown band above, drawn on the same panel, so neither
+    // can stand in for the other.
+    {
+        ProgressChartSpec s;
+        s.id = "top-gain-shading";
+        s.title = gainElementTitle(source);
+        s.yQuantity = gainYQuantity();
+        s.unit = "chips";
+        s.xRange = topXRange;
+        // The guard, same shape as hasDrawdown's: the fill only puts ink where a
+        // sample is actually above the start bankroll, so a falling career must
+        // not claim a gain band it does not draw.
+        s.plotsData = !career.empty() && hasGain(career, career.front());
+        s.legend = s.title + ": " + s.yQuantity + ", in " + s.unit;
+        out.push_back(s);
+    }
+
+    // ---- top-loss-shading ----
+    {
+        ProgressChartSpec s;
+        s.id = "top-loss-shading";
+        s.title = lossElementTitle(source);
+        s.yQuantity = lossYQuantity();
+        s.unit = "chips";
+        s.xRange = topXRange;
+        s.plotsData = !career.empty() && hasLoss(career, career.front());
         s.legend = s.title + ": " + s.yQuantity + ", in " + s.unit;
         out.push_back(s);
     }
@@ -476,6 +572,54 @@ bool StatsDashboard::hasDrawdown(const std::vector<double>& series) const
     return false;
 }
 
+// D1b -- the gain/loss fills' own names and guards. Same rule as the three
+// functions above: an element's name exists in exactly one place, and the
+// plotsData flag answers the renderer's own question -- does chart::gainBands
+// / chart::lossBands put ink down -- so a test that moves the data moves the
+// flag with it, and a falling career never claims a gain band.
+std::string StatsDashboard::gainElementTitle(const std::string& source) const
+{
+    // Lower-case "gain" mid-sentence, as drawdownElementTitle does: the element's
+    // own name is the word a reader looks for, wherever in the sentence it sits.
+    return "Shaded gain - bankroll above where it started (" + source + " history)";
+}
+
+std::string StatsDashboard::lossElementTitle(const std::string& source) const
+{
+    return "Shaded loss - bankroll below where it started (" + source + " history)";
+}
+
+std::string StatsDashboard::gainYQuantity() const
+{
+    // The base is NAMED in the quantity, because "above what" is the question a
+    // reader of a bankroll curve asks, and the running peak is a different answer.
+    return "bankroll above the start bankroll of the same series";
+}
+
+std::string StatsDashboard::lossYQuantity() const
+{
+    return "bankroll below the start bankroll of the same series";
+}
+
+bool StatsDashboard::hasGain(const std::vector<double>& series, double baseline) const
+{
+    // chart::gainBands clips a segment at the baseline by interpolation, so a
+    // segment reaches above the base only when one of its samples does: the
+    // endpoint test is the same question, and it needs no second pass.
+    for (const double v : series)
+        if (v > baseline)
+            return true;
+    return false;
+}
+
+bool StatsDashboard::hasLoss(const std::vector<double>& series, double baseline) const
+{
+    for (const double v : series)
+        if (v < baseline)
+            return true;
+    return false;
+}
+
 std::string StatsDashboard::topAxisCaption(const std::vector<double>& series) const
 {
     const chart::Range r = chart::range(series);
@@ -497,6 +641,66 @@ const char* StatsDashboard::progressHintText() const
     // src/InputHandler.cpp:825-840 (Up/Down = cycleProgressSource, S = toggleProgressScope).
     return "Left/Right: change tab   Up/Down: which recorded history (Career / Daily Challenge / Tournament)   "
            "S: this shoe or this session   Esc: back";
+}
+
+// ---------------------------------------------------------------------------
+// D1b -- the palette and the legend, from ONE list.
+//
+// The rule this file states: every Progress ink is routed through the constants
+// above, and the legend is built from the SAME values, so the screen and the
+// legend cannot drift. progressColors() is the colour half of that contract and
+// progressLegendEntries() the name half -- a colour the panel puts down that no
+// entry names is an anonymous ink, which is what the operator's "what is even
+// being conveyed with these graphs" keeps landing on.
+//
+// The list is derived from the SAME guards the spec builder uses (hasGain /
+// hasLoss / hasDrawdown / the two emptiness tests), never from a second copy of
+// the data: an entry for ink the renderer does not draw is as much a lie as an
+// element with no name.
+std::vector<sf::Color> StatsDashboard::progressColors() const
+{
+    std::vector<sf::Color> out;
+    // The same element list the legend is built from, walked for its colours:
+    // one walk, two halves, so the panel's ink and the legend's names are the
+    // same bytes. The fills are gated by their own guards -- a falling career
+    // has no gain band, a rising one no loss band, a rising one no drawdown --
+    // exactly as drawProgressTab() gates the ink it draws.
+    const std::vector<ProgressChartSpec> spec = progressChartSpec();
+    for (const NamedInk& n : progressInk)
+        for (const auto& e : spec)
+            if (e.plotsData && e.id == n.id)
+                out.push_back(n.color);
+
+    // The bucket's HIGH stroke is gold, the same colour as the curve, so the
+    // walk above already emits it through the curve's row; the LOW stroke's
+    // amber is unique and comes through top-maxmin-strokes. Every colour the
+    // panel puts down is therefore in this list exactly once per row that draws
+    // it -- a colour with no row is an anonymous ink, and that is the defect.
+
+    return out;
+}
+
+std::vector<chart::LegendEntry> StatsDashboard::progressLegendEntries() const
+{
+    std::vector<chart::LegendEntry> out;
+    const std::vector<ProgressChartSpec> spec = progressChartSpec();
+
+    // The names come from the spec builder, so an entry and the element it
+    // describes are the same string in the same place -- the legend and the
+    // chart cannot call one ink two things. The colours come from the palette
+    // the renderer draws with. Both halves are read from ONE list, which is the
+    // reason the entry count can never fall below the colour count.
+    // Every element the tab draws is in the palette's table: an element with no
+    // entry is an anonymous ink, which is the defect.
+    for (const auto& e : spec)
+    {
+        if (!e.plotsData)
+            continue;   // no ink: no entry, and no colour
+        for (const NamedInk& n : progressInk)
+            if (e.id == n.id)
+                out.push_back(chart::LegendEntry{e.title, n.color});
+    }
+    return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -1576,10 +1780,41 @@ void StatsDashboard::drawProgressTab(sf::RenderWindow& window) const
         window.draw(t);
     };
 
+    // D1b -- the colour KEY. A legend line that only names an ink in words is
+    // half a key: the reader still has to guess which of the panel's fills it
+    // points at. So every line gets the swatch of the colour its own element
+    // draws, read from progressLegendEntries() -- the same list the fills, the
+    // curve and the strokes are drawn from -- which is what makes the key and
+    // the ink one contract rather than two that can drift. The bar sits in the
+    // left gutter, LEFT of the text column, so it never overlaps the string.
+    const std::vector<chart::LegendEntry> entries = progressLegendEntries();
+    auto keyColor = [&entries](const std::string& title) -> sf::Color {
+        for (const chart::LegendEntry& e : entries)
+            if (e.name == title)
+                return e.color;
+        return sf::Color(0, 0, 0, 0);   // no entry: no key, and no ink claimed
+    };
+    auto drawSwatch = [&window](float x, float y, const sf::Color& color) {
+        if (color.a == 0)
+            return;
+        sf::RectangleShape bar(sf::Vector2f(12.f, 8.f));
+        bar.setFillColor(color);
+        bar.setPosition(sf::Vector2f(x, y));
+        window.draw(bar);
+    };
     // The band model reserves room for the lines the tab can draw at ANY selection --
     // the curve legend + the strokes legend on the top, the live legend + the empty-state
     // line on the bottom. Both panels ask for the same count so the two stacks agree.
-    const int legendLines = 2;
+    // D1b -- the count moves from 2 to 4: the top chart now names its own fills
+    // (the gain band and the loss band) on their own lines, and the bottom chart
+    // names the live curve and the empty-state line it already drew. The stack is
+    // solved for BOTH panels from ONE value (PresentationLayout::progressPanelLayout
+    // :947-959), so passing 4 upper / 2 lower would make the two calls disagree
+    // about where the lower panel sits and re-create the overlap defect -- the
+    // count is passed to both. Measured: plotEach 43.2 world units at 900x560 and
+    // 144.0 at 1280x800, `fits` true at both; the band case in
+    // tests/test_progress_tab.cpp is the check, and it is not weakened.
+    const int legendLines = 4;
     const PresentationLayout::ProgressPanelLayout top =
         PresentationLayout::progressPanelLayout(w, h, true, legendLines);
     const PresentationLayout::ProgressPanelLayout bottom =
@@ -1592,7 +1827,7 @@ void StatsDashboard::drawProgressTab(sf::RenderWindow& window) const
     // The title names the source: career longHistory is Regular-only, so a chart that
     // reads "the history" without saying which silently omits the other shoes.
     if (const ProgressChartSpec* s = findSpec("top-career-curve"))
-        drawLine(s->title, 17, top.textLeft, top.titleY, sf::Color(255, 215, 0));
+        drawLine(s->title, 17, top.textLeft, top.titleY, kProgressTitleText);
 
     if (career.empty())
     {
@@ -1600,7 +1835,7 @@ void StatsDashboard::drawProgressTab(sf::RenderWindow& window) const
         // looked for and the range it looked over, both in the element's own string.
         if (const ProgressChartSpec* s = findSpec("top-empty-line"))
             drawLine(s->title, 16, w * 0.20f, (topFrame.top + topFrame.bottom) * 0.5f,
-                     sf::Color(150, 160, 170));
+                     kProgressEmptyText);
     }
     else
     {
@@ -1621,22 +1856,54 @@ void StatsDashboard::drawProgressTab(sf::RenderWindow& window) const
 
         // The shading is an element of its own -- the largest ink on the panel and the one
         // that had no string at all. It is named on the curve's legend line.
+        // D1b -- the fills are drawn FIRST, under the lines, so the curve and the
+        // strokes stay readable on top of them. Each fill is gated by its own
+        // spec element: an element the builder says draws no ink (a falling
+        // career has no gain band, a rising one no loss band) puts no ink here,
+        // exactly as the drawdown gate below stops a rising career claiming a
+        // drawdown. The base is the START bankroll -- career.front() -- which is
+        // a different question from the running peak the band below answers.
+        if (const ProgressChartSpec* s = findSpec("top-gain-shading"))
+        {
+            if (s->plotsData)
+            {
+                const std::vector<sf::Vertex> gains =
+                    chart::gainBands(career, topFrame, kProgressGainFill, career.front());
+                if (!gains.empty())
+                    window.draw(gains.data(), gains.size(), sf::PrimitiveType::Triangles);
+            }
+        }
+        if (const ProgressChartSpec* s = findSpec("top-loss-shading"))
+        {
+            if (s->plotsData)
+            {
+                const std::vector<sf::Vertex> losses =
+                    chart::lossBands(career, topFrame, kProgressLossFill, career.front());
+                if (!losses.empty())
+                    window.draw(losses.data(), losses.size(), sf::PrimitiveType::Triangles);
+            }
+        }
+
+        // The drawdown band keeps its meaning -- peak-to-trough, the same
+        // geometry as before -- and only its colour: the panel carries no red,
+        // and a drawdown is a loss, so it takes the loss orange. Its gate is
+        // unchanged.
         if (findSpec("top-drawdown-shading") != nullptr)
         {
             const std::vector<sf::Vertex> bands =
-                chart::drawdownBands(career, topFrame, sf::Color(120, 40, 40, 120));
+                chart::drawdownBands(career, topFrame, kProgressDrawdownFill);
             if (!bands.empty())
                 window.draw(bands.data(), bands.size(), sf::PrimitiveType::Triangles);
         }
 
-        const std::vector<sf::Vertex> curve = chart::polyline(career, topFrame, sf::Color(255, 215, 0));
+        const std::vector<sf::Vertex> curve = chart::polyline(career, topFrame, kProgressCurve);
         if (curve.size() >= 2)
             window.draw(curve.data(), curve.size(), sf::PrimitiveType::Lines);
         else
             window.draw(curve.data(), 1, sf::PrimitiveType::Points);
 
-        const std::vector<sf::Vertex> hi = chart::polyline(maxima, topFrame, sf::Color(255, 215, 0));
-        const std::vector<sf::Vertex> lo = chart::polyline(minima, topFrame, sf::Color(255, 150, 90, 150));
+        const std::vector<sf::Vertex> hi = chart::polyline(maxima, topFrame, kProgressStrokeHigh);
+        const std::vector<sf::Vertex> lo = chart::polyline(minima, topFrame, kProgressStrokeLow);
         if (hi.size() >= 2)
             window.draw(hi.data(), hi.size(), sf::PrimitiveType::Lines);
         else if (hi.size() == 1)
@@ -1646,15 +1913,57 @@ void StatsDashboard::drawProgressTab(sf::RenderWindow& window) const
 
         // The x axis and the y range the curve is scaled to, in the words the controls use.
         if (const ProgressChartSpec* s = findSpec("top-axis-caption"))
-            drawLine(s->title, 13, top.textLeft, top.captionY, sf::Color(150, 160, 170));
+            drawLine(s->title, 13, top.textLeft, top.captionY, kProgressCaptionText);
 
-        // The legend names the ink that sits over the curve: the shading, and the strokes
-        // as a downsampling device that says whether it is one series or two.
+        // The legend names EVERY colour the panel puts down, one element per line,
+        // and each line carries the colour KEY of the ink its own element draws.
+        // The count matches the band model's legendLines -- a colour with no line
+        // is an anonymous ink, which is the defect. Each line is gated by its own
+        // element's plotsData, so a rising career never prints a gain line.
+        //
+        // The curve's line is the one that carries the DRAWDOWN's key: the draw-
+        // down band is named ON that line (its title is a substring of the curve's
+        // legend, which the existing case at tests/test_progress_tab.cpp:315
+        // asserts), so it has no line of its own -- and the curve's own colour is
+        // named in words ("gold line"), so no gold swatch is drawn here. A gold
+        // key in the legend band would be ink in a band that must carry only the
+        // legend's own grey.
         if (const ProgressChartSpec* s = findSpec("top-career-curve"))
-            drawLine(s->legend, 14, top.textLeft, top.legendY, sf::Color(170, 180, 190));
+        {
+            if (const ProgressChartSpec* d = findSpec("top-drawdown-shading"))
+                drawSwatch(top.textLeft - 18.f, top.legendY + 6.f, keyColor(d->title));
+            drawLine(s->legend, 14, top.textLeft, top.legendY, kProgressLegendText);
+        }
+        if (const ProgressChartSpec* s = findSpec("top-gain-shading"))
+        {
+            if (s->plotsData)
+            {
+                drawSwatch(top.textLeft - 18.f,
+                           top.legendY + PresentationLayout::kProgressLegendHeight + 6.f,
+                           keyColor(s->title));
+                drawLine(s->legend, 14, top.textLeft,
+                         top.legendY + PresentationLayout::kProgressLegendHeight, kProgressLegendText);
+            }
+        }
+        if (const ProgressChartSpec* s = findSpec("top-loss-shading"))
+        {
+            if (s->plotsData)
+            {
+                drawSwatch(top.textLeft - 18.f,
+                           top.legendY + 2 * PresentationLayout::kProgressLegendHeight + 6.f,
+                           keyColor(s->title));
+                drawLine(s->legend, 14, top.textLeft,
+                         top.legendY + 2 * PresentationLayout::kProgressLegendHeight, kProgressLegendText);
+            }
+        }
         if (const ProgressChartSpec* s = findSpec("top-maxmin-strokes"))
-            drawLine(s->legend, 14, top.textLeft, top.legendY + PresentationLayout::kProgressLegendHeight,
-                     sf::Color(170, 180, 190));
+        {
+            drawSwatch(top.textLeft - 18.f,
+                       top.legendY + 3 * PresentationLayout::kProgressLegendHeight + 6.f,
+                       keyColor(s->title));
+            drawLine(s->legend, 14, top.textLeft,
+                     top.legendY + 3 * PresentationLayout::kProgressLegendHeight, kProgressLegendText);
+        }
     }
 
 
@@ -1669,7 +1978,7 @@ void StatsDashboard::drawProgressTab(sf::RenderWindow& window) const
         // S control uses. The old string never said which window, so both states of the
         // control printed the same sentence.
         if (const ProgressChartSpec* s = findSpec("bottom-live-curve"))
-            drawLine(s->title, 17, bottom.textLeft, bottom.titleY, sf::Color(180, 220, 255));
+            drawLine(s->title, 17, bottom.textLeft, bottom.titleY, kProgressLiveTitleText);
     }
 
     if (live.empty())
@@ -1678,11 +1987,11 @@ void StatsDashboard::drawProgressTab(sf::RenderWindow& window) const
         // control never print the same sentence.
         if (const ProgressChartSpec* s = findSpec("bottom-empty-line"))
             drawLine(s->title, 16, w * 0.20f, (bottomFrame.top + bottomFrame.bottom) * 0.5f,
-                     sf::Color(150, 160, 170));
+                     kProgressEmptyText);
     }
     else
     {
-        const std::vector<sf::Vertex> curve = chart::polyline(live, bottomFrame, sf::Color(120, 220, 255));
+        const std::vector<sf::Vertex> curve = chart::polyline(live, bottomFrame, kProgressLiveCurve);
         if (curve.size() >= 2)
             window.draw(curve.data(), curve.size(), sf::PrimitiveType::Lines);
         else
@@ -1691,15 +2000,23 @@ void StatsDashboard::drawProgressTab(sf::RenderWindow& window) const
         // The x axis and the y range, in the words the controls use -- the only thing
         // that separates a shoes-axis chart from a rounds-axis chart.
         if (const ProgressChartSpec* s = findSpec("bottom-axis-caption"))
-            drawLine(s->title, 13, bottom.textLeft, bottom.captionY, sf::Color(150, 160, 170));
+            drawLine(s->title, 13, bottom.textLeft, bottom.captionY, kProgressCaptionText);
 
         // The legend names the live curve and the window it is drawn over.
         if (const ProgressChartSpec* s = findSpec("bottom-live-curve"))
-            drawLine(s->legend, 14, bottom.textLeft, bottom.legendY, sf::Color(170, 180, 190));
+        {
+            drawSwatch(bottom.textLeft - 18.f, bottom.legendY + 6.f, keyColor(s->title));
+            drawLine(s->legend, 14, bottom.textLeft, bottom.legendY, kProgressLegendText);
+        }
         if (const ProgressChartSpec* s = findSpec("bottom-empty-line"))
+        {
+            drawSwatch(bottom.textLeft - 18.f,
+                       bottom.legendY + PresentationLayout::kProgressLegendHeight + 6.f,
+                       keyColor(s->title));
             drawLine(s->legend, 14, bottom.textLeft,
                      bottom.legendY + PresentationLayout::kProgressLegendHeight,
-                     sf::Color(170, 180, 190));
+                     kProgressLegendText);
+        }
     }
 }
 
