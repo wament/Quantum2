@@ -5,6 +5,7 @@ Started 2026-11-29T13:22:47Z   manifests: PHASE_D3c.md, PHASE_D3d.md, PHASE_D4a.
 | pass | item | verdict | postchecks | tests | gate | commit | secs |
 |---|---|---|---|---|---|---|---|
 | 0 | D3c | PREFLIGHT | 0/0 | None | None | None | None |
+| 0 | D3d | FAIL | 5/5 | 736->741 | True | 9c64e7f | 4802.9 |
 | 1 | D3c | FAIL | 4/5 | 736->741 | True | None | 3943.1 |
 
 - `PHASE_D3c.md` -> `.summaries/0.5/NIGHT_REPORT_D3c.md`
@@ -18,7 +19,7 @@ Started 2026-11-29T13:22:47Z   manifests: PHASE_D3c.md, PHASE_D3d.md, PHASE_D4a.
 
 ## NOT FINISHED
 
-**2 of 2 rows are neither DONE nor committed.**
+**2 of 3 rows are neither DONE nor committed.**
 
 | item | pass | verdict | commit | why |
 |---|---|---|---|---|
