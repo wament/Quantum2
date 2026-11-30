@@ -615,8 +615,8 @@ TEST_CASE("Tournament:stage: the next-stage control's label resolves by name fro
 
     const auto baseRows = rowsOf(base, "tournament");
     const auto wideRows = rowsOf(wide, "tournament");
-    REQUIRE(baseRows.size() == 4);
-    REQUIRE(wideRows.size() == 4);
+    REQUIRE(baseRows.size() == 5);
+    REQUIRE(wideRows.size() == 5);
 
     // Every slot resolves BY NAME, and the existing sections stay intact.
     for (const std::string& key : {"banner", "stage", "nextstage", "leaderboard"})
@@ -987,7 +987,7 @@ TEST_CASE("Tournament:stage2: the next-stage control's label resolves by name at
     {
         const std::string text = layoutdump::dump(view.first, view.second);
         const auto rows = rowsOf(text, "tournament");
-        REQUIRE(rows.size() == 4);
+        REQUIRE(rows.size() == 5);
         bool named = false;
         for (const auto& row : rows)
             named = named || row.first == "nextstage";
@@ -1051,4 +1051,355 @@ TEST_CASE("Tournament:stage2: the N key opens stage 2 at AutoPlay speed",
     REQUIRE(game.activeMinBet() == 15);
     CHECK(game.deckSizeForTest() == 4 * 52 + 1);
     CHECK(game.testHand(0, 0).getBet() >= 15);
+}
+
+// ---------------------------------------------------------------------------
+// D5c: tournaments refuse AutoPlay, Hyper and Gamer. The operator sat in an
+// autoplay tier and could not act at all inside a tournament -- the human seat
+// is NPC-driven there (src/Game.cpp:2223, src/InputHandler.cpp:1728-1729). This
+// round refuses the three tiers AT THE BOUNDARY: entering on one clamps the run
+// to a playable GameSpeed (D5b's tournament-owned speed is NOT in the tree --
+// `grep -c tournamentSpeed include/Tournament.hpp` is 0), the refusal is stated
+// by name on the tournament screen at the named `noautoplay` layout slot, and
+// the player's own speed is restored EXACTLY on exit. The main game keeps all
+// three. Every case name starts with `Tournament:noautoplay:` so
+// `ctest -R "Tournament:noautoplay:"` RUNS them.
+// ---------------------------------------------------------------------------
+
+namespace
+{
+    // The three continuous-autoplay tiers GameTiming::isAutoPlaying names, and the
+    // three the tournament's lever may land on.
+    constexpr GameSpeed refusedSpeeds[] = {GameSpeed::AutoPlay, GameSpeed::Hyper, GameSpeed::Gamer};
+    constexpr GameSpeed playableSpeeds[] = {GameSpeed::Fast, GameSpeed::Normal, GameSpeed::Slow};
+
+    const char* noautoplaySpeedName(GameSpeed speed)
+    {
+        switch (speed)
+        {
+        case GameSpeed::Fast:      return "Fast";
+        case GameSpeed::Normal:    return "Normal";
+        case GameSpeed::Slow:      return "Slow";
+        case GameSpeed::AutoPlay: return "AutoPlay";
+        case GameSpeed::Hyper:    return "Hyper";
+        case GameSpeed::Gamer:     return "Gamer";
+        }
+        return "other";
+    }
+
+    // The speed the run is really playing at, read through the public accessor and
+    // back into the enum so GameTiming::isAutoPlaying can be asked about it.
+    GameSpeed liveGameSpeed(const Game& game)
+    {
+        return static_cast<GameSpeed>(game.gameSpeedForTest());
+    }
+
+    // The refusal line the screen shows, by name, for a refused tier.
+    std::string expectedRefusal(GameSpeed speed)
+    {
+        return std::string(noautoplaySpeedName(speed)) + " is refused in a tournament - speed is Normal";
+    }
+
+    // The per-speed table the report carries (the D5a precedent: stdout, because
+    // Catch2's INFO only reaches the console for FAILING assertions). One row per
+    // speed: entry speed, the speed the run plays at, isAutoPlaying, canPlaceBets,
+    // the refusal line, the speed after exit, whether the main game reaches it.
+    void printNoAutoplayTable()
+    {
+        for (const GameSpeed speed : {GameSpeed::Fast, GameSpeed::Normal, GameSpeed::Slow, GameSpeed::AutoPlay,
+                                      GameSpeed::Hyper, GameSpeed::Gamer})
+        {
+            test_support::IsolatedHome home("noautoplay-table");
+            Game game(true);
+            game.setGameSpeedForTest(speed);
+            game.startTournamentSession(stageCfg());
+            game.setDeck(stageShoe(45));
+            const bool inTournament = game.tournamentActiveForTest();
+            const GameSpeed live = liveGameSpeed(game);
+            const bool canAct = game.canPlaceBets();
+            const std::string refusal = game.tournamentSpeedRefusalLineForTest();
+            const int entry = game.gameSpeedAtTournamentEntryForTest();
+            InputHandler input(game);
+            input.processTournamentEvents(keyEvent(sf::Keyboard::Key::Escape));
+            const int restored = game.gameSpeedForTest();
+            // Outside a tournament the main game's lever must still reach every tier.
+            Game plain(true);
+            plain.setGameSpeedForTest(GameSpeed::Normal);
+            bool reached = false;
+            for (int step = 0; step < 6 && !reached; ++step)
+            {
+                InputHandler lever(plain);
+                lever.cycleGameSpeedForTest(1);
+                reached = plain.gameSpeedForTest() == static_cast<int>(speed);
+            }
+            std::cout << "NO-AUTOPLAY-TABLE " << noautoplaySpeedName(speed) << " | entry "
+                      << (inTournament ? "tournament" : "no tournament") << " | in-tournament speed "
+                      << noautoplaySpeedName(live) << " | isAutoPlaying "
+                      << (GameTiming::isAutoPlaying(live) ? "true" : "false") << " | canPlaceBets "
+                      << (canAct ? "true" : "false") << " | refusal \"" << refusal << "\" | speed after exit "
+                      << noautoplaySpeedName(static_cast<GameSpeed>(restored))
+                      << " | entry snapshot " << noautoplaySpeedName(static_cast<GameSpeed>(entry))
+                      << " | main game reaches it " << (reached ? "true" : "false") << '\n';
+        }
+    }
+}
+
+TEST_CASE("Tournament:noautoplay: entering on AutoPlay leaves the human seat able to act",
+          "[Tournament][noautoplay]")
+{
+    printNoAutoplayTable();
+
+    test_support::IsolatedHome home("noautoplay-entry-autoplay");
+    Game game(true);
+    // The speed is set BEFORE the entry: refusing is an entry property, not a per-frame one.
+    game.setGameSpeedForTest(GameSpeed::AutoPlay);
+    game.startTournamentSession(stageCfg());
+    game.setDeck(stageShoe(45));
+
+    REQUIRE(game.tournamentActiveForTest());
+    REQUIRE(game.currentTournamentStageForTest() == 1);
+    // The player's own speed is remembered exactly, untouched by the clamp.
+    REQUIRE(game.gameSpeedAtTournamentEntryForTest() == static_cast<int>(GameSpeed::AutoPlay));
+    // The run plays at a playable speed instead: no autoplay tier survives the boundary.
+    CHECK_FALSE(GameTiming::isAutoPlaying(liveGameSpeed(game)));
+    REQUIRE(game.gameSpeedForTest() == static_cast<int>(GameSpeed::Normal));
+    // THE operator's complaint, answered: the human seat can act.
+    REQUIRE(game.canPlaceBets());
+    // The named predicate: false for a refused tier while a tournament is live, true otherwise.
+    REQUIRE_FALSE(game.tournamentAllowsAutoPlay(GameSpeed::AutoPlay));
+    REQUIRE(game.tournamentAllowsAutoPlay(GameSpeed::Normal));
+    REQUIRE(game.tournamentAllowsAutoPlay(GameSpeed::Fast));
+    REQUIRE(game.tournamentAllowsAutoPlay(GameSpeed::Slow));
+    // The refusal is stated by name, ASCII only (U13).
+    const std::string refusal = game.tournamentSpeedRefusalLineForTest();
+    REQUIRE(refusal == expectedRefusal(GameSpeed::AutoPlay));
+    for (const char c : refusal)
+    {
+        CHECK(c >= 0x20);
+        CHECK(c <= 0x7E);
+    }
+    // The banner keeps its three shipped lines and appends the refusal as a FOURTH.
+    const std::vector<std::string> lines = game.tournamentScreenLines();
+    REQUIRE(lines.size() == 4);
+    CHECK(lines[0] == "TOURNAMENT");
+    CHECK(lines[2] == "N: start the next stage");
+    CHECK(lines[3] == refusal);
+}
+
+TEST_CASE("Tournament:noautoplay: entering on Hyper and Gamer leaves the human seat able to act",
+          "[Tournament][noautoplay]")
+{
+    for (const GameSpeed speed : refusedSpeeds)
+    {
+        if (speed == GameSpeed::AutoPlay)
+            continue;   // the case above owns that tier
+        test_support::IsolatedHome home("noautoplay-entry-hyper-gamer");
+        Game game(true);
+        game.setGameSpeedForTest(speed);
+        game.startTournamentSession(stageCfg());
+        game.setDeck(stageShoe(45));
+
+        REQUIRE(game.tournamentActiveForTest());
+        REQUIRE(game.gameSpeedAtTournamentEntryForTest() == static_cast<int>(speed));
+        CHECK_FALSE(GameTiming::isAutoPlaying(liveGameSpeed(game)));
+        REQUIRE(game.gameSpeedForTest() == static_cast<int>(GameSpeed::Normal));
+        REQUIRE(game.canPlaceBets());
+        REQUIRE_FALSE(game.tournamentAllowsAutoPlay(speed));
+        const std::string refusal = game.tournamentSpeedRefusalLineForTest();
+        REQUIRE(refusal == expectedRefusal(speed));
+        const std::vector<std::string> lines = game.tournamentScreenLines();
+        REQUIRE(lines.size() == 4);
+        CHECK(lines[3] == refusal);
+        INFO("entry " << noautoplaySpeedName(speed) << ": refusal \"" << refusal << "\"");
+    }
+}
+
+TEST_CASE("Tournament:noautoplay: the speed key inside a tournament never lands on AutoPlay, Hyper or Gamer",
+          "[Tournament][noautoplay]")
+{
+    for (const GameSpeed start : playableSpeeds)
+    {
+        test_support::IsolatedHome home("noautoplay-lever");
+        Game game(true);
+        game.startTournamentSession(stageCfg());
+        game.setGameSpeedForTest(start);
+        REQUIRE(game.tournamentActiveForTest());
+        REQUIRE(game.gameSpeedForTest() == static_cast<int>(start));
+
+        InputHandler input(game);
+        // A full cycle in each direction: every step the operator can press.
+        for (int step = 0; step < 6; ++step)
+        {
+            input.cycleGameSpeedForTest(1);
+            CHECK_FALSE(GameTiming::isAutoPlaying(liveGameSpeed(game)));
+            input.cycleGameSpeedForTest(-1);
+            CHECK_FALSE(GameTiming::isAutoPlaying(liveGameSpeed(game)));
+        }
+        // A full cycle in ONE direction: from Fast the 6-value table would step
+        // Fast -> Normal -> Slow -> AutoPlay, so the third press is the one the
+        // tournament must refuse. Stepping back and forth from Fast never leaves
+        // the playable three, so it proves nothing on its own.
+        for (int step = 0; step < 6; ++step)
+        {
+            input.cycleGameSpeedForTest(1);
+            CHECK_FALSE(GameTiming::isAutoPlaying(liveGameSpeed(game)));
+        }
+        // The lever only ever moves among the three playable values.
+        bool landed = false;
+        for (const GameSpeed playable : playableSpeeds)
+            landed = landed || game.gameSpeedForTest() == static_cast<int>(playable);
+        REQUIRE(landed);
+        REQUIRE(game.canPlaceBets());
+        // A step that WOULD have landed on a refused tier says so on the screen.
+        input.cycleGameSpeedForTest(1);
+        CHECK_FALSE(game.tournamentSpeedRefusalLineForTest().empty());
+        const std::string refusal = game.tournamentSpeedRefusalLineForTest();
+        CHECK(refusal.find("refused in a tournament") != std::string::npos);
+        for (const char c : refusal)
+        {
+            CHECK(c >= 0x20);
+            CHECK(c <= 0x7E);
+        }
+        INFO("lever from " << noautoplaySpeedName(start) << ": speed "
+             << noautoplaySpeedName(liveGameSpeed(game)) << ", refusal \"" << refusal << "\"");
+    }
+}
+
+TEST_CASE("Tournament:noautoplay: the refusal is on screen by name at 1280x720 and 1024x640",
+          "[Tournament][noautoplay]")
+{
+    auto rowsOf = [](const std::string& text, const std::string& name) {
+        std::vector<std::pair<std::string, float>> out;
+        std::istringstream in(text);
+        std::string line;
+        while (std::getline(in, line))
+        {
+            if (line.empty())
+                continue;
+            std::istringstream cols(line);
+            std::string section;
+            std::string index;
+            std::string key;
+            std::string y;
+            if (!(std::getline(cols, section, '\t') && std::getline(cols, index, '\t') &&
+                  std::getline(cols, key, '\t') && std::getline(cols, y)))
+                continue;
+            if (section == name)
+                out.push_back({key, std::stof(y)});
+        }
+        return out;
+    };
+
+    for (const GameSpeed speed : refusedSpeeds)
+    {
+        // The refusal resolves BY NAME at both sizes the operator names, in world units.
+        for (const std::pair<float, float> view : {std::pair<float, float>{1280.f, 720.f}, std::pair<float, float>{1024.f, 640.f}})
+        {
+            const std::string text = layoutdump::dump(view.first, view.second);
+            const auto rows = rowsOf(text, "tournament");
+            // The tournament screen now has FIVE named rows: banner, stage, nextstage,
+            // noautoplay, leaderboard (the D5c refusal slot).
+            REQUIRE(rows.size() == 5);
+            float refusalY = 0.0f;
+            for (const auto& row : rows)
+                if (row.first == "noautoplay")
+                    refusalY = row.second;
+            CHECK(refusalY > 0.0f);
+            // World units: the y is the shared slot fraction (LayoutDump.hpp, 94/900),
+            // clear of nextstage at 0.0822 -- the screen reflows with the view.
+            CHECK(refusalY == Catch::Approx(view.second * 0.1044f).margin(0.01));
+            CHECK(refusalY > view.second * 0.0822f);
+        }
+        // The drawn string itself names the refused tier, ASCII only, at every size.
+        Game game(true);
+        game.setGameSpeedForTest(speed);
+        game.startTournamentSession(stageCfg());
+        const std::vector<std::string> lines = game.tournamentScreenLines();
+        REQUIRE(lines.size() == 4);
+        REQUIRE(lines[3] == expectedRefusal(speed));
+        for (const char c : lines[3])
+        {
+            CHECK(c >= 0x20);
+            CHECK(c <= 0x7E);
+        }
+        INFO("refusal at " << noautoplaySpeedName(speed) << ": \"" << lines[3] << "\" at y "
+             << layoutdump::dump(1280.f, 720.f).find("noautoplay"));
+    }
+}
+
+TEST_CASE("Tournament:noautoplay: the player's speed is restored exactly on exit, for each refused speed",
+          "[Tournament][noautoplay]")
+{
+    for (const GameSpeed speed : refusedSpeeds)
+    {
+        test_support::IsolatedHome home("noautoplay-restore");
+        Game game(true);
+        game.setGameSpeedForTest(speed);
+        game.startTournamentSession(stageCfg());
+        game.setDeck(stageShoe(45));
+        // The request is what the player asked for BEFORE the entry -- the run clamps
+        // it, so reading gameSpeed after the entry would read the clamped tier.
+        const int entry = static_cast<int>(speed);
+        REQUIRE(game.gameSpeedAtTournamentEntryForTest() == static_cast<int>(speed));
+        REQUIRE(game.gameSpeedForTest() == static_cast<int>(GameSpeed::Normal));
+        REQUIRE(!game.tournamentSpeedRefusalLineForTest().empty());
+
+        // The exit route the operator takes: Escape inside the tournament screen.
+        InputHandler input(game);
+        input.processTournamentEvents(keyEvent(sf::Keyboard::Key::Escape));
+
+        // THE request: the speed is exactly what it was, not the clamped one.
+        REQUIRE(game.gameSpeedForTest() == entry);
+        REQUIRE(game.gameSpeedForTest() == static_cast<int>(speed));
+        // The run is over: no stale refusal, no stale snapshot, no stale gate.
+        CHECK(game.tournamentSpeedRefusalLineForTest().empty());
+        // The gate is tournament-scoped: for a refused tier its answer is exactly the
+        // opposite of a live tournament. tournamentActive_ itself is cleared by
+        // SessionLifecycle::beginExclusiveSession() on the NEXT entry (B25), which is
+        // why the restore is gated on the snapshot rather than on the flag alone.
+        CHECK(game.tournamentAllowsAutoPlay(speed) == !game.tournamentActiveForTest());
+        // The restore is one-shot: a second exit changes nothing, so no route can
+        // double-apply it and no stale snapshot can fire outside a tournament.
+        const int afterExit = game.gameSpeedForTest();
+        game.restoreSpeedAfterTournament();
+        REQUIRE(game.gameSpeedForTest() == afterExit);
+        REQUIRE(game.gameSpeedForTest() == static_cast<int>(speed));
+        // The restored tier is the player's OWN request, so at an autoplay tier the
+        // main game is back in autoplay -- that is what "restored exactly" means, and
+        // it is the opposite of what the tournament run plays at.
+        CHECK(GameTiming::isAutoPlaying(liveGameSpeed(game)) == GameTiming::isAutoPlaying(speed));
+        INFO("exit from " << noautoplaySpeedName(speed) << ": speed restored to "
+             << noautoplaySpeedName(static_cast<GameSpeed>(game.gameSpeedForTest())));
+    }
+}
+
+TEST_CASE("Tournament:noautoplay: the main game still reaches AutoPlay, Hyper and Gamer outside a tournament",
+          "[Tournament][noautoplay]")
+{
+    for (const GameSpeed speed : refusedSpeeds)
+    {
+        Game plain(true);
+        plain.setGameSpeedForTest(GameSpeed::Normal);
+        CHECK_FALSE(plain.tournamentActiveForTest());
+
+        InputHandler lever(plain);
+        bool reached = false;
+        for (int step = 0; step < 6 && !reached; ++step)
+        {
+            lever.cycleGameSpeedForTest(1);
+            reached = plain.gameSpeedForTest() == static_cast<int>(speed);
+        }
+        // The main game KEEPS all three: this round gates them at the tournament
+        // boundary, it does not delete them.
+        REQUIRE(reached);
+        REQUIRE(GameTiming::isAutoPlaying(liveGameSpeed(plain)));
+        // No refusal is armed outside a tournament -- the gate is tournament-scoped.
+        CHECK(plain.tournamentSpeedRefusalLineForTest().empty());
+        REQUIRE(plain.tournamentAllowsAutoPlay(speed));
+        INFO("main game reaches " << noautoplaySpeedName(speed));
+    }
+    // include/Constants.hpp is byte-identical: the enum still names all three.
+    CHECK(GameTiming::isAutoPlaying(GameSpeed::AutoPlay));
+    CHECK(GameTiming::isAutoPlaying(GameSpeed::Hyper));
+    CHECK(GameTiming::isAutoPlaying(GameSpeed::Gamer));
 }

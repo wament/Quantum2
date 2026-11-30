@@ -1190,10 +1190,14 @@ void GameRenderer::drawTournamentBanner(Game& g)
     // table in LayoutDump.hpp, so the screen, the dump and the tests cannot drift.
     const std::vector<std::string> lines = g.tournamentScreenLines();
     const float worldH = worldSizeOf(g).y;
-    const int sizes[] = {22, 16, 14};
-    const sf::Color colors[] = {sf::Color(255, 215, 0), sf::Color(220, 220, 220), sf::Color(200, 200, 200)};
-    const char* keys[] = {"banner", "stage", "nextstage"};
-    for (std::size_t i = 0; i < lines.size() && i < 3; ++i)
+    // D5c: a fourth slot -- the speed-refusal line, drawn at the named `noautoplay` row of
+    // the shared LayoutDump.hpp table (world units, never window pixels). tournamentScreenLines
+    // only ever yields a 4th line when a speed was refused, so an ordinary tournament run draws
+    // exactly the three lines it always did.
+    const int sizes[] = {22, 16, 14, 14};
+    const sf::Color colors[] = {sf::Color(255, 215, 0), sf::Color(220, 220, 220), sf::Color(200, 200, 200), sf::Color(235, 90, 90)};
+    const char* keys[] = {"banner", "stage", "nextstage", "noautoplay"};
+    for (std::size_t i = 0; i < lines.size() && i < 4; ++i)
         center(lines[i], sizes[i], colors[i], layoutdump::tournamentSlotYAt(keys[i], worldH));
 }
 

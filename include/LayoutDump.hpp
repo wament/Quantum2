@@ -108,6 +108,8 @@ inline float tournamentSlotYAt(const std::string& key, float worldH)
         return worldH * 0.06f;     // 54 / 900 -- "Stage X of N | Stage min bet"
     if (key == "nextstage")
         return worldH * 0.0822f;   // 74 / 900 -- the operator's next-stage control
+    if (key == "noautoplay")
+        return worldH * 0.1044f;   // 94 / 900 -- D5c: the speed-refusal line, clear of nextstage
     if (key == "leaderboard")
         return worldH * 0.0778f;   // 70 / 900 -- "TOURNAMENT COMPLETE" title
     return 0.0f;
@@ -187,7 +189,9 @@ inline std::string dump(float worldW, float worldH)
     // resolves the operator's next-stage control by name and a slot cannot move
     // without this table following it (rule 7). The y are fractions of the view
     // height -- the same helper the renderer calls -- so the screen reflows.
-    for (const char* key : {"banner", "stage", "nextstage", "leaderboard"})
+    // D5c: the tournament screen now has FIVE named rows -- banner, stage, nextstage,
+    // noautoplay (the speed-refusal line) and leaderboard. A case that counts them says 5.
+    for (const char* key : {"banner", "stage", "nextstage", "noautoplay", "leaderboard"})
         out << "tournament\t-1\t" << key << "\t" << tournamentSlotYAt(key, worldH) << '\n';
 
     // D0b: the shared on-screen editable-value controls. Appended as ONE new section at

@@ -21,6 +21,14 @@ public:
     // public so headless tests can drive it directly; InputHandler is a friend of Game, so it reads/writes the private menuSelection.
     void navigateMenu(bool forward);
 
+    // D5c: the Speed lever through a public door, so a headless test drives the REAL cycle
+    // (cycleGameSpeed, the one source the arrow keys, the mouse wheel and Left/Right share)
+    // instead of hand-setting a speed. Same shape as openPracticeToolForTest(): the windowed
+    // run loop keeps calling the private cycleGameSpeed() directly; this is only the test's
+    // side door to it. It is what lets a test assert the tournament's gate -- inside a live
+    // tournament the lever never lands on AutoPlay, Hyper or Gamer, and outside one it does.
+    void cycleGameSpeedForTest(int direction) { cycleGameSpeed(game, direction); }
+
     // Per-mode event handlers exposed
     // Like the public navigateMenu(), these let a test call a mode handler without an SFML window; InputHandler is a friend of Game,
     // so they read/write the private appMode/menuSelection exactly as processEvents() does at runtime.

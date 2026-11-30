@@ -204,3 +204,4 @@ refill from clean data and B/C's visual checks judge real data.
 - 2026-11-29 23:33Z D5b FAIL: tests 769->776, gate True, commit -, 8677.7s -- orchestrator exit 1; acceptance FAIL: scope_complete,read_budget; postcheck failed: bash -c 'test "$(grep -c -E "Fast|Normal|Slow|AutoPlay|Hyper|Gamer" include/Constants.hpp)" -le 
 - 2026-11-29 23:33Z D5b PRE-AUDIT: PARTIAL 2/5 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
 - 2026-11-30 00:07Z D5b FAIL: tests 769->776, gate True, commit -, 2047.9s -- orchestrator exit 1; acceptance FAIL: read_budget,forbidden_whole_reads,coder_finished_clean; postcheck failed: bash -c 'test "$(grep -c -E "Fast|Normal|Slow|AutoPlay|Hyper|Gamer" 
+- 2026-11-30 01:29Z D5c FAIL: tests 769->775, gate True, commit -, 4902.2s -- orchestrator exit 1; acceptance FAIL: read_budget,forbidden_whole_reads,coder_finished_clean

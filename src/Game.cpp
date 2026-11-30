@@ -350,9 +350,45 @@ void Game::startTrainerSession(int deckCount, int secondsPerSession)
     sessionLifecycle_.startTrainerSession(deckCount, secondsPerSession);
 }
 
+// D5c: the name of a game speed, for the refusal line the screen, the layout dump and the tests
+// share. File-local on the same grounds as every other screen-local helper: the enum has no
+// operator<<, and this is the ONLY naming site -- the banner, the dump and the tests read the
+// armed line through tournamentSpeedRefusalLineForTest(), they never rebuild it. ASCII only (U13).
+static const char* speedName(GameSpeed speed)
+{
+    switch (speed)
+    {
+    case GameSpeed::Fast:      return "Fast";
+    case GameSpeed::Normal:    return "Normal";
+    case GameSpeed::Slow:      return "Slow";
+    case GameSpeed::AutoPlay:  return "AutoPlay";
+    case GameSpeed::Hyper:     return "Hyper";
+    case GameSpeed::Gamer:     return "Gamer";
+    }
+    return "Normal";
+}
+
 void Game::startTournamentSession(const Tournament::TournamentConfig& config)
 {
+    // D5c: the speed boundary is an ENTRY property. Snapshot the player's request before the
+    // session is built, so the exit route can restore it exactly; then refuse the three
+    // continuous-autoplay tiers by clamping the RUN to a playable tier and arming the line the
+    // banner shows. D5b's tournament-owned speed is not in the tree, so the clamp is
+    // GameSpeed::Normal -- the playable tier the shipped stage cases already play at.
+    gameSpeedAtTournamentEntry_ = gameSpeed;
+    tournamentSpeedSnapshot_ = true;
     sessionLifecycle_.startTournamentSession(config);
+    // The refusal is evaluated once the session is LIVE: the named predicate declared beside
+    // canAdvanceTournamentStage() is scoped to a live tournament, and SessionLifecycle sets
+    // tournamentActive_ as the last thing its own startTournamentSession does (src/SessionLifecycle.cpp:88).
+    // The session's build never reads gameSpeed, so clamping here is still an entry property:
+    // no round has been dealt at the refused tier.
+    if (!tournamentAllowsAutoPlay(gameSpeed))
+    {
+        const GameSpeed refused = gameSpeed;
+        gameSpeed = GameSpeed::Normal;
+        tournamentSpeedRefusal_ = std::string(speedName(refused)) + " is refused in a tournament - speed is Normal";
+    }
 }
 
 void Game::startStatsSession()
@@ -2313,6 +2349,34 @@ bool Game::canAdvanceTournamentStage() const
     return gameState == GameState::GameOver;
 }
 
+// Whether a game speed is allowed while a tournament is running. The three continuous-autoplay
+// tiers GameTiming::isAutoPlaying names drive the human seat from the machine -- the operator
+// cannot act at all -- so inside a live tournament they are refused and the run clamps to a
+// playable tier. Outside a tournament every speed is allowed: the main game keeps all three.
+// The same named predicate the entry clamp, the main-menu lever and the tests consult, so none
+// of them can drift from another (rule 7). Safe to call from any state.
+bool Game::tournamentAllowsAutoPlay(GameSpeed speed) const
+{
+    if (tournamentActive_ && GameTiming::isAutoPlaying(speed))
+        return false;
+    return true;
+}
+
+// D5c: the exit half of the speed boundary. A tournament never runs on a refused tier, so the
+// player's own request has to come back exactly as it was -- the profile, the main menu and the
+// next session all read gameSpeed, and leaving the clamped tier there would silently change the
+// player's setting. Gated on the entry snapshot, so an exit that never entered a tournament is
+// byte-identical; tournamentActive_ is cleared by SessionLifecycle::beginExclusiveSession() on
+// every other entry (B25), so a stale snapshot can never fire outside a tournament.
+void Game::restoreSpeedAfterTournament()
+{
+    if (!tournamentActive_ || !tournamentSpeedSnapshot_)
+        return;
+    gameSpeed = gameSpeedAtTournamentEntry_;
+    tournamentSpeedRefusal_.clear();
+    tournamentSpeedSnapshot_ = false;
+}
+
 SideBetKind Game::activeSideBetKind() const
 {
     // Live main-hand kind when a hand exists; otherwise the pending intent set by placeSideBet()/Z-cycling during PlaceBets so a
@@ -2489,6 +2553,12 @@ std::vector<std::string> Game::tournamentScreenLines() const
                     "   |   Stage min bet: " + std::to_string(activeMinBet()));
     // The control the operator asked for: the key that starts the next stage.
     lines.push_back("N: start the next stage");
+    // D5c: the refusal, as a FOURTH line only when one is armed -- three lines otherwise, so
+    // the shipped banner cases stay byte-identical. The string is built once, at the boundary
+    // that refused (entry or the lever), and is read here rather than rebuilt: the screen, the
+    // layout dump and the tests all see the same line (rule 7). ASCII only (U13).
+    if (!tournamentSpeedRefusal_.empty())
+        lines.push_back(tournamentSpeedRefusal_);
     return lines;
 }
 

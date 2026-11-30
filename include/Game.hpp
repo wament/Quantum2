@@ -260,6 +260,14 @@ class Game
     int gameSpeedForTest() const { return static_cast<int>(gameSpeed); }
     // Test-only: select the speed (AutoPlay makes every seat act on basic strategy via npcTakeTurn).
     void setGameSpeedForTest(GameSpeed speed) { gameSpeed = speed; }
+    // D5c: the speed the player asked for when the tournament was entered -- the request the
+    // run clamps to a playable tier and restores EXACTLY on exit. Read back as an int so the
+    // enum needs no operator<< in the test.
+    int gameSpeedAtTournamentEntryForTest() const { return static_cast<int>(gameSpeedAtTournamentEntry_); }
+    // The one line the tournament screen shows when a continuous-autoplay tier was refused
+    // (entry or the lever): the refused speed by name and the replacement. Empty when nothing
+    // was refused -- the same string the banner, the layout dump and the tests read (rule 7).
+    std::string tournamentSpeedRefusalLineForTest() const { return tournamentSpeedRefusal_; }
     // Refresh rate in Hz used by Gamer speed mode. Headless-safe default; detected from the monitor at full-mode startup
     // and injectable here so pure-logic tests can assert refresh-rate derivation without an SFML window.
     float refreshRateForTest() const { return refreshRateHz; }
@@ -426,6 +434,13 @@ class Game
     // consult, so a stage can never be advanced from a live table and the seam stays idempotent. Safe from any state.
     bool canAdvanceTournamentStage() const;
 
+    // Whether a game speed is allowed while a tournament is running: the three continuous-autoplay tiers
+    // GameTiming::isAutoPlaying names (AutoPlay, Hyper, Gamer) drive the human seat from the machine, so
+    // inside a live tournament they are REFUSED and the run clamps to a playable tier instead. True for
+    // every speed outside a tournament -- the main game keeps all three. The same named predicate the
+    // entry clamp, the lever and the tests consult, mirroring canPlaceBets()/canAdvanceTournamentStage().
+    bool tournamentAllowsAutoPlay(GameSpeed speed) const;
+
     // The human seat's active side-bet kind, read off the live main hand when it exists and otherwise off the pending intent so
     // a selection made during PlaceBets (before the deal) still surfaces. Drives SideBetEvaluator::paytableText() for U9. Pure --
     // set in headless tests via placeSideBet(); mirrors canPlaceBets()/activeMinBet() as a thin state accessor.
@@ -443,6 +458,12 @@ class Game
     // instead of only on the window-close path (before B7 an Escape exit dropped everything). Pure Game state: no SFML
     // window required, which is what makes it headless-testable. Called from InputHandler::returnToMainMenu().
     void persistOnExit();
+
+    // D5c: the exit half of the tournament speed boundary (see startTournamentSession). Called from
+    // every exit route that leaves a tournament back to the main menu, right beside persistOnExit(),
+    // so the player's own speed is exactly what it was rather than the tier the run clamped to.
+    // Gated on the entry snapshot, so an exit that never entered a tournament changes nothing.
+    void restoreSpeedAfterTournament();
 
     // ---- The shared "this session does not persist progress" seam (IDEAS.md rule 5) ----------
     // True for ordinary career play (the default). Features that run on the LIVE Game and must leave
@@ -778,6 +799,17 @@ class Game
     // opponents' modified basic strategy); consulted at each betting/NPC/shoe-boundary seam in Game.cpp so ordinary play is
     // byte-identical when false. The Tournament controller holds all the rule state; Game owns it as a unique_ptr like Replay.
     bool tournamentActive_ = false;
+
+    // D5c: the tournament's speed boundary. A tournament NEVER runs on a continuous-autoplay tier
+    // (AutoPlay/Hyper/Gamer -- the three GameTiming::isAutoPlaying names): the human seat would be
+    // NPC-driven (src/Game.cpp:2223, src/InputHandler.cpp:1728) and the operator could not act at all.
+    // So the entry point snapshots the speed the player asked for, clamps the RUN to a playable tier,
+    // and says so by name; the exit route restores the request exactly. D5b's tournament-owned speed
+    // is not in the tree (`grep -c tournamentSpeed include/Tournament.hpp` is 0), so the clamp lands
+    // on GameSpeed::Normal -- the playable tier the shipped stage cases already play at.
+    GameSpeed gameSpeedAtTournamentEntry_ = GameSpeed::Normal;
+    bool tournamentSpeedSnapshot_ = false;
+    std::string tournamentSpeedRefusal_;
 
     // Daily Challenge session state. The seat is ephemeral, so none of this can reach the career file;
     // the only durable write is commitDailyResult(), which reads and writes the Daily fields.

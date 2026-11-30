@@ -52,6 +52,13 @@ void InputHandler::returnToMainMenu(Game& game, const char* fromMode)
     // session's bankroll / shoe record / settings, matching the window-close save that already happened. Runs before the
     // mode reset so the profile is durable even if the following state changes are later extended.
     game.persistOnExit();
+    // D5c: the tournament's speed boundary, on the exit side. A tournament never runs on a
+    // continuous-autoplay tier, so the run clamped the player's request at entry; leaving back
+    // to the main menu must put that request back EXACTLY, or the player's setting silently
+    // changes every time they visit the tournament. Gated on the entry snapshot, so every other
+    // mode's exit is byte-identical. Runs after persistOnExit() so the run's own (clamped)
+    // settings are what the finished session books, and only the live Game's speed is restored.
+    game.restoreSpeedAfterTournament();
     // B5b (rule 5): a practice session says so with the shared predicate -- setPersistsProgress(false)
     // on entry -- and leaving it RESTORES the gate, so no later ordinary session inherits a practice
     // run's opt-out. persistOnExit() above already ran, so the practice run's own exit write was
@@ -524,6 +531,10 @@ void InputHandler::activatePauseOption(Game &game, PauseOption option)
         // the player count / speed / counting style survive to the next launch.
         game.rememberTableSettings();
         game.bookShoeProgress(true);
+        // D5c: the tournament's second exit route. Same gate as returnToMainMenu's -- a
+        // tournament that refused the player's speed at entry has to hand it back on every
+        // way out, so pausing and quitting restores exactly what the player asked for.
+        game.restoreSpeedAfterTournament();
         game.appMode = AppMode::MainMenu;
         game.menuSelection = MenuOption::PlayGame;
         break;
@@ -568,6 +579,23 @@ void InputHandler::navigateMenu(bool forward)
     game.menuSelection = items[static_cast<std::size_t>(index)].option;
 }
 
+// D5c: the name of a refused speed, for the line the tournament screen shows. File-local, the
+// same grounds as every other screen-local helper in this file: the enum has no operator<< and
+// the string is read back through Game's accessor rather than rebuilt anywhere else. ASCII only.
+static const char* speedNameOf(GameSpeed speed)
+{
+    switch (speed)
+    {
+    case GameSpeed::Fast:      return "Fast";
+    case GameSpeed::Normal:    return "Normal";
+    case GameSpeed::Slow:      return "Slow";
+    case GameSpeed::AutoPlay:  return "AutoPlay";
+    case GameSpeed::Hyper:     return "Hyper";
+    case GameSpeed::Gamer:     return "Gamer";
+    }
+    return "Normal";
+}
+
 // Single source of truth for cycling the main menu's Speed row (Fast -> Normal -> Slow -> AutoPlay -> Fast).
 // Shared by arrow keys, the mouse wheel, and Left/Right
 // stopping at either end. `direction` is +1 to advance or -1 to step back; +4 keeps the index positive
@@ -588,6 +616,27 @@ void InputHandler::cycleGameSpeed(Game &game, int direction)
     idx = (idx + direction + 6) % 6;
 
     GameSpeed next = order[idx];
+    // D5c: the tournament's speed boundary. The 6-value table above is NOT edited -- the main
+    // game keeps AutoPlay, Hyper and Gamer. Only while a tournament is live does the lever step
+    // through the three playable values, and a step that WOULD have landed on a refused tier
+    // arms the same line the banner shows, so the operator sees why nothing moved (the named
+    // predicate Game::tournamentAllowsAutoPlay is the single source of that decision).
+    if (game.tournamentActive_)
+    {
+        constexpr const GameSpeed playable[3] = {GameSpeed::Fast, GameSpeed::Normal, GameSpeed::Slow};
+        int pidx = 1;
+        for (int i = 0; i < 3; ++i)
+            if (playable[i] == game.gameSpeed)
+            {
+                pidx = i;
+                break;
+            }
+        const GameSpeed landed = playable[(pidx + direction + 3) % 3];
+        if (landed != next)
+            game.tournamentSpeedRefusal_ = std::string(speedNameOf(next)) + " is refused in a tournament - speed is Normal";
+        next = landed;
+    }
+
     if (game.gameSpeed != next)
     {
         game.gameSpeed = next;
