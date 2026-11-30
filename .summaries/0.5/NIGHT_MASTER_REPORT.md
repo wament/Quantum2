@@ -1,25 +1,21 @@
 # Overnight queue -- all manifests
 
-Started 2026-11-30T13:11:47Z   manifests: PHASE_D3c.md, PHASE_D3d.md, PHASE_D4a.md, PHASE_D4b.md, PHASE_D5a.md, PHASE_D5b.md, PHASE_D5c.md, PHASE_D6a.md
+Started 2026-11-30T16:13:20Z   manifests: PHASE_D6a.md, PHASE_D6b.md, PHASE_D6c.md, PHASE_D6d.md, PHASE_D6e.md, PHASE_D7a.md, PHASE_D7b.md, PHASE_D7c.md, PHASE_D8a.md, PHASE_D8b.md
 
 | pass | item | verdict | postchecks | tests | gate | commit | secs |
 |---|---|---|---|---|---|---|---|
-| 0 | D3c | FAIL | 5/5 | 787->792 | True | 472de36 | 4479.3 |
-| 0 | D3d | DONE | 5/5 | - | True | None | 0.2 |
-| 0 | D4a | DONE | 5/5 | - | True | None | 0.2 |
-| 0 | D4b | DONE | 5/5 | - | True | None | 0.7 |
-| 0 | D5a | DONE | 5/5 | - | True | None | 1.2 |
-| 0 | D5b | FAIL | 5/5 | 792->799 | True | f8b0da8 | 4730.5 |
-| 0 | D5c | DONE | 5/5 | - | True | None | 2.2 |
+| 0 | D6a | FAIL | 6/6 | 799->805 | True | 393a021 | 6869.5 |
 
-- `PHASE_D3c.md` -> `.summaries/0.5/NIGHT_REPORT_D3c.md`
-- `PHASE_D3d.md` -> `.summaries/0.5/NIGHT_REPORT_D3d.md`
-- `PHASE_D4a.md` -> `.summaries/0.5/NIGHT_REPORT_D4a.md`
-- `PHASE_D4b.md` -> `.summaries/0.5/NIGHT_REPORT_D4b.md`
-- `PHASE_D5a.md` -> `.summaries/0.5/NIGHT_REPORT_D5a.md`
-- `PHASE_D5b.md` -> `.summaries/0.5/NIGHT_REPORT_D5b.md`
-- `PHASE_D5c.md` -> `.summaries/0.5/NIGHT_REPORT_D5c.md`
 - `PHASE_D6a.md` -> `.summaries/0.5/NIGHT_REPORT_D6a.md`
+- `PHASE_D6b.md` -> `.summaries/0.5/NIGHT_REPORT_D6b.md`
+- `PHASE_D6c.md` -> `.summaries/0.5/NIGHT_REPORT_D6c.md`
+- `PHASE_D6d.md` -> `.summaries/0.5/NIGHT_REPORT_D6d.md`
+- `PHASE_D6e.md` -> `.summaries/0.5/NIGHT_REPORT_D6e.md`
+- `PHASE_D7a.md` -> `.summaries/0.5/NIGHT_REPORT_D7a.md`
+- `PHASE_D7b.md` -> `.summaries/0.5/NIGHT_REPORT_D7b.md`
+- `PHASE_D7c.md` -> `.summaries/0.5/NIGHT_REPORT_D7c.md`
+- `PHASE_D8a.md` -> `.summaries/0.5/NIGHT_REPORT_D8a.md`
+- `PHASE_D8b.md` -> `.summaries/0.5/NIGHT_REPORT_D8b.md`
 
 ## QUEUE FINISHED
 
