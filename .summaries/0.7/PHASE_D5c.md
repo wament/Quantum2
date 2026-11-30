@@ -62,4 +62,5 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 686 at c815905)"; test "$n" -ge 686'
 DONE_WHEN: The tagged cases went red first, printed the per-speed table, and are green; a tournament never runs on AutoPlay, Hyper or Gamer; the human seat can act at the boundary; the refusal is on screen by name; the player's speed is restored exactly on exit; the main game keeps all three; the pure machine is untouched; suite >= floor. Write the report at `.summaries/0.7/RESULT_D5c.md`; the harness folds it into root RESULT.md. Do NOT rewrite root RESULT.md.
 COMMIT: fix(D5c): tournaments refuse AutoPlay, Hyper and Gamer
+DRIVER: verify
 ```
