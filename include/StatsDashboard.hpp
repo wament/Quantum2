@@ -51,6 +51,12 @@ namespace statsdashboard
     // values -- because that is the gate Game::split() refuses on (src/Game.cpp:1886).
     // Named and exported so a test can assert the guard itself, not just a row.
     bool handIsSplittable(const Hand& hand);
+
+    // D3b: the reader's OWN mode gate, named so a test can assert it. The reader already
+    // skips any shoe whose mode is not Regular (rule 4: the career ledger covers Regular
+    // play only); this is that skip as a predicate, not a second filter. It is true for
+    // every mode except Regular.
+    bool leakSourceExcluded(ShoeMode mode);
 }
 // GameRecord.hpp is pure logic (no SFML anywhere)
 // runs over the Graphics-only test binary, exactly like Tournament / StrategyTrainer. The dashboard reads existing career

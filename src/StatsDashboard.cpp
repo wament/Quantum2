@@ -731,7 +731,9 @@ std::vector<DeviationRecord> leakDeviationsFromShoes(const std::vector<ShoeRecor
 
     for (const auto& shoe : shoes)
     {
-        if (shoe.mode != ShoeMode::Regular)
+        // D3b: the reader's mode gate, named (see the declaration's note) -- the same
+        // skip the reader has always made, now assertable by a test. No second filter.
+        if (statsdashboard::leakSourceExcluded(shoe.mode))
             continue;
         if (shoe.isContinuation)
             continue;
@@ -877,6 +879,14 @@ std::vector<DeviationRecord> leakDeviationsFromShoes(const std::vector<ShoeRecor
 bool handIsSplittable(const Hand& hand)
 {
     return hand.canSplit();
+}
+
+// D3b: the reader's mode gate, named. It is the skip the walk above already makes --
+// the career ledger prices Regular career play only (rule 4) -- stated as a predicate so
+// a test can assert the gate itself instead of inferring it from the absence of a row.
+bool leakSourceExcluded(ShoeMode mode)
+{
+    return mode != ShoeMode::Regular;
 }
 } // namespace statsdashboard
 

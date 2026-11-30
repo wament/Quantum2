@@ -1,113 +1,136 @@
-# TASK: D6a — Counting drill becomes a live table: a seeded shoe dealt to 3 NPC seats on basic strategy, ending at the cut card with a summary
-
+# TASK: D3b — prove the leak ledger prices Regular career hands only, and enumerate every writer into the record it reads
 ## Files in scope
-- `include/StrategyTrainer.hpp`
-- `src/StrategyTrainer.cpp`
-- `include/DrillScorer.hpp`
-- `src/DrillScorer.cpp`
-- `tests/test_practice_drill.cpp`
-- `.summaries/0.7/RESULT_D6a.md`
+- `src/StatsDashboard.cpp`
+- `include/StatsDashboard.hpp`
+- `tests/test_leak_report.cpp`
+- `.summaries/0.7/RESULT_D3b.md`
 
 **DROPPED from the manifest's SCOPE**
-- `src/GameRenderer.cpp` — the Counting branch's pixels are drawn by `StrategyTrainer::draw()`, not the renderer: the mode-table entry at `src/GameRenderer.cpp:149-150` is `{ g.trainer->draw(g.window, g.cardTexture); }`, and the branch's own draw block is `src/StrategyTrainer.cpp:314-330`. The seats/cards go in that draw block (the shared `Graphics::makeCardSprite` is already used there at `:348-349`), so the renderer is never changed. Declaring it would make `scope_complete` demand an edit that must not happen.
-- `src/Game.cpp` — the drill has no `Game&` (the trainer is a `std::unique_ptr<StrategyTrainer>` member of `Game`, `include/Game.hpp:714`), so the live table cannot live in `Game`. The NPC driver is reused as the **shared strategy primitive** it decides with (`BasicStrategy::getRecommendedAction`, the same one `Game::giveBasicStrategyAdvice` wraps at `src/Game.cpp:2102`), not by calling `Game::npcTakeTurn` (`src/Game.cpp:2403`) — see the `TABLE-SEAM:` line. `Game.cpp` is read-only context this round.
-- `include/Game.hpp` — same reason: no new `Game` member, no new `AppMode`, no new accessor. The one non-persist predicate the drill needs already exists and is already applied at the arm site (`persistsProgress()` at `include/Game.hpp:488`, set false at `src/InputHandler.cpp:862`/`:902`).
-- `src/InputHandler.cpp` — the drill is armed by `drill::liveDrill().beginDrill(...)` at the two chooser doors (`src/InputHandler.cpp:858`, `:897`). The 3-seat table is armed **inside `beginDrill`** (the drill's own entry), so the input path stays byte-identical and no key is added. Read-only context.
-- `include/PracticeChooser.hpp` — `Branch` (`:22-26`, `{None, Counting, BasicStrategy}`) already has the Counting value and the table is append-only; this item adds no branch, no scale and no label. Read-only context.
-- `CMakeLists.txt` — `tests/test_practice_drill.cpp` is already registered at `CMakeLists.txt:303`; this round appends cases to that TU and adds **no** new test TU, so the file is never changed.
+- `src/SessionLifecycle.cpp` — audit round: the two narrow commits and `startStatsSession`'s `setLeakShoes` feed stay byte-identical; this item adds proof, not a second filter, so nothing writes here.
+- `include/SessionLifecycle.hpp` — no declaration changes; the session entry points are read, not edited.
+- `src/PlayerProfile.cpp` — `addShoeRecord()`'s router IS the exclusion mechanism; changing it would be the second filter the item forbids.
+- `tests/test_session_lifecycle.cpp` — every new case lives under the `Leaks:source:` tag in `tests/test_leak_report.cpp`; no lifecycle case is needed, and a declared file nobody edits fails `scope_complete`.
+- `CMakeLists.txt` — `tests/test_leak_report.cpp` is already registered (line 280); no new translation unit, so no line is added.
 
 ## Read first
-Ranged reads only for the big files. **NEVER open** `include/nlohmann/json.hpp` (229,993 tok — larger than your whole window, HTTP 400), `src/GameRenderer.cpp` whole, `src/Game.cpp` whole, `src/InputHandler.cpp` whole, `include/Game.hpp` whole, `.summaries/0.4/CONTEXT.md`, `.summaries/0.6/METRICS.jsonl`, `.summaries/0.7/LEDGER.md`, anything under `build/`, and **never the repo-root `RESULT.md`** (247 KB). Estimated total ≈ 22,800 tok (`wc -c / 4`).
-
-- `.summaries/0.7/PHASE_D6a.md` lines 1-14 — the manifest's `HARD_RULES` (one engine/one RNG, append-only, world units, token hygiene, the floor). The Step 0 block is already copied into this TASK.
-- `.summaries/0.7/critiques.md` lines 14-20 — the operator's own words on Counting: the complaint is "no actual cards being dealt on the screen, so the user can't even practice tracking the count". This is the defect, in the operator's mouth.
-- `include/StrategyTrainer.hpp` **whole** — the machine you are widening: `Branch`, `countingScreenLines()` (`:154`), `countingDrillActiveForTest()` (`:122`), the size-parameterised rect shape (`buttonRects`/`chooserRowRects`, `:143`,`:157`), `draw(window, cardTexture)` (`:135`), the private `deck`/`drillClock_`/`DRILL_ROUND_SECONDS` (`:164-170`).
-- `include/DrillScorer.hpp` **whole** — the pure drill: `DrillType`, `CountScale`, `Score`, `beginDrill`, `dealRound`, `trueCount/runningCount/shoeRemaining`, the private `Deck shoe_` (`:141`) and the module-scope `liveDrill()` (`:174`). This is where the live table goes.
-- `include/Deck.hpp` **whole** — the ONE shoe: `create`, `shuffleWithSeed` (the one RNG seam), `draw`, `size`, `reachedCutCard()` (`:46`) and the `cutCardReached` flag (`:60`).
-- `include/Hand.hpp` **whole** + `include/Card.hpp` **whole** — the seat hands and cards. The table uses these types; it must not grow a parallel hand.
-- `include/Graphics.hpp` **whole** — `makeCardSprite` / `makeCardBackSprite` / `drawCard` and `CardDealTween`: the ONE card renderer.
-- `include/BasicStrategy.hpp` **whole** — the ONE strategy table: `getRecommendedAction(...)` (both overloads), `updateCount`, `computeTrueCount`, `calculateRekoBet`, `estimateEdgePercent`.
-- `include/Constants.hpp` lines 200-270 — `CARD_WIDTH`/`CARD_HEIGHT` (64/64), `CARD_X_PADDING`, `CUT_CARD_VALUE` (14), `NUM_DECKS` (6), `MINIMUM_BET`/`MAXIMUM_BET`, `DEALER_X/DEALER_Y` (780/10), `PLAYER_X/PLAYER_Y` (620/470). **Read-only: in Do NOT touch.**
-- `include/PracticeChooser.hpp` lines 18-40 — `Branch` and `CountScale`: the enums the drill and the screen share (no parallel enum).
-- `include/GameRenderer.hpp` lines 95-120 — `struct PlayerHandLayout` (`leftX`/`offsetY`/`cx`/`cw`): the lane shape the drill's seat layout must mirror, not reinvent.
-- `include/Game.hpp` lines 480-500 — `persistsProgress()` / `setPersistsProgress()`: the ONE write predicate (rule 5).
-- `src/StrategyTrainer.cpp` lines 1-45 — includes and the existing faithful port of `Game::giveBasicStrategyAdvice`'s inputs onto the shared advisor primitive (`:31`): proof the trainer already grades against the ONE table.
-- `src/StrategyTrainer.cpp` lines 225-270 — `update()`: the Counting branch's cadence block (the drill's round per `DRILL_ROUND_SECONDS`, `liveDrill()` reads, `placeWager`/`recordRound`/`dealRound`/`settle`). Your table round is driven from here.
-- `src/StrategyTrainer.cpp` lines 275-300 and 300-380 — `draw()`'s signature and the Counting branch's draw block (`:314-330`, lines from `countingScreenLines()`, world-unit `bandTop`/`lineStep`) plus the `drawCardAt` lambda (`:348-349`). The seats and cards are drawn in this block.
-- `src/StrategyTrainer.cpp` lines 500-551 — `countingScreenLines()` (the pure accessor, milestone 4: joined, not deleted) and `countingDrillActiveForTest()`.
-- `src/DrillScorer.cpp` lines 1-60 — `liveDrill()`'s file-static instance, `reset()`, `beginDrill()` (`shoe_.create(decks)` + `shuffleWithSeed(seed)`, `cardsRemaining_`), `recordRound()`.
-- `src/DrillScorer.cpp` lines 100-237 — `placeWager` (the two clamps), `practiceBankroll`, the C4a production names, `dealRound()` (draws one card, `BasicStrategy::updateCount`, updates `cardsRemaining_`), `trueCount()` (scale decides the normalisation), `shoeRemaining()`, the `*ForTest()` delegators.
-- `src/Game.cpp` lines 2095-2125 — `Game::giveBasicStrategyAdvice`: the thin wrapper over `BasicStrategy::getRecommendedAction`. Cite it in `TABLE-SEAM:`.
-- `src/Game.cpp` lines 2395-2450 — `Game::npcTakeTurn()`: the NPC driver, and the exact shape (advice → `hit/stand/doubleDown/split/surrender` with the max-split fallback at `:2417-2423`) your seat actor must copy, not re-implement.
-- `src/RoundEngine.cpp` lines 165-200 — where `npcTakeTurn` is driven (`game.activePlayerIndex > 0 || GameTiming::isAutoPlaying(...)` + the pacing timer): the driver's cadence, for the report.
-- `src/GameRenderer.cpp` lines 140-160 — the `AppMode::StrategyTrainer` mode-table entry: proof the trainer's own `draw()` owns this screen (why the renderer is dropped).
-- `src/GameRenderer.cpp` lines 742-800 — `drawPlayers()`: the seat lane + card-fan geometry (`getPlayerPosition`, `cardFanCenterShift`, `Constants::PLAYER_Y`, the `HANDS_LEFT/RIGHT_MARGIN` clamp) your seat layout must match in world units.
-- `src/InputHandler.cpp` lines 826-915 — `processTrainerEvents()`: the chooser doors and the two `beginDrill(DrillType::BetToEdge, 6, 0xB5B5ULL, ...)` + `setPersistsProgress(false)` arm sites. Read-only: the 3 seats are armed inside `beginDrill`.
-- `tests/test_practice_drill.cpp` lines 1-114 — includes (it already includes `StrategyTrainer.hpp`, `DrillScorer.hpp`, `Game.hpp`, `test_support.hpp`) and the fixtures you must reuse: `drill_shoe(n)`, `seat_persisting_human`, `drive_rounds`, `read_whole_file`, `keyEvent`, `struct PracticeTool`.
-- `tests/test_practice_drill.cpp` lines 114-196 — the shipped Counting-branch byte-identical-profile case: the pattern for the no-write assertion (rule 5).
-- `tests/test_practice_drill.cpp` lines 401-464 — the shipped C4a screen case. **It pins `REQUIRE(armedWith == 313)`** (6 decks + cut card) and drives the drill with `game.setAppModeForTest(AppMode::StrategyTrainer)` + `game.update(1.5f)` × 12. Your table must keep that case green: keep 6 decks, keep the wager/`recordRound`/`settle` calls, keep `shoeRemaining()` shrinking.
-- `CMakeLists.txt` lines 295-315 — proof `tests/test_practice_drill.cpp` is registered at `:303` (no CMake edit).
+Ranged reading only. Measured total ≈ 21,700 tokens (chars/4, 86,960 chars). The coder window is 131,072 (~126,241 usable) and re-sends every byte on every iteration — the 25,000-token cap is a project rule, not a fraction of the window; a bigger window enlarges a reading round, it does not fix one.
+- `.summaries/0.7/PHASE_D3b.md` lines 16-63 -- this item's Step 0 block: milestones, FIRST_RED_TEST, OPEN_DECISIONS (the operator's answer is already recorded), DONE_WHEN.
+- `/home/william-ament/.cache/hetero_phase/halted/D3b-20261129-090523/work.patch` whole (3,272 chars) -- the preserved prior attempt: the `leakSourceExcluded` declaration, its definition, and the reader's skip site. Verified: `git apply --check` passes at HEAD `9d2218d`, both full and with `--exclude=tests/test_leak_report.cpp`.
+- `src/StatsDashboard.cpp` lines 76-92 -- `shoesForSource()`: the Progress tab's Career/Daily/Tournament picker, i.e. the asymmetry the operator decision is about.
+- `src/StatsDashboard.cpp` lines 712-760 -- `leakDeviationsFromShoes()` and its three structural exclusions (`mode != Regular` at :734, `isContinuation` at :736, `playerIndex != 0` at :751). :734 is the ONE line the predicate replaces.
+- `src/StatsDashboard.cpp` lines 862-895 -- `handIsSplittable()` (the D3a precedent for a named, testable predicate: declaration in the header, definition at the end of the namespace), then `setLeakData` / `setLeakShoes`.
+- `include/StatsDashboard.hpp` lines 31-58 -- the `namespace statsdashboard` block where `leakSourceExcluded` is declared, next to `handIsSplittable`.
+- `include/GameRecord.hpp` lines 186-216 -- `ShoeMode` (Regular / DailyChallenge / Tournament / Multiplayer / Imported) and `ShoeRecord`'s `mode` / `isContinuation` fields.
+- `src/PlayerProfile.cpp` lines 90-140 -- `addShoeRecord()` the router (Imported → NOTHING) and `addCareerShoe()` (fills `rounds` from `currentHistory`); the writer the ledger reads.
+- `src/SessionLifecycle.cpp` lines 525-571 -- the two narrow commits, each routing on `record.mode`; the model for the Daily and Tournament cases.
+- `src/Game.cpp` lines 270-320 -- `persistOnExit()`, `saveProgress()`, `bookShoeProgress()`: the ONE booking path, gated by `persistsProgress_`.
+- `src/Game.cpp` lines 1288-1312 -- where `currentShoeRecord.mode = ShoeMode::Regular` is stamped at the shared shoe boundary.
+- `include/Game.hpp` lines 160-235 -- `setDeck`, `startTestRound`, `testPlayer`, `nextRoundForTest`, `finishDailyShoeForTest`, `startNewShoeWithSeedForTest`.
+- `include/Game.hpp` lines 320-345 -- the Lab session API (`startSimulationLabSession`, `finishSimulationLabSession`, `exitSimulationLabSession`).
+- `include/Game.hpp` lines 460-540 -- `persistsProgress()` / `setPersistsProgress()`, `persistOnExit()`, `bookShoeProgress()`, `commitDailyResult()`, the session starters.
+- `include/Game.hpp` lines 565-590 -- `startImportedShoe(const shoeimport::Setup&)` and the guest contract.
+- `include/PlayerProfile.hpp` lines 18-136 -- the ctor, `load`/`save`, `addShoeRecord`, `addRoundRecord`, `getLongHistory`, `getDailyShoes`, `getTournamentShoes`.
+- `include/ShoeImport.hpp` lines 25-60 -- `shoeimport::Setup` (`recordMode = Imported`, `persistsProgress = false`) — the struct a guest case builds.
+- `include/ShoeShare.hpp` lines 20-80 -- `textFor()`, `parse()`, `ShareResult`, and the note that a parsed record is stamped `Imported` on arrival (the replay/shared-shoe path).
+- `include/DrillScorer.hpp` lines 80-135 -- `beginDrill`, `shoeRemaining`, `dealShoeRoundsForTest`, `liveDrill()`.
+- `include/DecisionFork.hpp` lines 40-110 -- `fork::DecisionFork(shoe, roundIndex, handIndex, action, rules)`, `ok()`, `refusal()`.
+- `include/DailyChallenge.hpp` lines 130-150 -- `Daily::DailyResult` (dateKey / net / practice) for the Daily commit.
+- `include/BetPolicy.hpp` lines 36-48 -- `BetPolicyId::Flat` for the Lab call.
+- `tests/test_leak_report.cpp` lines 1-115 -- the TU's includes and the `hitSixteenVsTen` / `regularShoeWithTheLeak()` / `dailyShoeWithTheLeak()` fixtures. Reuse them; append the new cases at EOF (the file ends at line 1153).
+- `tests/test_leak_report.cpp` lines 189-232 -- the existing "derived from recorded shoes" case: the `setLeakShoes` + `leakDeviationsFromShoes` idiom and the Daily-is-excluded assertion.
+- `tests/test_support.hpp` lines 60-195 -- `make_card`, `seed_deck`, `start_round`, `settleRound`, `IsolatedHome` and `profilePath()` (the shared HOME guard; never add a per-test one).
+- `tests/test_persists_progress.cpp` lines 30-130 -- the driver idiom: `neutral_shoe`, `drive_rounds`, `seat_persisting_human`, `read_whole_file`, and the byte-identical shape.
+- `tests/test_practice_drill.cpp` lines 105-190 -- the drill's real entry path: `PracticeTool` (`InputHandler` + `openPracticeToolForTest` + `processTrainerEvents(Down/Enter)`), `drill::liveDrill().beginDrill(...)`, `dealShoeRoundsForTest`, `game.persistOnExit()`, and the post-boundary re-seed.
+- `tests/test_lab_history.cpp` lines 190-245 -- the Lab idiom: `setPersistable(false)`, `startSimulationLabSession(120,4,BetPolicyId::Flat,250)`, `finishSimulationLabSession()`, `exitSimulationLabSession()`, both gates false, profile bytes unchanged.
+- `tests/test_shoe_import.cpp` lines 150-200 -- the guest routing proof: build a Regular record, clone it as `Imported`, `addShoeRecord` → career size unchanged, file byte-identical, and the non-vacuity tail.
+- `tests/test_shoe_share.cpp` lines 142-160 -- the replay/shared-shoe proof shape: `shoeshare::parse(shoeshare::textFor(record))` → `mode == Imported` → `addShoeRecord` → every list empty.
+- `tests/test_daily_challenge.cpp` lines 122-146 and 385-412 -- `makeResult(dateKey, net, practice)` and the isolation assertion (booking a Daily touches nothing but Daily fields).
+- `tests/test_decision_fork.cpp` lines 390-440 -- `fork::DecisionFork study(shoe, 0, 0, 'H', rules)` over a Daily / plain shoe, and the byte-identical fork case.
+- **NEVER open** whole: `include/nlohmann/json.hpp` (~230,000 tok, HTTP 400 — larger than the coder's whole window), `src/GameRenderer.cpp` whole, `src/Game.cpp` whole, `src/InputHandler.cpp` whole, `src/StrategyTrainer.cpp` whole, `src/StatsDashboard.cpp` whole, `tests/test_leak_report.cpp` whole, `include/Game.hpp` whole, `include/Replay.hpp` whole, any `CONTEXT.md`, `NEXT_STEPS.md`, `IDEAS.md`, `LEDGER.md`, `METRICS.jsonl`, and anything under `build/` (including `*_tests.cmake`).
 
 ## Do exactly
-1. **Write the failing tests FIRST and confirm they are red.** Append six cases to `tests/test_practice_drill.cpp`, tag every one `"[CountingTable][D6a]"` and name them exactly (the tag the gates run is `Counting:table:` — put it in each TEST_CASE **name**, prefix form, as the shipped `Practice:available:` case at `:401` does):
-   - `Counting:table: the drill seats 3 NPC seats and deals them cards from a seeded shoe`
-   - `Counting:table: every seat action equals BasicStrategy::getRecommendedAction for the situation it faced`
-   - `Counting:table: the count is driven by exactly the cards on the table`
-   - `Counting:table: the shoe stops at the cut card and deals no more`
-   - `Counting:table: the end-of-shoe summary names the final count, the penetration and the hands played`
-   - `Counting:table: a live-table drill run leaves the saved profile byte-identical`
-
-   Every case: `test_support::IsolatedHome`, `Game game(true)`, `PracticeTool tool(game)` (the shipped fixture), walk the chooser to Counting with `keyEvent(Down)` + `keyEvent(Enter)` (the real arm site), `game.setAppModeForTest(AppMode::StrategyTrainer)`, then step the drill with `game.update(1.5f)` — the screen's own path, never a hand-built state. Case 1 asserts `game.trainer->countingSeats().size() == 3`, that each seat has ≥1 `Hand` with ≥1 card, and that the dealer up-card is exposed; case 2 recomputes `BasicStrategy::getRecommendedAction(playerValue, dealerUpValue, hasAce, isPair, pairValue)` from each recorded `SeatAction` and requires equality; case 3 requires the counted-card list to equal the union of the three seats' cards plus the dealer's, and the running count to equal `BasicStrategy::updateCount` walked over that list; case 4 requires `shoeIsOver()` to become true on a seeded shoe, the number of cards dealt to be bounded and < 313, and further `update()` calls to deal nothing more; case 5 requires the summary lines to contain the final running/true count, the penetration (cards dealt of 313, as a percentage) and the hands-played count; case 6 copies the byte-identical pattern from lines 401-464 (`persistsProgress()` false during the run, `read_whole_file(profilePath)` unchanged, `saveWriteCount` unmoved).
-   Build with `cmake --build build -j4` and **confirm red**: the unresolved symbols are `StrategyTrainer::countingSeats`, `StrategyTrainer::shoeIsOver`, `StrategyTrainer::countingSummaryLines` (compile-red — the D5c precedent). Paste the compiler output into the report. In the same pass, in case 1, print the seat hands and the count sequence to `std::cout`, one line per seat prefixed `COUNTING-TABLE`, so the red run **prints the empty seat list** (`countingSeats()` is empty today). *(milestone 1)*
-2. **The live table, in the pure drill module** — in `include/DrillScorer.hpp` add, in `namespace drill`, a `SeatAction` struct `{ int playerValue; int dealerUpValue; bool hasAce; bool isPair; int pairValue; char action; }` and a `SeatView` struct `{ std::string name; std::vector<Hand> hands; std::vector<SeatAction> actions; int bankroll; }`, plus on `DrillScorer`: `const std::vector<SeatView>& seats() const;`, `const std::vector<Card>& countedCards() const;`, `bool shoeIsOver() const;`, `int handsPlayed() const;`, `int cardsDealt() const;`, `std::vector<std::string> summaryLines() const;`, and `void dealTableRound();`. In `src/DrillScorer.cpp`: `beginDrill()` arms **3 seats** (names from `GameConfig::NPC_CONFIGS` if reachable, else `"Seat 1/2/3"` — ASCII only) on the shoe it already builds with `shoe_.create(decks)` + `shoe_.shuffleWithSeed(seed)` (the ONE RNG, rule 3 — no new `std::mt19937`, no `std::random_device`). `dealTableRound()` deals two cards to each of the 3 seats plus the dealer's up-card from `shoe_.draw()`, then acts each seat through `BasicStrategy::getRecommendedAction` **only** (the ONE strategy table — the same primitive `Game::giveBasicStrategyAdvice` wraps at `src/Game.cpp:2102`), copying `Game::npcTakeTurn`'s decision shape (`src/Game.cpp:2403-2447`: the max-split fallback to the hard-hand table, and `D`/`P`/`R` degrading to a hit when unavailable) against the seat's own `Hand`; every action is recorded as a `SeatAction` with the inputs it used. Every card dealt updates the running count through the existing `BasicStrategy::updateCount` call (the shape at `src/DrillScorer.cpp:164`) and is appended to `countedCards_`. `shoeIsOver()` returns `shoe_.reachedCutCard() || shoe_.size() == 0` (the cut card, `src/Deck.cpp:175`/`:195`), and `dealTableRound()` returns immediately once it is true — **no card is dealt past the cut card**. `summaryLines()` returns ASCII lines naming the final running count, the final true count, the penetration (`cardsDealt` of the shoe's 313, as a whole-number percentage) and `handsPlayed`. *(milestones 1-3)*
-3. **The named seams on the machine** — in `include/StrategyTrainer.hpp` include `DrillScorer.hpp` (pure header, no SFML, no cycle) and declare, in the public block beside `countingScreenLines()`: `std::vector<drill::SeatView> countingSeats() const;`, `bool shoeIsOver() const;`, `std::vector<std::string> countingSummaryLines() const;`, and the size-parameterised layout accessor `std::vector<sf::Rect<float>> countingSeatRects(float w, float h) const;` (the same shape as `buttonRects`/`chooserRowRects`). Define them in `src/StrategyTrainer.cpp` as thin delegations to `drill::liveDrill()` — **no state copied, no second table**. `countingSeatRects` derives 3 non-overlapping seat bands from `w`/`h` in world units, mirroring `GameRenderer::drawPlayers` (`src/GameRenderer.cpp:742-800`: `Constants::PLAYER_Y`, `CARD_WIDTH`, the fan step, the `HANDS_LEFT/RIGHT_MARGIN` clamp) and `PlayerHandLayout` (`include/GameRenderer.hpp:102-107`). **Token hygiene (milestone 6): the literals `countingSeats` and `shoeIsOver` must appear in `include/StrategyTrainer.hpp` ONLY as real declarations — never inside a comment there** (POSTCHECK 1 and 4 grep that file; the header is comment-heavy, so write the doc comment above each without naming the identifier, e.g. "the drill's three seats, headless-readable"). *(milestone 6)*
-4. **Drive it, and draw it** — in `src/StrategyTrainer.cpp:229-259` (the Counting block of `update()`), keep the existing wager/`recordRound`/`settle` sequence intact (the shipped case at `tests/test_practice_drill.cpp:401-464` depends on it) and add one `live.dealTableRound()` per round, guarded by `!live.shoeIsOver()`; the existing `shoeRemaining() <= 0` early return becomes `shoeIsOver()`. In the Counting draw block (`src/StrategyTrainer.cpp:314-330`) draw each seat's hands with the **existing** `drawCardAt` lambda / `Graphics::makeCardSprite` at the positions from `countingSeatRects(w, h)`, the dealer's up-card, and the seat name + total; keep the text lines from `countingScreenLines()`. World units from the `w`/`h` parameters only — never `window.getSize()`, never a pixel literal. ASCII only into `sf::Text` (U13). *(milestones 3, 5)*
-5. **Join, do not delete** — `countingScreenLines()` (`src/StrategyTrainer.cpp:513-545`) keeps every line it emits today; append `countingSummaryLines()` to it **only** when `shoeIsOver()` is true, so the text panel and the table come from one source. `countingDrillActiveForTest()` keeps its meaning (the shipped cases at `tests/test_practice_drill.cpp:339-400` and `tests/test_practice_chooser.cpp` stay green). Do not change the deck count: the shipped case pins `armedWith == 313` at `tests/test_practice_drill.cpp:428`, and the deck control is D6e's. *(milestone 4)*
-6. **Layout at the two sizes, headless** — in case 1 (or a dedicated assertion inside it) call `countingSeatRects(1280, 720)` and `countingSeatRects(1024, 640)`, require 3 rects, require each inside `[0,w] x [0,h]`, and require no pair to overlap (compare edges, not pixels). *(milestone 5)*
-7. **Write the report** at `.summaries/0.7/RESULT_D6a.md` (**that path, never the repo-root `RESULT.md`**). Its first non-heading line starts at **column 0** with `TABLE-SEAM:` naming the ONE engine and ONE NPC driver reused, each with a `file:line`: the engine = `Deck::create` + `Deck::shuffleWithSeed` + `Deck::draw` + `Deck::reachedCutCard` (`src/Deck.cpp:195`) over the game's own `Hand`/`Card`, and the card renderer = `Graphics::makeCardSprite` (`include/Graphics.hpp:15`); the NPC driver = `Game::npcTakeTurn` (`src/Game.cpp:2403`) whose decision is `Game::giveBasicStrategyAdvice` (`src/Game.cpp:2102`) → `BasicStrategy::getRecommendedAction`, and state plainly that the drill's seat actor calls that shared primitive directly because the trainer holds no `Game&` — there is **no second strategy table, no second card layout, no second RNG**. Record, per the operator's answer: the **cut card depth** (cards dealt before `shoeIsOver()` on the seeded shoe, and the shoe's 313) and the **summary fields** (final running count, final true count, penetration %, hands played). Include the verbatim red compiler output, the printed `COUNTING-TABLE` rows from the red run (the empty seat list), the green `-R "Counting:table:"` run, and the two layout sizes' rect numbers. *(milestone 2)*
-8. **Re-run the full suite**: `cmake --build build -j4 && ctest --test-dir build --output-on-failure`, then `n=$(ctest --test-dir build -N | grep -c "Test *#")`. Baseline measured today: **775** at HEAD `450a1ef`; floor **686** at `c815905`. Confirm the developer's real profile md5 is unchanged across the suite, and that `git status --porcelain` lists only the six declared files. *(milestone 3)*
+1. **Write the failing test FIRST and confirm it is red.** Append to `tests/test_leak_report.cpp` twelve cases, each named with the literal prefix `Leaks:source:` (that is what `ctest -R` matches) and tagged `[Leaks][source]`. Add the includes the live cases need (`Game.hpp`, `GameRules.hpp`, `PlayerProfile.hpp`, `InputHandler.hpp`, `PracticeChooser.hpp`, `DrillScorer.hpp`, `ShoeImport.hpp`, `ShoeShare.hpp`, `DecisionFork.hpp`, `DailyChallenge.hpp`, `BetPolicy.hpp`, `test_support.hpp`) next to the existing ones.
+   1. `Leaks:source: leakSourceExcluded is the reader's mode gate and is true for every mode but Regular` — asserts `statsdashboard::leakSourceExcluded(ShoeMode::DailyChallenge/Tournament/Multiplayer/Imported) == true` and `(ShoeMode::Regular) == false`. **This is the named FIRST_RED_TEST.**
+   2. `Leaks:source: the per-session table -- rows appear only for Regular career play` — drives every session below, prints one line per session as `SESSION[<name>] career_shoes=<n> leak_rows=<m>`, asserts `leak_rows > 0` for Regular and `== 0` for every other session.
+   3. `Leaks:source: a Daily shoe routes to dailyShoes and prices zero leak rows` — `PlayerProfile::addShoeRecord(dailyShoeWithTheLeak())` → `getDailyShoes()` +1, `getLongHistory()` +0, 0 rows; plus `game.commitDailyResult(makeResult("2026-11-12", 500), dailyShoeWithTheLeak())` under `IsolatedHome` → the career file gains no shoe.
+   4. `Leaks:source: a tournament shoe routes to tournamentShoes and prices zero leak rows`
+   5. `Leaks:source: the Strategy-Trainer drill writes no career shoe and prices zero leak rows` — the real chooser path from `tests/test_practice_drill.cpp:105-190` (Counting branch arms `drill::liveDrill()` and sets `persistsProgress(false)`), `dealShoeRoundsForTest(20)`, then `game.persistOnExit()` → career bytes unchanged, 0 rows.
+   6. `Leaks:source: the Decision Fork writes no career shoe and prices zero leak rows` — `fork::DecisionFork study(regularShoeWithTheLeak(), 0, 0, 'H', rules)` under `IsolatedHome` after real career play → career bytes unchanged, 0 rows.
+   7. `Leaks:source: a shoe-code guest writes no career shoe and prices zero leak rows` — build `shoeimport::Setup` (decks 6, a seed, `shoeCardCount = 6*52+1`, players 1, a starting stack), `game.startImportedShoe(setup)`, drive rounds, `game.persistOnExit()` → career gains 0, 0 rows.
+   8. `Leaks:source: a shared/replay shoe is stamped Imported and prices zero leak rows` — `shoeshare::parse(shoeshare::textFor(regularShoeWithTheLeak()))` → assert `parsed.record.mode == ShoeMode::Imported` → `addShoeRecord` → every list unchanged, 0 rows.
+   9. `Leaks:source: a Simulation Lab run writes no career shoe and prices zero leak rows` — the `tests/test_lab_history.cpp:190-245` idiom → career bytes unchanged, 0 rows.
+   10. `Leaks:source: NPC seats never appear -- a 5-seat shoe where only seats 1-4 deviate yields zero rows` — clone `regularShoeWithTheLeak()`'s hand into `playerIndex` 1..4 and give seat 0 a correct play → 0 rows.
+   11. `Leaks:source: a continuation shoe yields zero rows`
+   12. `Leaks:source: the same hand routed as Regular prices exactly one row` — the INCLUDED proof, and the non-vacuity tail for cases 3-11.
+   Case 1 references `statsdashboard::leakSourceExcluded`, which does not exist, so the TU will not compile and `ctest --test-dir build -R "Leaks:source:"` prints `No tests were found!!!`. Build, capture the compiler error naming `leakSourceExcluded` and the `ctest -R` "No tests were found" output, and paste both into `.summaries/0.7/RESULT_D3b.md` as the red-first evidence. Do not weaken case 1 to make it compile.
+2. **Add the predicate (milestone 4: proof, not a second filter).** Restore the preserved attempt's source hunks only:
+   `git apply --exclude=tests/test_leak_report.cpp /home/william-ament/.cache/hetero_phase/halted/D3b-20261129-090523/work.patch`
+   That declares `bool leakSourceExcluded(ShoeMode mode);` in `namespace statsdashboard` (`include/StatsDashboard.hpp`), defines it in `src/StatsDashboard.cpp` as `return mode != ShoeMode::Regular;`, and replaces the reader's `if (shoe.mode != ShoeMode::Regular)` with `if (statsdashboard::leakSourceExcluded(shoe.mode))`. If the patch will not apply, write those three hunks by hand. **The exclusions at `:736` (`isContinuation`) and `:751` (`playerIndex != 0`) stay exactly as they are.** No new filter, no new skip, no new gate, no second "should this save?" predicate — `Game::persistsProgress()` remains the ONE write predicate; `leakSourceExcluded` is a reader-side mode gate.
+3. **Re-run the tagged cases** and get them green: `cmake --build build -j4 && ctest --test-dir build -R "Leaks:source:" --output-on-failure` → `100% tests passed, 0 tests failed out of 12`. Capture the printed `SESSION[...]` table.
+4. **Write the report** at `.summaries/0.7/RESULT_D3b.md` (NOT root `RESULT.md`): the red-first evidence, the per-session `SESSION[...] career_shoes=... leak_rows=...` table, the suite count, and at column 0 a line exactly `WRITERS:` followed by one bullet per writer, each marked EXCLUDED / INCLUDED / UNGATED, naming the function (not the line):
+   - `Game::bookShoeProgress()` → `PlayerProfile::addShoeRecord` — **INCLUDED** (the ONE booking path; gated by `persistsProgress()`).
+   - `Game::persistOnExit()` and the shoe-boundary sites in `src/Game.cpp` (mid-shoe reshuffle, end-of-shoe) — **INCLUDED** (they call the same path).
+   - `PlayerProfile::addCareerShoe()` — **INCLUDED** (the career append; fills `rounds` from `currentHistory`).
+   - `PlayerProfile::addRoundRecord()` (the round-level writer into `currentHistory`) — **INCLUDED for Regular**, gated by `persistsProgress()` for every other session.
+   - `Game::startNewShoeWith()` / `SessionLifecycle::startNewGame()`'s `mode = Regular` stamp — **INCLUDED** (the only producer of career shoes).
+   - `PlayerProfile::addShoeRecord()` the router — **EXCLUDED** by structure: DailyChallenge → `dailyShoes`, Tournament → `tournamentShoes`, Multiplayer → its own vector, Imported → NOTHING.
+   - `SessionLifecycle::commitDailyResult()` — **EXCLUDED** (routes on `mode == DailyChallenge`).
+   - `SessionLifecycle::commitTournamentShoe()` — **EXCLUDED** (routes on `mode == Tournament`).
+   - `SessionLifecycle::startDailySession()`'s `career.beginDailyShoe(...)` write — **EXCLUDED** (Daily fields, never `longHistory`).
+   - `SessionLifecycle::startTournamentSession()` / `startDailySession()` / `startImportedSession()` mode stamps — **EXCLUDED**.
+   - `shoeshare::parse()`'s mode stamp — **EXCLUDED** (forces `Imported`; the paste's own mode is never read).
+   - `Replay::importSharedShoeFromClipboard()` — **EXCLUDED** (pushes into the ephemeral `sharedShoes` list, never a profile).
+   - Strategy-Trainer drill / Counting branch (`drill::liveDrill()`, armed in `InputHandler::processTrainerEvents`) — **EXCLUDED** (owns its shoe and practice stack, never `Game::confirmBet`, session sets `persistsProgress(false)`, restored by `returnToMainMenu`).
+   - Decision Fork (`src/DecisionFork.cpp`'s own `Game` with `setPersistsProgress(false)`) — **EXCLUDED**.
+   - Simulation Lab (`Game::startSimulationLabSession`'s gate + its own opt-in history file) — **EXCLUDED** (never the career record).
+   - `SessionLifecycle::rememberTableSettings()` / `applySavedTableSettings()` — **EXCLUDED** (rules/preferences on the profile, not the record).
+   - `PlayerProfile::addShoeRecord()`'s public career branch — **UNGATED**: it is public and fires on `mode == Regular` with no session gate, so any caller that stamps a Regular record lands in the ledger. No production session does this today (the mode is stamped where the shoe is created) and the cases above prove it. Record it as a follow-up item; do not fix it here.
+5. **Milestone 3 — record the UNGATED writer as its OWN item** in the report's `OPEN_DECISIONS` block. Do not widen this item to fix it.
+6. **Answer the open decision in the report** (operator decision 2026-11-28, D3b-1 = (a)): leak rows come from **Regular career play ONLY**; a drill deviation is a lesson, not a leak. State plainly that the Progress tab's picker offers Career / Daily / Tournament (`shoesForSource`) while the Leaks tab reads the career ledger only, that this asymmetry is the intent, and name the UNGATED writer above as the follow-up item.
+7. **Re-run the full suite**: `cmake --build build -j4 && ctest --test-dir build --output-on-failure`, then `ctest --test-dir build -N | grep -c "Test *#"` (775 at HEAD `9d2218d`; it must not go down). Then run the four gate checks verbatim:
+   - `grep -q leakSourceExcluded src/StatsDashboard.cpp`
+   - `ctest --test-dir build -R "Leaks:source:" 2>&1 | tail -4 | grep -q "100% tests passed"`
+   - `grep -q "Leaks:source:" tests/test_leak_report.cpp`
+   - `grep -q "^WRITERS:" RESULT.md` — this one only passes after the harness folds `.summaries/0.7/RESULT_D3b.md` into root `RESULT.md`; write the fragment, never the root file.
 
 ## Acceptance
-- The six `Counting:table:` cases went **red first** (compile-red output in the report), printed the empty seat list, and are green: `ctest --test-dir build -R "Counting:table:" 2>&1 | tail -4` reports `100% tests passed`.
-- `grep -q countingSeats include/StrategyTrainer.hpp` is green and the token appears in **no comment** in that file; `grep -q shoeIsOver include/StrategyTrainer.hpp` likewise.
-- A seeded Counting drill deals cards to **3 NPC seats** and a dealer up-card, visible through `countingSeats()`; every recorded seat action equals `BasicStrategy::getRecommendedAction` for the situation it faced; there is **no human seat**.
-- The count is driven by exactly those cards: the counted list equals the union of the seats' and the dealer's cards, and the running count equals the scale's `updateCount` walked over that list.
-- The shoe **stops at the cut card**: `shoeIsOver()` becomes true on a seeded shoe, the cards dealt are bounded and below 313, and no further card is dealt after it.
-- The end-of-shoe summary exists and names the final count, the penetration and the hands played; the summary is on the text panel too (joined with `countingScreenLines()`, which is **not** deleted).
-- No profile write: `persistsProgress()` is false for the run and the saved profile is **byte-identical** (`saveWriteCount` unmoved).
-- ONE engine, ONE RNG, ONE strategy table, ONE card renderer: `include/Deck.hpp`, `include/Hand.hpp`, `include/Card.hpp`, `include/Graphics.hpp`, `include/BasicStrategy.hpp`, `include/Constants.hpp`, `src/Game.cpp`, `src/GameRenderer.cpp`, `src/InputHandler.cpp`, `include/Game.hpp`, `include/PracticeChooser.hpp`, `CMakeLists.txt` are all **byte-identical**; no new `AppMode`, `Branch`, `MenuOption` or `Tab` value.
-- The seats and cards lay out from `countingSeatRects` at **1280x720 and 1024x640**, in bounds and non-overlapping, in world units.
-- `RESULT.md` (folded from `.summaries/0.7/RESULT_D6a.md`) carries a line starting at column 0 with `TABLE-SEAM:`; the repo-root `RESULT.md` was **not** rewritten.
-- Suite count ≥ 686 and ≥ the 775 you started from; every shipped `[PracticeDrill]` / `[practiceDrill]` / `Practice:available:` case (including the `armedWith == 313` one at `tests/test_practice_drill.cpp:428`) still green; the developer's real profile md5 unchanged across the suite; `git status --porcelain` shows only the declared scope.
+- The twelve `Leaks:source:` cases went **red first** (a compiler error naming `leakSourceExcluded`, and `ctest -R` matching nothing), printed the per-session table, and are green: `100% tests passed, 0 tests failed out of 12`.
+- Leak rows appear **only** for the Regular human hands; Daily, Tournament, the drill, the Decision Fork, a shoe-code guest, a shared/replay shoe and a Lab run each produce **zero** rows and **zero** career shoes.
+- The 5-seat shoe where only seats 1-4 deviate yields **zero** rows; the continuation shoe yields **zero** rows.
+- `.summaries/0.7/RESULT_D3b.md` carries a `WRITERS:` line at column 0 enumerating every writer into the record with its EXCLUDED / INCLUDED / UNGATED verdict, and no UNGATED writer was silently fixed here.
+- The structural exclusions at `src/StatsDashboard.cpp:734` / `:736` / `:751` are unchanged in behaviour — `:734` is now the named predicate, nothing more.
+- Suite at or above its starting count (775 → ~787 expected); the floor 686 at `c815905` is the harness's number and is never written by the coder.
+- `git status --porcelain` shows only the four scope files.
+- Commit message: `test(D3b): leak ledger proven Regular-human-only; every writer enumerated`.
 
 ## Guardrails
-- ONE item. No other Part A/Part B item, no "while I'm here" change. D6b (reveal + speeds), D6c (the count quiz), D6d (the NPC prompt) and D6e (the deck control, the per-session seed replacing `0xB5B5`) are **NOT** folded in.
-- WATCH-ONLY: 3 NPC seats, no human seat, no betting UI, no key added. The shoe ENDS AT THE CUT CARD with an end-of-shoe summary; the deck count stays 6 (313 cards) — that control is D6e's.
-- ONE ENGINE, ONE RNG: the game's `Deck` (`create` + `shuffleWithSeed` + `draw` + `reachedCutCard`), the game's `Hand`/`Card`, the game's `Graphics::makeCardSprite`, the game's `BasicStrategy::getRecommendedAction`. NO second table, card renderer, strategy implementation, count scale or RNG. `persistsProgress()` is the ONE write predicate.
-- APPEND, never INSERT: `Branch` and the trainer's row table are append-only; this item needs **no** new `AppMode`, `MenuOption`, `Tab` or `ShoeMode` value.
-- WORLD UNITS, never window pixels; the layout is asserted at 1280x720 and 1024x640, not 1600x900. ASCII only into `sf::Text` (U13). Hermetic `test_support::IsolatedHome`; **no per-test `$HOME` guard** (the process-scope guard covers it). NEVER touch `~/.local/share/blackjack/saves/`.
-- Gates RUN their cases (`ctest --test-dir build -R "Counting:table:" … | tail -4 | grep -q "100% tests passed"`); the floor only COUNTS tests (trap 32) and is the harness's number, never one you pick.
-- A POSTCHECK greps a file for a token: do not write that token in a comment in that file (`countingSeats`, `shoeIsOver` in `include/StrategyTrainer.hpp`).
-- The report goes in `.summaries/0.7/RESULT_D6a.md` ONLY. Do NOT rewrite the repo-root `RESULT.md` — it is one shared file and a round that rewrites it erases its predecessors (C4a destroyed C2a's and C3b's).
-- Ranged reads only for the big files; the reading list above is the whole budget (≈22,800 tok). A re-read of the same bytes is a second read and is billed.
+- One item only: D3b. No D3c/D3d work, no "while I'm here" changes, no second Part A/B item.
+- `Game::persistsProgress()` stays the ONE write predicate; `leakSourceExcluded` is a reader-side mode gate, not a write gate, and not a second filter.
+- Append, never insert: no new `ShoeMode`, no new `Tab` (`Leaks` is the last), no new `MenuOption`, no new `AppMode`, no schema change, no new `DeviationRecord`/`HandOutcome` field.
+- One engine, one RNG: headless `Game(true)`, seeded shoes through the existing seams; no parallel engine, no second RNG.
+- Any test driving a real `Game`/`Player` runs under `test_support::IsolatedHome`; **never** touch `~/.local/share/blackjack/saves/`; never add a per-test HOME guard. A test that crosses a shoe boundary re-seeds the deck afterwards (B18/B20).
+- ASCII only in any string. Nothing is drawn by this round, so no layout work and no visual script.
+- Do NOT write the token `leakSourceExcluded` in a comment in `src/StatsDashboard.cpp` — a postcheck greps that file for it, and a comment would make the check certify nothing.
+- Read by range only, per the list above; the two prior legs died on `read_budget` / `whole_file_reads` after reading the source files whole.
+- Do NOT rewrite root `RESULT.md`; write `.summaries/0.7/RESULT_D3b.md` and let the harness fold it.
+- Do not delete, narrow or reword a POSTCHECK or DO_NOT_TOUCH entry; do not touch `.summaries/0.4/`, `.summaries/0.6/LEDGER.md` or `METRICS.jsonl`.
+- Test IDs are provenance, not addresses — locate tests by name, get counts from `ctest -N`.
+- Leave the tree clean of anything outside the four scope files.
 
 ## Do NOT touch
-- `src/StatsDashboard.cpp`
-- `src/Replay.cpp`
-- `src/SimLabSurface.cpp`
-- `include/nlohmann/json.hpp`
-- `.summaries/0.4/CONTEXT.md`
-- `.summaries/0.6/LEDGER.md`
-- `.summaries/0.6/METRICS.jsonl`
-- `RESULT.md` (repo-root — the harness folds your fragment into it)
-- `.summaries/0.7/RESULT_D5c.md`, `.summaries/0.7/RESULT_D5b.md`, `.summaries/0.7/RESULT_D5a.md`, `.summaries/0.7/LEDGER.md`
-- `src/Game.cpp`, `include/Game.hpp`, `src/GameRenderer.cpp`, `include/GameRenderer.hpp`, `src/InputHandler.cpp`, `include/InputHandler.hpp`, `include/PracticeChooser.hpp`, `include/Constants.hpp`, `include/Deck.hpp`, `include/Hand.hpp`, `include/Card.hpp`, `include/Graphics.hpp`, `include/BasicStrategy.hpp`, `src/RoundEngine.cpp`, `src/SessionLifecycle.cpp`, `CMakeLists.txt`
-- `tests/test_practice_chooser.cpp`, `tests/test_drill_scorer.cpp`, `tests/test_persists_progress.cpp`, `tests/test_support.hpp`
+- src/GameRenderer.cpp
+- src/Game.cpp
+- src/InputHandler.cpp
+- src/StrategyTrainer.cpp
+- include/nlohmann/json.hpp
+- .summaries/0.4/CONTEXT.md
+- .summaries/0.6/LEDGER.md
+- .summaries/0.6/METRICS.jsonl
 
 ## Carry over
-- D6b: the reveal/speed work owns the count's visibility — `countingSeats()` and `countingScreenLines()` are the seams to gate; do not re-arm the drill.
-- D6c: the quiz hooks the round boundary in `update()`'s Counting block (`src/StrategyTrainer.cpp:229-259`); the table round is now `dealTableRound()`, and `shoeIsOver()` is the pause point.
-- D6d: the what-should-I-do prompt reuses `SeatAction`'s recorded inputs — the situation each seat faced is already captured; do not add a second advice call.
-- D6e: the drill's deck count and a per-session seed replace the hard-coded `beginDrill(BetToEdge, 6, 0xB5B5ULL, ...)` at `src/InputHandler.cpp:858`/`:897`; the 313 pin at `tests/test_practice_drill.cpp:428` is theirs to move, not this round's.
-- The live table lives in `drill::liveDrill()` (a file-static, `src/DrillScorer.cpp:13`), so every new case must `drill::liveDrill().reset()` before asserting — the static is shared across the test binary.
-- `Game::npcTakeTurn` is NOT called by the drill (the trainer holds no `Game&`); the shared primitive is. If a later round wants the literal driver, it must pass a `Game&` into the machine, which is a wider change than D6a.
+- Suite measured at **775** at HEAD `9d2218d` (floor 686 at `c815905`); the floor is the harness's, never the coder's. `ctest -R "Leaks:source:"` prints `No tests were found!!!` today.
+- The preserved attempt's `work.patch` applies clean at HEAD (verified with `git apply --check`); its test-TU hunk is includes only, so apply it with `--exclude=tests/test_leak_report.cpp` **after** the red test is written.
+- Both prior legs ran 5,282 s and 3,167 s against `TIMEOUT: 3600` and ran out of budget before writing the report; the operator should raise this item's TIMEOUT to 5400 (the planner is read-only and cannot amend the manifest).
+- Both prior legs failed `scope_complete` (declared files that were never written) and `read_budget` — this TASK.md drops five manifest scope files and ranges every read.
+- Follow-up items this round hands on, in order: (1) the UNGATED public `PlayerProfile::addShoeRecord()` career branch (writer-side gate, its own item); (2) D3c — never flag a forced action, never accuse a split hand; (3) D3d — the record's split / forced-action signal plus save/load migration.
+- The Progress tab's Career/Daily/Tournament picker (`shoesForSource`, `src/StatsDashboard.cpp:79-91`) and the Leaks tab's career-only ledger are the operator's answer (a); if a future item ever offers leaks per source, it must reuse `HistoryBrowser` and name the mode, not add a second source model.

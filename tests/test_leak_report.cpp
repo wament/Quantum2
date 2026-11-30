@@ -18,6 +18,27 @@
 #include "Hand.hpp"
 // D3a: the reader's own advisor call. The evidence print names the recommended
 // action per hand, so the test TU needs the rules-aware overload's declaration.
+
+// D3b: the sessions the ledger must NOT see. Every case below drives a real session
+// through its real entry point, headless and seeded, and reads the record the ledger
+// reads (the seat's career vector) -- so this TU needs the live-Game surface.
+#include "Game.hpp"
+#include "GameRules.hpp"
+#include "Constants.hpp"
+#include "Deck.hpp"
+#include "Card.hpp"
+#include "Player.hpp"
+#include "InputHandler.hpp"
+#include "PracticeChooser.hpp"
+#include "DrillScorer.hpp"
+#include "ShoeImport.hpp"
+#include "ShoeShare.hpp"
+#include "Simulator.hpp"
+#include "Tournament.hpp"
+#include "DailyChallenge.hpp"
+#include "BetPolicy.hpp"
+#include "test_support.hpp"
+
 #include "BasicStrategy.hpp"
 
 #include <string>
@@ -1151,4 +1172,690 @@ TEST_CASE("Leaks:phase: the rows the chart says are right are priced as correct,
         CHECK(row.find("soft 19 vs 6") == std::string::npos);
         CHECK(PresentationLayout::isSfmlSafeAscii(row));
     }
+}
+
+// =========================================================================
+// D3b -- the leak ledger's SOURCE, not its arithmetic.
+//
+// The twelve cases below drive every session that can reach the machine through its
+// real entry point -- headless, seeded, HOME redirected through test_support's ONE
+// IsolatedHome guard -- and then read the record the ledger reads: the seat's career
+// vector, loaded back through the shipped schema. Each session prints one row,
+//
+//   SESSION[<name>] career_shoes=<n> leak_rows=<m>
+//
+// so the report shows the writer count and the priced count side by side. The
+// invariant is that m > 0 ONLY for the Regular human session: a Daily, a
+// tournament, a drill, a fork, a shoe-code guest, a shared/replay shoe and a Lab
+// run write no career shoe and price no row, an NPC seat never appears, and a
+// continuation shoe never does.
+//
+// The fixture hand is reproduced through the REAL engine rather than hand-built:
+// hard 16 (9c + 7d) against a 10 up-card, HIT. The deal order is the engine's own
+// (RoundDealer::deal: every seat's first card, the dealer's up-card, every seat's
+// second card, the hole card), so the injected shoe is the shoe that produces the
+// hand -- one engine, one RNG.
+// =========================================================================
+
+namespace {
+
+// The shoe that makes the human seat face the fixture's hand IN THE SECOND ROUND.
+// Game::startTestRound() deals the first round (four cards: seat, up, seat, hole),
+// so the fixture's four cards start at index 4 -- the deal order is the engine's own
+// (RoundDealer::deal: every seat's first card, the dealer's up-card, every seat's
+// second card, the hole card), so the injected shoe IS the shoe that produces the
+// hand. One engine, one RNG.
+std::vector<Card> shoeWhereTheHumanFacesSixteenVsTen()
+{
+    std::vector<Card> shoe;
+    // Round 1 is filler: hard 17 for the human against a 7 up, which the engine
+    // plays correctly, so it prices nothing.
+    shoe.push_back(test_support::make_card(10, Suit::Spades));
+    shoe.push_back(test_support::make_card(7, Suit::Hearts));
+    shoe.push_back(test_support::make_card(7, Suit::Diamonds));
+    shoe.push_back(test_support::make_card(10, Suit::Clubs));
+    // Round 2 is the fixture: 9 + 7 = hard 16 against a 10 up-card.
+    shoe.push_back(test_support::make_card(9, Suit::Clubs));    // human, first card
+    shoe.push_back(test_support::make_card(10, Suit::Hearts));  // dealer up-card
+    shoe.push_back(test_support::make_card(7, Suit::Diamonds)); // human, second card
+    shoe.push_back(test_support::make_card(7, Suit::Spades));   // dealer hole card
+    shoe.push_back(test_support::make_card(2, Suit::Hearts));   // the hit's card: 16 -> 18
+    for (int i = 0; i < 240; ++i) // the rest of the shoe
+        shoe.push_back(test_support::make_card((i % 2 == 0) ? 10 : 7,
+                                              static_cast<Suit>(i % 4)));
+    return shoe;
+}
+
+// The fixture hand as a ROUND RECORD -- the bytes the ledger walks. The career
+// writer fills a booked shoe's rounds from the seat's currentHistory
+// (PlayerProfile::addCareerShoe), so a profile-level case reaches the ledger by
+// appending the round through addRoundRecord and THEN booking the shoe: that is
+// the real career path, not a shortcut around it.
+RoundRecord theLeakingRound()
+{
+    return regularShoeWithTheLeak().rounds[0];
+}
+
+// A profile holding exactly one career shoe that carries the fixture hand -- the
+// non-vacuity baseline every excluded-source case is measured against. Both writes
+// are the real ones: the round into currentHistory, then the shoe through the
+// router.
+PlayerProfile careerWithOneLeakingRow()
+{
+    PlayerProfile profile;
+    profile.addRoundRecord(theLeakingRound());
+    profile.addShoeRecord(regularShoeWithTheLeak());
+    return profile;
+}
+
+// The alternating 10/7 shoe: every driven hand is a hard 17, so the engine's own
+// play prices NO deviation -- a row can only come from a hand the test made wrong.
+std::vector<Card> neutral_shoe(int n = 240)
+{
+    std::vector<Card> shoe;
+    for (int i = 0; i < n; ++i)
+        shoe.push_back(test_support::make_card((i % 2 == 0) ? 10 : 7,
+                                              static_cast<Suit>(i % 4)));
+    return shoe;
+}
+
+// The seat's bet, raised above the table minimum so the fixture's near-zero leak
+// clears the one-cent suppression floor exactly as the existing cases do at $100.
+void stake_the_human(Game& game, int stake)
+{
+    game.testPlayer(0).hands[0].setBet(stake);
+}
+
+// One round through the real machine, played WRONG on purpose: hit a hard 16, then
+// stand. The record then carries cards [9,7,...] and actions ["H","S"] -- the
+// bytes the ledger walks.
+void play_the_losing_sixteen(Game& game)
+{
+    game.nextRoundForTest();
+    stake_the_human(game, 100);
+    game.confirmBet();
+    game.hit();
+    game.stand();
+    test_support::settleRound(game);
+}
+
+// The ordinary driver: stand on every hand, so the engine prices nothing.
+void drive_rounds(Game& game, int rounds)
+{
+    for (int r = 0; r < rounds; ++r)
+    {
+        game.nextRoundForTest();
+        game.confirmBet();
+        game.stand();
+        test_support::settleRound(game);
+    }
+}
+
+// A persisting human seat at a deterministic shoe. startTestRound() seats the
+// human through the NPC constructor, which leaves the seat non-persistable, so the
+// flag is set here exactly like tests/test_persists_progress.cpp does.
+void seat_persisting_human(Game& game)
+{
+    test_support::seed_deck(game, neutral_shoe());
+    game.startTestRound();
+    game.testPlayer(0).setPersistable(true);
+}
+
+// Ordinary play that WRITES the career file but BOOKS no shoe: the rounds reach
+// disk through the ONE write path (the autosave cadence), and the exit is taken
+// with the ONE write predicate off, so no shoe is appended. Every non-Regular
+// session below starts from this -- a real profile that had something to write to,
+// so a zero on its row measures a writer and not a missing file.
+void write_rounds_book_none(Game& game, int rounds)
+{
+    seat_persisting_human(game);
+    drive_rounds(game, rounds);
+    game.setPersistsProgress(false);
+    game.persistOnExit();
+    game.setPersistsProgress(true);
+}
+
+std::string read_whole_file(const std::filesystem::path& p)
+{
+    std::ifstream in(p, std::ios::binary);
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
+}
+
+// A synthetic KeyPressed event, built the way tests/test_practice_drill.cpp builds
+// one (SFML 3 removed the default constructor and the public `type`).
+sf::Event keyEvent(sf::Keyboard::Key code)
+{
+    sf::Event::KeyPressed kp;
+    kp.code = code;
+    return sf::Event(kp);
+}
+
+// The two numbers the report prints, both read through the shipped schema and the
+// shipped reader -- never through a test-local count.
+void print_session(const std::string& name, const std::filesystem::path& path, const GameRules& rules)
+{
+    const PlayerProfile profile = PlayerProfile::load(path);
+    StatsDashboard dash;
+    dash.setLeakShoes(profile.getLongHistory(), rules);
+    std::cout << "SESSION[" << name << "] career_shoes="
+              << profile.getLongHistory().size() << " leak_rows="
+              << dash.leakRowsForTest().size() << std::endl;
+}
+
+// The same two numbers for an in-memory profile -- the cases that route a record
+// through the writer directly, where no file is involved.
+void print_session_record(const std::string& name, const PlayerProfile& profile, const GameRules& rules)
+{
+    StatsDashboard dash;
+    dash.setLeakShoes(profile.getLongHistory(), rules);
+    std::cout << "SESSION[" << name << "] career_shoes="
+              << profile.getLongHistory().size() << " leak_rows="
+              << dash.leakRowsForTest().size() << std::endl;
+}
+
+// The fixture hand played at a table whose seats 1..4 are NPCs that deviate and
+// whose seat 0 plays correctly: the record carries five wrong hands, the ledger
+// prices none of them.
+ShoeRecord npcShoeWithDeviatingSeats()
+{
+    ShoeRecord shoe;
+    shoe.mode = ShoeMode::Regular;
+    shoe.isContinuation = false;
+
+    RoundRecord round;
+    round.dealerCards = {Card{10, Suit::Hearts}};
+
+    HandOutcome correct;
+    correct.playerIndex = 0;
+    correct.cards = {Card{10, Suit::Clubs}, Card{7, Suit::Diamonds}}; // hard 17
+    correct.actions = {"S"};                                          // the book's play
+    correct.wager = 100;
+    round.playerHands.push_back(correct);
+
+    for (int seat = 1; seat <= 4; ++seat)
+    {
+        HandOutcome npc;
+        npc.playerIndex = seat;
+        npc.cards = {Card{9, Suit::Clubs}, Card{7, Suit::Diamonds}};
+        npc.actions = {"H"};
+        npc.wager = 100;
+        round.playerHands.push_back(npc);
+    }
+
+    shoe.rounds.push_back(round);
+    return shoe;
+}
+
+// The fixture hand in a shoe that was created by a mid-shoe reshuffle.
+ShoeRecord continuationShoeWithTheLeak()
+{
+    ShoeRecord shoe = regularShoeWithTheLeak();
+    shoe.isContinuation = true;
+    return shoe;
+}
+
+// The fixture hand routed as a tournament shoe.
+ShoeRecord tournamentShoeWithTheLeak()
+{
+    ShoeRecord shoe = regularShoeWithTheLeak();
+    shoe.mode = ShoeMode::Tournament;
+    return shoe;
+}
+
+} // namespace
+
+TEST_CASE("Leaks:source: leakSourceExcluded is the reader's mode gate and is true for every mode but Regular",
+          "[Leaks][source]")
+{
+    CHECK(statsdashboard::leakSourceExcluded(ShoeMode::Regular) == false);
+    CHECK(statsdashboard::leakSourceExcluded(ShoeMode::DailyChallenge) == true);
+    CHECK(statsdashboard::leakSourceExcluded(ShoeMode::Tournament) == true);
+    CHECK(statsdashboard::leakSourceExcluded(ShoeMode::Multiplayer) == true);
+    CHECK(statsdashboard::leakSourceExcluded(ShoeMode::Imported) == true);
+}
+
+TEST_CASE("Leaks:source: the per-session table -- rows appear only for Regular career play",
+          "[Leaks][source]")
+{
+    const GameRules rules;
+
+    // Each session gets its OWN hermetic HOME (the guard's per-process counter makes
+    // the directories distinct), so the two numbers on a row describe that session
+    // alone and cannot be inherited from the row above it.
+    auto checkSession = [&rules](const std::string& name, const std::filesystem::path& path,
+                                 int wantCareer, int wantRows) {
+        const PlayerProfile profile = PlayerProfile::load(path);
+        StatsDashboard dash;
+        dash.setLeakShoes(profile.getLongHistory(), rules);
+        const int career = static_cast<int>(profile.getLongHistory().size());
+        const int rows = static_cast<int>(dash.leakRowsForTest().size());
+        std::cout << "SESSION[" << name << "] career_shoes=" << career
+                  << " leak_rows=" << rows << std::endl;
+        CHECK(career == wantCareer);
+        CHECK(rows == wantRows);
+    };
+
+    // ---- Regular: the one session the ledger prices. ----
+    {
+        test_support::IsolatedHome home("d3b-regular");
+        Game game(true);
+        test_support::seed_deck(game, shoeWhereTheHumanFacesSixteenVsTen());
+        game.startTestRound();
+        game.testPlayer(0).setPersistable(true);
+        play_the_losing_sixteen(game);
+        game.persistOnExit();
+        checkSession("regular", home.profilePath(), 1, 1);
+    }
+
+    // Every session below starts from a real career FILE (written through the ONE
+    // write path, with no shoe booked into it) so "career_shoes=0" measures a
+    // writer that had something to write to, not a missing file.
+
+    // ---- Daily: the narrow commit, reached through the real boundary. ----
+    {
+        test_support::IsolatedHome home("d3b-daily");
+        Game game(true);
+        write_rounds_book_none(game, 6);
+        game.commitDailyResult(Daily::DailyResult{"2026-11-12", 500, false, false},
+                               dailyShoeWithTheLeak());
+        checkSession("daily", home.profilePath(), 0, 0);
+    }
+
+    // ---- Tournament: the run's ONE durable write, through the stage boundary. ----
+    {
+        test_support::IsolatedHome home("d3b-tournament");
+        Game game(true);
+        write_rounds_book_none(game, 6);
+        Tournament::TournamentConfig cfg;
+        cfg.stages = 1;
+        game.startTournamentSession(cfg);
+        game.finishTournamentShoeForTest(tournamentShoeWithTheLeak());
+        checkSession("tournament", home.profilePath(), 0, 0);
+    }
+
+    // ---- The Strategy-Trainer drill: the session sets the one predicate false. ----
+    {
+        test_support::IsolatedHome home("d3b-drill");
+        Game game(true);
+        write_rounds_book_none(game, 6);
+        game.setPersistsProgress(false);
+        drill::liveDrill().beginDrill(drill::DrillType::BetToEdge, 6, 0xB5B5ULL,
+                                      drill::CountScale::HiLo);
+        drill::liveDrill().dealShoeRoundsForTest(20);
+        game.persistOnExit();
+        checkSession("drill", home.profilePath(), 0, 0);
+    }
+
+    // ---- The Decision Fork: it owns its own headless Game. ----
+    {
+        test_support::IsolatedHome home("d3b-fork");
+        Game game(true);
+        write_rounds_book_none(game, 6);
+        // The session's duration sets the ONE predicate false (Game.hpp:468-489),
+        // exactly as the fork's own Game does.
+        game.setPersistsProgress(false);
+        {
+            const fork::DecisionFork study(regularShoeWithTheLeak(), 0, 0, 'H', rules);
+        }
+        game.persistOnExit();
+        checkSession("fork", home.profilePath(), 0, 0);
+    }
+
+    // ---- A shoe-code guest. ----
+    {
+        test_support::IsolatedHome home("d3b-guest");
+        Game game(true);
+        write_rounds_book_none(game, 6);
+        shoeimport::Setup setup;
+        setup.decks = 6;
+        setup.seed = 0xBEEFULL;
+        setup.shoeCardCount = 6 * 52 + 1;
+        setup.players = 1;
+        setup.startingBankroll = 1000;
+        game.startImportedShoe(setup);
+        test_support::seed_deck(game, shoeWhereTheHumanFacesSixteenVsTen());
+        play_the_losing_sixteen(game);
+        game.persistOnExit();
+        checkSession("guest", home.profilePath(), 0, 0);
+    }
+
+    // ---- A shared/replay shoe: the paste's own mode is never read. ----
+    {
+        test_support::IsolatedHome home("d3b-replay");
+        Game game(true);
+        write_rounds_book_none(game, 6);
+        const shoeshare::ShareResult parsed = shoeshare::parse(shoeshare::textFor(regularShoeWithTheLeak()));
+        REQUIRE(parsed.ok);
+        CHECK(parsed.record.mode == ShoeMode::Imported);
+        PlayerProfile profile = game.testPlayer(0).getProfile();
+        profile.addShoeRecord(parsed.record);
+        print_session_record("replay", profile, rules);
+        CHECK(static_cast<int>(profile.getLongHistory().size()) == 0);
+        // A shared shoe never reaches the booking path: the paste lands in the
+        // ephemeral shared-shoe list, so the exit is taken with the ONE write
+        // predicate off, exactly as the drill and fork blocks do. Leaving it on
+        // would book the game's own in-progress Regular shoe into this row.
+        game.setPersistsProgress(false);
+        game.persistOnExit();
+        checkSession("replay", home.profilePath(), 0, 0);
+    }
+
+    // ---- The Simulation Lab. ----
+    {
+        test_support::IsolatedHome home("d3b-lab");
+        Game game(true);
+        write_rounds_book_none(game, 6);
+        game.testPlayer(0).setPersistable(false);
+        game.startSimulationLabSession(120, 4, BetPolicyId::Flat, 250);
+        game.finishSimulationLabSession();
+        game.exitSimulationLabSession();
+        checkSession("lab", home.profilePath(), 0, 0);
+    }
+}
+
+TEST_CASE("Leaks:source: a Daily shoe routes to dailyShoes and prices zero leak rows",
+          "[Leaks][source]")
+{
+    const GameRules rules;
+
+    // The baseline: one career shoe that DOES price a row, written through the real
+    // career path (the round into currentHistory, then the shoe through the router).
+    PlayerProfile profile = careerWithOneLeakingRow();
+    const int careerBefore = static_cast<int>(profile.getLongHistory().size());
+    const int dailyBefore = static_cast<int>(profile.getDailyShoes().size());
+
+    profile.addShoeRecord(dailyShoeWithTheLeak());
+    CHECK(static_cast<int>(profile.getDailyShoes().size()) == dailyBefore + 1);
+    CHECK(static_cast<int>(profile.getLongHistory().size()) == careerBefore);
+
+    StatsDashboard dash;
+    dash.setLeakShoes(profile.getLongHistory(), rules);
+    CHECK(dash.leakRowsForTest().size() == 1u); // the career row; the Daily adds none
+    print_session_record("daily", profile, rules);
+
+    // The session half: booking a Daily on the real career file gains no shoe.
+    test_support::IsolatedHome home("d3b-daily");
+    const std::filesystem::path profilePath = home.profilePath();
+
+    Game game(true);
+    seat_persisting_human(game);
+    drive_rounds(game, 2);
+    game.persistOnExit();
+    const std::string before = read_whole_file(profilePath);
+    REQUIRE_FALSE(before.empty());
+
+    game.commitDailyResult(Daily::DailyResult{"2026-11-12", 500, false, false}, dailyShoeWithTheLeak());
+    CHECK(read_whole_file(profilePath) != before); // the Daily fields moved
+    print_session("daily-session", profilePath, rules);
+}
+
+TEST_CASE("Leaks:source: a tournament shoe routes to tournamentShoes and prices zero leak rows",
+          "[Leaks][source]")
+{
+    const GameRules rules;
+
+    // The baseline again: a career shoe that DOES price a row, written through the
+    // real career path.
+    PlayerProfile profile = careerWithOneLeakingRow();
+    const int careerBefore = static_cast<int>(profile.getLongHistory().size());
+    const int tourneyBefore = static_cast<int>(profile.getTournamentShoes().size());
+
+    profile.addShoeRecord(tournamentShoeWithTheLeak());
+    CHECK(static_cast<int>(profile.getTournamentShoes().size()) == tourneyBefore + 1);
+    CHECK(static_cast<int>(profile.getLongHistory().size()) == careerBefore);
+
+    StatsDashboard dash;
+    dash.setLeakShoes(profile.getLongHistory(), rules);
+    CHECK(dash.leakRowsForTest().size() == 1u);
+    print_session_record("tournament", profile, rules);
+
+    test_support::IsolatedHome home("d3b-tournament");
+    const std::filesystem::path profilePath = home.profilePath();
+
+    Game game(true);
+    seat_persisting_human(game);
+    drive_rounds(game, 2);
+    game.persistOnExit();
+    const std::string before = read_whole_file(profilePath);
+    REQUIRE_FALSE(before.empty());
+
+    // The run's ONE durable write, reached through the real stage boundary: the
+    // tournament seat is ephemeral, so this narrow commit is all the run does.
+    Tournament::TournamentConfig cfg;
+    cfg.stages = 1;
+    game.startTournamentSession(cfg);
+    game.finishTournamentShoeForTest(tournamentShoeWithTheLeak());
+    print_session("tournament-session", profilePath, rules);
+}
+
+TEST_CASE("Leaks:source: the Strategy-Trainer drill writes no career shoe and prices zero leak rows",
+          "[Leaks][source]")
+{
+    const GameRules rules;
+    test_support::IsolatedHome home("d3b-drill");
+    const std::filesystem::path profilePath = home.profilePath();
+
+    Game game(true);
+    seat_persisting_human(game);
+    drive_rounds(game, static_cast<int>(Constants::AUTO_SAVE_EVERY_HANDS) + 1);
+    REQUIRE(std::filesystem::exists(profilePath));
+    const std::string before = read_whole_file(profilePath);
+    REQUIRE_FALSE(before.empty());
+    const int writesBefore = game.testPlayer(0).saveWriteCount;
+
+    // The Counting branch through the real chooser path, exactly as
+    // tests/test_practice_drill.cpp arms it: Down lands on row 0, Enter confirms.
+    game.setPersistsProgress(false);
+    CHECK_FALSE(game.persistsProgress());
+    InputHandler input(game);
+    input.openPracticeToolForTest();
+    REQUIRE(input.practiceChooserActiveForTest());
+    input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Down));
+    REQUIRE(input.practiceChooserRowForTest() == practice::indexOf(practice::Branch::Counting));
+    input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Enter));
+    REQUIRE(input.practiceBranchForTest() == static_cast<int>(practice::Branch::Counting));
+    REQUIRE(input.practiceSessionActiveForTest() == false);
+    REQUIRE(input.practiceRemainingCardsForTest() == 0);
+
+    drill::DrillScorer& live = drill::liveDrill();
+    live.beginDrill(drill::DrillType::BetToEdge, 6, 0xB5B5ULL, drill::CountScale::HiLo);
+    CHECK(live.practiceBankroll() == GameConfig::STARTING_BANKROLL);
+    live.dealShoeRoundsForTest(20);
+    CHECK(live.shoeRemainingForTest() < 6 * 52);
+
+    // The real shoe boundary and the exit choke point, both of which write when the
+    // gate is open -- and a test that crosses a boundary re-seeds the deck (B18/B20).
+    game.startNewShoeWithSeedForTest(0xC0FFEEULL);
+    test_support::seed_deck(game, neutral_shoe());
+    drive_rounds(game, 6);
+    game.persistOnExit();
+
+    CHECK(game.testPlayer(0).saveWriteCount == writesBefore);
+    CHECK(read_whole_file(profilePath) == before);
+    print_session("drill", profilePath, rules);
+}
+
+TEST_CASE("Leaks:source: the Decision Fork writes no career shoe and prices zero leak rows",
+          "[Leaks][source]")
+{
+    const GameRules rules;
+    test_support::IsolatedHome home("d3b-fork");
+    const std::filesystem::path profilePath = home.profilePath();
+
+    Game game(true);
+    seat_persisting_human(game);
+    drive_rounds(game, static_cast<int>(Constants::AUTO_SAVE_EVERY_HANDS) + 1);
+    REQUIRE(std::filesystem::exists(profilePath));
+    const std::string before = read_whole_file(profilePath);
+    REQUIRE_FALSE(before.empty());
+    const int writesBefore = game.testPlayer(0).saveWriteCount;
+
+    // The fork over a shoe that DOES carry a leak: the study reads the record, it
+    // never books it.
+    // The fork session's duration sets the ONE predicate false -- the fork's own
+    // headless Game does exactly this (src/DecisionFork.cpp), and the shared
+    // session seam is the same door (Game.hpp:468-489).
+    game.setPersistsProgress(false);
+    CHECK_FALSE(game.persistsProgress());
+    {
+        const fork::DecisionFork study(regularShoeWithTheLeak(), 0, 0, 'H', rules);
+    }
+    game.persistOnExit();
+
+    CHECK(game.testPlayer(0).saveWriteCount == writesBefore);
+    CHECK(read_whole_file(profilePath) == before);
+    print_session("fork", profilePath, rules);
+}
+
+TEST_CASE("Leaks:source: a shoe-code guest writes no career shoe and prices zero leak rows",
+          "[Leaks][source]")
+{
+    const GameRules rules;
+    test_support::IsolatedHome home("d3b-guest");
+    const std::filesystem::path profilePath = home.profilePath();
+
+    Game game(true);
+    seat_persisting_human(game);
+    drive_rounds(game, static_cast<int>(Constants::AUTO_SAVE_EVERY_HANDS) + 1);
+    REQUIRE(std::filesystem::exists(profilePath));
+    const std::string before = read_whole_file(profilePath);
+    REQUIRE_FALSE(before.empty());
+
+    // The guest: the Setup a decoded code describes -- the shape
+    // tests/test_shoe_import.cpp builds.
+    shoeimport::Setup setup;
+    setup.decks = 6;
+    setup.seed = 0xBEEFULL;
+    setup.shoeCardCount = 6 * 52 + 1;
+    setup.players = 1;
+    setup.startingBankroll = 1000;
+    game.startImportedShoe(setup);
+    CHECK_FALSE(game.persistsProgress());
+    CHECK_FALSE(game.testPlayer(0).isPersistable());
+
+    test_support::seed_deck(game, shoeWhereTheHumanFacesSixteenVsTen());
+    play_the_losing_sixteen(game);
+    game.persistOnExit();
+
+    CHECK(read_whole_file(profilePath) == before);
+    print_session("guest", profilePath, rules);
+}
+
+TEST_CASE("Leaks:source: a shared/replay shoe is stamped Imported and prices zero leak rows",
+          "[Leaks][source]")
+{
+    const GameRules rules;
+
+    // The paste claims Regular -- arrival does not.
+    const shoeshare::ShareResult parsed = shoeshare::parse(shoeshare::textFor(regularShoeWithTheLeak()));
+    REQUIRE(parsed.ok);
+    CHECK(parsed.record.mode == ShoeMode::Imported);
+
+    PlayerProfile profile = careerWithOneLeakingRow();
+    const int careerBefore = static_cast<int>(profile.getLongHistory().size());
+    profile.addShoeRecord(parsed.record);
+    CHECK(static_cast<int>(profile.getLongHistory().size()) == careerBefore);
+    CHECK(profile.getDailyShoes().empty());
+    CHECK(profile.getTournamentShoes().empty());
+    CHECK(profile.getMultiplayerShoes().empty());
+
+    StatsDashboard dash;
+    dash.setLeakShoes(profile.getLongHistory(), rules);
+    CHECK(dash.leakRowsForTest().size() == 1u); // the original, not the replay
+    print_session_record("replay", profile, rules);
+}
+
+TEST_CASE("Leaks:source: a Simulation Lab run writes no career shoe and prices zero leak rows",
+          "[Leaks][source]")
+{
+    const GameRules rules;
+    test_support::IsolatedHome home("d3b-lab");
+    const std::filesystem::path profilePath = home.profilePath();
+
+    Game game(true);
+    seat_persisting_human(game);
+    drive_rounds(game, static_cast<int>(Constants::AUTO_SAVE_EVERY_HANDS) + 1);
+    REQUIRE(std::filesystem::exists(profilePath));
+    const std::string before = read_whole_file(profilePath);
+    REQUIRE_FALSE(before.empty());
+
+    // The tests/test_lab_history.cpp idiom: the Lab's own gate plus the seat's flag.
+    game.testPlayer(0).setPersistable(false);
+    game.startSimulationLabSession(120, 4, BetPolicyId::Flat, 250);
+    CHECK_FALSE(game.persistsProgress());
+    CHECK_FALSE(game.testPlayer(0).isPersistable());
+    game.finishSimulationLabSession();
+    REQUIRE(game.simulationLabPhaseForTest() == simlab::Phase::Results);
+    game.exitSimulationLabSession();
+    REQUIRE(game.getAppModeForTest() == AppMode::MainMenu);
+    REQUIRE(game.persistsProgress());
+
+    CHECK(read_whole_file(profilePath) == before);
+    print_session("lab", profilePath, rules);
+}
+
+TEST_CASE("Leaks:source: NPC seats never appear -- a 5-seat shoe where only seats 1-4 deviate yields zero rows",
+          "[Leaks][source]")
+{
+    const GameRules rules;
+
+    StatsDashboard dash;
+    dash.setLeakShoes({npcShoeWithDeviatingSeats()}, rules);
+    CHECK(dash.leakRowsForTest().empty());
+
+    const std::vector<DeviationRecord> ledger =
+        statsdashboard::leakDeviationsFromShoes({npcShoeWithDeviatingSeats()}, rules);
+    REQUIRE(ledger.empty());
+
+    // Not a no-op: the same round with the deviator moved to seat 0 prices one row.
+    ShoeRecord human = npcShoeWithDeviatingSeats();
+    human.rounds[0].playerHands[0].cards = {Card{9, Suit::Clubs}, Card{7, Suit::Diamonds}};
+    human.rounds[0].playerHands[0].actions = {"H"};
+    human.rounds[0].playerHands[1].cards = {Card{10, Suit::Clubs}, Card{7, Suit::Diamonds}};
+    human.rounds[0].playerHands[1].actions = {"S"};
+    CHECK(statsdashboard::leakDeviationsFromShoes({human}, rules).size() == 1u);
+    print_session_record("npc-seats", PlayerProfile{}, rules);
+}
+
+TEST_CASE("Leaks:source: a continuation shoe yields zero rows",
+          "[Leaks][source]")
+{
+    const GameRules rules;
+
+    StatsDashboard dash;
+    dash.setLeakShoes({continuationShoeWithTheLeak()}, rules);
+    CHECK(dash.leakRowsForTest().empty());
+    REQUIRE(statsdashboard::leakDeviationsFromShoes({continuationShoeWithTheLeak()}, rules).empty());
+
+    // The same hand in a fresh shoe is priced -- the exclusion is the continuation,
+    // not an empty record.
+    CHECK(statsdashboard::leakDeviationsFromShoes({regularShoeWithTheLeak()}, rules).size() == 1u);
+}
+
+TEST_CASE("Leaks:source: the same hand routed as Regular prices exactly one row",
+          "[Leaks][source]")
+{
+    const GameRules rules;
+
+    // The INCLUDED proof and the non-vacuity tail for the cases above: every record
+    // they hand over is the fixture hand, so a row can only be missing because a
+    // source was excluded.
+    CHECK(statsdashboard::leakDeviationsFromShoes({regularShoeWithTheLeak()}, rules).size() == 1u);
+
+    // The writer-side proof: the same hand reaches the ledger when the career
+    // writer routes it. Both writes are the real ones -- the round into
+    // currentHistory, then the shoe through the router, which is what fills the
+    // booked shoe's rounds from that history (PlayerProfile::addCareerShoe).
+    PlayerProfile profile = careerWithOneLeakingRow();
+    CHECK(profile.getLongHistory().size() == 1u);
+    print_session_record("regular", profile, rules);
+
+    StatsDashboard dash;
+    dash.setLeakShoes(profile.getLongHistory(), rules);
+    const std::vector<std::string> rows = dash.leakRowsForTest();
+    REQUIRE(rows.size() == 1u);
+    CHECK(rows[0].find("16 vs 10") != std::string::npos);
+    CHECK(PresentationLayout::isSfmlSafeAscii(rows[0]));
 }
