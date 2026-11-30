@@ -134,6 +134,10 @@ class BettingHandler;
 #include "SimLabSurface.hpp"
 #include "SimLabHistory.hpp" // D2c: the run-history record, the aggregate and the cap (pure, no window type)
 
+#include "ValueControl.hpp" // D0b: the shared on-screen editable-value control. Included fully because Game owns the
+// tournament's tempo seam (D5b) and its HUD-facing accessors name the authored Spec type -- the row is looked up
+// BY NAME in valuecontrol::authoredControls(), so the grid, the clamp and the on-screen control cannot drift.
+
 enum class RoundState
 {
     PlaceBets,
@@ -464,6 +468,19 @@ class Game
     // so the player's own speed is exactly what it was rather than the tier the run clamped to.
     // Gated on the entry snapshot, so an exit that never entered a tournament changes nothing.
     void restoreSpeedAfterTournament();
+
+    // D5b: the tournament's OWN tempo, seen from the HUD side. A separate stored value
+    // on the run (Tournament owns the value; see include/Tournament.hpp) -- these four
+    // are the seam the screen, the `T` key and the click go through, and every one is
+    // nullptr-guarded AND tournament-gated, so ordinary play never reaches any of it and
+    // `gameSpeed` is not read or written by a single one. The shape is the one copied
+    // from canAdvanceTournamentStage() / tournamentAllowsAutoPlay() beside it.
+    int tournamentTempoForTest() const;
+    void setTournamentTempoForTest(int index);
+    void stepTournamentTempo(int direction);
+    // The authored row, looked up BY NAME -- null when the table has no such row, so a
+    // consumer never hand-rolls a rect, a label or a key.
+    const valuecontrol::Spec* tournamentTempoSpec() const;
 
     // ---- The shared "this session does not persist progress" seam (IDEAS.md rule 5) ----------
     // True for ordinary career play (the default). Features that run on the LIVE Game and must leave

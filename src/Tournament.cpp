@@ -17,6 +17,16 @@ namespace
             return stages;
         return stage;
     }
+
+    // D5b: the run's OWN pace table. File-local on the same grounds as clampStage --
+    // the magnitudes are the ones GameTiming already ships (include/Constants.hpp:15-19:
+    // NPC_SLOW / NPC_NORMAL / NPC_FAST / NPC_HYPER), mirrored here so the tournament's
+    // pace cannot drift from the main game's timings while staying a SEPARATE value
+    // (no GameSpeed member is added, and nothing outside a tournament reads this).
+    // Every delay is strictly positive.
+    constexpr int kSpeedCount = 4;
+    constexpr const char* kSpeedNames[kSpeedCount] = {"Slow", "Normal", "Fast", "Instant"};
+    constexpr float kSpeedDelays[kSpeedCount] = {2.0f, 1.0f, 0.3f, 0.05f};
 }
 
 void Tournament::start(const TournamentConfig& config)
@@ -31,6 +41,9 @@ void Tournament::start(const TournamentConfig& config)
     stage_ = 1;
     shoesPlayed_ = 0;
     complete_ = false;
+    // A fresh run never inherits the last one's pace: the pace is a value on the
+    // run, not a durable setting, so it always starts at the default index.
+    speed_ = 1;
 }
 
 char Tournament::aiAdvice(const Hand& hand, const Card& dealerUpCard) const
@@ -56,6 +69,41 @@ int Tournament::minBetForStage(int stage) const
 {
     int s = clampStage(stage, config_.stages);
     return config_.minBetStage1 + (s - 1) * config_.minBetGrowth;
+}
+
+// D5b: the pace table's read side. Out-of-line beside the rest of the controller so
+// the table above is the ONLY definition of the values: the screen, the key, the click
+// and the pacing site all ask these three, and none of them repeats a name or a
+// magnitude. An out-of-range index reads the default rather than going out of bounds,
+// so a malformed caller can never crash the run.
+int Tournament::tournamentSpeedCount()
+{
+    return kSpeedCount;
+}
+
+const char* Tournament::tournamentSpeedName(int index)
+{
+    if (index < 0 || index >= kSpeedCount)
+        return kSpeedNames[1];
+    return kSpeedNames[index];
+}
+
+float Tournament::tournamentSpeedDelay(int index)
+{
+    if (index < 0 || index >= kSpeedCount)
+        return kSpeedDelays[1];
+    return kSpeedDelays[index];
+}
+
+// The write side: CLAMP, never wrap, so a keypress at either end holds the end value
+// (D0b's published step semantics -- the same clamp the on-screen control shows).
+void Tournament::setTournamentSpeed(int index)
+{
+    if (index < 0)
+        index = 0;
+    if (index >= kSpeedCount)
+        index = kSpeedCount - 1;
+    speed_ = index;
 }
 
 bool Tournament::advanceStage()

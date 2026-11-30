@@ -1199,6 +1199,20 @@ void GameRenderer::drawTournamentBanner(Game& g)
     const char* keys[] = {"banner", "stage", "nextstage", "noautoplay"};
     for (std::size_t i = 0; i < lines.size() && i < 4; ++i)
         center(lines[i], sizes[i], colors[i], layoutdump::tournamentSlotYAt(keys[i], worldH));
+
+    // D5b: the run's own tempo, drawn from the authored Spec -- the label, the value
+    // string and the y are the table's (valuecontrol::slotYAt, the rect's centre), so
+    // the screen, the click's rect and --print-layout index the SAME control. No
+    // hand-rolled rect, no new layoutdump key, no new banner line. This function
+    // early-returns outside a live tournament, so the control is drawn nowhere else.
+    if (const valuecontrol::Spec* tempo = g.tournamentTempoSpec())
+    {
+        const int index = g.tournamentTempoForTest();
+        if (index >= 0)
+            center(tempo->label + " " + valuecontrol::valueString(*tempo, static_cast<double>(index)),
+                   static_cast<int>(tempo->fontPx), sf::Color(255, 215, 0),
+                   valuecontrol::slotYAt(tempo->name, worldH));
+    }
 }
 
 // Daily Challenge banner. While the shoe runs: the date, the streak, and the fixed chips the run is

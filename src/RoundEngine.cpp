@@ -168,7 +168,13 @@ void RoundEngine::tick(float deltaTime, Game& game)
         {
             // NPC pacing is taken from the single timing table (GameTiming), keyed by the selected speed, so
             // it can't drift apart from the dealer/feedback timings tuned in the same place.
-            if (game.gameSpeed == GameSpeed::Gamer)
+            // D5b: while a tournament is live, NPC pacing comes from the RUN's own
+            // tempo -- a separate stored value on the tournament, not a GameSpeed
+            // value. NPC pacing ONLY: the dealer reveal, the summary overlay and the
+            // deal-animation scale stay keyed to gameSpeed below.
+            if (game.tournamentActive_ && game.tournament)
+                game.npcActionDelay = game.tournament->tournamentSpeedDelay(game.tournament->tournamentSpeed());
+            else if (game.gameSpeed == GameSpeed::Gamer)
                 game.npcActionDelay = GameTiming::gamerStepInterval(game.refreshRateHz);
             else
                 game.npcActionDelay = GameTiming::npcActionDelay(game.gameSpeed);

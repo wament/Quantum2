@@ -2377,6 +2377,55 @@ void Game::restoreSpeedAfterTournament()
     tournamentSpeedSnapshot_ = false;
 }
 
+// D5b: the tournament's OWN tempo, from the HUD side. Four accessors, every one
+// nullptr-guarded AND tournament-gated, so ordinary play never reaches any of it and
+// `gameSpeed` is not read or written by a single one -- the main game's six-value
+// lever and the run's pace are separate values by construction. The step goes through
+// valuecontrol::stepUp/stepDown on the authored Spec, so the grid, the clamp and the
+// on-screen control cannot drift from this seam (no hand-rolled bounds compare).
+int Game::tournamentTempoForTest() const
+{
+    if (!tournamentActive_ || !tournament)
+        return -1;
+    return tournament->tournamentSpeed();
+}
+
+void Game::setTournamentTempoForTest(int index)
+{
+    if (!tournamentActive_ || !tournament)
+        return;
+    tournament->setTournamentSpeed(index);
+}
+
+// One step of the run's pace, in the direction the caller names. The authored Spec
+// owns the range, the step and the clamp; the run's value is an index into the
+// tournament's own table, so the stepped grid value is what is stored.
+void Game::stepTournamentTempo(int direction)
+{
+    if (!tournamentActive_ || !tournament)
+        return;
+    const valuecontrol::Spec* tempo = tournamentTempoSpec();
+    if (!tempo)
+        return;
+    double value = static_cast<double>(tournament->tournamentSpeed());
+    if (direction > 0)
+        value = valuecontrol::stepUp(*tempo, value).value;
+    else if (direction < 0)
+        value = valuecontrol::stepDown(*tempo, value).value;
+    tournament->setTournamentSpeed(static_cast<int>(value));
+}
+
+// The authored row, looked up BY NAME in the one authored table (rule 7): the label,
+// the key, the rect and the value string all come from it, so the screen, the key,
+// the click and the dump index the same control.
+const valuecontrol::Spec* Game::tournamentTempoSpec() const
+{
+    for (const valuecontrol::Spec& s : valuecontrol::authoredControls())
+        if (s.name == "tournament_tempo")
+            return &s;
+    return nullptr;
+}
+
 SideBetKind Game::activeSideBetKind() const
 {
     // Live main-hand kind when a hand exists; otherwise the pending intent set by placeSideBet()/Z-cycling during PlaceBets so a

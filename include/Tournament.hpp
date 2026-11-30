@@ -68,9 +68,30 @@ class Tournament
     int minBetForStageForTest(int stage) const { return minBetForStage(stage); }
     int shoesPlayedForTest() const { return shoesPlayed_; }
 
+    // --- The run's OWN pace (D5b). -------------------------------------------
+    // A separate stored value on the tournament run, NOT a GameSpeed value and NOT
+    // a profile field: the main game's six-value lever stays untouched, and this
+    // index only ever drives NPC pacing while a tournament is live. The value set
+    // and its seconds live in the file-local table in src/Tournament.cpp, so the
+    // screen, the key, the click and the pacing site all read one table.
+    static int tournamentSpeedCount();
+    static const char* tournamentSpeedName(int);
+    static float tournamentSpeedDelay(int);
+    int tournamentSpeed() const { return speed_; }
+    void setTournamentSpeed(int index);
+
+    // The same read/select pair as every other controller's *ForTest() door, so
+    // a headless case drives the real value rather than a copy of it.
+    int tournamentSpeedForTest() const { return speed_; }
+    void setTournamentSpeedForTest(int index) { setTournamentSpeed(index); }
+
   private:
     TournamentConfig config_{};
     int stage_ = 1;
     int shoesPlayed_ = 0;
     bool complete_ = false;
+    // The pace index into the file-local table in src/Tournament.cpp; index 1 is
+    // the default, and start() resets it so a fresh run never inherits the last
+    // one's pace.
+    int speed_ = 1;
 };

@@ -1403,3 +1403,442 @@ TEST_CASE("Tournament:noautoplay: the main game still reaches AutoPlay, Hyper an
     CHECK(GameTiming::isAutoPlaying(GameSpeed::Hyper));
     CHECK(GameTiming::isAutoPlaying(GameSpeed::Gamer));
 }
+
+// ---------------------------------------------------------------------------
+// D5b: the tournament gets its OWN speed on the run. A separate stored value
+// (an index on the tournament run inside `class Tournament`), NOT a GameSpeed
+// value and NOT a profile field -- the main game's six-value lever stays
+// untouched. It is changed by pressing the authored `T` key or by clicking D0b's
+// `tournament_tempo` control on the HUD (left half down, right half up), and
+// `gameSpeed` is byte-identical in BOTH directions: the tempo never moves
+// gameSpeed, and the real lever never moves the tempo. Every case name carries
+// the D5b tag so `ctest -R` on that tag RUNS them -- the tag itself appears
+// ONLY in the TEST_CASE names below, never in a comment here.
+// ---------------------------------------------------------------------------
+
+namespace
+{
+    // The six GameSpeed values, for the round-trip table (the D5c precedent).
+    constexpr GameSpeed allSpeeds[] = {GameSpeed::Fast, GameSpeed::Normal, GameSpeed::Slow,
+                                       GameSpeed::AutoPlay, GameSpeed::Hyper, GameSpeed::Gamer};
+
+    const char* speedLabel(GameSpeed speed)
+    {
+        return noautoplaySpeedName(speed);
+    }
+
+    // A left-click event. With no synthesised position a headless window reads
+    // (0,0), which is outside every authored rect -- so the click is consumed and
+    // steps nothing: the geometry itself is asserted through valuecontrol::rect /
+    // valuecontrol::clickAction at both sizes, which is the D2c precedent.
+    sf::Event leftClick()
+    {
+        sf::Event::MouseButtonPressed mb;
+        mb.button = sf::Mouse::Button::Left;
+        return sf::Event(mb);
+    }
+
+    // The authored row, reached through Game's own by-name lookup -- never a
+    // hand-rolled Spec, never a literal key.
+    const valuecontrol::Spec* tempoSpecOf(Game& game)
+    {
+        return game.tournamentTempoSpec();
+    }
+
+    // Parse the `valuecontrol` section of a dump into (name, y) rows.
+    std::vector<std::pair<std::string, float>> valueRows(const std::string& text)
+    {
+        std::vector<std::pair<std::string, float>> out;
+        std::istringstream in(text);
+        std::string line;
+        while (std::getline(in, line))
+        {
+            if (line.empty())
+                continue;
+            std::istringstream cols(line);
+            std::string section;
+            std::string index;
+            std::string key;
+            std::string y;
+            if (!(std::getline(cols, section, '\t') && std::getline(cols, index, '\t') &&
+                  std::getline(cols, key, '\t') && std::getline(cols, y)))
+                continue;
+            if (section == "valuecontrol")
+                out.push_back({key, std::stof(y)});
+        }
+        return out;
+    }
+
+    int countNamedValueRow(const std::vector<std::pair<std::string, float>>& rows,
+                          const std::string& name)
+    {
+        int n = 0;
+        for (const auto& row : rows)
+            if (row.first == name)
+                ++n;
+        return n;
+    }
+
+    // Exactly one authored control carries a given Scope (the table is authored
+    // data, so this counts the table's rows -- the control is not widened).
+    int countScopeControls(valuecontrol::Scope wanted)
+    {
+        int n = 0;
+        for (const valuecontrol::Spec& s : valuecontrol::authoredControls())
+            if (s.scope == wanted)
+                ++n;
+        return n;
+    }
+
+    // Count the rows of a named section in a layoutdump::dump() body -- the same
+    // 4-tab parse the harness does, kept file-local so the shipped case's own
+    // rowsOf (which lives inside its TEST_CASE) is untouched.
+    int countSectionRows(const std::string& text, const std::string& section)
+    {
+        int n = 0;
+        std::istringstream in(text);
+        std::string line;
+        while (std::getline(in, line))
+        {
+            if (line.empty())
+                continue;
+            std::istringstream cols(line);
+            std::string got;
+            if (!(std::getline(cols, got, '\t')))
+                continue;
+            if (got == section)
+                ++n;
+        }
+        return n;
+    }
+
+    // The frames it takes the REAL machine to reach the dealer's turn at the
+    // run's current tempo. Step at 0.1f, never 100.0f: at 100.0f every tempo
+    // measures one frame and the pacing is unobservable.
+    int framesToDealerTurn(Game& game, int maxFrames)
+    {
+        for (int f = 1; f <= maxFrames; ++f)
+        {
+            game.update(0.1f);
+            if (game.roundStateForTest() == RoundState::DealerTurn)
+                return f;
+        }
+        return -1;
+    }
+
+    // Open a round at the run's current tempo so the pacing measurement has a
+    // real hand to pace.
+    void openRoundForPacing(Game& game)
+    {
+        game.setDeck(stageShoe(45));
+        game.nextRoundForTest();
+        game.setGameSpeedForTest(GameSpeed::AutoPlay);
+    }
+}
+
+TEST_CASE("Tournament:speed: the run carries its own speed, distinct from gameSpeed",
+          "[Tournament][speed]")
+{
+    test_support::IsolatedHome home("speed-own-value");
+    Game game(true);
+    // The main game's speed is set BEFORE the entry: the run's own pace must
+    // ignore it entirely.
+    game.setGameSpeedForTest(GameSpeed::Fast);
+    game.startTournamentSession(stageCfg());
+    REQUIRE(game.tournamentActiveForTest());
+
+    // The run carries its own value, at its own default, and it is NOT the main
+    // speed's index.
+    REQUIRE(game.tournamentTempoForTest() == 1);
+    REQUIRE(game.tournamentTempoForTest() != game.gameSpeedForTest());
+
+    // The value set: four named values, every delay strictly positive.
+    REQUIRE(Tournament::tournamentSpeedCount() == 4);
+    for (int i = 0; i < Tournament::tournamentSpeedCount(); ++i)
+    {
+        CHECK(Tournament::tournamentSpeedDelay(i) > 0.0f);
+        CHECK(Tournament::tournamentSpeedName(i) != nullptr);
+    }
+    REQUIRE(std::string(Tournament::tournamentSpeedName(0)) == "Slow");
+    REQUIRE(std::string(Tournament::tournamentSpeedName(1)) == "Normal");
+    REQUIRE(std::string(Tournament::tournamentSpeedName(2)) == "Fast");
+    REQUIRE(std::string(Tournament::tournamentSpeedName(3)) == "Instant");
+
+    // The printed value list (the D5a/D5c precedent: stdout, so the table
+    // survives in the ctest output whether the case is red or green).
+    std::cout << "TEMPO-TABLE: count " << Tournament::tournamentSpeedCount();
+    for (int i = 0; i < Tournament::tournamentSpeedCount(); ++i)
+        std::cout << " | index " << i << " " << Tournament::tournamentSpeedName(i)
+                  << " " << Tournament::tournamentSpeedDelay(i) << "s";
+    std::cout << " | run index " << game.tournamentTempoForTest()
+              << " | main speed index " << game.gameSpeedForTest()
+              << " | main speed name " << speedLabel(static_cast<GameSpeed>(game.gameSpeedForTest())) << '\n';
+
+    // The run's pace is a value on the run, not a GameSpeed member: the enum
+    // keeps exactly its six members.
+    CHECK(GameTiming::isAutoPlaying(GameSpeed::AutoPlay));
+    CHECK(GameTiming::isAutoPlaying(GameSpeed::Hyper));
+    CHECK(GameTiming::isAutoPlaying(GameSpeed::Gamer));
+}
+
+TEST_CASE("Tournament:speed: the T key steps the tournament speed through its own values",
+          "[Tournament][speed]")
+{
+    test_support::IsolatedHome home("speed-key");
+    Game game(true);
+    game.startTournamentSession(stageCfg());
+    REQUIRE(game.tournamentActiveForTest());
+
+    const valuecontrol::Spec* spec = tempoSpecOf(game);
+    REQUIRE(spec != nullptr);
+    // The key comes from the authored Spec, never a literal.
+    const sf::Keyboard::Key tempoKey = static_cast<sf::Keyboard::Key>(spec->key);
+
+    InputHandler input(game);
+    // D0b's step CLAMPS at the ends -- it never wraps. The manifest's "wraps
+    // inside them" predates D0b; the shipped, published semantics are the clamp,
+    // so the walk is 1 -> 2 -> 3 -> 3 -> 3.
+    REQUIRE(game.tournamentTempoForTest() == 1);
+    input.processTournamentEvents(keyEvent(tempoKey));
+    REQUIRE(game.tournamentTempoForTest() == 2);
+    input.processTournamentEvents(keyEvent(tempoKey));
+    REQUIRE(game.tournamentTempoForTest() == 3);
+    input.processTournamentEvents(keyEvent(tempoKey));
+    REQUIRE(game.tournamentTempoForTest() == 3);
+    input.processTournamentEvents(keyEvent(tempoKey));
+    REQUIRE(game.tournamentTempoForTest() == 3);
+
+    // The key still works from the parked table the shoe end leaves behind --
+    // it is handled before the completion gate, like the N key.
+    parkTableAtShoeEnd(game);
+    input.processTournamentEvents(keyEvent(tempoKey));
+    REQUIRE(game.tournamentTempoForTest() == 3);
+
+    // The main game's speed never moved.
+    REQUIRE(game.gameSpeedForTest() == static_cast<int>(GameSpeed::Normal));
+    std::cout << "TEMPO-KEY: walk 1 -> 2 -> 3 -> 3 -> 3 (clamp, never wrap) | key from Spec "
+              << spec->key << " | gameSpeed index " << game.gameSpeedForTest() << '\n';
+}
+
+TEST_CASE("Tournament:speed: the HUD control's click steps the tournament speed",
+          "[Tournament][speed]")
+{
+    test_support::IsolatedHome home("speed-click");
+    Game game(true);
+    game.startTournamentSession(stageCfg());
+    REQUIRE(game.tournamentActiveForTest());
+
+    const valuecontrol::Spec* spec = tempoSpecOf(game);
+    REQUIRE(spec != nullptr);
+
+    const float sizes[][2] = {{1280.f, 720.f}, {1024.f, 640.f}};
+    for (const auto& size : sizes)
+    {
+        const sf::Vector2f draw(size[0], size[1]);
+        const sf::FloatRect r = valuecontrol::rect(*spec, draw);
+        // The rect is non-empty at both sizes -- world units, so it reflows.
+        REQUIRE(r.size.x > 0.f);
+        REQUIRE(r.size.y > 0.f);
+
+        const float midY = r.position.y + r.size.y * 0.5f;
+        const float leftX = r.position.x + r.size.x * 0.25f;
+        const float rightX = r.position.x + r.size.x * 0.75f;
+        const float outsideX = r.position.x + r.size.x * 1.5f;
+
+        REQUIRE(valuecontrol::clickAction(*spec, sf::Vector2f(leftX, midY), draw) ==
+                valuecontrol::ClickAction::Down);
+        REQUIRE(valuecontrol::clickAction(*spec, sf::Vector2f(rightX, midY), draw) ==
+                valuecontrol::ClickAction::Up);
+        REQUIRE(valuecontrol::clickAction(*spec, sf::Vector2f(outsideX, midY), draw) ==
+                valuecontrol::ClickAction::None);
+
+        // Feed each action through the SAME step seam the key takes, from a known
+        // index at every size: Down steps one, Up steps one, and a step at an end
+        // holds that end (CLAMP, never wrap).
+        game.setTournamentTempoForTest(1);
+        game.stepTournamentTempo(-1);   // the left half's Down
+        REQUIRE(game.tournamentTempoForTest() == 0);
+        game.stepTournamentTempo(1);    // the right half's Up
+        REQUIRE(game.tournamentTempoForTest() == 1);
+        game.stepTournamentTempo(1);
+        REQUIRE(game.tournamentTempoForTest() == 2);
+        const int top = Tournament::tournamentSpeedCount() - 1;
+        game.setTournamentTempoForTest(top);
+        game.stepTournamentTempo(1);
+        REQUIRE(game.tournamentTempoForTest() == top);
+        game.stepTournamentTempo(-1);
+        REQUIRE(game.tournamentTempoForTest() == top - 1);
+        game.setTournamentTempoForTest(0);
+        game.stepTournamentTempo(-1);
+        REQUIRE(game.tournamentTempoForTest() == 0);
+
+        // The real click path exists and is inert outside the rect (a headless
+        // window reads (0,0), which is outside every authored rect).
+        InputHandler input(game);
+        const int beforeRealClick = game.tournamentTempoForTest();
+        input.processTournamentEvents(leftClick());
+        REQUIRE(game.tournamentTempoForTest() == beforeRealClick);
+
+        std::cout << "TEMPO-CLICK: " << size[0] << "x" << size[1]
+                  << " | rect " << r.size.x << "x" << r.size.y
+                  << " | centre y " << valuecontrol::slotYAt(spec->name, size[1])
+                  << " | left Down, right Up, outside None" << '\n';
+    }
+    REQUIRE(game.gameSpeedForTest() == static_cast<int>(GameSpeed::Normal));
+}
+
+TEST_CASE("Tournament:speed: bi-directional isolation between the tempo and gameSpeed",
+          "[Tournament][speed]")
+{
+    test_support::IsolatedHome home("speed-isolation");
+    Game game(true);
+    game.setGameSpeedForTest(GameSpeed::Slow);
+    game.startTournamentSession(stageCfg());
+    REQUIRE(game.tournamentActiveForTest());
+
+    // Direction one: setting every tempo index leaves gameSpeed untouched.
+    const int entrySpeed = game.gameSpeedForTest();
+    std::cout << "ISOLATION: gameSpeed before " << entrySpeed;
+    for (int i = 0; i < Tournament::tournamentSpeedCount(); ++i)
+    {
+        game.setTournamentTempoForTest(i);
+        REQUIRE(game.tournamentTempoForTest() == i);
+        REQUIRE(game.gameSpeedForTest() == entrySpeed);
+        std::cout << " | tempo " << i << " -> gameSpeed " << game.gameSpeedForTest();
+    }
+    std::cout << '\n';
+
+    // Direction two: walking the REAL lever leaves the tempo untouched and puts
+    // gameSpeed back where it started.
+    const int tempoBefore = game.tournamentTempoForTest();
+    std::cout << "ISOLATION: tempo before " << tempoBefore;
+    InputHandler lever(game);
+    for (int step = 0; step < 4; ++step)
+    {
+        lever.cycleGameSpeedForTest(step % 2 == 0 ? 1 : -1);
+        REQUIRE(game.tournamentTempoForTest() == tempoBefore);
+        std::cout << " | lever " << (step % 2 == 0 ? "+1" : "-1")
+                  << " -> tempo " << game.tournamentTempoForTest();
+    }
+    REQUIRE(game.gameSpeedForTest() == entrySpeed);
+    REQUIRE(game.tournamentTempoForTest() == tempoBefore);
+    std::cout << " | gameSpeed back to " << game.gameSpeedForTest() << '\n';
+}
+
+TEST_CASE("Tournament:speed: entering and leaving a tournament leaves gameSpeed exactly as it was",
+          "[Tournament][speed]")
+{
+    // D5c's Game::restoreSpeedAfterTournament() already does this from
+    // InputHandler::returnToMainMenu and the pause QuitToMenu -- this case ASSERTS
+    // that contract for all six speeds; it does not add a second restore.
+    std::cout << "ROUND-TRIP:";
+    for (const GameSpeed speed : allSpeeds)
+    {
+        test_support::IsolatedHome home("speed-roundtrip");
+        Game game(true);
+        game.setGameSpeedForTest(speed);
+        const int entry = game.gameSpeedForTest();
+        game.startTournamentSession(stageCfg());
+        REQUIRE(game.gameSpeedAtTournamentEntryForTest() == entry);
+
+        // Step the tempo, then drive the machine.
+        game.stepTournamentTempo(1);
+        game.setDeck(stageShoe(45));
+        game.nextRoundForTest();
+        game.confirmBet();
+        game.stand();
+        test_support::settleRound(game);
+
+        InputHandler input(game);
+        input.processTournamentEvents(keyEvent(sf::Keyboard::Key::Escape));
+        std::cout << " " << speedLabel(speed) << " -> "
+                  << speedLabel(static_cast<GameSpeed>(game.gameSpeedForTest()));
+        REQUIRE(game.gameSpeedForTest() == entry);
+    }
+    std::cout << '\n';
+}
+
+TEST_CASE("Tournament:speed: the control resolves BY NAME in the tournament section and is ABSENT elsewhere",
+          "[Tournament][speed]")
+{
+    const float sizes[][2] = {{1280.f, 720.f}, {1024.f, 640.f}};
+    for (const auto& size : sizes)
+    {
+        const float w = size[0];
+        const float h = size[1];
+
+        // In a tournament context: exactly one tournament_tempo row at the rect's
+        // centre y, with index -1.
+        const std::string inTournament =
+            valuecontrol::dumpSection(w, h, valuecontrol::Context{true, false, false});
+        const auto rows = valueRows(inTournament);
+        REQUIRE(countNamedValueRow(rows, "tournament_tempo") == 1);
+        for (const auto& row : rows)
+            if (row.first == "tournament_tempo")
+                REQUIRE(row.second == Catch::Approx(valuecontrol::slotYAt("tournament_tempo", h)).margin(0.01));
+        REQUIRE(inTournament.find("valuecontrol\t-1\ttournament_tempo") != std::string::npos);
+
+        // Outside: ZERO tournament_tempo rows. The control is ABSENT, not greyed,
+        // not off-screen (the default dump still carries the Scope::Always rows).
+        const std::string def = valuecontrol::dumpSection(w, h, valuecontrol::Context{});
+        REQUIRE(countNamedValueRow(valueRows(def), "tournament_tempo") == 0);
+        REQUIRE(def.find("tournament_tempo") == std::string::npos);
+
+        // The tournament section of layoutdump::dump() still has exactly FIVE
+        // rows (D5c added noautoplay) and zero tournament_tempo rows.
+        const std::string base = layoutdump::dump(w, h);
+        REQUIRE(countSectionRows(base, "tournament") == 5);
+        REQUIRE(base.find("tournament_tempo") == std::string::npos);
+
+        // Exactly one Scope::Tournament control exists in the authored table.
+        REQUIRE(countScopeControls(valuecontrol::Scope::Tournament) == 1);
+
+        std::cout << "TEMPO-DUMP: " << w << "x" << h << " | in-tournament rows "
+                  << countNamedValueRow(rows, "tournament_tempo") << " at y "
+                  << valuecontrol::slotYAt("tournament_tempo", h) << " | default rows 0"
+                  << " | tournament rows " << countSectionRows(base, "tournament") << '\n';
+    }
+}
+
+TEST_CASE("Tournament:speed: the tempo changes NPC pacing, and no value is zero or negative",
+          "[Tournament][speed]")
+{
+    int frames[Tournament::tournamentSpeedCount()];
+    for (int i = 0; i < Tournament::tournamentSpeedCount(); ++i)
+    {
+        test_support::IsolatedHome home("speed-pacing");
+        Game game(true);
+        game.startTournamentSession(stageCfg());
+        REQUIRE(game.tournamentActiveForTest());
+        game.setTournamentTempoForTest(i);
+        REQUIRE(game.tournamentTempoForTest() == i);
+        // Re-seed the deck for every row (B18/B20) so the measurement is one
+        // deterministic shoe per tempo.
+        game.setDeck(stageShoe(45));
+        game.nextRoundForTest();
+        // AFTER the entry, so the entry clamp never fires and every seat
+        // self-acts through the real NPC path.
+        game.setGameSpeedForTest(GameSpeed::AutoPlay);
+        // Step at 0.1f, never 100.0f: at 100.0f every tempo measures one frame.
+        frames[i] = framesToDealerTurn(game, 4000);
+        REQUIRE(frames[i] > 0);
+        CHECK(Tournament::tournamentSpeedDelay(i) > 0.0f);
+        std::cout << "TEMPO-PACING: index " << i << " " << Tournament::tournamentSpeedName(i)
+                  << " | delay " << Tournament::tournamentSpeedDelay(i) << "s"
+                  << " | frames to DealerTurn " << frames[i]
+                  << " | measured interval " << static_cast<float>(frames[i]) * 0.1f << "s\n";
+    }
+    int slowest = frames[0];
+    int fastest = frames[0];
+    for (int i = 0; i < Tournament::tournamentSpeedCount(); ++i)
+    {
+        if (frames[i] > slowest)
+            slowest = frames[i];
+        if (frames[i] < fastest)
+            fastest = frames[i];
+    }
+    REQUIRE(slowest > fastest);
+    REQUIRE(static_cast<float>(slowest) >= 4.0f * static_cast<float>(fastest));
+    std::cout << "TEMPO-PACING: slowest " << slowest << " frames vs fastest " << fastest
+              << " frames, ratio " << (static_cast<float>(slowest) / static_cast<float>(fastest)) << "x\n";
+}

@@ -1008,6 +1008,13 @@ void InputHandler::processTournamentEvents(const sf::Event& event)
     {
         if (pressed->code == sf::Keyboard::Key::Escape)
             returnToMainMenu(game, "tournament mode");
+        // D5b: the run's own tempo, stepped by its authored key. The key code comes
+        // from the Spec (never a literal), the step goes through the SAME seam the
+        // click takes, and the case sits before the completion gate so the operator
+        // can set the pace from the parked table the shoe end leaves behind.
+        else if (const valuecontrol::Spec* tempo = game.tournamentTempoSpec();
+                 tempo && pressed->code == static_cast<sf::Keyboard::Key>(tempo->key))
+            game.stepTournamentTempo(1);
         // Handled before the completion gate and before processGameEvents, so it works from the parked table
         // the shoe end leaves behind and never collides with ordinary play's key set. One key, one case.
         else if (pressed->code == sf::Keyboard::Key::N)
@@ -1019,6 +1026,36 @@ void InputHandler::processTournamentEvents(const sf::Event& event)
     }
 
     // Mouse clicks likewise share ordinary play while a stage is live; after completion nothing but Escape is handled.
+    // D5b: the HUD tempo control's click path first -- the rect, the hit test and the
+    // click's meaning are the authored table's (valuecontrol::rect / valuecontrol::clickAction),
+    // in WORLD units from mapPixelToCoords, never window pixels (A3). A click inside the
+    // rect is consumed by the control; every other click still reaches ordinary play.
+    if (auto clicked = event.getIf<sf::Event::MouseButtonPressed>())
+    {
+        if (clicked->button == sf::Mouse::Button::Left && game.tournamentActive_ && game.tournament)
+        {
+            const sf::Vector2f topLeft = game.window.mapPixelToCoords(sf::Vector2i(0, 0));
+            const sf::Vector2f bottomRight =
+                game.window.mapPixelToCoords(sf::Vector2i(static_cast<int>(game.window.getSize().x),
+                                                         static_cast<int>(game.window.getSize().y)));
+            const sf::Vector2f world(bottomRight.x - topLeft.x, bottomRight.y - topLeft.y);
+            const sf::Vector2f cursor = game.window.mapPixelToCoords(sf::Mouse::getPosition(game.window));
+            if (const valuecontrol::Spec* tempo = game.tournamentTempoSpec())
+            {
+                const valuecontrol::ClickAction action = valuecontrol::clickAction(*tempo, cursor, world);
+                if (action == valuecontrol::ClickAction::Up)
+                {
+                    game.stepTournamentTempo(1);
+                    return;
+                }
+                if (action == valuecontrol::ClickAction::Down)
+                {
+                    game.stepTournamentTempo(-1);
+                    return;
+                }
+            }
+        }
+    }
     if (!game.tournament || !game.tournament->isComplete())
         processGameEvents(event);
 }
