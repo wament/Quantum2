@@ -40,9 +40,17 @@
 #include "Deck.hpp"
 #include "BasicStrategy.hpp"
 #include "PracticeChooser.hpp"
+#include "Card.hpp"
+#include "Hand.hpp"
+
 
 namespace drill
 {
+    // D6a: the watch-only table's seat count (critiques.md:16 asks for "3 npcs spots"). ONE
+    // constant, in the pure module, so the drill and the screen's layout cannot drift apart --
+    // there is no second seat count and no new enum, config value or AppMode value.
+    inline constexpr int TABLE_SEATS = 3;
+
     // The three counting sub-drills the idea names (running count / true count / bet-to-edge).
     // They ship as ONE mechanism -- the mask is general, the bet-to-edge drill is the valuable
     // one -- so the type is the reveal, not a separate feature.
@@ -70,6 +78,33 @@ namespace drill
         double meanAbsoluteError = 0.0;  // mean |ideal bet - wager|, in chips
         double correlation = 0.0;        // Pearson r of the (true count, wager) series
         bool correlationDefined = false; // false: a flat series, or fewer than two samples
+    };
+
+    // D6a (critiques.md:16 -- "no actual cards being dealt on the screen"): the live table's seat
+    // record. One struct, in the pure module, so the screen, the test and the summary read the SAME
+    // seats (rule 7): a seat's hand is the game's own Hand, and what it did is stored WITH the exact
+    // inputs the advisor was called with -- the situation each seat faced is therefore re-derivable
+    // from the record, which is what a later prompt item needs without a second advice call. There
+    // is deliberately no parallel hand type and no second strategy table here.
+    struct SeatAction
+    {
+        int playerValue = 0;
+        int dealerUpValue = 0;
+        bool hasAce = false;
+        bool isPair = false;
+        int pairValue = 0;
+        char action = 'S'; // exactly what the shared advisor returned for the inputs above
+    };
+
+    // A seat at the drill's table: its name (ASCII, U13), the hands it holds (the game's own Hand),
+    // every action it took, and its own practice stack. No seat is a human seat -- the drill is
+    // watch-only.
+    struct SeatView
+    {
+        std::string name;
+        std::vector<Hand> hands;
+        std::vector<SeatAction> actions;
+        int bankroll = 0;
     };
 
     class DrillScorer
@@ -112,6 +147,40 @@ namespace drill
         int practiceBankroll() const;
         void settleForTest(int delta);
         void setPracticeBankrollForTest(int value);
+        // --- D6a: the live table. The seats, the cards and the count all come from the ONE shoe
+        // this class already builds (Deck::create + Deck::shuffleWithSeed + Deck::draw +
+        // Deck::reachedCutCard), over the game's own Hand/Card, and every seat acts through the ONE
+        // advisor primitive. Nothing here grows a deck, a layout, a strategy table or an RNG.
+        //
+        // Deal one table round: two cards to each seat plus the dealer's exposed card, then act
+        // every seat through the shared advisor. A no-op once the shoe has stopped.
+        void dealTableRound();
+
+        // The ONE shoe's ONE draw, shared by every card the table deals: it updates the count
+        // through the scale's own per-card updater and records the card, so the count and the
+        // cards on the table are the same list. Returns false once the shoe has stopped.
+        bool dealTableCard(Card& out);
+
+        // The seats at the table, headless-readable.
+        const std::vector<SeatView>& seats() const;
+
+        // The dealer's cards in deal order; the FIRST one is the exposed up-card the seats'
+        // actions were graded against.
+        const std::vector<Card>& dealerCards() const;
+
+        // Exactly the cards the table has seen, in deal order -- the source of the count.
+        const std::vector<Card>& countedCards() const;
+
+        // Has the shoe stopped? The cut card, or an empty shoe.
+        bool shoeIsOver() const;
+
+        // How many hands the table has played, and how many cards it has dealt.
+        int handsPlayed() const;
+        int cardsDealt() const;
+
+        // The end-of-shoe summary: the final count, the penetration and the hands played.
+        std::vector<std::string> summaryLines() const;
+
 
         // `drillBest` per drill type -- a PRACTICE stat, kept out of the career aggregates (rule
         // 6: a number earned with the bankroll hidden is not comparable to one earned in play).
@@ -141,6 +210,15 @@ namespace drill
         std::vector<double> errors_;
         std::array<double, 3> best_ {0.0, 0.0, 0.0};
         Deck shoe_ {};
+
+        // D6a: the table's own state. The hands are the game's Hand; the cards counted are the
+        // cards dealt to them, so the count and the table can never disagree.
+        std::vector<SeatView> seats_;
+        std::vector<Card> countedCards_;
+        std::vector<Card> dealerCards_; // the dealer's dealt cards; [0] is the exposed up-card
+        int handsPlayed_ = 0;
+        int cardsDealt_ = 0;
+        int shoeTotal_ = 0; // the shoe's own card count, so the summary's penetration is exact
     };
 
     // --- The strings the drill draws. Every one reaches sf::Text, so every one must be ASCII

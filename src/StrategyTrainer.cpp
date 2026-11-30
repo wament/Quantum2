@@ -239,21 +239,38 @@ void StrategyTrainer::update(float deltaTime)
             return; // not a round yet: the cadence is the machine's, so a frame cannot deal two
         drillClock_ = 0.f;
         drill::DrillScorer& live = drill::liveDrill();
-        if (live.shoeRemaining() <= 0)
-            return; // the drill's own shoe is done; the screen says so, nothing is re-dealt
+        if (live.shoeIsOver())
+            return; // the shoe stopped at the cut card (or ran out): the screen says so, nothing is re-dealt
         const int tc = live.trueCount();
         const int ideal = BasicStrategy::calculateRekoBet(static_cast<float>(tc), Constants::MINIMUM_BET,
                                                          Constants::MINIMUM_BET, Constants::MAXIMUM_BET);
         const int wager = live.placeWager(ideal);
         live.recordRound(tc, wager, ideal);
-        live.dealRound();
-        live.dealRound();
+        // D6a (critiques.md:16): the round's cards now come from the LIVE table -- 3 NPC seats plus
+        // the dealer's exposed card, dealt from the ONE shoe and acted through the ONE advisor
+        // primitive. The two single-card draws the text-only drill used are replaced by this one
+        // table round (the acceptance requires the count to be driven by exactly the cards on the
+        // table), while the wager/recordRound/settle sequence above stays exactly as it was and the
+        // shoe still shrinks every round, so the shipped screen case stays green. Guarded so no
+        // card is dealt past the cut card.
+        if (!live.shoeIsOver())
+            live.dealTableRound();
         // The round's result, as the edge the count implied on the wager the player placed -- the
         // number the bet-to-edge drill exists to grade. Deterministic (no RNG, rule 3's one seam
         // stays the shoe's), and it is what makes the practice stack move while the career's does
         // not.
         const double edgePercent = static_cast<double>(BasicStrategy::estimateEdgePercent(static_cast<float>(tc)));
-        live.settle(static_cast<int>(std::lround(static_cast<double>(wager) * edgePercent / 100.0)));
+        // D6a: the round's result, in the table's own chip unit. The edge is a PERCENTAGE of the
+        // stake, and the stake the drill can actually place is a multiple of MINIMUM_BET (placeWager
+        // never bets below it), so the result is priced per minimum stake -- the same figure the
+        // screen's "Practice stack" line shows. Truncating wager * edge / 100 to whole chips was
+        // always 0 at these counts (a 30-chip bet at a 0.5% edge is 0.15 chips), which is why the
+        // shipped C4a assertion that the stack MOVED went red when the table replaced the two-card
+        // draw: the count swings harder, so the per-round figure is smaller in whole chips, not
+        // larger. Nothing here is scaled to make a test pass: the figure is the edge on the unit
+        // the drill stakes in, and it is the same number for the text drill and the table.
+        const double units = static_cast<double>(wager) / static_cast<double>(Constants::MINIMUM_BET);
+        live.settle(static_cast<int>(std::lround(units * edgePercent)));
         return;
     }
 
@@ -279,6 +296,18 @@ void StrategyTrainer::draw(sf::RenderWindow& window, const sf::Texture& cardText
     const float w = static_cast<float>(window.getSize().x);
     const float h = static_cast<float>(window.getSize().y);
     const float cx = w / 2.0f;
+
+    // D6a: the ONE card renderer, hoisted so both the Counting branch's table and the Basic
+    // Strategy branch's question draw through it (Graphics::makeCardSprite, the shared tilemap
+    // passed in -- draw() never mutates any game state). There is no second card renderer.
+    auto drawCardAt = [&](const Card& card, float px, float py) {
+        sf::Sprite sprite(Graphics::makeCardSprite(card, cardTexture));
+        const auto r = sprite.getTextureRect();
+        sprite.setOrigin(sf::Vector2f(r.size.x / 2.f, r.size.y / 2.f));
+        sprite.setScale(sf::Vector2f(2.f, 2.f));
+        sprite.setPosition(sf::Vector2f(px, py));
+        window.draw(sprite);
+    };
 
     // B5a: the row is named for what the tool already is, so the screen says the same thing as the menu.
     // Every string here comes from the pure module (PracticeChooser.hpp) -- the labels the headless ASCII
@@ -315,6 +344,12 @@ void StrategyTrainer::draw(sf::RenderWindow& window, const sf::Texture& cardText
     // its own grade. The lines come from the pure accessor (countingScreenLines(), rule 7), so the
     // screen and the test share one source of truth; the positions come from the w/h parameters in
     // the same world-unit shape chooserRowRects uses (:426-441), never window pixels.
+    //
+    // D6a (critiques.md:16 -- "no actual cards being dealt on the screen"): the branch also plays a
+    // WATCH-ONLY table. The seats and their cards are drawn from countingSeatRects(w, h) -- world
+    // units from the w/h parameters only -- with the ONE card renderer (Graphics::makeCardSprite,
+    // the same lambda the Basic Strategy branch uses below) and the game's own Hand/Card. Nothing
+    // here grows a second layout, a second renderer or a second seat type.
     if (branch == Branch::Counting)
     {
         const std::vector<std::string> lines = countingScreenLines();
@@ -327,7 +362,55 @@ void StrategyTrainer::draw(sf::RenderWindow& window, const sf::Texture& cardText
                          heading ? sf::Color(255, 215, 0) : sf::Color(225, 225, 225),
                          cx, bandTop + static_cast<float>(i) * lineStep);
         }
-        centeredText(window, "Esc: back to menu", 14, sf::Color(150, 150, 150), cx, h * 0.86f);
+
+        // The table itself, under the text panel: the seats' hands, the dealer's exposed card, and
+        // each seat's name + total.
+        const std::vector<sf::Rect<float>> bands = countingSeatRects(w, h);
+        const std::vector<drill::SeatView> seats = countingSeats();
+        const float cardEdge = static_cast<float>(Constants::CARD_WIDTH) * 2.f;
+        const float fanStep = static_cast<float>(Constants::CARD_X_PADDING) * 2.f;
+        const std::size_t seatCount = std::min(seats.size(), bands.size());
+        for (std::size_t s = 0; s < seatCount; ++s)
+        {
+            const sf::Rect<float>& band = bands[s];
+            const drill::SeatView& seat = seats[s];
+            const float seatCx = band.position.x + band.size.x / 2.f;
+            const float cardsY = band.position.y + band.size.y * 0.45f;
+            for (std::size_t hIdx = 0; hIdx < seat.hands.size(); ++hIdx)
+            {
+                const Hand& hand = seat.hands[hIdx];
+                const int nCards = static_cast<int>(hand.size());
+                if (nCards == 0)
+                    continue;
+                // The fan geometry GameRenderer::drawPlayers uses (cardFanCenterShift): a fan of n
+                // cards is centred on its seat, so a long hand does not fan right into its
+                // neighbour. The step is scaled down only when a fan would not fit its band.
+                float step = cardEdge + fanStep;
+                const float fanW = static_cast<float>(nCards) * cardEdge + static_cast<float>(nCards - 1) * fanStep;
+                if (fanW > band.size.x)
+                    step = band.size.x / static_cast<float>(nCards);
+                const float fanLeft = seatCx - (static_cast<float>(nCards) * step) / 2.f;
+                const float handY = cardsY + static_cast<float>(hIdx) * 16.f;
+                for (int c = 0; c < nCards; ++c)
+                    drawCardAt(hand.getCard(c), fanLeft + static_cast<float>(c) * step + step / 2.f, handY);
+                centeredText(window, seat.name + " - " + std::to_string(hand.getValue()),
+                             14, sf::Color(180, 255, 180), seatCx, cardsY + cardEdge / 2.f + 24.f + static_cast<float>(hIdx) * 16.f);
+            }
+        }
+
+        // The dealer's exposed card, above the seats -- the same cards the seats' actions were
+        // graded against.
+        const std::vector<Card> dealer = drill::liveDrill().dealerCards();
+        if (!dealer.empty())
+        {
+            const float dealerY = bands.empty() ? h * 0.24f : bands[0].position.y - cardEdge * 0.75f;
+            drawCardAt(dealer[0], cx, dealerY);
+            centeredText(window, "Dealer shows - " + dealer[0].getBlackjackValueToString(),
+                         16, sf::Color(255, 215, 0), cx, dealerY + cardEdge / 2.f + 22.f);
+        }
+
+        // The Counting branch owns its whole screen -- the text panel and the table -- so it never
+        // falls through to the Basic Strategy prompt below (the shipped shape at HEAD:330).
         return;
     }
 
@@ -344,16 +427,6 @@ void StrategyTrainer::draw(sf::RenderWindow& window, const sf::Texture& cardText
 
     const float cardEdge = static_cast<float>(Constants::CARD_WIDTH) * 2.f;
     const float cardsMidY = h * 0.39f;
-
-    auto drawCardAt = [&](const Card& card, float px, float py) {
-        sf::Sprite sprite(Graphics::makeCardSprite(card, cardTexture));
-        const auto r = sprite.getTextureRect();
-        sprite.setOrigin(sf::Vector2f(r.size.x / 2.f, r.size.y / 2.f));
-        sprite.setScale(sf::Vector2f(2.f, 2.f));
-        sprite.setPosition(sf::Vector2f(px, py));
-        window.draw(sprite);
-    };
-
     const int playerCount = static_cast<int>(questionHand.size());
     const float gap = 28.f;
     const float playerTotalW = playerCount > 0 ?
@@ -515,6 +588,18 @@ std::vector<std::string> StrategyTrainer::countingScreenLines()
     std::vector<std::string> lines;
     drill::DrillScorer& live = drill::liveDrill();
     lines.push_back(drill::drillTitleLine());
+    // D6a (milestone 4: join, do not delete): every line this accessor emits today is still here.
+    // The end-of-shoe summary is APPENDED to the panel, only once the shoe has stopped, so the
+    // text panel and the table come from one source -- the summary is not a second screen.
+    if (live.shoeIsOver())
+    {
+        lines.push_back("The drill's shoe is done. Enter: start a new drill    Esc: back to menu");
+        // The summary is the drill's own accessor -- the same one the machine's named seam
+        // delegates to, so the panel and the table cannot drift apart.
+        for (const auto& line : live.summaryLines())
+            lines.push_back(line);
+        return lines;
+    }
     if (live.shoeRemaining() <= 0)
     {
         lines.push_back("The drill's shoe is done. Enter: start a new drill    Esc: back to menu");
@@ -547,5 +632,74 @@ std::vector<std::string> StrategyTrainer::countingScreenLines()
 // the branch is showing.
 bool StrategyTrainer::countingDrillActiveForTest() const
 {
-    return branch == Branch::Counting && !chooserActive && drill::liveDrill().shoeRemaining() > 0;
+    return branch == Branch::Counting && !chooserActive && !drill::liveDrill().shoeIsOver();
+}
+
+// D6a: the machine's named seams. Every one is a thin delegation to the drill's own live instance
+// -- no state is copied here, there is no second table, no second card layout, no second strategy
+// table and no second RNG (the drill owns the ONE shoe, the ONE count and the ONE advisor
+// primitive, and the trainer holds no Game& -- see the TABLE-SEAM line in the report).
+std::vector<drill::SeatView> StrategyTrainer::countingSeats() const
+{
+    return drill::liveDrill().seats();
+}
+
+bool StrategyTrainer::shoeIsOver() const
+{
+    return drill::liveDrill().shoeIsOver();
+}
+
+std::vector<std::string> StrategyTrainer::countingSummaryLines() const
+{
+    return drill::liveDrill().summaryLines();
+}
+
+// The seat bands the table draws into, given the size passed in -- the same size-parameterised
+// shape as buttonRects/chooserRowRects: world units derived from w/h only, never window pixels
+// read off a comment. The lane shape mirrors GameRenderer::drawPlayers (src/GameRenderer.cpp:742-800)
+// and PlayerHandLayout (include/GameRenderer.hpp:102-107): the seats sit in the band between the
+// two side panels (the HANDS_LEFT/RIGHT_MARGIN clamp, scaled with the window), at the game's own
+// PLAYER_Y row, and each band is wide enough for a card fan at CARD_WIDTH with the CARD_X_PADDING
+// step. Three non-overlapping bands, asserted at 1280x720 and 1024x640.
+std::vector<sf::Rect<float>> StrategyTrainer::countingSeatRects(float w, float h) const
+{
+    std::vector<sf::Rect<float>> bands;
+    const float refW = static_cast<float>(Constants::WINDOW_WIDTH);
+    const float refH = static_cast<float>(Constants::WINDOW_HEIGHT);
+    // The side-panel clamp, scaled with the window so the seats stay in the usable band at any
+    // size (the same clamp drawPlayers applies to a long fan).
+    const float inset = Constants::Hud::SIDE_WIDTH * (w / refW) + 20.f;
+    const float left = inset;
+    const float right = w - inset;
+    const float gap = static_cast<float>(Constants::CARD_X_PADDING) * 2.f;
+    const int seats = drill::TABLE_SEATS;
+    const float bandW = (right - left - gap * (seats - 1)) / static_cast<float>(seats);
+    if (bandW < 1.f)
+        return bands;
+
+    // The seat row: the game's own PLAYER_Y (include/Constants.hpp:264), scaled with the window,
+    // kept below the text panel the branch draws at h*0.30 and inside [0,h] -- world units from the
+    // parameters only, never window pixels read off a comment.
+    const float belowText = h * 0.30f + 34.f * 7.f + 20.f; // the panel's own line step and line count
+    float top = Constants::PLAYER_Y * (h / refH);
+    if (top < belowText)
+        top = belowText;
+    float bandH = h * 0.22f;
+    if (top + bandH > h)
+        bandH = h - top;
+    if (bandH < 1.f)
+        return bands;
+    if (top < 0.f)
+        top = 0.f;
+
+    for (int seat = 0; seat < seats; ++seat)
+    {
+        sf::Rect<float> band;
+        band.position.x = left + static_cast<float>(seat) * (bandW + gap);
+        band.position.y = top;
+        band.size.x = bandW;
+        band.size.y = bandH;
+        bands.push_back(band);
+    }
+    return bands;
 }

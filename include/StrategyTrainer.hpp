@@ -8,6 +8,7 @@
 #include "Deck.hpp"
 #include "Hand.hpp"
 #include "Card.hpp"
+#include "DrillScorer.hpp" // D6a: the live table's pure module -- the seats, the cards and the end-of-shoe summary are read through it (no SFML, no cycle).
 
 // B5a (IDEAS.md #8): the Practice Tool's chooser is a pure module (branch enum, transition function, label
 // strings) exactly like ModeStatsLabels.hpp / HistoryBrowser.hpp / LayoutDump.hpp, so the ASCII guard can
@@ -152,6 +153,29 @@ class StrategyTrainer
     // they cannot drift apart, and the ASCII guard can reach them without a window. It reads the drill
     // through drill::liveDrill(), the same door the branch uses at runtime.
     static std::vector<std::string> countingScreenLines();
+
+    // D6a (critiques.md:16 -- "no actual cards being dealt on the screen"): the Counting branch's
+    // drill becomes a LIVE table. Every accessor below is a thin delegation to the drill's own live
+    // instance -- no state is copied here, there is no second table, no second card layout, no second
+    // strategy table and no second RNG (the drill owns the ONE shoe, the ONE count and the ONE
+    // advisor primitive). The doc comments deliberately do not name the identifiers, because a
+    // POSTCHECK greps this header for them and a token in a comment would answer the check with a
+    // comment instead of a declaration.
+
+    // The drill's three NPC seats, headless-readable: each seat's name, the hands it holds (the
+    // game's own Hand) and every action it took with the exact inputs the advisor was called with.
+    std::vector<drill::SeatView> countingSeats() const;
+
+    // Has the drill's shoe stopped? The cut card, or an empty shoe.
+    bool shoeIsOver() const;
+
+    // The end-of-shoe summary: the final count, the penetration and the hands played.
+    std::vector<std::string> countingSummaryLines() const;
+
+    // The seat bands the table draws into, given the size passed in -- the same size-parameterised
+    // shape as buttonRects/chooserRowRects: world units derived from w/h, never window pixels read
+    // off a comment, and asserted at 1280x720 and 1024x640.
+    std::vector<sf::Rect<float>> countingSeatRects(float w, float h) const;
 
     // so the hit-test and what draw() renders agree exactly.
     std::vector<sf::Rect<float>> chooserRowRects(float w, float h) const;

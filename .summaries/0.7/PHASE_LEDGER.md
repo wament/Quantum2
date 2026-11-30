@@ -220,3 +220,5 @@ refill from clean data and B/C's visual checks judge real data.
 - 2026-11-30 15:45Z D5b FAIL: tests 792->799, gate True, commit -, 4730.5s -- orchestrator exit 1; acceptance FAIL: read_budget,forbidden_whole_reads,coder_finished_clean
 - 2026-11-30 15:45Z D5c PRE-AUDIT: 5/5 postchecks green in 2.2s BEFORE dispatch -- the tree already contains this item. No round dispatched. D5c: DRIVER: verify written into PHASE_D5c.md -- commit it: every later run costs 0.1s, not ~1h
 - 2026-11-30 15:45Z D6a PRE-AUDIT: PARTIAL 1/6 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
+- 2026-11-30 16:13Z D6a PRE-AUDIT: PARTIAL 1/6 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
+- 2026-11-30 18:07Z D6a FAIL: tests 799->805, gate True, commit -, 6869.5s -- orchestrator exit 1; acceptance FAIL: read_budget
