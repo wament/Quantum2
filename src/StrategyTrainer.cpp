@@ -235,7 +235,10 @@ void StrategyTrainer::update(float deltaTime)
     if (branch == Branch::Counting && !chooserActive)
     {
         drillClock_ += deltaTime;
-        if (drillClock_ < DRILL_ROUND_SECONDS)
+        // D6b: the ONE place the drill's own speed is applied. The base interval stays
+        // DRILL_ROUND_SECONDS; the multiplier only ever divides it, and nothing here reads or
+        // writes the main game's speed -- the drill's pacing is its own, in both directions.
+        if (drillClock_ < drillRoundSeconds())
             return; // not a round yet: the cadence is the machine's, so a frame cannot deal two
         drillClock_ = 0.f;
         drill::DrillScorer& live = drill::liveDrill();
@@ -353,14 +356,14 @@ void StrategyTrainer::draw(sf::RenderWindow& window, const sf::Texture& cardText
     if (branch == Branch::Counting)
     {
         const std::vector<std::string> lines = countingScreenLines();
-        const float bandTop = h * 0.30f;
-        const float lineStep = 34.f;
         for (std::size_t i = 0; i < lines.size(); ++i)
         {
             const bool heading = (i == 0);
             centeredText(window, lines[i], heading ? 24 : 15,
                          heading ? sf::Color(255, 215, 0) : sf::Color(225, 225, 225),
-                         cx, bandTop + static_cast<float>(i) * lineStep);
+                         // D6b: the y comes from the ONE line-geometry source the --print-layout
+                         // table asks too, so the screen and the harness cannot drift apart (rule 7).
+                         cx, countingLineYAt(static_cast<int>(i), h));
         }
 
         // The table itself, under the text panel: the seats' hands, the dealer's exposed card, and
@@ -588,6 +591,14 @@ std::vector<std::string> StrategyTrainer::countingScreenLines()
     std::vector<std::string> lines;
     drill::DrillScorer& live = drill::liveDrill();
     lines.push_back(drill::drillTitleLine());
+    // D6b: the footer, appended as the LAST line of every path -- it names the two controls the
+    // branch owns, so the reveal key is discoverable on the panel and resolvable by name from
+    // --print-layout (the `reveal` row). ASCII (U13); it names the action the key takes NOW. The
+    // three tiers and their pacing are spelled out here rather than one of them being claimed,
+    // because this accessor is static (the speed is an instance's own state, asserted through
+    // drillRoundSeconds()) and a second copy of it here would be a second source of truth.
+    const std::string footer = std::string(countRevealed_ ? "C: hide the count" : "C: show the count") +
+                               "    F: speed Steady (1x) / Brisk (2x) / Rapid (4x)";
     // D6a (milestone 4: join, do not delete): every line this accessor emits today is still here.
     // The end-of-shoe summary is APPENDED to the panel, only once the shoe has stopped, so the
     // text panel and the table come from one source -- the summary is not a second screen.
@@ -597,18 +608,36 @@ std::vector<std::string> StrategyTrainer::countingScreenLines()
         // The summary is the drill's own accessor -- the same one the machine's named seam
         // delegates to, so the panel and the table cannot drift apart.
         for (const auto& line : live.summaryLines())
-            lines.push_back(line);
+        {
+            // D6b (operator D6b-2): the count stays hidden at the shoe's end -- only the summary's
+            // count line is masked, and only in this display copy. The drill's own summaryLines()
+            // stays verbatim (its named seam, countingSummaryLines(), is untouched), and Penetration
+            // / Hands played / Practice stack stay exactly as they are.
+            if (!countRevealed_ && line.compare(0, 12, "End of shoe:") == 0)
+                lines.push_back("End of shoe: the count is hidden - press C to reveal");
+            else
+                lines.push_back(line);
+        }
+        lines.push_back(footer);
         return lines;
     }
     if (live.shoeRemaining() <= 0)
     {
         lines.push_back("The drill's shoe is done. Enter: start a new drill    Esc: back to menu");
+        lines.push_back(footer);
         return lines;
     }
     // The count, labelled with the scale it teaches -- a bare number would let a Reko count be
     // read as a true count and graded against the wrong number (the idea's gotch).
-    lines.push_back(live.countLabel() + ": " + std::to_string(live.trueCount()) +
-                    "   (running " + std::to_string(live.runningCount()) + ")");
+    // D6b: the drill exists to train the COUNT, so by default the number is not handed to the
+    // player. The scale's label stays on the line (the shipped C4a case requires it, and a hidden
+    // line that dropped the label would not say which scale is being hidden) -- the digits go, and
+    // the running count is gone from the panel entirely. Revealed, today's line is emitted verbatim.
+    if (countRevealed_)
+        lines.push_back(live.countLabel() + ": " + std::to_string(live.trueCount()) +
+                        "   (running " + std::to_string(live.runningCount()) + ")");
+    else
+        lines.push_back(live.countLabel() + ": hidden - press C to reveal");
     lines.push_back("Practice stack: " + std::to_string(live.practiceBankroll()) +
                     "   Cards left: " + std::to_string(live.shoeRemaining()));
     const drill::Score grade = live.score();
@@ -624,7 +653,67 @@ std::vector<std::string> StrategyTrainer::countingScreenLines()
         running += "   Correlation: n/a";
     lines.push_back(running);
     lines.push_back(drill::notCareerPlayLine());
+    lines.push_back(footer);
     return lines;
+}
+
+// D6b: the drill's own state. The visibility is a shared module-scope state because the pure line
+// accessor that owns the panel is static (it reads the drill through drill::liveDrill(), the same
+// door the branch uses at runtime) -- so the state it reads is shared on the same footing.
+bool StrategyTrainer::countRevealed()
+{
+    return countRevealed_;
+}
+
+void StrategyTrainer::toggleCountRevealed()
+{
+    countRevealed_ = !countRevealed_;
+}
+
+void StrategyTrainer::setCountRevealedForTest(bool revealed)
+{
+    countRevealed_ = revealed;
+}
+
+// D6b: the drill's OWN pacing -- a separate enum, never GameSpeed. Steady keeps the base interval
+// byte-for-byte; the other two divide it, so the drill's rounds are faster while the main game's
+// one lever (InputHandler::cycleGameSpeed and the tables that key off GameSpeed's last value) is
+// never read or written from here.
+float StrategyTrainer::drillRoundSeconds() const
+{
+    switch (drillSpeed_)
+    {
+    case DrillSpeed::Brisk:
+        return DRILL_ROUND_SECONDS / 2.f;
+    case DrillSpeed::Rapid:
+        return DRILL_ROUND_SECONDS / 4.f;
+    case DrillSpeed::Steady:
+        break;
+    }
+    return DRILL_ROUND_SECONDS;
+}
+
+void StrategyTrainer::cycleDrillSpeed(int direction)
+{
+    int step = static_cast<int>(drillSpeed_);
+    if (direction > 0)
+        step += 1;
+    else if (direction < 0)
+        step -= 1;
+    // The list does not wrap past its ends: a speed cannot be walked off the fastest tier and
+    // silently land on the slowest one (the same rule the chooser's rows follow).
+    if (step < 0)
+        step = 0;
+    if (step > 2)
+        step = 2;
+    drillSpeed_ = static_cast<DrillSpeed>(step);
+}
+
+// D6b: the ONE line-geometry source. draw() and the --print-layout table both ask this, so the
+// screen and the harness cannot drift apart (rule 7). World units from the height passed in.
+float StrategyTrainer::countingLineYAt(int index, float h)
+{
+    return h * 0.30f + static_cast<float>(index) * 34.f;
 }
 
 // C4a: is the Counting branch's drill live? The drill is not a member of this machine -- it lives

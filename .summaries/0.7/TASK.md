@@ -1,80 +1,104 @@
-# TASK: D6a — restore the preserved live-table drill, make the 5 RED checks green, write RESULT_D6a.md
+# TASK: D6b — Counting drill: hide the count behind `C`, reveal on demand, and give the drill 3 speeds of its own (1x/2x/4x) that never touch `GameSpeed`
+
 ## Files in scope
 - `include/StrategyTrainer.hpp`
-- `include/DrillScorer.hpp`
 - `src/StrategyTrainer.cpp`
-- `src/DrillScorer.cpp`
+- `src/InputHandler.cpp`
+- `include/LayoutDump.hpp`  ← **ADDED** to the manifest's scope: the `--print-layout` table is header-only, and milestone 5 (the reveal control resolves by name) cannot be met from `src/GameRenderer.cpp`
 - `tests/test_practice_drill.cpp`
-- `.summaries/0.7/RESULT_D6a.md`
+- `.summaries/0.7/RESULT_D6b.md`  ← write the round's report HERE, not the repo-root `RESULT.md`
 
 **DROPPED from the manifest's SCOPE**
-- `include/PracticeChooser.hpp` — the branch enum is append-only and needs no new value; the drill's seat count lives in `DrillScorer.hpp` (`drill::TABLE_SEATS`), so this file is never written.
-- `src/GameRenderer.cpp` — the table is drawn inside `StrategyTrainer::draw()` (the Counting branch already owns its screen at `src/StrategyTrainer.cpp:320-331`); the seat bands come from a new `countingSeatRects(w,h)` on the trainer, the same shape as `chooserRowRects`. No renderer edit.
-- `src/InputHandler.cpp` — the arm site already arms the drill (`drill::liveDrill().beginDrill(DrillType::BetToEdge, 6, 0xB5B5ULL, scale)` + `game.setPersistsProgress(false)` at `src/InputHandler.cpp:858` and `:897`); the tests drive that real door, so nothing here changes.
-- `src/Game.cpp` — the drill holds no `Game&`; it calls the ONE advisor primitive `BasicStrategy::getRecommendedAction` directly (the same one `Game::giveBasicStrategyAdvice` wraps at `src/Game.cpp:2102`, the same decision shape `Game::npcTakeTurn` drives at `src/Game.cpp:2452`). No engine edit.
-- `include/Game.hpp` — no new member, no new accessor, no new `AppMode` value.
-- `CMakeLists.txt` — `tests/test_practice_drill.cpp` is ALREADY registered (`CMakeLists.txt:303`) and `catch_discover_tests(Blackjack2Tests)` (`CMakeLists.txt:370`) turns each `TEST_CASE` name into a ctest test (verified: `ctest -R "Practice:available"` runs 5 cases by name). New cases go in the registered TU, so the file is never written.
+- `include/Constants.hpp` — operator decision D6b-3 forbids a new `GameSpeed` value; the 3 drill speeds are multipliers on `DRILL_ROUND_SECONDS`, which lives at `include/StrategyTrainer.hpp:194`. This file is read-only this round (read range cited below).
+- `src/GameRenderer.cpp` — the Counting branch owns its whole screen inside `StrategyTrainer::draw()` (`src/StrategyTrainer.cpp:353-414`, which `return`s at `:414`); `GameRenderer` only dispatches `AppMode::StrategyTrainer` (`src/GameRenderer.cpp:149`) and needs no edit. The `--print-layout` rows come from `include/LayoutDump.hpp`.
+- `tests/test_counting_box_label.cpp` — the U5 cases assert `Game::trueCountStatusLabel()`, which this round does not touch; the new "the label names the scale" assertion rides in `tests/test_practice_drill.cpp` (the shipped case at `:626-643` already covers the label).
+- `CMakeLists.txt` — `tests/test_practice_drill.cpp` is ALREADY registered (`CMakeLists.txt:303`, verified this round); every new case rides in that one TU, so the file is never written.
 
 ## Read first
-Apply the patch FIRST (step 1/3 below); the ranges for the five in-scope files are the POST-APPLY line numbers.
-- `.summaries/0.7/PHASE_D6a.md` lines 1-67 — the item: ground truth, HARD_RULES, milestones, POSTCHECKs, DONE_WHEN
-- `/home/william-ament/.cache/hetero_phase/halted/D6a-20261130-025255/MANIFEST.txt` lines 1-20 — what the prior attempt shipped and why it halted (do NOT run its `rm -rf` line)
-- `include/StrategyTrainer.hpp` lines 100-216 (post-apply, 216 lines) — the four new seams + the existing `countingScreenLines`/`chooserRowRects`/`DRILL_ROUND_SECONDS`
-- `include/DrillScorer.hpp` lines 100-254 (post-apply, 254 lines) — the new table API, `SeatView`/`SeatAction`, `TABLE_SEATS`, the private members
-- `src/StrategyTrainer.cpp` lines 1-30, 230-275, 300-400, 575-690 (post-apply, ~689 lines) — includes; the cadence round; the table drawing; `countingScreenLines` + the four delegating seams
-- `src/DrillScorer.cpp` lines 10-80, 165-435 (post-apply, 503 lines) — `liveDrill`/`reset`/`beginDrill` (the ONE shoe + the 3 seats); the table round, the ONE draw, `shoeIsOver`, `summaryLines`
-- `tests/test_practice_drill.cpp` lines 16-113, 195-540 (post-apply, 804 lines) — the file-local helpers (`keyEvent`, `PracticeTool`, `seat_persisting_human`, `drive_rounds`, `read_whole_file`) and the six `Counting:table:` cases
-- `tests/test_practice_chooser.cpp` lines 330-392 — the two shipped C4a cases that must STAY green (`live.practiceBankroll() != GameConfig::STARTING_BANKROLL` at `:382`, `sampleSizeForTest() >= 1`)
-- `include/Hand.hpp` whole — the hand API the seats use (`addCard`, `takeLastCard`, `canSplit`, `canDouble`, `setSplit`, `setFinished`, `isSoft`, `isBust`, `isBlackjack`, `getCard`, `size`)
-- `include/Card.hpp` whole — `Card{value,suit}`, `getBlackjackValue`, `getBlackjackValueToString`, `isCutCard`
-- `include/Deck.hpp` lines 40-62 — `size()`, `reachedCutCard()`, `shoeDecks()` (the cut-card state is the end-of-shoe signal)
-- `src/Deck.cpp` lines 72-100, 160-200 — the cut card is inserted at index 25 (`:90`); `draw()` pops the cut card AND the card behind it (`:165-186`) — the depth the report records
-- `include/BasicStrategy.hpp` lines 10-52 — `getRecommendedAction(playerValue, dealerUpValue, hasAce, isPair, pairValue)` and `updateCount` — the ONE strategy table
-- `src/BasicStrategy.cpp` lines 233-270 — `updateCount`/`computeTrueCount`/`estimateEdgePercent`, the count the test re-walks
-- `include/Constants.hpp` lines 195-235, 325-349 — `CARD_WIDTH`, `CARD_X_PADDING`, `CUT_CARD_VALUE`, `MAX_SPLIT_HANDS`, `MINIMUM_BET`/`MAXIMUM_BET`, `GameConfig::NPC_CONFIGS` (the seat names)
-- `include/Graphics.hpp` lines 1-20 — `Graphics::makeCardSprite`, the ONE card renderer
-- `tests/test_support.hpp` lines 60-130, 175-200 — `make_card`, `seed_deck`, `settleRound`, `IsolatedHome::profilePath()`
-- `src/Game.cpp` lines 2100-2115 — `giveBasicStrategyAdvice`: the exact five advisor inputs the seat record stores
-- Estimated read: ~23,600 tokens. Read NOTHING outside this list.
+Repo root is `/home/william-ament/Documents/Quantum2`. Read NOTHING outside this list. Estimated read ≈ 23,750 tokens (measured `wc -c`/4), under the 25,000 cap.
+- `.summaries/0.7/PHASE_D6b.md` lines 1-65 (whole, 8,215 B) — this item's manifest: milestones, gates, DONE_WHEN.
+- `include/StrategyTrainer.hpp` whole (13,092 B) — where `countRevealed`, `drillSpeed`, the 3-speed enum and the pacing accessor go; `DRILL_ROUND_SECONDS` is at `:194`, `countingScreenLines()` is **static** at `:155`, `drillClock_` at `:193`.
+- `include/DrillScorer.hpp` lines 120-200 (4,405 B) — the drill's production read-outs (`countLabel()`, `trueCount()`, `runningCount()`, `shoeIsOver()`, `summaryLines()`); read-only, never edited.
+- `src/StrategyTrainer.cpp` lines 1-25 (1,092 B) — `centeredText()`, the only text drawer this screen uses.
+- `src/StrategyTrainer.cpp` lines 227-290 (3,950 B) — `update()`: the Counting branch's cadence at `:235-240` (`drillClock_ < DRILL_ROUND_SECONDS`) — the ONE place the multiplier is applied.
+- `src/StrategyTrainer.cpp` lines 343-415 (4,425 B) — the Counting branch's draw: `bandTop = h*0.30f`, `lineStep = 34.f` at `:356-357`, seat bands at `:368`, the `return` at `:414`.
+- `src/StrategyTrainer.cpp` lines 581-655 (3,893 B) — `countingScreenLines()` (the count line at `:610-611`, the summary join at `:594-601`), `countingDrillActiveForTest()`, and the D6a seams incl. `countingSummaryLines()` at `:652-655`.
+- `src/DrillScorer.cpp` lines 388-406 (1,115 B) — `summaryLines()`: the `"End of shoe: Running N True N"` line the hidden form must mask at the shoe's end. Read-only.
+- `src/InputHandler.cpp` lines 40-90 (3,362 B) — `returnToMainMenu()` (the exit side, `:47-71`) and `openPracticeToolForTest()` (`:76-79`), the entry door the tests drive.
+- `src/InputHandler.cpp` lines 118-140 (877 B) — the drill's `*ForTest()` read-outs; the shape to copy if a read-out is needed.
+- `src/InputHandler.cpp` lines 596-655 (2,587 B) — `cycleGameSpeed()`: the main game's ONE speed lever. It must not gain a drill branch.
+- `src/InputHandler.cpp` lines 826-951 (6,893 B) — `processTrainerEvents()`: the chooser paths, the drill arm sites (`:858-863`, `:898-903`), the trainer key switch (`:935-950`) where `C` and `F` are free.
+- `include/InputHandler.hpp` lines 1-19 (563 B) — the include-order note and the class head.
+- `include/InputHandler.hpp` lines 20-75 (4,353 B) — `cycleGameSpeedForTest(int)` at `:30` and `processTrainerEvents` at `:35` are already public: no header edit is needed to drive this round from a test.
+- `include/Game.hpp` lines 260-272 (1,017 B) — `gameSpeedForTest()` / `setGameSpeedForTest()`, the seam the both-directions speed assertions use.
+- `include/Constants.hpp` lines 1-60 (1,697 B) — `GameSpeed`'s 6 values and the `GameTiming` tables keyed off the last value: proof that NO new value is added. Read-only.
+- `include/LayoutDump.hpp` lines 140-205 (4,816 B) — the append-a-section pattern (`simlab`, `tournament`) and the rule that no existing section's line changes a byte.
+- `tests/test_layout_dump.cpp` lines 1-40 (1,376 B) — `Row` / `parse()` / `section()`, the by-name resolution the new case copies.
+- `tests/test_layout_dump.cpp` lines 150-180 (1,138 B) — a whole section case, the shape to copy.
+- `tests/test_practice_drill.cpp` lines 1-115 (4,584 B) — the file's helpers: `keyEvent()` (`:95-99`), `PracticeTool` (`:103-114`), `drill_shoe`, `seat_persisting_human`.
+- `tests/test_practice_drill.cpp` lines 203-290 (4,308 B) — the shipped D6a case: the arm-then-drive pattern (`liveDrill().reset()` first, chooser Down/Enter, `game.setAppModeForTest`, `game.update(1.5f)`) and the two-size layout loop.
+- `tests/test_practice_drill.cpp` lines 410-475 (2,793 B) — the shipped D6a summary case: it asserts `Running`/`True` appear in `countingScreenLines()`; it must be updated to reveal first, not deleted.
+- `tests/test_practice_drill.cpp` lines 620-740 (6,663 B) — the label case (`:626`), the mask case (`:645`), the ASCII case (`:716`): the assertions that must stay green.
+- `tests/test_practice_chooser.cpp` lines 420-452 (1,656 B) — the shipped C4a case asserting the count label appears on the screen's lines: it is OUT of scope, so the hidden form MUST keep carrying the label.
+- `tests/test_counting_box_label.cpp` whole (2,526 B) — the U5 label contract (`"True Count"` / `"Betting Count (Reko)"`) the revealed line reuses verbatim.
+- `include/PracticeChooser.hpp` lines 140-160 (836 B) — `countScaleLabel()`, the scale-naming label the hidden line must keep.
+- `include/PresentationLayout.hpp` lines 105-130 (1,521 B) — `isSfmlSafeAscii()`, the U13 guard every new string is asserted with.
+- `CMakeLists.txt` lines 295-312 (1,254 B) — proof `tests/test_practice_drill.cpp` is registered at `:303` (read-only; the file is not written).
+- NEVER open: `src/GameRenderer.cpp` whole (28,825 tok), `src/Game.cpp` (27,522 tok), `src/InputHandler.cpp` whole (20,641 tok), `include/Game.hpp` whole, `include/nlohmann/json.hpp` (~229,993 tok — opening it dies with HTTP 400), `.summaries/0.4/CONTEXT.md`, `.summaries/0.7/LEDGER.md`, `.summaries/0.7/METRICS.jsonl`, anything under `build/`.
 
 ## Do exactly
-1. **Write the failing test FIRST and confirm it is red.** The tree is at baseline (verified: `grep -n "countingSeats\|shoeIsOver\|Counting:table" include/StrategyTrainer.hpp src/StrategyTrainer.cpp tests/test_practice_drill.cpp` prints nothing). Put the six `Counting:table:` cases into `tests/test_practice_drill.cpp` by restoring ONLY the test TU from the preserved copy — do not re-author them:
-   `cd /home/william-ament/Documents/Quantum2 && git apply --include='tests/*' /home/william-ament/.cache/hetero_phase/halted/D6a-20261130-025255/work.patch`
-   (verified to apply clean today). Then `cmake --build build -j13 2>&1 | tail -30` and `ctest --test-dir build -R "Counting:table:" 2>&1 | tail -4`. **Confirm red and name it:** the case `Counting:table: the drill seats 3 NPC seats and deals them cards from a seeded shoe` cannot exist, because the seams it calls (`countingSeats`, `shoeIsOver`, `countingSummaryLines`, `countingSeatRects`, `drill::SeatView`) are not declared — the build fails naming them, and at baseline `ctest -R "Counting:table:"` prints `No tests were found!!!` (verified). Paste both into `.summaries/0.7/RESULT_D6a.md`. Do NOT run the full suite at red.
-2. **Restore the implementation** (milestones 3-5 ride on it — it is the prior attempt's 868 lines, not new work):
-   `git apply --include='include/*' --include='src/*' /home/william-ament/.cache/hetero_phase/halted/D6a-20261130-025255/work.patch`
-   (verified to apply clean). It adds `drill::TABLE_SEATS = 3`, `SeatView`/`SeatAction`, `dealTableRound`/`dealTableCard`/`seats()`/`dealerCards()`/`countedCards()`/`shoeIsOver()`/`handsPlayed()`/`cardsDealt()`/`summaryLines()` to the pure module; `countingSeats()`/`shoeIsOver()`/`countingSummaryLines()`/`countingSeatRects(w,h)` to the trainer as thin delegations; replaces the two `live.dealRound()` calls in `update()` with ONE `live.dealTableRound()`; draws the seats + the dealer's up-card through the ONE `makeCardSprite` renderer; appends the summary to `countingScreenLines()` only once the shoe is over.
-3. **Build, then run the tagged cases:** `cmake --build build -j13 && ctest --test-dir build -R "Counting:table:" 2>&1 | tail -4` → must read `100% tests passed, 0 tests failed out of 6`. Capture the `COUNTING-TABLE seat ... hands=... cards=...` lines the first case prints (`ctest --test-dir build -R "the drill seats 3 NPC seats" -V 2>&1 | grep COUNTING-TABLE`) into the report — that is the seat list milestone 1 asks for.
-4. **Re-run the FULL suite** — the gate the harness uses, verbatim: `cmake --build build -j13 && ctest --test-dir build -j32 --output-on-failure -E "Bench" 2>&1 | tail -40`. The prior round's ONLY acceptance failure that mattered was `gate_passed` (the coder died mid-round). Diagnose from the tail; the prime suspects are the shipped C4a assertions that the practice stack MOVED (`tests/test_practice_chooser.cpp:382`, `tests/test_practice_drill.cpp` post-apply ~:783) — with the table each round deals ~25 cards instead of 2, so the count swings far harder and the settle `round(wager * edgePercent / 100)` goes non-zero; if a case is red, fix it **inside the six in-scope files only**, and NEVER weaken a shipped assertion, a POSTCHECK, or a `DO_NOT_TOUCH` entry. Re-run until `100% tests passed` and the count is ≥ 799 (measured today) + 6.
-5. **Write the report at `.summaries/0.7/RESULT_D6a.md`** (NEW file — the prior round declared it and never wrote it, which is the one postcheck that stayed red). First line `# RESULT: D6a -- <one line>`. Then, as its OWN line starting at column 0 (milestone 2, POSTCHECK 5 greps root `RESULT.md` for `^TABLE-SEAM:` and the harness folds this fragment in):
-   `TABLE-SEAM: the drill reuses the ONE engine — the shoe is `DrillScorer::shoe_`, built by `Deck::create` + `Deck::shuffleWithSeed` (`src/Deck.cpp:67`, `:72`) and drawn by `Deck::draw` (`src/Deck.cpp:165`), the same `Deck` the live table uses; the ONE NPC driver is the decision shape of `Game::npcTakeTurn` (`src/Game.cpp:2452`, max-split fallback `:2467-2473`, D/P/R degrading to a hit) over the ONE advisor primitive `BasicStrategy::getRecommendedAction`, spelled as `Game::giveBasicStrategyAdvice` spells it (`src/Game.cpp:2102`); the ONE card renderer is `Graphics::makeCardSprite` (`include/Graphics.hpp:12`), used by `StrategyTrainer::draw`'s hoisted `drawCardAt`. No second table, card layout, strategy table, seat type, AppMode value or RNG.`
-   Then record ONLY: the **cut card depth** (the cut card is inserted at index 25 from the front of a 313-card 6-deck shoe, `src/Deck.cpp:90`, drawn from the back, so ~288 cards are dealt before it turns; `Deck::draw` also pops the card behind it, `src/Deck.cpp:173-185`) and the **summary fields** (final running count, true count, penetration as cards-dealt of 313 with a percent, hands played, seat count, practice stack, cards left). Plus: the red-first evidence from step 1, the printed seat list, the measured suite count, the `Counting:table:` run, the layout sizes asserted, and what was deliberately NOT built (the count quiz D6c, the NPC prompt D6d, the deck control D6e, any human seat, any new `AppMode`). Do NOT write, edit, append to or rewrite the repo-root `RESULT.md` — the harness folds your fragment in.
-6. **Milestone 4 check:** `countingScreenLines()` keeps every line it emits today; the summary is APPENDED, only once `shoeIsOver()`. Prove it: `ctest --test-dir build -R "the Counting screen draws the drill's lines" 2>&1 | tail -3` → green.
-7. **Milestone 5 check:** the seat bands come from `countingSeatRects(w,h)` — world units from the `w`/`h` parameters only, never `window.getSize()` — and the first case asserts 3 non-overlapping bands inside the window at **1280x720 and 1024x640**.
-8. **Milestone 6 check:** `grep -n countingSeats include/StrategyTrainer.hpp` and `grep -n shoeIsOver include/StrategyTrainer.hpp` must each print ONLY real declarations — the tokens appear NOWHERE in a comment in that header. Same rule for `Counting:table:` (only in `TEST_CASE` names/tags in the test TU) and `TABLE-SEAM:` (only in the report fragment).
-9. `git status --porcelain` at the end: only the six in-scope files, plus the pre-dirty `.summaries/0.7/LEDGER.md` / `PHASE_LEDGER.md`. Leave the commit to the driver: `feat(D6a): counting drill runs a live table with 3 NPC seats`.
+1. **Write the failing tests FIRST and confirm they are red.** Append nine cases to `tests/test_practice_drill.cpp`, every `TEST_CASE` name starting with `Counting:hide:` and tagged `[CountingHide][D6b]` (the tag is what the gate RUNS):
+   - `Counting:hide: the count is hidden by default and the emitted lines carry no count` — arm the drill (`drill::liveDrill().reset()` then `beginDrill(...)`), call `StrategyTrainer::countingScreenLines()`, and assert the line carrying `live.countLabel()` contains **no digit** and that no line contains `"(running "`. Today this is red: `src/StrategyTrainer.cpp:610-611` emits `label + ": " + std::to_string(trueCount()) + "   (running " + std::to_string(runningCount()) + ")"`.
+   - `Counting:hide: C reveals the labelled count and C again hides it` — after the reveal, the count line carries `live.countLabel()` **and** `std::to_string(live.trueCount())` (the label names the scale, per C4a's rule); toggling again restores the digit-free form.
+   - `Counting:hide: the count stays hidden at the shoe's end` — drive `game.update(1.5f)` until `trainer.shoeIsOver()`, and assert the panel's count-bearing summary line is masked while hidden (the Penetration / Hands played / Practice stack lines stay).
+   - `Counting:hide: the drill's 3 speeds are distinct, ordered, positive and finite` — `trainer.drillRoundSeconds()` at the 3 speeds is `0.5f / 0.25f / 0.125f` (1x/2x/4x on `DRILL_ROUND_SECONDS`), strictly decreasing, `> 0`, `std::isfinite`, ratio exactly 1:2:4.
+   - `Counting:hide: setting a drill speed leaves the main game's speed byte-equal` — `game.gameSpeedForTest()` identical before and after every drill-speed change.
+   - `Counting:hide: cycling the main game's speed leaves the drill's pacing unchanged` — `input.cycleGameSpeedForTest(1)` x5, asserting `trainer.drillRoundSeconds()` never moves.
+   - `Counting:hide: entering and leaving the drill leaves the main speed exactly as it was` — set a known main speed, enter the drill through `openPracticeToolForTest()` + Down + Enter, run frames, Escape, assert the speed is byte-equal (the round-trip, milestone 4).
+   - `Counting:hide: the reveal control resolves by name from --print-layout at 1280x720 and 1024x640` — add `#include "GameRenderer.hpp"` and `#include "LayoutDump.hpp"` to this TU **after** `Game.hpp` (the include-order rule at `tests/test_layout_dump.cpp:19-24`), then resolve the new `counting` section's `count` and `reveal` keys by name at both sizes and assert each y is inside `[0, h]` and that the reveal row's label names the key `C`.
+   - `Counting:hide: the footer names the reveal key and every new string is ASCII` — the last live line names `C`, and every emitted line passes `PresentationLayout::isSfmlSafeAscii`.
+   These reference `StrategyTrainer::countRevealed()`, `setCountRevealedForTest(bool)`, `toggleCountRevealed()`, `DrillSpeed`, `drillSpeed()`, `setDrillSpeed()`, `cycleDrillSpeed(int)`, `drillRoundSeconds()`, `countingLineYAt(int, float)` — none exist, so the TU will not compile. Confirm red and paste the output into `.summaries/0.7/RESULT_D6b.md`:
+   `cmake --build build -j2 2>&1 | grep -m3 countRevealed` and `ctest --test-dir build -R "Counting:hide:" 2>&1 | tail -4` (must match nothing).
+2. **`.summaries/0.7/RESULT_D6b.md` first, with the contract line** (milestone 2). It must contain ONE line starting at column 0 (the harness folds this fragment into root `RESULT.md` before the postchecks, and the check greps `^REVEAL-CONTRACT:` there):
+   `REVEAL-CONTRACT: hidden by default; C reveals/hides (named in the footer); no auto-reveal at the shoe's end; speeds Steady 1x = 0.5s, Brisk 2x = 0.25s, Rapid 4x = 0.125s on DRILL_ROUND_SECONDS = 0.5f; F cycles the drill's speed; the 3-second quiz hold is NOT scaled (D6c owns it); NO new GameSpeed value.`
+   Also record the three OPEN_DECISIONS answers (a) the reveal key = `C`, named in the footer (operator D6b-1); (b) the count does NOT auto-reveal at the shoe's end — it stays hidden until the player reveals it (operator D6b-2), the ONE exception being D6c's quiz reveal after a WRONG answer, which D6c owns and must not be built here; (c) the 3 speed names and their pacing values as above (operator D6b-3). Paste the printed hidden/revealed line sets in (step 6 proves them non-vacuous).
+3. **`include/StrategyTrainer.hpp`** — add, in code (never only in a comment, milestone 6):
+   - `enum class DrillSpeed { Steady = 0, Brisk = 1, Rapid = 2 };` — a SEPARATE enum, appended; `GameSpeed` gains NO value.
+   - `DrillSpeed drillSpeed_ = DrillSpeed::Steady;` plus `DrillSpeed drillSpeed() const`, `void setDrillSpeed(DrillSpeed)`, `void cycleDrillSpeed(int direction)`, and `float drillRoundSeconds() const` (returns `DRILL_ROUND_SECONDS / multiplier`, multipliers 1/2/4).
+   - The count visibility, following the shipped shape of `countingScreenLines()` (it is **static** and reads the drill through `drill::liveDrill()`, so the visibility state is a shared module-scope state, exactly like the drill singleton): `static bool countRevealed();`, `static void toggleCountRevealed();`, `static void setCountRevealedForTest(bool);` backed by `inline static bool countRevealed_ = false;` (C++17 inline member; the tests target is C++20).
+   - `static float countingLineYAt(int index, float h);` — the ONE line-geometry source (`h * 0.30f + index * 34.f`), used by `draw()` and by `LayoutDump.hpp`.
+   Keep the D6a header convention (`:161-163`): the doc comments must NOT name `countRevealed` / `drillSpeed` — the token must exist only in the declarations.
+4. **`src/StrategyTrainer.cpp`** —
+   - `update()` (`:235-240`): replace the bare `DRILL_ROUND_SECONDS` comparison with `drillRoundSeconds()`. Nothing else in `update()` moves; the drill stays on the ONE engine and the ONE shoe.
+   - `countingScreenLines()` (`:586-628`): when `countRevealed_` is false, emit `live.countLabel() + ": hidden - press C to reveal"` in place of the `:610-611` line — the label stays (the shipped C4a case at `tests/test_practice_chooser.cpp:420-452` requires it), the digits go. When revealed, emit today's line verbatim. Append ONE footer line naming the controls, ASCII, e.g. `"C: show the count    F: speed Steady (1x)"` / `"C: hide the count    F: speed Rapid (4x)"`. On the shoe-over path (`:594-601`) keep every summary line from `live.summaryLines()` verbatim when revealed; when hidden, replace only the `"End of shoe: Running N True N"` line with `"End of shoe: the count is hidden - press C to reveal"` and keep the Penetration / Hands played / Practice stack lines. Do NOT touch `countingSummaryLines()` (`:652-655`) — it is the drill's own seam.
+   - `draw()` (`:353-414`): take the line y from `countingLineYAt(i, h)`; keep the seat bands, the dealer card and the `return` at `:414` exactly as they are.
+5. **`src/InputHandler.cpp`** — in `processTrainerEvents()` (`:826-951`), add ONE key case per key, each naming its action, in the Counting branch's key path: `Key::C` → `game.trainer->toggleCountRevealed()`; `Key::F` → `game.trainer->cycleDrillSpeed(1)`. `C` and `F` are unbound in this handler (verified: `Key::C` is bound only at `:1443`/`:1981`, in other handlers; `Key::F` appears nowhere in the repo). At BOTH drill arm sites (`:858-863` and `:898-903`) set the count hidden (`setCountRevealedForTest(false)`) and leave the drill speed at its default. **Never read or write `game.gameSpeed` from the drill path** — do not touch `cycleGameSpeed()` (`:603-653`), `adjustValue()` (`:659-674`) or the wheel scrub (`:1682-1720`).
+6. **`include/LayoutDump.hpp`** — append ONE new section at the END of `dump()` (after the `progress` block, `:271-302`), keyed `counting`, emitting `count` (the count line, index 1) and `reveal` (the footer line, the last index of the live line set) via `StrategyTrainer::countingLineYAt(i, worldH)` and `StrategyTrainer::countingScreenLines().size()`; add `#include "StrategyTrainer.hpp"` (safe: `Game.hpp` only forward-declares it, and `src/GameRenderer.cpp:13` already includes both). No existing section's line changes a byte — that is what keeps `tests/test_layout_dump.cpp`, `tests/test_daily_summary.cpp` and `tests/test_tournament_mode.cpp` green.
+7. **Update the shipped D6a summary case** (`tests/test_practice_drill.cpp:410-473`) so it reveals the count first (`StrategyTrainer::setCountRevealedForTest(true)`) before asserting `Running`/`True` appear in `countingScreenLines()`. Do not delete it, and do not weaken its penetration/hands assertions.
+8. **Prove non-vacuity, then re-run the full suite.** Flip the default to revealed, watch `Counting:hide: the count is hidden by default...` go red, capture the printed hidden/revealed line sets into `RESULT_D6b.md`, restore the default and watch it go green. Then `cmake --build build -j4 && ctest --test-dir build --output-on-failure`, then `ctest --test-dir build -R "Counting:hide:" 2>&1 | tail -4` (must read `100% tests passed`), then `n=$(ctest --test-dir build -N | grep -c "Test *#")` and record `$n` (baseline measured this round: **805** at HEAD `7509d76`; floor 686 at `c815905`). Finish with `git status --porcelain` showing only the six scope files.
 
 ## Acceptance
-- The six `Counting:table:` cases went RED first (the seams did not exist; `ctest -R "Counting:table:"` printed `No tests were found!!!`), printed the seat list, and are GREEN: `ctest --test-dir build -R "Counting:table:" 2>&1 | tail -4` → `100% tests passed, 0 tests failed out of 6`.
-- A seeded drill deals cards to 3 NPC seats on basic strategy — every recorded seat action equals `BasicStrategy::getRecommendedAction` for the inputs it recorded; the count is driven by exactly the cards on the table (the counted list equals the seats' cards plus the dealer's, and re-walking `BasicStrategy::updateCount` over them reproduces `runningCount()`); the shoe STOPS at the cut card (`shoeIsOver()`, deals `>0` and `<313` cards, `shoeRemaining() > 0`, and further `update()` calls deal nothing more) and the summary names the final count, the penetration and the hands played; the saved profile is byte-identical, via the ONE predicate `persistsProgress()`.
-- ONE engine, ONE RNG, ONE strategy table, ONE card renderer; layout asserted at 1280x720 and 1024x640, no overlap, world units.
-- All five RED checks green: `grep -q countingSeats include/StrategyTrainer.hpp`; `ctest --test-dir build -R "Counting:table:" 2>&1 | tail -4 | grep -q "100% tests passed"`; `grep -q "Counting:table:" tests/test_practice_drill.cpp`; `grep -q shoeIsOver include/StrategyTrainer.hpp`; `grep -q "^TABLE-SEAM:" RESULT.md` (the harness folds `.summaries/0.7/RESULT_D6a.md` in — write the fragment, not the root file).
-- The floor check stays green: `n=$(ctest --test-dir build -N | grep -c "Test *#")` ≥ 686 (measured 799 today; +6 from this round).
-- Full suite `100% tests passed` at `-j32 -E "Bench"`; the developer's profile is untouched (`~/.local/share/blackjack/saves/player_profile.json` does not exist today — record that, and that no run created it).
-- `.summaries/0.7/RESULT_D6a.md` exists and is non-empty (the prior round's `scope_complete` FAIL was exactly this file being declared and never written).
+- The nine `Counting:hide:` cases went **red first** (compile-red on `countRevealed`), printed the visible count, and are **green** — `ctest --test-dir build -R "Counting:hide:"` prints `100% tests passed`.
+- The default panel lines carry **no** running count and **no** true count, and the hidden count line carries the scale label with **no digits**.
+- `C` reveals the labelled count; `C` again hides it; the hidden form carries no digits.
+- The count stays hidden at the shoe's end (the summary's count line is masked; Penetration / Hands played / Practice stack stay).
+- The drill's 3 speeds are distinct, ordered, positive, finite (`0.5 / 0.25 / 0.125` s) and **separate from `GameSpeed` in both directions**: setting a drill speed leaves `game.gameSpeedForTest()` byte-equal, cycling the main speed leaves `drillRoundSeconds()` unchanged, and entering + leaving the drill round-trips the main speed exactly.
+- **No new `GameSpeed` value** (`include/Constants.hpp` unmodified; its last value is still `Gamer`).
+- The reveal control's label resolves **by name** from `--print-layout` at 1280x720 and 1024x640.
+- `grep -q countRevealed include/StrategyTrainer.hpp` and `grep -q drillSpeed include/StrategyTrainer.hpp` both hit **declarations**, not comments.
+- `.summaries/0.7/RESULT_D6b.md` carries the `REVEAL-CONTRACT:` line at column 0 (the harness folds it into root `RESULT.md`; root `RESULT.md` is NOT rewritten).
+- Suite at or above the starting count (805) and at or above the 686 floor; the tree is clean apart from the six scope files.
 
 ## Guardrails
-- READ_BUDGET: ~23,600 tokens of ranged reading, hard cap 25,000. The prior round read 135,828 tokens (108% of the window) by opening `src/Game.cpp` (121,403), `src/InputHandler.cpp` (91,740) and `include/Game.hpp` (74,147) WHOLE, and died mid-round twice. NEVER open `src/GameRenderer.cpp`, `src/Game.cpp`, `src/InputHandler.cpp`, `include/Game.hpp`, `include/nlohmann/json.hpp` (~229,993 tok — bigger than your whole window, HTTP 400), `.summaries/0.4/CONTEXT.md`, `.summaries/0.6/METRICS.jsonl` whole. Read only the ranges in 'Read first'. No scratch files; read command stdout, not temp files.
-- ONE ENGINE, ONE RNG: the SAME `Deck` shoe, `Deck::shuffleWithSeed`, the same advisor primitive, the same `Graphics::makeCardSprite`. No second table, card renderer, strategy implementation, seat type, RNG, `std::random_device` or `mt19937`. `persistsProgress()` is the ONE write predicate.
-- APPEND, never INSERT: `practice::Branch` and the trainer row table are append-only; this item needs NO new `AppMode`, no new `ShoeMode`, `MenuOption` or `Tab` value. Do not widen `GameRules`.
-- WORLD UNITS, never window pixels: every position derives from the `w`/`h` parameters. ASCII only into `sf::Text` (U13) — the test asserts `PresentationLayout::isSfmlSafeAscii` on every summary line.
-- NEVER touch `~/.local/share/blackjack/saves/`. Any test driving a real `Game`/`Player` runs under `test_support::IsolatedHome`; a test crossing a shoe boundary re-seeds the deck (B18/B20); NEVER add a per-test HOME guard. `Player::getProfile()` returns by value — never bind it to `const auto&`.
-- Do NOT weaken, narrow or remove a POSTCHECK or a `DO_NOT_TOUCH` entry, and do NOT delete or relax a shipped test to get green — acceptance compares those sets before/after and a shrink is a hard FAIL. The suite floor counts tests; the `-R "Counting:table:"` check RUNS them (trap 32) — a registered case that never runs certifies nothing.
-- Do NOT rewrite the repo-root `RESULT.md` (one shared file; a prior round destroyed two predecessors). Write only `.summaries/0.7/RESULT_D6a.md`.
-- Do NOT run the `rm -rf /home/william-ament/.cache/hetero_phase/halted/D6a-20261130-025255` line in the preserved MANIFEST.txt — the patch is this round's input.
-- Do NOT `git apply` the same subset twice (check `git status --porcelain -- include src tests` first). Do not `git commit`; leave it to the driver.
-- One item only: no D6b/D6c/D6d/D6e work, no "while I'm here" changes, nothing outside the six in-scope files.
-- Manifest amendments made by the planner (recorded, not hidden): SCOPE narrowed to the six files the round writes, with six files dropped in the labelled block above; TIMEOUT raised 5400 → 7200 (the prior leg died at 4,978 s); no POSTCHECK and no DO_NOT_TOUCH entry removed.
+- Rule 0: every POSTCHECK names what makes it RED TODAY. No red state → no check.
+- Gates RUN their cases: `ctest --test-dir build -R "Counting:hide:" 2>&1 | tail -4 | grep -q "100% tests passed"`. Never count tests as the gate. The `-ge 686` floor is the harness's, not the coder's, and it only COUNTS tests (trap 32).
+- APPEND, never INSERT: `GameSpeed`'s last value keys the speed tables in `include/Constants.hpp` — do NOT add a value. The drill's 3 speeds are a SEPARATE enum, appended.
+- ONE ENGINE, ONE RNG: the drill runs on the SAME engine and NPC driver as D6a; a drill speed scales the drill's pacing ONLY. A drill session must not touch the profile: the ONE predicate is `persistsProgress()`. The 3-second quiz hold (D6c's answer 8) is NOT scaled by the multiplier — do not build it.
+- WORLD UNITS, never window pixels; the reveal control's label resolves by name from `--print-layout` at 1280x720 and 1024x640. ASCII only into `sf::Text`. NEVER touch `~/.local/share/blackjack/saves/`.
+- A POSTCHECK that greps a file for a token: do NOT write that token in a comment in that file (`countRevealed`, `drillSpeed` in `include/StrategyTrainer.hpp`).
+- READ_BUDGET is `wc -c`/4 and must stay under ~25,000 tokens: read the ranges cited, nothing else.
+- The report goes in `.summaries/0.7/RESULT_D6b.md`. Root `RESULT.md` is ONE shared file — do NOT rewrite it (on the 0.6 slate a round that rewrote it destroyed two predecessors' reports).
+- One item only: D6b. No D6c/D6d work, no "while I'm here" changes, no edits outside the six scope files.
 
 ## Do NOT touch
 - `src/StatsDashboard.cpp`
@@ -84,16 +108,19 @@ Apply the patch FIRST (step 1/3 below); the ranges for the five in-scope files a
 - `.summaries/0.4/CONTEXT.md`
 - `.summaries/0.6/LEDGER.md`
 - `.summaries/0.6/METRICS.jsonl`
-- `RESULT.md` (repo root — the harness writes it, never the coder)
-- `tests/test_practice_chooser.cpp` (read-only: its shipped C4a cases are the regression net)
-- `tests/test_leak_report.cpp` (read-only: it drives `dealShoeRoundsForTest`, which this round must not break)
-- `CMakeLists.txt` (the TU is already registered at `:303`; `catch_discover_tests` at `:370` does the rest)
+
+Additional paths this round must leave alone (added by the planner, all verified to exist):
+- `include/Constants.hpp` — no new `GameSpeed` value; read-only.
+- `include/DrillScorer.hpp` and `src/DrillScorer.cpp` — the count masking is display-only, in `countingScreenLines()`; the drill's own `summaryLines()` (`src/DrillScorer.cpp:391-405`) stays verbatim.
+- `tests/test_practice_chooser.cpp` — the shipped C4a case (`:420-452`) asserts the count label is on the screen's lines; the hidden form must keep the label so it stays green.
+- `CMakeLists.txt` — `tests/test_practice_drill.cpp` is already registered at `:303`.
+- `RESULT.md` (repo root) — the harness folds the fragment in; never rewrite it.
+- `include/Game.hpp`, `src/Game.cpp`, `src/GameRenderer.cpp`, `include/ValueControl.hpp`, `tools/visual_check/` — no edit this round.
 
 ## Carry over
-- The prior attempt is intact at `/home/william-ament/.cache/hetero_phase/halted/D6a-20261130-025255/work.patch` (868 lines, 5 files) and applies cleanly to HEAD `4c8f6c1` in two `--include` passes; 5 of its 6 postchecks were green when it halted — it died on `gate_passed` + an unwritten report, not on design.
-- The drill's deck count is hardcoded 6 at the arm site (`src/InputHandler.cpp:858`, `:897`, seed `0xB5B5ULL`); D6e owns the deck control. The seat record stores the exact five advisor inputs, which is what D6d's NPC prompt needs without a second advice call.
-- `countingDrillActiveForTest()` now reports `!shoeIsOver()` instead of `shoeRemaining() > 0`; no test asserts it (verified by grep).
-- The Counting branch's `draw()` no longer prints `"Esc: back to menu"` (it returns after the table); no test asserts that string (verified by grep).
-- Suite measured at 799 today (`ctest --test-dir build -N`), floor 686 at `c815905`; expect 805 after this round.
-- The developer's profile file does not exist today (`md5sum: No such file`); record that as the before/after baseline.
-- D6b (the reveal), D6c (the count quiz), D6d (the NPC prompt) and D6e (the deck control) are separate items — this round builds none of them.
+- D6c owns the quiz reveal after a WRONG answer (operator D6b-2's ONE exception) and the 3-second post-answer hold; that hold is NOT scaled by the 1x/2x/4x multiplier — D6c reads `drillRoundSeconds()` and applies the hold separately.
+- `countRevealed_` is a shared module-scope state (mirrors `drill::liveDrill()`): every case must set it explicitly at the top, exactly like the shipped `drill::liveDrill().reset(); // arm before asserting (the static is shared across the binary)`.
+- `C` = reveal, `F` = cycle the drill's speed; both are named in the footer line `countingScreenLines()` appends, and both are consumed inside `processTrainerEvents()`'s Counting path.
+- The `counting` section of `--print-layout` (keys `count`, `reveal`) is the seam D6c's quiz box appends its own keys to — append, do not edit the two existing lines.
+- The shipped D6a summary case (`tests/test_practice_drill.cpp:410-473`) now reveals first; a later round that changes the shoe-end contract must keep that reveal call in place.
+- Measured this round: HEAD `7509d76`, suite **805** registered, D6a landed at `393a021` (6/6 postchecks green, verdict FAIL on `read_budget` only) — keep the read list to the cited ranges.

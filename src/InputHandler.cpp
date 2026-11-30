@@ -860,6 +860,11 @@ void InputHandler::processTrainerEvents(const sf::Event& event)
                                                          static_cast<int>(BasicStrategy::CountingStyle::REKO)
                                                          ? drill::CountScale::Reko
                                                          : drill::CountScale::HiLo);
+                        // D6b: the drill trains the COUNT, so the number is hidden from the first
+                        // card -- the arm site states the default rather than leaving it implied.
+                        // The drill's own speed stays at its default (Steady); the main game's
+                        // speed is never read or written here (milestone 4: the round-trip).
+                        game.trainer->setCountRevealedForTest(false);
                         game.setPersistsProgress(false);
                     }
                 }
@@ -900,6 +905,9 @@ void InputHandler::processTrainerEvents(const sf::Event& event)
                                                  static_cast<int>(BasicStrategy::CountingStyle::REKO)
                                                  ? drill::CountScale::Reko
                                                  : drill::CountScale::HiLo);
+                // D6b: the same arm as the click path -- one branch, one door. The count is hidden
+                // on entry, and the drill's own speed is left at its default.
+                game.trainer->setCountRevealedForTest(false);
                 game.setPersistsProgress(false);
             }
             return; // the Enter that chose a branch graded nothing inside it
@@ -940,6 +948,12 @@ void InputHandler::processTrainerEvents(const sf::Event& event)
     case sf::Keyboard::Key::P: game.trainer->submitAction('P'); break;
     case sf::Keyboard::Key::Y:
     case sf::Keyboard::Key::R: game.trainer->submitAction('R'); break;
+    // D6b: the Counting branch's two controls, both unbound in this handler (C's only other
+    // bindings are in other handlers at :1443/:1981; F appears nowhere in the repo). Each case
+    // names its action, and the footer line countingScreenLines() appends names them too. Neither
+    // reads nor writes the main game's speed -- the drill's 3 speeds are its own state.
+    case sf::Keyboard::Key::C: game.trainer->toggleCountRevealed(); break;
+    case sf::Keyboard::Key::F: game.trainer->cycleDrillSpeed(1); break;
     case sf::Keyboard::Key::Space:
     case sf::Keyboard::Key::Enter:
         game.startTrainerSession();

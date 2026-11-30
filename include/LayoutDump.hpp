@@ -37,6 +37,11 @@
 // D0b: the ONE shared on-screen editable-value control — the same table its rect, its
 // hit test and its test read, so the harness resolves a control BY NAME and a control
 // cannot move without this table following it (rule 7).
+// D6b: the Counting drill's own panel rows -- the same line geometry and the same live line set
+// StrategyTrainer::draw() renders, so the harness resolves the reveal control BY NAME (milestone 5)
+// and a row cannot move without this table following it (rule 7). Include-order rule as above:
+// Game.hpp only forward-declares the trainer, and this header is not the first of its pair.
+#include "StrategyTrainer.hpp"
 #include "ValueControl.hpp"
 
 namespace layoutdump
@@ -299,6 +304,27 @@ inline std::string dump(float worldW, float worldH)
         for (const ProgressLegendRow& r : rows)
             out << "progress\t" << r.line << "\t" << r.key << "\t"
                 << top.legendY + static_cast<float>(r.line) * PresentationLayout::kProgressLegendHeight << '\n';
+    }
+
+    // D6b: the Counting drill's panel, appended as ONE new section at the END of dump() -- no
+    // existing section's line changes a byte, which is what keeps tests/test_layout_dump.cpp,
+    // tests/test_daily_summary.cpp and tests/test_tournament_mode.cpp green. The y come from the
+    // trainer's ONE line-geometry source, the same one draw() asks, so the harness resolves the
+    // reveal control BY NAME at 1280x720 and 1024x640 and the two cannot disagree about where a
+    // row sits (rule 7). `count` is the count line's index in the live line set; `reveal` is the
+    // footer that names the key, at the last index of that set -- both read from the live set's
+    // size, so a row that moves here moves on the screen.
+    {
+        const std::vector<std::string> lines = StrategyTrainer::countingScreenLines();
+        const int countIndex = 1; // the count line, right under the title
+        const int revealIndex = static_cast<int>(lines.size()) - 1; // the footer line
+        if (lines.size() >= 2u)
+        {
+            out << "counting\t" << countIndex << "\tcount\t"
+                << StrategyTrainer::countingLineYAt(countIndex, worldH) << '\n';
+            out << "counting\t" << revealIndex << "\treveal\t"
+                << StrategyTrainer::countingLineYAt(revealIndex, worldH) << '\n';
+        }
     }
 
     return out.str();

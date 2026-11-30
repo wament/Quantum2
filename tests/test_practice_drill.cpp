@@ -22,6 +22,11 @@
 #include "Deck.hpp"
 #include "DrillScorer.hpp"
 #include "Game.hpp"
+// D6b: the reveal control's label resolves BY NAME from --print-layout (milestone 5), so this TU
+// reads the layout dump too. Include order as everywhere in the repo: Game.hpp owns AppMode/MenuOption
+// and includes GameRenderer.hpp from inside its own guard, so GameRenderer.hpp must not be first.
+#include "GameRenderer.hpp"
+#include "LayoutDump.hpp"
 #include "HUDState.hpp"
 #include "InputHandler.hpp"
 #include "PracticeChooser.hpp"
@@ -31,6 +36,8 @@
 #include "test_support.hpp"
 
 #include <algorithm>
+#include <cctype>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -40,8 +47,58 @@
 #include <string>
 #include <vector>
 
+using Catch::Approx;
+
 namespace
 {
+    // D6b: the layout dump's rows, read BY NAME -- the same shape tests/test_layout_dump.cpp:33-76
+    // builds (the parse/section helpers live in that TU, so this one copies them rather than
+    // reaching a header that has none).
+    struct LayoutRow
+    {
+        std::string section;
+        int index = -1;
+        std::string key;
+        float y = 0.f;
+    };
+
+    std::vector<LayoutRow> parseLayout(const std::string& text)
+    {
+        std::vector<LayoutRow> rows;
+        std::istringstream in(text);
+        std::string line;
+        while (std::getline(in, line))
+        {
+            std::istringstream cols(line);
+            LayoutRow r;
+            std::string idx;
+            std::string y;
+            if (!(std::getline(cols, r.section, '\t') && std::getline(cols, idx, '\t') &&
+                  std::getline(cols, r.key, '\t') && std::getline(cols, y, '\t')))
+                continue;
+            try
+            {
+                r.index = std::stoi(idx);
+                r.y = std::stof(y);
+            }
+            catch (const std::exception&)
+            {
+                continue;
+            }
+            rows.push_back(r);
+        }
+        return rows;
+    }
+
+    std::vector<LayoutRow> layoutSection(const std::string& name, float w, float h)
+    {
+        std::vector<LayoutRow> out;
+        for (const LayoutRow& r : parseLayout(layoutdump::dump(w, h)))
+            if (r.section == name)
+                out.push_back(r);
+        return out;
+    }
+
     // The alternating 10/7 shoe test_persists_progress.cpp pins: the human's two cards are always a
     // hard 17, never a pair and never a natural, so EXACTLY ONE hand settles per driven round and
     // the write-count assertions stay exact.
@@ -192,6 +249,301 @@ TEST_CASE("practice drill (Counting branch): a full run leaves the saved profile
     drive_rounds(game, static_cast<int>(Constants::AUTO_SAVE_EVERY_HANDS) + 1);
     CHECK(game.testPlayer(0).saveWriteCount > writesBefore);
     CHECK(read_whole_file(profilePath) != before);
+}
+
+// D6b (critiques.md:16): the drill exists to train the COUNT, so the count must not be handed to
+// the player. Every case below names the hidden/reveal contract and the drill's OWN 3 speeds, and
+// every one arms the drill and sets the visibility explicitly at the top -- the visibility is a
+// shared module-scope state (it mirrors drill::liveDrill()), exactly like the shipped
+// `drill::liveDrill().reset(); // arm before asserting` line.
+
+TEST_CASE("Counting:hide: the count is hidden by default and the emitted lines carry no count",
+          "[CountingHide][D6b]")
+{
+    // The DEFAULT is read here, before anything sets it: ctest runs each case as its own process
+    // (catch_discover_tests, CMakeLists.txt:370), so what this reads is the state the module starts
+    // in. That is what makes the default observable rather than asserted-by-construction -- step 8's
+    // non-vacuity proof flips it and watches THIS line go red. The case then sets the state
+    // explicitly for the rest of its body, as every other case does (the shared state is module
+    // scope, exactly like the drill singleton).
+    REQUIRE(StrategyTrainer::countRevealed() == false);
+    StrategyTrainer::setCountRevealedForTest(false);
+    drill::liveDrill().reset(); // arm before asserting (the static is shared across the binary)
+    drill::liveDrill().beginDrill(drill::DrillType::BetToEdge, 6, 0xB5B5ULL, drill::CountScale::HiLo);
+
+    const std::string label = drill::liveDrill().countLabel();
+    const std::vector<std::string> lines = StrategyTrainer::countingScreenLines();
+    REQUIRE_FALSE(lines.empty());
+
+    bool labelledLine = false;
+    for (const auto& line : lines)
+    {
+        REQUIRE(PresentationLayout::isSfmlSafeAscii(line));
+        // The running count is gone from the panel entirely.
+        REQUIRE(line.find("(running ") == std::string::npos);
+        if (line.find(label) == std::string::npos)
+            continue;
+        // The line that carries the scale's label carries NO digit -- red today at
+        // src/StrategyTrainer.cpp:610-611, which prints both counts on it.
+        labelledLine = true;
+        for (const char c : line)
+            REQUIRE(std::isdigit(static_cast<unsigned char>(c)) == 0);
+    }
+    REQUIRE(labelledLine);
+
+    // The red run prints the panel's lines here (FIRST_RED_TEST): today the count line carries
+    // both numbers, so the printed set shows the count visible.
+    for (const auto& line : lines)
+        std::cout << "COUNTING-HIDE hidden line: " << line << std::endl;
+}
+
+TEST_CASE("Counting:hide: C reveals the labelled count and C again hides it",
+          "[CountingHide][D6b]")
+{
+    StrategyTrainer::setCountRevealedForTest(false);
+    drill::liveDrill().reset();
+    drill::liveDrill().beginDrill(drill::DrillType::BetToEdge, 6, 0xB5B5ULL, drill::CountScale::HiLo);
+
+    const std::string label = drill::liveDrill().countLabel();
+    const int trueCount = drill::liveDrill().trueCount();
+
+    StrategyTrainer::toggleCountRevealed(); // C
+    const std::vector<std::string> revealed = StrategyTrainer::countingScreenLines();
+    bool labelled = false;
+    bool digits = false;
+    for (const auto& line : revealed)
+    {
+        REQUIRE(PresentationLayout::isSfmlSafeAscii(line));
+        if (line.find(label) == std::string::npos)
+            continue;
+        labelled = true;
+        if (line.find(std::to_string(trueCount)) != std::string::npos)
+            digits = true;
+    }
+    REQUIRE(labelled); // the label names the scale (C4a's rule)
+    REQUIRE(digits); // and the revealed line carries the number
+
+    StrategyTrainer::toggleCountRevealed(); // C again
+    const std::vector<std::string> hidden = StrategyTrainer::countingScreenLines();
+    bool hiddenLabel = false;
+    for (const auto& line : hidden)
+    {
+        REQUIRE(PresentationLayout::isSfmlSafeAscii(line));
+        if (line.find(label) == std::string::npos)
+            continue;
+        hiddenLabel = true;
+        for (const char c : line)
+            REQUIRE(std::isdigit(static_cast<unsigned char>(c)) == 0);
+    }
+    REQUIRE(hiddenLabel);
+
+    // The revealed set is printed too, so RESULT_D6b.md can show the two differ (step 6).
+    for (const auto& line : revealed)
+        std::cout << "COUNTING-HIDE revealed line: " << line << std::endl;
+    for (const auto& line : hidden)
+        std::cout << "COUNTING-HIDE hidden again line: " << line << std::endl;
+}
+
+TEST_CASE("Counting:hide: the count stays hidden at the shoe's end",
+          "[CountingHide][D6b]")
+{
+    StrategyTrainer::setCountRevealedForTest(false); // operator D6b-2: no auto-reveal at the shoe end
+    drill::liveDrill().reset();
+    test_support::IsolatedHome home("d6b-shoe-end");
+    Game game(true);
+    PracticeTool tool(game);
+    REQUIRE(tool.input.practiceChooserActiveForTest());
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Down));
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Enter));
+    REQUIRE(tool.input.practiceBranchForTest() == static_cast<int>(practice::Branch::Counting));
+
+    game.setAppModeForTest(AppMode::StrategyTrainer);
+    StrategyTrainer trainer;
+    int frames = 0;
+    while (frames < 120 && !trainer.shoeIsOver())
+    {
+        game.update(1.5f);
+        ++frames;
+    }
+    REQUIRE(trainer.shoeIsOver());
+
+    const std::vector<std::string> lines = StrategyTrainer::countingScreenLines();
+    bool masked = false;
+    bool hasPenetration = false;
+    bool hasHands = false;
+    bool hasStack = false;
+    for (const auto& line : lines)
+    {
+        REQUIRE(PresentationLayout::isSfmlSafeAscii(line));
+        if (line.find("End of shoe:") != std::string::npos)
+        {
+            REQUIRE(line.find("the count is hidden") != std::string::npos);
+            REQUIRE(line.find("Running") == std::string::npos);
+            REQUIRE(line.find("True") == std::string::npos);
+            masked = true;
+        }
+        if (line.find("Penetration:") != std::string::npos)
+            hasPenetration = true;
+        if (line.find("Hands played:") != std::string::npos)
+            hasHands = true;
+        if (line.find("Practice stack:") != std::string::npos)
+            hasStack = true;
+    }
+    REQUIRE(masked);
+    REQUIRE(hasPenetration);
+    REQUIRE(hasHands);
+    REQUIRE(hasStack);
+}
+
+TEST_CASE("Counting:hide: the drill's 3 speeds are distinct, ordered, positive and finite",
+          "[CountingHide][D6b]")
+{
+    StrategyTrainer::setCountRevealedForTest(false);
+    StrategyTrainer trainer;
+
+    const float steady = trainer.drillRoundSeconds();
+    trainer.setDrillSpeed(StrategyTrainer::DrillSpeed::Brisk);
+    const float brisk = trainer.drillRoundSeconds();
+    trainer.setDrillSpeed(StrategyTrainer::DrillSpeed::Rapid);
+    const float rapid = trainer.drillRoundSeconds();
+
+    REQUIRE(steady == Approx(0.5f).margin(0.0001f));
+    REQUIRE(brisk == Approx(0.25f).margin(0.0001f));
+    REQUIRE(rapid == Approx(0.125f).margin(0.0001f));
+    REQUIRE(steady > brisk);
+    REQUIRE(brisk > rapid);
+    REQUIRE(rapid > 0.f);
+    REQUIRE(std::isfinite(steady));
+    REQUIRE(std::isfinite(brisk));
+    REQUIRE(std::isfinite(rapid));
+    REQUIRE(steady / rapid == Approx(4.f)); // the ratio is exactly 1:2:4
+    REQUIRE(brisk / rapid == Approx(2.f));
+    REQUIRE(steady / brisk == Approx(2.f));
+
+    trainer.cycleDrillSpeed(-1); // F cycles, in both directions
+    REQUIRE(trainer.drillRoundSeconds() == Approx(0.25f).margin(0.0001f));
+}
+
+TEST_CASE("Counting:hide: setting a drill speed leaves the main game's speed byte-equal",
+          "[CountingHide][D6b]")
+{
+    StrategyTrainer::setCountRevealedForTest(false);
+    test_support::IsolatedHome home("d6b-speed-isolation");
+    Game game(true);
+    game.setGameSpeedForTest(GameSpeed::Normal);
+    const int before = game.gameSpeedForTest();
+
+    StrategyTrainer trainer;
+    trainer.setDrillSpeed(StrategyTrainer::DrillSpeed::Steady);
+    REQUIRE(game.gameSpeedForTest() == before);
+    trainer.setDrillSpeed(StrategyTrainer::DrillSpeed::Brisk);
+    REQUIRE(game.gameSpeedForTest() == before);
+    trainer.setDrillSpeed(StrategyTrainer::DrillSpeed::Rapid);
+    REQUIRE(game.gameSpeedForTest() == before);
+    trainer.cycleDrillSpeed(1);
+    REQUIRE(game.gameSpeedForTest() == before);
+    REQUIRE(trainer.drillRoundSeconds() == Approx(0.125f).margin(0.0001f));
+}
+
+TEST_CASE("Counting:hide: cycling the main game's speed leaves the drill's pacing unchanged",
+          "[CountingHide][D6b]")
+{
+    StrategyTrainer::setCountRevealedForTest(false);
+    test_support::IsolatedHome home("d6b-main-speed");
+    Game game(true);
+    InputHandler input(game);
+    StrategyTrainer trainer;
+    trainer.setDrillSpeed(StrategyTrainer::DrillSpeed::Brisk);
+    const float pacing = trainer.drillRoundSeconds();
+    REQUIRE(pacing == Approx(0.25f).margin(0.0001f));
+
+    for (int i = 0; i < 5; ++i)
+    {
+        input.cycleGameSpeedForTest(1);
+        REQUIRE(trainer.drillRoundSeconds() == Approx(pacing).margin(0.0001f));
+    }
+}
+
+TEST_CASE("Counting:hide: entering and leaving the drill leaves the main speed exactly as it was",
+          "[CountingHide][D6b]")
+{
+    StrategyTrainer::setCountRevealedForTest(false);
+    test_support::IsolatedHome home("d6b-round-trip");
+    Game game(true);
+    game.setGameSpeedForTest(GameSpeed::Hyper);
+    const int before = game.gameSpeedForTest();
+
+    PracticeTool tool(game); // the real entry door
+    REQUIRE(tool.input.practiceChooserActiveForTest());
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Down));
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Enter));
+    REQUIRE(tool.input.practiceBranchForTest() == static_cast<int>(practice::Branch::Counting));
+    REQUIRE(game.gameSpeedForTest() == before); // entering changed nothing
+
+    game.setAppModeForTest(AppMode::StrategyTrainer);
+    for (int frame = 0; frame < 4; ++frame)
+        game.update(1.5f);
+    REQUIRE(game.gameSpeedForTest() == before); // the drill's own frames change nothing
+
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Escape));
+    REQUIRE(game.getAppModeForTest() == AppMode::MainMenu);
+    REQUIRE(game.gameSpeedForTest() == before); // the round-trip is exact (milestone 4)
+    REQUIRE(game.persistsProgress()); // rule 5: the gate is restored on the way out
+}
+
+TEST_CASE("Counting:hide: the reveal control resolves by name from --print-layout at 1280x720 and 1024x640",
+          "[CountingHide][D6b]")
+{
+    const float sizes[2][2] = {{1280.f, 720.f}, {1024.f, 640.f}};
+    for (const auto& size : sizes)
+    {
+        const float w = size[0];
+        const float h = size[1];
+        const std::vector<LayoutRow> counting = layoutSection("counting", w, h);
+        REQUIRE(counting.size() >= 2u);
+        const LayoutRow* count = nullptr;
+        const LayoutRow* reveal = nullptr;
+        for (const LayoutRow& r : counting)
+        {
+            if (r.key == "count")
+                count = &r;
+            if (r.key == "reveal")
+                reveal = &r;
+        }
+        REQUIRE(count != nullptr); // the count line resolves BY NAME
+        REQUIRE(reveal != nullptr); // and so does the reveal control's footer (milestone 5)
+        REQUIRE(count->y >= 0.f);
+        REQUIRE(count->y <= h);
+        REQUIRE(reveal->y >= 0.f);
+        REQUIRE(reveal->y <= h);
+        REQUIRE(reveal->y > count->y); // the footer sits below the count line
+        REQUIRE(count->index == 1); // the count line's index in the live line set
+    }
+}
+
+TEST_CASE("Counting:hide: the footer names the reveal key and every new string is ASCII",
+          "[CountingHide][D6b]")
+{
+    StrategyTrainer::setCountRevealedForTest(false);
+    drill::liveDrill().reset();
+    drill::liveDrill().beginDrill(drill::DrillType::BetToEdge, 6, 0xB5B5ULL, drill::CountScale::HiLo);
+
+    const std::vector<std::string> lines = StrategyTrainer::countingScreenLines();
+    REQUIRE(lines.size() >= 2u);
+    for (const auto& line : lines)
+        REQUIRE(PresentationLayout::isSfmlSafeAscii(line));
+
+    const std::string footer = lines.back();
+    REQUIRE(footer.find("C:") != std::string::npos);
+    REQUIRE(footer.find("F:") != std::string::npos);
+    REQUIRE(footer.find("speed") != std::string::npos);
+
+    StrategyTrainer::setCountRevealedForTest(true);
+    const std::vector<std::string> shown = StrategyTrainer::countingScreenLines();
+    REQUIRE(shown.size() >= 2u);
+    for (const auto& line : shown)
+        REQUIRE(PresentationLayout::isSfmlSafeAscii(line));
+    REQUIRE(shown.back().find("C:") != std::string::npos);
 }
 
 // D6a (IDEAS.md #8 / critiques.md:16 -- "no actual cards being dealt on the screen"): the Counting
@@ -461,6 +813,13 @@ TEST_CASE("Counting:table: the end-of-shoe summary names the final count, the pe
             penMatches = true;
     REQUIRE(penMatches);
     REQUIRE(drill::liveDrill().handsPlayed() >= 3);
+
+    // D6b: the panel hides the count by default now (the arm site states that default), so this
+    // shipped case reveals it HERE -- the summary it asserts is the drill's own, verbatim, and the
+    // join onto the panel is only byte-equal while the count is shown. Nothing is weakened: the
+    // penetration, hands-played and stack assertions stay exactly as they are, and the hidden
+    // panel's masked form is asserted by the Counting:hide: cases instead.
+    StrategyTrainer::setCountRevealedForTest(true);
 
     // The summary is on the text panel too: joined with the screen's lines, which are not deleted.
     const std::vector<std::string> lines = StrategyTrainer::countingScreenLines();

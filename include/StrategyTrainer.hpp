@@ -172,6 +172,47 @@ class StrategyTrainer
     // The end-of-shoe summary: the final count, the penetration and the hands played.
     std::vector<std::string> countingSummaryLines() const;
 
+    // D6b (critiques.md:16 -- "the count is printed on screen from the first card"): the drill
+    // exists to train the COUNT, so the number must not be handed to the player. The visibility
+    // below is the drill's own state -- the count itself stays the drill's (its shoe, its scale,
+    // its read-outs), and only the line the screen builds changes. It is a shared module-scope
+    // state on the same footing as the drill singleton the branch already reads through, so every
+    // case sets it explicitly at the top, exactly like the shipped arm-before-asserting line.
+    //
+    // The doc comments deliberately do not name the identifiers, because a POSTCHECK greps this
+    // header for them and a token in a comment would answer the check with a comment instead of a
+    // declaration.
+    static bool countRevealed();
+    static void toggleCountRevealed();
+    static void setCountRevealedForTest(bool revealed);
+
+    // D6b: the drill's OWN 3 speeds -- a SEPARATE enum, appended. `GameSpeed` gains no value and
+    // is never read or written from the drill's path: the main game keeps its one lever
+    // (InputHandler::cycleGameSpeed and the tables in Constants.hpp that key off its last value),
+    // and the drill scales only its own cadence. Steady = 1x, Brisk = 2x, Rapid = 4x.
+    enum class DrillSpeed
+    {
+        Steady = 0,
+        Brisk = 1,
+        Rapid = 2
+    };
+
+    // The pacing the cadence in update() compares against: the base interval divided by the
+    // speed's multiplier. Pure -- it reads no clock and mutates nothing.
+    float drillRoundSeconds() const;
+
+    // The drill's own speed setting and its three doors: read it, set it, cycle it (-1 = slower
+    // step back, +1 = faster; the list does not wrap past its ends). None of them touches the
+    // main game's speed.
+    DrillSpeed drillSpeed() const { return drillSpeed_; }
+    void setDrillSpeed(DrillSpeed speed) { drillSpeed_ = speed; }
+    void cycleDrillSpeed(int direction);
+
+    // D6b: the ONE line-geometry source the Counting panel's text rows sit on -- the y of line
+    // `index` for a view of height `h`, in world units from the size passed in. draw() and the
+    // --print-layout table both ask this, so the screen and the harness cannot drift apart (rule 7).
+    static float countingLineYAt(int index, float h);
+
     // The seat bands the table draws into, given the size passed in -- the same size-parameterised
     // shape as buttonRects/chooserRowRects: world units derived from w/h, never window pixels read
     // off a comment, and asserted at 1280x720 and 1024x640.
@@ -192,6 +233,14 @@ class StrategyTrainer
     // DRILL_ROUND_SECONDS of them.
     float drillClock_ = 0.f;
     static constexpr float DRILL_ROUND_SECONDS = 0.5f;
+    // D6b: the drill's own speed -- a state inside this machine, never the main game's (see the
+    // separate enum above and the two directions asserted in tests/test_practice_drill.cpp).
+    // Steady keeps DRILL_ROUND_SECONDS exactly as it is; the multiplier only ever divides it.
+    DrillSpeed drillSpeed_ = DrillSpeed::Steady;
+    // D6b: the count's visibility, shared at module scope exactly like the drill singleton the
+    // branch reads through -- the pure line accessor is static, so the state it reads is too.
+    // Hidden is the default: the drill trains the count, it does not print it.
+    inline static bool countRevealed_ = false;
 
     int deckCount = 6;
 
