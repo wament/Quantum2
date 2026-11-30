@@ -61,5 +61,6 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 686 at c815905)"; test "$n" -ge 686'
 DONE_WHEN: The tagged cases went red first, printed the per-speed table, and are green; at Normal, AutoPlay, Hyper and Gamer a stage boundary advances with the escalated min bet and is not parked at GameOver; the control resolves by name on screen; the pure machine is untouched; one shoe record per stage with career stats unmoved; suite >= floor. Write the report at `.summaries/0.7/RESULT_D5a.md`; the harness folds it into root RESULT.md before the postchecks. Do NOT rewrite root RESULT.md.
 COMMIT: fix(D5a): tournament stages advance at every game speed
+DRIVER: verify
 ```
 
