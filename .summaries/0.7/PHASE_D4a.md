@@ -61,5 +61,6 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 686 at c815905)"; test "$n" -ge 686'
 DONE_WHEN: The tagged cases went red first, printed the 4-entry table, and are green; the table has >= 12 defs with unique appended ids; every new def is completable and books COMPLETE on a satisfying seeded shoe; every new def states in one line WHY it is hard and is a named rare one-shoe feat, NOT a count of wins (the "<= 2" floor is the achievements bar, D4b, and is NOT applied here); the menu row reads "Achievements & Challenges" and resolves by name at 1024x640; no existing def changed; suite >= floor. Write the report at `.summaries/0.7/RESULT_D4a.md`; the harness folds it into root RESULT.md before the postchecks. Do NOT rewrite root RESULT.md.
 COMMIT: feat(D4a): menu reads Achievements & Challenges; special challenges appended
+DRIVER: verify
 ```
 
