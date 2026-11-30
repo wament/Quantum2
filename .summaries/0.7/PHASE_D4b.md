@@ -61,5 +61,6 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 686 at c815905)"; test "$n" -ge 686'
 DONE_WHEN: The tagged cases went red first, printed the table, and are green; >= 19 defs with unique appended ids; each unlocks on a satisfying seeded sequence AND refuses a stated near miss; a new unlock survives save/reload as an int; no duplicate of `DeviationFree` / `TextbookPlayer`; no non-career session unlocks anything; the new names resolve at 1280x720 and 1024x640; suite >= floor. Write the report at `.summaries/0.7/RESULT_D4b.md`; the harness folds it into root RESULT.md before the postchecks. Do NOT rewrite root RESULT.md: a round that rewrites it erases its predecessors.
 COMMIT: feat(D4b): achievements tier appended with near-miss tests and int round-trip
+DRIVER: verify
 ```
 

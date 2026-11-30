@@ -214,3 +214,4 @@ refill from clean data and B/C's visual checks judge real data.
 - 2026-11-30 14:26Z D3c FAIL: tests 787->792, gate True, commit -, 4479.3s -- orchestrator exit 1; acceptance FAIL: scope_complete,read_budget
 - 2026-11-30 14:26Z D3d PRE-AUDIT: 5/5 postchecks green in 0.2s BEFORE dispatch -- the tree already contains this item. No round dispatched. D3d: DRIVER: verify written into PHASE_D3d.md -- commit it: every later run costs 0.1s, not ~1h
 - 2026-11-30 14:26Z D4a PRE-AUDIT: 5/5 postchecks green in 0.2s BEFORE dispatch -- the tree already contains this item. No round dispatched. D4a: DRIVER: verify written into PHASE_D4a.md -- commit it: every later run costs 0.1s, not ~1h
+- 2026-11-30 14:26Z D4b PRE-AUDIT: 5/5 postchecks green in 0.7s BEFORE dispatch -- the tree already contains this item. No round dispatched. D4b: DRIVER: verify written into PHASE_D4b.md -- commit it: every later run costs 0.1s, not ~1h

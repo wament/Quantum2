@@ -7,6 +7,7 @@ Started 2026-11-30T13:11:47Z   manifests: PHASE_D3c.md, PHASE_D3d.md, PHASE_D4a.
 | 0 | D3c | FAIL | 5/5 | 787->792 | True | 472de36 | 4479.3 |
 | 0 | D3d | DONE | 5/5 | - | True | None | 0.2 |
 | 0 | D4a | DONE | 5/5 | - | True | None | 0.2 |
+| 0 | D4b | DONE | 5/5 | - | True | None | 0.7 |
 
 - `PHASE_D3c.md` -> `.summaries/0.5/NIGHT_REPORT_D3c.md`
 - `PHASE_D3d.md` -> `.summaries/0.5/NIGHT_REPORT_D3d.md`
