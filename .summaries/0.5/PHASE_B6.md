@@ -74,7 +74,11 @@ OPEN_DECISIONS: ANSWERED by the operator (2026-11-20), all three: #7 = challenge
 POSTCHECK:
   - bash -c 'n=$(grep -cE "^ +(FirstDeal|Natural21|SplitSuccess|CountersEdge|BigBet|KellyMaster|ComebackKing|PerfectShoe|SplitMaster|BlackJackStreak|TextbookPlayer|DeviationFree) *=" include/Achievement.hpp); echo "Achievement::Id entries: $n (measured 12 at df2959d -- MUST be unchanged)"; test "$n" -eq 12'
   - bash -c 'git diff --quiet -- include/Achievement.hpp src/Achievement.cpp tests/test_achievements.cpp && echo "the achievement definitions, ids, feed and locking test are byte-identical: they cannot regress"'
-  - bash -c 'ctest --test-dir build -R "AchievementManager defines all 12" > /tmp/b6a_ach.log 2>&1; n=$(grep -c "100% tests passed" /tmp/b6a_ach.log); echo "the 12-achievement lock test is untouched and green: $n"; test "$n" -eq 1'
+  # LOCK, green at baseline: the achievement-definitions lock test is present and green.
+  # The name was "defines all 12" at B6a time; D4b (0.7) legitimately grew the set 12->19 and
+  # renamed the test. Match the count with a regex so intended future growth cannot re-break
+  # this lock (the 12 ORIGINAL ids are pinned by the check above; this one locks the test).
+  - bash -c 'ctest --test-dir build -R "AchievementManager defines all [0-9]+ achievements" > /tmp/b6a_ach.log 2>&1; n=$(grep -c "100% tests passed" /tmp/b6a_ach.log); echo "the achievement-definitions lock test is present and green: $n"; test "$n" -eq 1'
   - bash -c 'git diff --quiet -- include/GameRules.hpp && echo "GameRules was NOT widened (rule 2: the constraint is a value)"'
   - bash -c 'grep -q tests/test_challenge_streak CMakeLists.txt && echo "the streak test is registered"'
   - bash -c 'test -f include/Challenge.hpp && test -f include/ChallengeManager.hpp && ! grep -qiE "payout|reward|currency|coins" include/Challenge.hpp include/ChallengeManager.hpp && echo "A9 #7 honoured: the challenge module pays out nothing (test -f FIRST, so a missing file cannot pass by grep-error inversion)"'
