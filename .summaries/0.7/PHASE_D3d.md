@@ -61,4 +61,5 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 686 at c815905)"; test "$n" -ge 686'
 DONE_WHEN: The tagged cases went red first, printed the nine-key record, and are green; both flags round-trip; the nine existing fields are unchanged; a pre-item record loads with safe defaults and loses nothing; an unknown key does not throw; the writer fills the flags from the hand; no leak policy added; suite >= floor. Write the report at `.summaries/0.7/RESULT_D3d.md` -- the harness folds it into root RESULT.md. Do NOT rewrite root RESULT.md.
 COMMIT: feat(D3d): the record carries isSplit and forcedAction, with a save/load migration
+DRIVER: verify
 ```
