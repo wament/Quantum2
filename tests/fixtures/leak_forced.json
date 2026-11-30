@@ -1,0 +1,74 @@
+{
+  "shoe": {
+    "mode": "Regular",
+    "isContinuation": false,
+    "rounds": [
+      {
+        "dealerUp": 6,
+        "hands": [
+          {
+            "cards": [1, 10],
+            "actions": ["P", "S"],
+            "playerIndex": 0,
+            "wager": 100,
+            "note": "D3c round (a), hand A: A,A split vs 6. Game::split() pushes 'P' into THIS hand's vector and moves the pair's second ace into the new hand (src/Game.cpp:1904 takeLastCard, :1923 push_back), so this hand's cards are the POST-split A,10 while actions[0] is the split. The pair the player faced was A,A -- reconstructible only from this hand's first card plus the sibling hand's first card, so splitAceHand is true here."
+          },
+          {
+            "cards": [1, 6],
+            "actions": ["S"],
+            "playerIndex": 0,
+            "wager": 100,
+            "note": "D3c round (a), hand B: the ace half that drew a six -- soft 17 vs 6. The stand is FORCED: Game::hit() pushes 'S' and finishes the hand when isSplitAce() && !splitAceNeedsMoreCards() (src/Game.cpp:1767-1775, include/Hand.hpp:22,24), and Game::doubleDown() refuses the double the chart wants there (src/Game.cpp:1823-1828). Today this records one accusing row -- 'soft 17 vs 6   you stood, doubled was right' -- for a choice nobody was offered and an option the engine refuses. It must produce nothing."
+          }
+        ],
+        "note": "A,A vs 6 -- the split-ace pair: the split itself is correct-by-chart (PAIRS row 0 is all 'Y'), and its forced stand is not a decision, so the whole round must produce zero rows."
+      },
+      {
+        "dealerUp": 9,
+        "hands": [
+          {
+            "cards": [7, 8],
+            "actions": ["P", "S"],
+            "playerIndex": 0,
+            "wager": 100,
+            "note": "D3c round (b), hand A: 7,7 split vs 9. The chart refuses the split (PAIRS row 4 = /* 7,7 */, dealerIdx 7 = dealer 9 -> 'N'), so the split IS a real, unforced leak and its row must name the pair the player faced: 'split 7,7 -> 14 vs 9   you split, hit was right' -- the correct action comes from HARD row 14 = src/BasicStrategy.cpp:25, dealerIdx 7 = 'H'."
+          },
+          {
+            "cards": [7, 8],
+            "actions": ["S"],
+            "playerIndex": 0,
+            "wager": 100,
+            "note": "D3c round (b), hand B: the second half, 15 vs 9. The stand is a REAL choice -- nothing forces it -- and the chart says hit (HARD row 15 = src/BasicStrategy.cpp:27, dealerIdx 7 = dealer 9 -> 'H'), so it must still book: '15 vs 9   you stood, hit was right'."
+          }
+        ],
+        "note": "7,7 vs 9 -- the ledger is not silenced: both halves are unforced, so both rows survive, and the split row carries provenance while the post-split hand's own row carries none."
+      },
+      {
+        "dealerUp": 10,
+        "hands": [
+          {
+            "cards": [9, 7],
+            "actions": ["H"],
+            "playerIndex": 0,
+            "wager": 100,
+            "note": "D3c round (c): hard 16 vs 10, HIT when the book says otherwise. The default GameRules enable surrender, so the advisor's answer is 'R' (SURRENDER row 16, dealerIdx 8 = dealer 10 -> 'R', src/BasicStrategy.cpp:88-89); the hand-built B1b deviation that prices the same situation against 'S' is a hand-built record, not a chart read. Either way the play is UNFORCED, so it must book exactly one row."
+          }
+        ],
+        "note": "16 vs 10 -- the same hand the B1b tests price; it must book exactly one row."
+      },
+      {
+        "dealerUp": 6,
+        "hands": [
+          {
+            "cards": [10, 10, 1],
+            "actions": ["H", "S"],
+            "playerIndex": 0,
+            "wager": 100,
+            "note": "D3c round (d): the 'H' at 20 is a real leak (the chart refuses the split -- PAIRS row 1 = /* 10 */ is all 'N' -- and HARD defaults to 'S' at 20), and the 'S' at 21 is FORCED: Game::hit() finishes the hand the moment it reaches 21 (src/Game.cpp:1787-1791), so that stand was never offered. Exactly one row survives: the filter is per-play, not per-hand."
+          }
+        ],
+        "note": "10,10,1 vs 6 -- one hand, two plays, one row."
+      }
+    ]
+  }
+}

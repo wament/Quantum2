@@ -57,6 +57,20 @@ namespace statsdashboard
     // play only); this is that skip as a predicate, not a second filter. It is true for
     // every mode except Regular.
     bool leakSourceExcluded(ShoeMode mode);
+
+    // D3c: is THIS play a decision the player could not have refused? The engine
+    // finishes a hand at 21 (src/Game.cpp:1823-1827) and at a bust (src/Game.cpp:1818-1822),
+    // and it forces the stand on a split ace that has already received its one card
+    // (src/Game.cpp:1804-1811: isSplitAce() && !splitAceNeedsMoreCards() pushes "S" and
+    // finishes the hand) -- while Game::doubleDown() refuses the double the chart would
+    // recommend there. A play recorded at any of those describes no choice, so the reader
+    // must not price it.
+    // The signal D3d landed -- DeviationRecord::forcedAction at include/GameRecord.hpp:30-31,
+    // stamped at src/Game.cpp:2086-2087 -- is NOT reachable from this reader: it walks
+    // ShoeRecord/HandOutcome (include/GameRecord.hpp:142-159), which carries no such flag,
+    // so the reader derives the same three rules from the record's cards plus Hand. Carrying
+    // the flags onto HandOutcome/RoundRecord is the named follow-up, not a widening of D3d.
+    bool forcedActionSkipped(const Hand& atPlay, char played, bool splitAceHand);
 }
 // GameRecord.hpp is pure logic (no SFML anywhere)
 // runs over the Graphics-only test binary, exactly like Tournament / StrategyTrainer. The dashboard reads existing career

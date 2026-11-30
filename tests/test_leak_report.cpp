@@ -999,7 +999,7 @@ TEST_CASE("Leaks:phase: a split hand's first decision is priced at the pair it s
 
     bool namedPair = false;
     for (const auto& row : rows)
-        if (row.find("pair 10,10 (20) vs 6") != std::string::npos)
+        if (row.find("split 10,10 -> 20 vs 6") != std::string::npos)
             namedPair = true;
     CHECK(namedPair);
 }
@@ -1131,7 +1131,7 @@ TEST_CASE("Leaks:phase: a row whose action is a split names the pair and keeps t
         CHECK(PresentationLayout::isSfmlSafeAscii(row));
         if (row.find("you split") != std::string::npos)
         {
-            CHECK(row.find("pair 10,10 (20) vs 6") != std::string::npos);
+            CHECK(row.find("split 10,10 -> 20 vs 6") != std::string::npos);
             labelled = true;
         }
     }
@@ -1858,4 +1858,369 @@ TEST_CASE("Leaks:source: the same hand routed as Regular prices exactly one row"
     REQUIRE(rows.size() == 1u);
     CHECK(rows[0].find("16 vs 10") != std::string::npos);
     CHECK(PresentationLayout::isSfmlSafeAscii(rows[0]));
+}
+
+// ---------------------------------------------------------------------------
+// D3c -- leak rows that flag a FORCED action, or accuse a split hand.
+//
+// The reader prices every recorded play at the total the player was holding at
+// that moment (C1b) and refuses a split the player could not have faced (D3a).
+// What it does NOT yet refuse is a play the player could not have REFUSED. Three
+// of the recorded plays the walk visits are not decisions at all, and each names
+// the engine line that forces it:
+//   (i)  a play recorded at 21 -- Game::hit finishes the hand the moment it
+//        reaches 21 (src/Game.cpp:1787-1791);
+//  (ii)  a stand on a split ace that already received its one card --
+//        Game::hit pushes "S" and finishes the hand when isSplitAce() &&
+//        !splitAceNeedsMoreCards() (src/Game.cpp:1767-1775, the signals at
+//        include/Hand.hpp:22,24), and Game::doubleDown refuses the double the
+//        chart wants there (src/Game.cpp:1823-1828);
+//  (iii) a play recorded on a bust hand -- the engine already finished it
+//        (src/Game.cpp:1782-1786).
+//
+// The fixture is the reproducing RECORD -- tests/fixtures/leak_forced.json, the
+// same shape as tests/fixtures/leak_split.json, read through __FILE__/fixtures
+// exactly as D3a's readSplitShoe is (tests/test_leak_report.cpp:788).
+namespace {
+
+fs::path forcedFixturePath()
+{
+    return fs::path(__FILE__).parent_path() / "fixtures" / "leak_forced.json";
+}
+
+// The fixture's shoe, in the shape the career ledger is fed.
+ShoeRecord readForcedShoe()
+{
+    std::ifstream in(forcedFixturePath());
+    if (!in)
+        throw std::runtime_error("fixture: cannot open " + forcedFixturePath().string());
+
+    nlohmann::json root;
+    in >> root;
+
+    ShoeRecord shoe;
+    shoe.mode = ShoeMode::Regular;
+    shoe.isContinuation = false;
+
+    for (const auto& item : root.at("shoe").at("rounds"))
+    {
+        RoundRecord round;
+        round.dealerCards = {Card{item.at("dealerUp").get<int>(), Suit::Hearts}};
+        for (const auto& handJson : item.at("hands"))
+        {
+            HandOutcome outcome;
+            for (const auto& c : handJson.at("cards"))
+                outcome.cards.push_back(Card{c.get<int>(), Suit::Clubs});
+            for (const auto& action : handJson.at("actions"))
+                outcome.actions.push_back(action.get<std::string>());
+            outcome.wager = handJson.at("wager").get<int>();
+            outcome.playerIndex = handJson.at("playerIndex").get<int>();
+            round.playerHands.push_back(outcome);
+        }
+        shoe.rounds.push_back(round);
+    }
+    return shoe;
+}
+
+// The fixture's first round (A,A vs 6) on its own: the split-ace pair whose
+// stand the engine forces.
+ShoeRecord shoeWithTheForcedAceStand()
+{
+    ShoeRecord shoe = readForcedShoe();
+    ShoeRecord only;
+    only.mode = ShoeMode::Regular;
+    only.isContinuation = false;
+    only.rounds.push_back(shoe.rounds[0]);
+    return only;
+}
+
+// The fixture's second round (7,7 vs 9) on its own: two UNFORCED plays, both
+// of which must still book.
+ShoeRecord shoeWithTheUnforcedSplitNine()
+{
+    ShoeRecord shoe = readForcedShoe();
+    ShoeRecord only;
+    only.mode = ShoeMode::Regular;
+    only.isContinuation = false;
+    only.rounds.push_back(shoe.rounds[1]);
+    return only;
+}
+
+// The fixture's third round (16 vs 10) on its own: the genuine $0.06 leak.
+ShoeRecord shoeWithTheSixteenVsTen()
+{
+    ShoeRecord shoe = readForcedShoe();
+    ShoeRecord only;
+    only.mode = ShoeMode::Regular;
+    only.isContinuation = false;
+    only.rounds.push_back(shoe.rounds[2]);
+    return only;
+}
+
+// The fixture's fourth round (10,10,1 vs 6) on its own: one hand, two plays,
+// one of them forced -- the per-play proof.
+ShoeRecord shoeWithTheTwentyThenTwentyOne()
+{
+    ShoeRecord shoe = readForcedShoe();
+    ShoeRecord only;
+    only.mode = ShoeMode::Regular;
+    only.isContinuation = false;
+    only.rounds.push_back(shoe.rounds[3]);
+    return only;
+}
+
+// A hand the reader must price at 16 and then refuse at a bust: no engine
+// offers a play on a finished hand (Game::hit sets it finished at
+// src/Game.cpp:1782-1786), so the recorded "S" at 25 describes no choice.
+ShoeRecord shoeWithTheBustHand()
+{
+    ShoeRecord shoe;
+    shoe.mode = ShoeMode::Regular;
+    shoe.isContinuation = false;
+    RoundRecord round;
+    round.dealerCards = {Card{6, Suit::Hearts}};
+    HandOutcome hand;
+    hand.cards = {Card{9, Suit::Clubs}, Card{7, Suit::Diamonds}, Card{9, Suit::Hearts}};
+    hand.actions = {"H", "S"};
+    hand.wager = 100;
+    hand.playerIndex = 0;
+    round.playerHands.push_back(hand);
+    shoe.rounds.push_back(round);
+    return shoe;
+}
+
+} // namespace
+
+TEST_CASE("Leaks:forced: a split ace that received a card books no leak for its forced stand",
+          "[Leaks][forced]")
+{
+    const GameRules rules;
+    const ShoeRecord shoe = shoeWithTheForcedAceStand();
+
+    // The guard itself, asserted directly -- the same *ForTest() pattern
+    // handIsSplittable follows (tests/test_leak_report.cpp:927). The three rules
+    // each name the signal they read.
+    CHECK(statsdashboard::forcedActionSkipped(handFromCards({Card{1, Suit::Clubs}, Card{6, Suit::Hearts}}), 'S', true));
+    CHECK(!statsdashboard::forcedActionSkipped(handFromCards({Card{1, Suit::Clubs}, Card{6, Suit::Hearts}}), 'S', false));
+    CHECK(statsdashboard::forcedActionSkipped(handFromCards({Card{10, Suit::Clubs}, Card{10, Suit::Hearts}, Card{1, Suit::Spades}}), 'S', false));
+    CHECK(!statsdashboard::forcedActionSkipped(handFromCards({Card{10, Suit::Clubs}, Card{10, Suit::Hearts}}), 'H', false));
+    CHECK(statsdashboard::forcedActionSkipped(handFromCards({Card{9, Suit::Clubs}, Card{7, Suit::Diamonds}, Card{9, Suit::Hearts}}), 'S', false));
+
+    const std::vector<DeviationRecord> ledger = statsdashboard::leakDeviationsFromShoes({shoe}, rules);
+    StatsDashboard dash;
+    dash.setLeakShoes({shoe}, rules);
+    const std::vector<std::string> rows = dash.leakRowsForTest();
+    printHandEvidence("a-forced-ace-stand", shoe, rules, rows);
+
+    // The accusing row this item exists to remove: the ace half that drew a six
+    // is soft 17 vs 6, and the chart's answer there is 'D' -- an action
+    // Game::doubleDown refuses on a split ace (src/Game.cpp:1823-1828) -- while
+    // the "S" in the record is the one Game::hit pushed for the player
+    // (src/Game.cpp:1767-1775). Today the row reads
+    //   soft 17 vs 6   you stood, doubled was right   $0.04 at $ 100
+    // and the round's split is correct-by-chart (PAIRS row 0 is all 'Y'), so the
+    // correct answer is an empty ledger.
+    CHECK(ledger.empty());
+    CHECK(rows.empty());
+    for (const auto& row : rows)
+    {
+        CHECK(row.find("soft 17 vs 6") == std::string::npos);
+        CHECK(row.find("17 vs 6") == std::string::npos);
+        CHECK(row.find("21 vs 6") == std::string::npos);
+        CHECK(PresentationLayout::isSfmlSafeAscii(row));
+    }
+}
+
+TEST_CASE("Leaks:forced: a stand recorded at 21 books no leak while the hit at 20 still books one",
+          "[Leaks][forced]")
+{
+    const GameRules rules;
+    const ShoeRecord shoe = shoeWithTheTwentyThenTwentyOne();
+
+    const std::vector<DeviationRecord> ledger = statsdashboard::leakDeviationsFromShoes({shoe}, rules);
+    StatsDashboard dash;
+    dash.setLeakShoes({shoe}, rules);
+    const std::vector<std::string> rows = dash.leakRowsForTest();
+    printHandEvidence("b-stand-at-21", shoe, rules, rows);
+
+    // The filter is per-play, not per-hand: the 'H' at 20 is a real choice the
+    // chart refuses to split (PAIRS row 1 is all 'N', HARD defaults to 'S' at 20)
+    // and must book; the 'S' at 21 was never offered (Game::hit finishes the hand
+    // at 21, src/Game.cpp:1787-1791) and must not.
+    REQUIRE(ledger.size() == 1u);
+    REQUIRE(rows.size() == 1u);
+    CHECK(ledger[0].playerValue == 20);
+    CHECK(ledger[0].dealerUpValue == 6);
+    CHECK(ledger[0].actionTaken == 'H');
+    CHECK(ledger[0].correctAction == 'S');
+    CHECK(ledger[0].wasPair);
+    CHECK(ledger[0].pairValue == 10);
+    for (const auto& row : rows)
+    {
+        CHECK(row.find("21 vs") == std::string::npos);
+        CHECK(row.find("you stood") == std::string::npos);
+        CHECK(row.find("pair 10,10 (20) vs 6") != std::string::npos);
+        CHECK(row.find("you hit, stood was right") != std::string::npos);
+        CHECK(PresentationLayout::isSfmlSafeAscii(row));
+    }
+}
+
+TEST_CASE("Leaks:forced: a play recorded on a bust hand books no leak",
+          "[Leaks][forced]")
+{
+    const GameRules rules;
+    const ShoeRecord shoe = shoeWithTheBustHand();
+
+    const std::vector<DeviationRecord> ledger = statsdashboard::leakDeviationsFromShoes({shoe}, rules);
+    StatsDashboard dash;
+    dash.setLeakShoes({shoe}, rules);
+    const std::vector<std::string> rows = dash.leakRowsForTest();
+    printHandEvidence("c-bust-hand", shoe, rules, rows);
+
+    // 9,7 vs 6: the 'H' at 16 is a real leak (HARD row 16, dealerIdx 4 = 'S')
+    // and books; the 'S' recorded after the nine arrived sits at 25, a hand the
+    // engine had already finished (src/Game.cpp:1782-1786), and books nothing.
+    REQUIRE(ledger.size() == 1u);
+    REQUIRE(rows.size() == 1u);
+    CHECK(ledger[0].playerValue == 16);
+    CHECK(ledger[0].dealerUpValue == 6);
+    CHECK(ledger[0].actionTaken == 'H');
+    CHECK(ledger[0].correctAction == 'S');
+    for (const auto& row : rows)
+    {
+        CHECK(row.find("25 vs") == std::string::npos);
+        CHECK(row.find("you stood") == std::string::npos);
+        CHECK(PresentationLayout::isSfmlSafeAscii(row));
+    }
+}
+
+TEST_CASE("Leaks:forced: an unforced deviation still books exactly one row",
+          "[Leaks][forced]")
+{
+    const GameRules rules;
+
+    // 7,7 vs 9: neither play is forced -- the split is a real leak (PAIRS row 4
+    // = /* 7,7 */, dealerIdx 7 = dealer 9 -> 'N', so the chart says stand), and
+    // the post-split half's stand at 15 is a real choice the chart refuses
+    // (HARD row 15 = src/BasicStrategy.cpp:27, dealerIdx 7 = 'H'). Both must book.
+    {
+        const ShoeRecord shoe = shoeWithTheUnforcedSplitNine();
+        const std::vector<DeviationRecord> ledger = statsdashboard::leakDeviationsFromShoes({shoe}, rules);
+        StatsDashboard dash;
+        dash.setLeakShoes({shoe}, rules);
+        const std::vector<std::string> rows = dash.leakRowsForTest();
+        printHandEvidence("d-unforced-split-vs-9", shoe, rules, rows);
+
+        REQUIRE(ledger.size() == 2u);
+        REQUIRE(rows.size() == 2u);
+        CHECK(ledger[0].actionTaken == 'P');
+        CHECK(ledger[0].wasPair);
+        CHECK(ledger[0].pairValue == 7);
+        CHECK(ledger[0].playerValue == 14);
+        CHECK(ledger[0].dealerUpValue == 9);
+        CHECK(ledger[0].correctAction == 'H');
+        CHECK(ledger[1].actionTaken == 'S');
+        CHECK(ledger[1].playerValue == 15);
+        CHECK(ledger[1].dealerUpValue == 9);
+        CHECK(ledger[1].correctAction == 'H');
+        CHECK(!ledger[1].wasPair);
+
+        bool splitNamed = false;
+        bool childBooked = false;
+        for (const auto& row : rows)
+        {
+            CHECK(PresentationLayout::isSfmlSafeAscii(row));
+            if (row.find("you split") != std::string::npos)
+            {
+                CHECK(row.find("split 7,7 -> 14 vs 9") != std::string::npos);
+                CHECK(row.find("you split, hit was right") != std::string::npos);
+                splitNamed = true;
+            }
+            if (row.find("15 vs 9") != std::string::npos)
+            {
+                CHECK(row.find("you stood, hit was right") != std::string::npos);
+                childBooked = true;
+            }
+        }
+        CHECK(splitNamed);
+        CHECK(childBooked);
+    }
+
+    // 16 vs 10: the genuine $0.06 leak the B1b tests price -- one row, unchanged.
+    {
+        const ShoeRecord shoe = shoeWithTheSixteenVsTen();
+        const std::vector<DeviationRecord> ledger = statsdashboard::leakDeviationsFromShoes({shoe}, rules);
+        StatsDashboard dash;
+        dash.setLeakShoes({shoe}, rules);
+        const std::vector<std::string> rows = dash.leakRowsForTest();
+        printHandEvidence("e-16-vs-10", shoe, rules, rows);
+
+        REQUIRE(ledger.size() == 1u);
+        REQUIRE(rows.size() == 1u);
+        CHECK(ledger[0].playerValue == 16);
+        CHECK(ledger[0].dealerUpValue == 10);
+        CHECK(ledger[0].actionTaken == 'H');
+        // The reader prices through the rules-aware advisor, and the default
+        // GameRules enable surrender, so the answer at 16 vs 10 is 'R'
+        // (src/BasicStrategy.cpp:151, SURRENDER row 16 dealerIdx 8 = 'R') --
+        // not the 'S' the hand-built B1b deviation carries. Either way the play
+        // is UNFORCED, so it books exactly one row.
+        CHECK(ledger[0].correctAction == 'R');
+        CHECK(!ledger[0].wasPair);
+        CHECK(rows[0].find("16 vs 10   you hit, surrendered was right") != std::string::npos);
+        CHECK(PresentationLayout::isSfmlSafeAscii(rows[0]));
+    }
+}
+
+TEST_CASE("Leaks:forced: every split row names the pair it was priced at and stays ASCII-safe",
+          "[Leaks][forced]")
+{
+    const GameRules rules;
+    const ShoeRecord shoe = readForcedShoe();
+
+    StatsDashboard dash;
+    dash.setLeakShoes({shoe}, rules);
+    const std::vector<std::string> rows = dash.leakRowsForTest();
+    printHandEvidence("f-provenance-across-the-shoe", shoe, rules, rows);
+
+    const std::vector<DeviationRecord> ledger = statsdashboard::leakDeviationsFromShoes({shoe}, rules);
+    const std::vector<ActionEV::Leak> ranked = ActionEV::leakReportFor(ledger, rules);
+
+    // The ledger is not silenced: the unforced plays still book.
+    REQUIRE(!rows.empty());
+    REQUIRE(ranked.size() >= 3u);
+
+    for (const auto& row : rows)
+    {
+        CHECK(PresentationLayout::isSfmlSafeAscii(row));
+        // The row must survive the panel's own truncation: at the world size the
+        // app's view is authored at, a provenance row is shorter than the marker
+        // would need, so an un-cut row is the correct answer here.
+        const float bandWidth = leakLayout(1600.f, 900.f, 12).rowBandWidth;
+        CHECK(PresentationLayout::truncateLeakRow(row, bandWidth) == row);
+        // No forced play survives anywhere in the shoe.
+        CHECK(row.find("17 vs 6") == std::string::npos);
+        CHECK(row.find("21 vs") == std::string::npos);
+        // A post-split hand is never attributed a split.
+        CHECK(row.find("split 7,7 -> 15 vs 9") == std::string::npos);
+        CHECK(row.find("split 10,10 -> 20 vs 6   you hit") == std::string::npos);
+    }
+
+    // Every row whose action is a split names the pair, and the pair it names is
+    // a pair the engine would have let the player split.
+    for (const auto& leak : ranked)
+    {
+        if (leak.actionTaken != 'P')
+            continue;
+        CHECK(leak.wasPair);
+        CHECK(statsdashboard::handIsSplittable(handFromCards({Card{leak.pairValue, Suit::Clubs}, Card{leak.pairValue, Suit::Hearts}})));
+        const std::string pairLabel = leak.pairValue == 11 ? std::string("A") : std::to_string(leak.pairValue);
+        const std::string expected = "split " + pairLabel + "," + pairLabel + " -> " + std::to_string(leak.playerValue) +
+                                     " vs " + std::to_string(leak.dealerUpValue);
+        bool named = false;
+        for (const auto& row : rows)
+            if (row.find(expected) != std::string::npos)
+                named = true;
+        CHECK(named);
+    }
 }

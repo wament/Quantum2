@@ -787,6 +787,21 @@ std::vector<DeviationRecord> leakDeviationsFromShoes(const std::vector<ShoeRecor
                     break;
                 }
 
+                // D3c: was the pair the player split A,A? The engine forces the stand
+                // on the ace half it dealt a card to, so a stand recorded there is not
+                // a decision. The pair is in the record -- this hand's first card plus
+                // the reconstructed splitPartner above -- and the pair that forces the
+                // rule is A,A specifically (Game::split() splits any pair, but only a
+                // split ACE gets the one-card-then-forced-stand treatment at
+                // src/Game.cpp:1804-1811). Derived here rather than read off a field:
+                // D3d's signal DOES exist (DeviationRecord::isSplit and forcedAction at
+                // include/GameRecord.hpp:30-31, stamped at src/Game.cpp:2086-2087), but
+                // this reader walks ShoeRecord/HandOutcome (include/GameRecord.hpp:142-159),
+                // which carries no such flag -- carrying it onto HandOutcome is the
+                // follow-up named in the report, not a widening of D3d.
+                const bool splitAceHand = !outcome.cards.empty() && outcome.cards[0].isAce() &&
+                                          splitPartner != nullptr && splitPartner->isAce();
+
                 // The situation the player was looking at, not the finished hand.
                 // HandEvaluator::evaluateHands (src/HandEvaluator.cpp:50) stamps
                 // outcome.cards from the FINISHED hand, and Game::logStrategyDeviation
@@ -840,6 +855,12 @@ std::vector<DeviationRecord> leakDeviationsFromShoes(const std::vector<ShoeRecor
                     // refused rather than priced as a bare total.
                     if (played == 'P' && !handIsSplittable(hand))
                         break;
+                    // D3c: the forced-play filter, per PLAY rather than per hand --
+                    // a hand whose first play is a real choice and whose second sits
+                    // at 21 books exactly one row. See forcedActionSkipped below for
+                    // the three signals and the engine line each one cites.
+                    if (forcedActionSkipped(hand, played, splitAceHand))
+                        continue;
                     const char correct = BasicStrategy::getRecommendedAction(rules, value, dealerUp, soft,
                                                                             isPair, pairValue);
                     if (value >= 4 && played != '\0' && correct != '\0' && played != correct)
@@ -888,6 +909,36 @@ bool leakSourceExcluded(ShoeMode mode)
 {
     return mode != ShoeMode::Regular;
 }
+
+// D3c: the forced-play guard, the sibling of the splittability guard above.
+// A row may only name a decision the player could actually have refused, and
+// three of the recorded plays the reader walks are not decisions at all. Each
+// rule names the signal it reads:
+//   (i)  atPlay.getValue() == 21 -- Game::hit finishes the hand the moment it
+//        reaches 21 (src/Game.cpp:1823-1827), so a play recorded at 21 was
+//        never offered;
+//  (ii)  splitAceHand && played == 'S' -- Game::hit forces the stand on a
+//        split ace that has already received its one card (src/Game.cpp:1804-1811
+//        pushes "S" and finishes the hand when isSplitAce() && !splitAceNeedsMoreCards(),
+//        the signals at include/Hand.hpp:22,24), and Game::doubleDown refuses the
+//        double the chart would want there, so the recorded "S" describes no choice
+//        and the recommended "D" describes no option;
+//  (iii) atPlay.isBust() -- the engine already finished the hand (src/Game.cpp:1818-1822).
+// Rules (i) and (iii) are guards the chart already agrees with; rule (ii) is the
+// one that removes a row. splitAceHand is derived by the caller from the record
+// because the reader walks ShoeRecord/HandOutcome (include/GameRecord.hpp:142-159),
+// which carries no forced/split flag -- D3d's signal exists (DeviationRecord::isSplit
+// and forcedAction at include/GameRecord.hpp:30-31, stamped at src/Game.cpp:2086-2087)
+// but is not reachable from a recorded shoe; carrying it onto HandOutcome is the
+// follow-up named in the report, not a widening of D3d.
+bool forcedActionSkipped(const Hand& atPlay, char played, bool splitAceHand)
+{
+    if (atPlay.isBust())
+        return true;
+    if (atPlay.getValue() == 21)
+        return true;
+    return splitAceHand && played == 'S';
+}
 } // namespace statsdashboard
 
 void StatsDashboard::setLeakData(const std::vector<DeviationRecord>& deviations, const GameRules& rules)
@@ -905,9 +956,37 @@ void StatsDashboard::setLeakShoes(const std::vector<ShoeRecord>& shoes, const Ga
 // The one row builder. drawLeaksTab() and the tests both go through here, so the bytes on screen
 // ARE the bytes the module's ranked list maps to -- a second formatter is how a screen starts
 // disagreeing with the number that priced the mistake.
+// D3c: the tiny ASCII pair label. A pair of aces must read "A,A", not "11,11";
+// every other pair is its own blackjack value (10,10 / 9,9 / 2,2).
+static std::string pairLabel(int pairValue)
+{
+    if (pairValue == 11)
+        return "A";
+    return std::to_string(pairValue);
+}
+
 static void appendSituationLabel(std::ostringstream& os, const ActionEV::Leak& leak)
 {
-    if (leak.wasPair)
+    // D3c: a row whose action IS a split must say so, because the total it shows
+    // is the total of the PAIR the player split -- not of the hand the record
+    // holds, whose cards are the post-split ones (Game::split() moved the pair's
+    // second card, src/Game.cpp:1904,1923). "pair 10,10 (20) vs 6" reads as a
+    // hand of two tens that was stood on; "split 10,10 -> 20 vs 6" names the
+    // decision and the total the chart graded it at. The parent clause is rendered
+    // ONLY for actionTaken == 'P': a pair-flagged play that is not a split (the
+    // 'H' at a 20 made of two tens) is a plain hand, and its existing "pair N,N
+    // (T) vs D" bytes are correct -- other tests read them. ASCII only, and the
+    // pair label maps 11 to 'A' so a split of aces reads "split A,A".
+    // The operator's full "split 7,7 -> hand 1: 15 vs 2, stood" parent+child form
+    // needs a hand index on ActionEV::Leak, which is out of scope this round --
+    // that half is the follow-up named in the report.
+    if (leak.actionTaken == 'P')
+    {
+        const int pairValue = leak.wasPair ? leak.pairValue : 0;
+        const std::string label = pairValue >= 2 ? pairLabel(pairValue) : std::string("?");
+        os << "split " << label << "," << label << " -> " << leak.playerValue;
+    }
+    else if (leak.wasPair)
     {
         // The operator's answer D3a-1 = (c): the pair is named AND the total is kept.
         // The chart that grades the row is keyed on the TOTAL, so hiding it would make

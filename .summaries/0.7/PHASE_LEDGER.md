@@ -210,3 +210,5 @@ refill from clean data and B/C's visual checks judge real data.
 - 2026-11-30 10:33Z D3b PRE-AUDIT: PARTIAL 1/5 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
 - 2026-11-30 10:36Z D3b PRE-AUDIT: PARTIAL 1/5 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
 - 2026-11-30 12:18Z D3b FAIL: tests 775->787, gate True, commit -, 6109.9s -- orchestrator exit 1; acceptance FAIL: read_budget,whole_file_reads,forbidden_whole_reads,coder_finished_clean
+- 2026-11-30 13:11Z D3c PRE-AUDIT: PARTIAL 1/5 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
+- 2026-11-30 14:26Z D3c FAIL: tests 787->792, gate True, commit -, 4479.3s -- orchestrator exit 1; acceptance FAIL: scope_complete,read_budget

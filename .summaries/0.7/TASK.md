@@ -1,136 +1,84 @@
-# TASK: D3b — prove the leak ledger prices Regular career hands only, and enumerate every writer into the record it reads
+# TASK: D3c — leak rows never flag a forced action and never accuse a split hand: restore the halted attempt, wire it to D3d's landed signal, and write the report the last leg never produced
+
 ## Files in scope
-- `src/StatsDashboard.cpp`
-- `include/StatsDashboard.hpp`
-- `tests/test_leak_report.cpp`
-- `.summaries/0.7/RESULT_D3b.md`
+- `src/StatsDashboard.cpp` — the forced-play filter (`forcedActionSkipped`) + the provenance label in `appendSituationLabel`
+- `include/StatsDashboard.hpp` — the `forcedActionSkipped` declaration in `namespace statsdashboard`
+- `tests/test_leak_report.cpp` — the five `[Leaks][forced]` cases
+- `tests/fixtures/leak_forced.json` — the reproducing forced shoe (new file; restore it from the cache copy)
+- `.summaries/0.7/RESULT_D3c.md` — the round's report (the harness folds it into root `RESULT.md`; the `FORCED-RULES:` line lives here)
 
 **DROPPED from the manifest's SCOPE**
-- `src/SessionLifecycle.cpp` — audit round: the two narrow commits and `startStatsSession`'s `setLeakShoes` feed stay byte-identical; this item adds proof, not a second filter, so nothing writes here.
-- `include/SessionLifecycle.hpp` — no declaration changes; the session entry points are read, not edited.
-- `src/PlayerProfile.cpp` — `addShoeRecord()`'s router IS the exclusion mechanism; changing it would be the second filter the item forbids.
-- `tests/test_session_lifecycle.cpp` — every new case lives under the `Leaks:source:` tag in `tests/test_leak_report.cpp`; no lifecycle case is needed, and a declared file nobody edits fails `scope_complete`.
-- `CMakeLists.txt` — `tests/test_leak_report.cpp` is already registered (line 280); no new translation unit, so no line is added.
+- `CMakeLists.txt` — the suite is an explicit source list and `tests/test_leak_report.cpp` is already registered at `CMakeLists.txt:280`; every new case goes in that existing TU, so this file is read-only this round and must show no diff. Declaring it would make `scope_complete` demand a change that must not happen.
 
 ## Read first
-Ranged reading only. Measured total ≈ 21,700 tokens (chars/4, 86,960 chars). The coder window is 131,072 (~126,241 usable) and re-sends every byte on every iteration — the 25,000-token cap is a project rule, not a fraction of the window; a bigger window enlarges a reading round, it does not fix one.
-- `.summaries/0.7/PHASE_D3b.md` lines 16-63 -- this item's Step 0 block: milestones, FIRST_RED_TEST, OPEN_DECISIONS (the operator's answer is already recorded), DONE_WHEN.
-- `/home/william-ament/.cache/hetero_phase/halted/D3b-20261129-090523/work.patch` whole (3,272 chars) -- the preserved prior attempt: the `leakSourceExcluded` declaration, its definition, and the reader's skip site. Verified: `git apply --check` passes at HEAD `9d2218d`, both full and with `--exclude=tests/test_leak_report.cpp`.
-- `src/StatsDashboard.cpp` lines 76-92 -- `shoesForSource()`: the Progress tab's Career/Daily/Tournament picker, i.e. the asymmetry the operator decision is about.
-- `src/StatsDashboard.cpp` lines 712-760 -- `leakDeviationsFromShoes()` and its three structural exclusions (`mode != Regular` at :734, `isContinuation` at :736, `playerIndex != 0` at :751). :734 is the ONE line the predicate replaces.
-- `src/StatsDashboard.cpp` lines 862-895 -- `handIsSplittable()` (the D3a precedent for a named, testable predicate: declaration in the header, definition at the end of the namespace), then `setLeakData` / `setLeakShoes`.
-- `include/StatsDashboard.hpp` lines 31-58 -- the `namespace statsdashboard` block where `leakSourceExcluded` is declared, next to `handIsSplittable`.
-- `include/GameRecord.hpp` lines 186-216 -- `ShoeMode` (Regular / DailyChallenge / Tournament / Multiplayer / Imported) and `ShoeRecord`'s `mode` / `isContinuation` fields.
-- `src/PlayerProfile.cpp` lines 90-140 -- `addShoeRecord()` the router (Imported → NOTHING) and `addCareerShoe()` (fills `rounds` from `currentHistory`); the writer the ledger reads.
-- `src/SessionLifecycle.cpp` lines 525-571 -- the two narrow commits, each routing on `record.mode`; the model for the Daily and Tournament cases.
-- `src/Game.cpp` lines 270-320 -- `persistOnExit()`, `saveProgress()`, `bookShoeProgress()`: the ONE booking path, gated by `persistsProgress_`.
-- `src/Game.cpp` lines 1288-1312 -- where `currentShoeRecord.mode = ShoeMode::Regular` is stamped at the shared shoe boundary.
-- `include/Game.hpp` lines 160-235 -- `setDeck`, `startTestRound`, `testPlayer`, `nextRoundForTest`, `finishDailyShoeForTest`, `startNewShoeWithSeedForTest`.
-- `include/Game.hpp` lines 320-345 -- the Lab session API (`startSimulationLabSession`, `finishSimulationLabSession`, `exitSimulationLabSession`).
-- `include/Game.hpp` lines 460-540 -- `persistsProgress()` / `setPersistsProgress()`, `persistOnExit()`, `bookShoeProgress()`, `commitDailyResult()`, the session starters.
-- `include/Game.hpp` lines 565-590 -- `startImportedShoe(const shoeimport::Setup&)` and the guest contract.
-- `include/PlayerProfile.hpp` lines 18-136 -- the ctor, `load`/`save`, `addShoeRecord`, `addRoundRecord`, `getLongHistory`, `getDailyShoes`, `getTournamentShoes`.
-- `include/ShoeImport.hpp` lines 25-60 -- `shoeimport::Setup` (`recordMode = Imported`, `persistsProgress = false`) — the struct a guest case builds.
-- `include/ShoeShare.hpp` lines 20-80 -- `textFor()`, `parse()`, `ShareResult`, and the note that a parsed record is stamped `Imported` on arrival (the replay/shared-shoe path).
-- `include/DrillScorer.hpp` lines 80-135 -- `beginDrill`, `shoeRemaining`, `dealShoeRoundsForTest`, `liveDrill()`.
-- `include/DecisionFork.hpp` lines 40-110 -- `fork::DecisionFork(shoe, roundIndex, handIndex, action, rules)`, `ok()`, `refusal()`.
-- `include/DailyChallenge.hpp` lines 130-150 -- `Daily::DailyResult` (dateKey / net / practice) for the Daily commit.
-- `include/BetPolicy.hpp` lines 36-48 -- `BetPolicyId::Flat` for the Lab call.
-- `tests/test_leak_report.cpp` lines 1-115 -- the TU's includes and the `hitSixteenVsTen` / `regularShoeWithTheLeak()` / `dailyShoeWithTheLeak()` fixtures. Reuse them; append the new cases at EOF (the file ends at line 1153).
-- `tests/test_leak_report.cpp` lines 189-232 -- the existing "derived from recorded shoes" case: the `setLeakShoes` + `leakDeviationsFromShoes` idiom and the Daily-is-excluded assertion.
-- `tests/test_support.hpp` lines 60-195 -- `make_card`, `seed_deck`, `start_round`, `settleRound`, `IsolatedHome` and `profilePath()` (the shared HOME guard; never add a per-test one).
-- `tests/test_persists_progress.cpp` lines 30-130 -- the driver idiom: `neutral_shoe`, `drive_rounds`, `seat_persisting_human`, `read_whole_file`, and the byte-identical shape.
-- `tests/test_practice_drill.cpp` lines 105-190 -- the drill's real entry path: `PracticeTool` (`InputHandler` + `openPracticeToolForTest` + `processTrainerEvents(Down/Enter)`), `drill::liveDrill().beginDrill(...)`, `dealShoeRoundsForTest`, `game.persistOnExit()`, and the post-boundary re-seed.
-- `tests/test_lab_history.cpp` lines 190-245 -- the Lab idiom: `setPersistable(false)`, `startSimulationLabSession(120,4,BetPolicyId::Flat,250)`, `finishSimulationLabSession()`, `exitSimulationLabSession()`, both gates false, profile bytes unchanged.
-- `tests/test_shoe_import.cpp` lines 150-200 -- the guest routing proof: build a Regular record, clone it as `Imported`, `addShoeRecord` → career size unchanged, file byte-identical, and the non-vacuity tail.
-- `tests/test_shoe_share.cpp` lines 142-160 -- the replay/shared-shoe proof shape: `shoeshare::parse(shoeshare::textFor(record))` → `mode == Imported` → `addShoeRecord` → every list empty.
-- `tests/test_daily_challenge.cpp` lines 122-146 and 385-412 -- `makeResult(dateKey, net, practice)` and the isolation assertion (booking a Daily touches nothing but Daily fields).
-- `tests/test_decision_fork.cpp` lines 390-440 -- `fork::DecisionFork study(shoe, 0, 0, 'H', rules)` over a Daily / plain shoe, and the byte-identical fork case.
-- **NEVER open** whole: `include/nlohmann/json.hpp` (~230,000 tok, HTTP 400 — larger than the coder's whole window), `src/GameRenderer.cpp` whole, `src/Game.cpp` whole, `src/InputHandler.cpp` whole, `src/StrategyTrainer.cpp` whole, `src/StatsDashboard.cpp` whole, `tests/test_leak_report.cpp` whole, `include/Game.hpp` whole, `include/Replay.hpp` whole, any `CONTEXT.md`, `NEXT_STEPS.md`, `IDEAS.md`, `LEDGER.md`, `METRICS.jsonl`, and anything under `build/` (including `*_tests.cmake`).
+(≈81,700 chars ≈ 20,400 tokens total; read NOTHING outside this list. `src/Game.cpp`, `src/BasicStrategy.cpp`, `CMakeLists.txt` and the cache files are READ-ONLY — never edit them.)
+
+- `/home/william-ament/.cache/hetero_phase/halted/D3c-20261129-142841/MANIFEST.txt` (whole, 1.4k) — why the last leg FAILED: `scope_complete,read_budget,coder_finished_clean`, and the one red postcheck was the missing report
+- `/home/william-ament/.cache/hetero_phase/halted/D3c-20261129-142841/untracked/tests/fixtures/leak_forced.json` (whole, 4.2k) — the checked-in-quality fixture for the forced shoe; restore it verbatim, do not paraphrase
+- `/home/william-ament/.cache/hetero_phase/halted/D3c-20261129-142841/work.patch` (whole, 25.1k) — the prior attempt: the filter, the label, the five tagged cases. It is the work to restore, not to rewrite
+- `src/StatsDashboard.cpp` lines 700-985 — the whole leak path: the reader walk (`leakDeviationsFromShoes` 727-872), the splittability guard (879-882), D3b's `leakSourceExcluded` (887-890), `appendSituationLabel` (908-923), `formatLeakRows` (946-964), `leakRows`/`leakTotal` (966-982)
+- `src/StatsDashboard.cpp` lines 25-50 — the file-local `handFromCards` the reader prices each play with
+- `include/StatsDashboard.hpp` lines 36-62 — the `statsdashboard` namespace block where `forcedActionSkipped` is declared, next to `handIsSplittable` and `leakSourceExcluded`
+- `include/StatsDashboard.hpp` lines 245-275 — the Leaks tab API (`setLeakShoes`, `leakRows`, `formatLeakRows`): one formatter, no second
+- `include/GameRecord.hpp` lines 14-33 — `DeviationRecord`: D3d LANDED `isSplit`/`forcedAction` at :30-31 (the prior patch's "not landed" comment is now false)
+- `include/GameRecord.hpp` lines 142-160 — `HandOutcome`: the shape the reader walks, and why it carries NO forced/split flag
+- `include/Hand.hpp` lines 15-80 — the signals: `isSplitAce()` :22, `splitAceNeedsMoreCards()` :24, `isBust()`/`getValue()`/`canSplit()`
+- `include/ActionEV.hpp` lines 55-80 — `struct Leak` (the fields the row builder may read; no new field, file is out of scope)
+- `include/ActionEV.hpp` lines 210-225 — `leakReportFor`: ranking + the one-cent floor, untouched
+- `src/Game.cpp` lines 1795-1830 — the three FORCED sites: split-ace forced stand :1804, bust finish :1818, auto-finish at 21 :1823
+- `src/Game.cpp` lines 2076-2092 — where D3d stamps `record.isSplit` / `record.forcedAction` (:2086-2087) — the signal's definition, cited in the report
+- `src/BasicStrategy.cpp` lines 95-165 — the rules-aware chart the rows are graded by (SOFT/PAIRS/SURRENDER/HARD dispatch); read to cite rows, change nothing
+- `tests/test_leak_report.cpp` lines 1-56 — includes and `namespace fs`
+- `tests/test_leak_report.cpp` lines 580-625 — the test-side `handFromCards` the new cases assert the guard with
+- `tests/test_leak_report.cpp` lines 795-940 — `splitFixturePath`/`readSplitShoe` (the fixture-reading pattern to copy) and `printHandEvidence` (prints every produced row verbatim — use it, do not reinvent it)
+- `tests/test_leak_report.cpp` lines 960-1160 — the D3a `[Leaks][phase]` cases, including the two that assert the row bytes `pair 10,10 (20) vs 6` at :1002 and :1134 (the patch updates both to the provenance form)
+- `tests/test_leak_report.cpp` lines 1837-1860 — the last case, asserting the `16 vs 10` row bytes survive
+- `tests/fixtures/leak_split.json` lines 1-60 — the fixture shape (rounds/hands/cards/actions/wager/note) the new fixture must match
+- `CMakeLists.txt` lines 276-282 — proof that `tests/test_leak_report.cpp` is already registered (read-only)
 
 ## Do exactly
-1. **Write the failing test FIRST and confirm it is red.** Append to `tests/test_leak_report.cpp` twelve cases, each named with the literal prefix `Leaks:source:` (that is what `ctest -R` matches) and tagged `[Leaks][source]`. Add the includes the live cases need (`Game.hpp`, `GameRules.hpp`, `PlayerProfile.hpp`, `InputHandler.hpp`, `PracticeChooser.hpp`, `DrillScorer.hpp`, `ShoeImport.hpp`, `ShoeShare.hpp`, `DecisionFork.hpp`, `DailyChallenge.hpp`, `BetPolicy.hpp`, `test_support.hpp`) next to the existing ones.
-   1. `Leaks:source: leakSourceExcluded is the reader's mode gate and is true for every mode but Regular` — asserts `statsdashboard::leakSourceExcluded(ShoeMode::DailyChallenge/Tournament/Multiplayer/Imported) == true` and `(ShoeMode::Regular) == false`. **This is the named FIRST_RED_TEST.**
-   2. `Leaks:source: the per-session table -- rows appear only for Regular career play` — drives every session below, prints one line per session as `SESSION[<name>] career_shoes=<n> leak_rows=<m>`, asserts `leak_rows > 0` for Regular and `== 0` for every other session.
-   3. `Leaks:source: a Daily shoe routes to dailyShoes and prices zero leak rows` — `PlayerProfile::addShoeRecord(dailyShoeWithTheLeak())` → `getDailyShoes()` +1, `getLongHistory()` +0, 0 rows; plus `game.commitDailyResult(makeResult("2026-11-12", 500), dailyShoeWithTheLeak())` under `IsolatedHome` → the career file gains no shoe.
-   4. `Leaks:source: a tournament shoe routes to tournamentShoes and prices zero leak rows`
-   5. `Leaks:source: the Strategy-Trainer drill writes no career shoe and prices zero leak rows` — the real chooser path from `tests/test_practice_drill.cpp:105-190` (Counting branch arms `drill::liveDrill()` and sets `persistsProgress(false)`), `dealShoeRoundsForTest(20)`, then `game.persistOnExit()` → career bytes unchanged, 0 rows.
-   6. `Leaks:source: the Decision Fork writes no career shoe and prices zero leak rows` — `fork::DecisionFork study(regularShoeWithTheLeak(), 0, 0, 'H', rules)` under `IsolatedHome` after real career play → career bytes unchanged, 0 rows.
-   7. `Leaks:source: a shoe-code guest writes no career shoe and prices zero leak rows` — build `shoeimport::Setup` (decks 6, a seed, `shoeCardCount = 6*52+1`, players 1, a starting stack), `game.startImportedShoe(setup)`, drive rounds, `game.persistOnExit()` → career gains 0, 0 rows.
-   8. `Leaks:source: a shared/replay shoe is stamped Imported and prices zero leak rows` — `shoeshare::parse(shoeshare::textFor(regularShoeWithTheLeak()))` → assert `parsed.record.mode == ShoeMode::Imported` → `addShoeRecord` → every list unchanged, 0 rows.
-   9. `Leaks:source: a Simulation Lab run writes no career shoe and prices zero leak rows` — the `tests/test_lab_history.cpp:190-245` idiom → career bytes unchanged, 0 rows.
-   10. `Leaks:source: NPC seats never appear -- a 5-seat shoe where only seats 1-4 deviate yields zero rows` — clone `regularShoeWithTheLeak()`'s hand into `playerIndex` 1..4 and give seat 0 a correct play → 0 rows.
-   11. `Leaks:source: a continuation shoe yields zero rows`
-   12. `Leaks:source: the same hand routed as Regular prices exactly one row` — the INCLUDED proof, and the non-vacuity tail for cases 3-11.
-   Case 1 references `statsdashboard::leakSourceExcluded`, which does not exist, so the TU will not compile and `ctest --test-dir build -R "Leaks:source:"` prints `No tests were found!!!`. Build, capture the compiler error naming `leakSourceExcluded` and the `ctest -R` "No tests were found" output, and paste both into `.summaries/0.7/RESULT_D3b.md` as the red-first evidence. Do not weaken case 1 to make it compile.
-2. **Add the predicate (milestone 4: proof, not a second filter).** Restore the preserved attempt's source hunks only:
-   `git apply --exclude=tests/test_leak_report.cpp /home/william-ament/.cache/hetero_phase/halted/D3b-20261129-090523/work.patch`
-   That declares `bool leakSourceExcluded(ShoeMode mode);` in `namespace statsdashboard` (`include/StatsDashboard.hpp`), defines it in `src/StatsDashboard.cpp` as `return mode != ShoeMode::Regular;`, and replaces the reader's `if (shoe.mode != ShoeMode::Regular)` with `if (statsdashboard::leakSourceExcluded(shoe.mode))`. If the patch will not apply, write those three hunks by hand. **The exclusions at `:736` (`isContinuation`) and `:751` (`playerIndex != 0`) stay exactly as they are.** No new filter, no new skip, no new gate, no second "should this save?" predicate — `Game::persistsProgress()` remains the ONE write predicate; `leakSourceExcluded` is a reader-side mode gate.
-3. **Re-run the tagged cases** and get them green: `cmake --build build -j4 && ctest --test-dir build -R "Leaks:source:" --output-on-failure` → `100% tests passed, 0 tests failed out of 12`. Capture the printed `SESSION[...]` table.
-4. **Write the report** at `.summaries/0.7/RESULT_D3b.md` (NOT root `RESULT.md`): the red-first evidence, the per-session `SESSION[...] career_shoes=... leak_rows=...` table, the suite count, and at column 0 a line exactly `WRITERS:` followed by one bullet per writer, each marked EXCLUDED / INCLUDED / UNGATED, naming the function (not the line):
-   - `Game::bookShoeProgress()` → `PlayerProfile::addShoeRecord` — **INCLUDED** (the ONE booking path; gated by `persistsProgress()`).
-   - `Game::persistOnExit()` and the shoe-boundary sites in `src/Game.cpp` (mid-shoe reshuffle, end-of-shoe) — **INCLUDED** (they call the same path).
-   - `PlayerProfile::addCareerShoe()` — **INCLUDED** (the career append; fills `rounds` from `currentHistory`).
-   - `PlayerProfile::addRoundRecord()` (the round-level writer into `currentHistory`) — **INCLUDED for Regular**, gated by `persistsProgress()` for every other session.
-   - `Game::startNewShoeWith()` / `SessionLifecycle::startNewGame()`'s `mode = Regular` stamp — **INCLUDED** (the only producer of career shoes).
-   - `PlayerProfile::addShoeRecord()` the router — **EXCLUDED** by structure: DailyChallenge → `dailyShoes`, Tournament → `tournamentShoes`, Multiplayer → its own vector, Imported → NOTHING.
-   - `SessionLifecycle::commitDailyResult()` — **EXCLUDED** (routes on `mode == DailyChallenge`).
-   - `SessionLifecycle::commitTournamentShoe()` — **EXCLUDED** (routes on `mode == Tournament`).
-   - `SessionLifecycle::startDailySession()`'s `career.beginDailyShoe(...)` write — **EXCLUDED** (Daily fields, never `longHistory`).
-   - `SessionLifecycle::startTournamentSession()` / `startDailySession()` / `startImportedSession()` mode stamps — **EXCLUDED**.
-   - `shoeshare::parse()`'s mode stamp — **EXCLUDED** (forces `Imported`; the paste's own mode is never read).
-   - `Replay::importSharedShoeFromClipboard()` — **EXCLUDED** (pushes into the ephemeral `sharedShoes` list, never a profile).
-   - Strategy-Trainer drill / Counting branch (`drill::liveDrill()`, armed in `InputHandler::processTrainerEvents`) — **EXCLUDED** (owns its shoe and practice stack, never `Game::confirmBet`, session sets `persistsProgress(false)`, restored by `returnToMainMenu`).
-   - Decision Fork (`src/DecisionFork.cpp`'s own `Game` with `setPersistsProgress(false)`) — **EXCLUDED**.
-   - Simulation Lab (`Game::startSimulationLabSession`'s gate + its own opt-in history file) — **EXCLUDED** (never the career record).
-   - `SessionLifecycle::rememberTableSettings()` / `applySavedTableSettings()` — **EXCLUDED** (rules/preferences on the profile, not the record).
-   - `PlayerProfile::addShoeRecord()`'s public career branch — **UNGATED**: it is public and fires on `mode == Regular` with no session gate, so any caller that stamps a Regular record lands in the ledger. No production session does this today (the mode is stamped where the shoe is created) and the cases above prove it. Record it as a follow-up item; do not fix it here.
-5. **Milestone 3 — record the UNGATED writer as its OWN item** in the report's `OPEN_DECISIONS` block. Do not widen this item to fix it.
-6. **Answer the open decision in the report** (operator decision 2026-11-28, D3b-1 = (a)): leak rows come from **Regular career play ONLY**; a drill deviation is a lesson, not a leak. State plainly that the Progress tab's picker offers Career / Daily / Tournament (`shoesForSource`) while the Leaks tab reads the career ledger only, that this asymmetry is the intent, and name the UNGATED writer above as the follow-up item.
-7. **Re-run the full suite**: `cmake --build build -j4 && ctest --test-dir build --output-on-failure`, then `ctest --test-dir build -N | grep -c "Test *#"` (775 at HEAD `9d2218d`; it must not go down). Then run the four gate checks verbatim:
-   - `grep -q leakSourceExcluded src/StatsDashboard.cpp`
-   - `ctest --test-dir build -R "Leaks:source:" 2>&1 | tail -4 | grep -q "100% tests passed"`
-   - `grep -q "Leaks:source:" tests/test_leak_report.cpp`
-   - `grep -q "^WRITERS:" RESULT.md` — this one only passes after the harness folds `.summaries/0.7/RESULT_D3b.md` into root `RESULT.md`; write the fragment, never the root file.
+1. **Write the failing test FIRST and confirm it is red.** Restore the prior attempt's five tagged cases into `tests/test_leak_report.cpp` (from `work.patch`) and restore the fixture with `cp -a /home/william-ament/.cache/hetero_phase/halted/D3c-20261129-142841/untracked/tests/fixtures/leak_forced.json tests/fixtures/leak_forced.json`. FIRST_RED_TEST = **`Leaks:forced: a split ace that received a card books no leak for its forced stand`** (`[Leaks][forced]`): it is red today because `statsdashboard::forcedActionSkipped` does not exist (the TU will not compile) and, once it compiles, the ledger prices the forced stand as `soft 17 vs 6   you stood, doubled was right   $0.04 at $ 100`. Run `cmake --build build -j4 && ctest --test-dir build -R "Leaks:forced:" --output-on-failure 2>&1 | tee /tmp/d3c_red.log` and **keep the printed accusing rows** — they are the "before" evidence.
+2. **Apply the filter, per PLAY, not per hand.** `git apply --3way /home/william-ament/.cache/hetero_phase/halted/D3c-20261129-142841/work.patch` — it lands with conflicts in all three files because D3b/D3d moved the context. Resolve by keeping BOTH sides (D3b's `leakSourceExcluded` block AND D3c's `forcedActionSkipped` block). Then `grep -n '<<<<<<<\|>>>>>>>' src/StatsDashboard.cpp include/StatsDashboard.hpp tests/test_leak_report.cpp` must print nothing. The named rule is `statsdashboard::forcedActionSkipped(const Hand& atPlay, char played, bool splitAceHand)`, called inside the play walk right after the splittability guard, returning true for (i) `atPlay.getValue() == 21`, (ii) `splitAceHand && played == 'S'`, (iii) `atPlay.isBust()`.
+3. **Fix the two stale comments** (the prior patch wrote them before D3d landed). In `include/StatsDashboard.hpp` and `src/StatsDashboard.cpp`, replace every claim that `DeviationRecord` has nine fields / that D3d "has not landed" with the truth: the signal exists at `include/GameRecord.hpp:30-31` and is stamped at `src/Game.cpp:2086-2087`; the reader derives locally because it walks `ShoeRecord`/`HandOutcome` (`include/GameRecord.hpp:142-160`), which carries no such flag. Do not add a second filter and do not touch `include/GameRecord.hpp`.
+4. **Provenance label** (operator decision 2026-11-28, answer 4): in `appendSituationLabel`, a row whose `actionTaken == 'P'` renders the pair BEFORE the total it became — `split 7,7 -> 14 vs 9`, `split A,A -> 21` (pairValue 11 renders as `A`, never `11`). A pair-flagged play that is NOT a split keeps its existing `pair N,N (T) vs D` bytes. ASCII only. `formatLeakRows` stays the ONE builder; `ActionEV.hpp` is out of scope, so the `hand N` child-index half of the operator's example is NOT built this round — record that in the report as the follow-up it is.
+5. **Milestone: the report.** Write `.summaries/0.7/RESULT_D3c.md` (NOT root `RESULT.md`) containing: a line starting at column 0 with `FORCED-RULES:` naming every rule and the signal each reads with file:line; every produced row **verbatim, before and after** (paste the `printHandEvidence` output); the restore commands used and what was repaired; the manifest amendment (`TIMEOUT 3600 → 5400`, both prior legs overran); and the two OPEN_DECISIONS answers — (a) the wording of any produced row that is correct-by-chart yet reads as an accusation, quoted exactly, with the chart row that produced it, and (b) any cause of a forced action D3d's signal cannot express, named as a follow-up item (the reader rebuilds from `HandOutcome`, which has no `isSplit`/`forcedAction`; the split-ace forced stand is only inferable from cards).
+6. **Milestone: the ledger is NOT silenced.** Confirm case (e) — `Leaks:forced: an unforced deviation still books exactly one row` — books the 7,7-vs-9 split AND its 15-vs-9 child AND the 16-vs-10 leak. A filter that empties the ledger is a bug, not a win.
+7. **Re-run the FULL suite**: `cmake --build build -j4 && ctest --test-dir build --output-on-failure`, then `ctest --test-dir build -N | grep -c "Test *#"` (expect 787 → 792; floor 686 is the harness's, never yours to chase). Then the four gates: `grep -q forcedActionSkipped src/StatsDashboard.cpp`; `ctest --test-dir build -R "Leaks:forced:" 2>&1 | tail -4 | grep -q "100% tests passed"`; `test -f tests/fixtures/leak_forced.json`; `grep -q "^FORCED-RULES:" .summaries/0.7/RESULT_D3c.md`. Leave the tree with only the five scope files modified; commit nothing.
 
 ## Acceptance
-- The twelve `Leaks:source:` cases went **red first** (a compiler error naming `leakSourceExcluded`, and `ctest -R` matching nothing), printed the per-session table, and are green: `100% tests passed, 0 tests failed out of 12`.
-- Leak rows appear **only** for the Regular human hands; Daily, Tournament, the drill, the Decision Fork, a shoe-code guest, a shared/replay shoe and a Lab run each produce **zero** rows and **zero** career shoes.
-- The 5-seat shoe where only seats 1-4 deviate yields **zero** rows; the continuation shoe yields **zero** rows.
-- `.summaries/0.7/RESULT_D3b.md` carries a `WRITERS:` line at column 0 enumerating every writer into the record with its EXCLUDED / INCLUDED / UNGATED verdict, and no UNGATED writer was silently fixed here.
-- The structural exclusions at `src/StatsDashboard.cpp:734` / `:736` / `:751` are unchanged in behaviour — `:734` is now the named predicate, nothing more.
-- Suite at or above its starting count (775 → ~787 expected); the floor 686 at `c815905` is the harness's number and is never written by the coder.
-- `git status --porcelain` shows only the four scope files.
-- Commit message: `test(D3b): leak ledger proven Regular-human-only; every writer enumerated`.
+- The five `[Leaks][forced]` cases went **red first**, printed the accusing rows verbatim, and are green: `ctest -R "Leaks:forced:"` reports `100% tests passed`.
+- **Zero rows for a forced action**: no row for the split-ace stand, none for a stand recorded at 21, none for a play recorded on a bust hand.
+- **No row attributes a split to a post-split hand**; every split row names the pair it was priced at, pair-before-total, ASCII-safe, and survives `truncateLeakRow` un-cut.
+- **A genuine unforced leak still books** (7,7-vs-9 split, its 15-vs-9 child, 16-vs-10) — the ledger is not silenced.
+- `forcedActionSkipped` exists as a named, called symbol in `src/StatsDashboard.cpp` (not in a comment); `tests/fixtures/leak_forced.json` is checked in; `.summaries/0.7/RESULT_D3c.md` carries a column-0 `FORCED-RULES:` line naming every rule and the signal it reads.
+- `BasicStrategy` and `include/GameRecord.hpp` are byte-identical; full suite green at ≥ its starting count.
 
 ## Guardrails
-- One item only: D3b. No D3c/D3d work, no "while I'm here" changes, no second Part A/B item.
-- `Game::persistsProgress()` stays the ONE write predicate; `leakSourceExcluded` is a reader-side mode gate, not a write gate, and not a second filter.
-- Append, never insert: no new `ShoeMode`, no new `Tab` (`Leaks` is the last), no new `MenuOption`, no new `AppMode`, no schema change, no new `DeviationRecord`/`HandOutcome` field.
-- One engine, one RNG: headless `Game(true)`, seeded shoes through the existing seams; no parallel engine, no second RNG.
-- Any test driving a real `Game`/`Player` runs under `test_support::IsolatedHome`; **never** touch `~/.local/share/blackjack/saves/`; never add a per-test HOME guard. A test that crosses a shoe boundary re-seeds the deck afterwards (B18/B20).
-- ASCII only in any string. Nothing is drawn by this round, so no layout work and no visual script.
-- Do NOT write the token `leakSourceExcluded` in a comment in `src/StatsDashboard.cpp` — a postcheck greps that file for it, and a comment would make the check certify nothing.
-- Read by range only, per the list above; the two prior legs died on `read_budget` / `whole_file_reads` after reading the source files whole.
-- Do NOT rewrite root `RESULT.md`; write `.summaries/0.7/RESULT_D3b.md` and let the harness fold it.
-- Do not delete, narrow or reword a POSTCHECK or DO_NOT_TOUCH entry; do not touch `.summaries/0.4/`, `.summaries/0.6/LEDGER.md` or `METRICS.jsonl`.
-- Test IDs are provenance, not addresses — locate tests by name, get counts from `ctest -N`.
-- Leave the tree clean of anything outside the four scope files.
+- The chart is NOT negotiable: `BasicStrategy::getRecommendedAction` stays byte-identical. A row the chart says is correct is CORRECT — if it reads wrong, that is WORDING, and it goes in the report, not into the tables.
+- READ the signal, do NOT redefine it: `include/GameRecord.hpp` is D3d's. A cause it cannot express is a named follow-up in the report, never a widening of D3d.
+- Append, never insert: no new `Tab`, no new `DeviationRecord` field, no new `ActionEV::Leak` field, no second formatter, no second filter.
+- A POSTCHECK greps a file for a token: never write `FORCED-RULES:` at column 0 in root `RESULT.md` by hand, and never write `forcedActionSkipped` only in a comment.
+- ASCII only into `sf::Text`; world units, never window pixels; one engine, one RNG (headless `Game(true)`, `Deck::shuffleWithSeed`); `persistsProgress()` is the one write predicate; never touch `~/.local/share/blackjack/saves/`; no per-test `$HOME` guard.
+- No on-screen check this round: `tools/visual_check/check_leak_legibility.py` measures ink and truncation, not row text, and is out of scope — leave it alone.
+- Report discipline: write ONLY `.summaries/0.7/RESULT_D3c.md`; root `RESULT.md` is one shared file and rewriting it erases predecessors.
+- No git mutation (no commit, no checkout, no stash); the harness commits. Keep `git status --porcelain` limited to the five scope files.
+- Do not start any other Part A/Part B item; do not "while I'm here" anything.
 
 ## Do NOT touch
+- include/GameRecord.hpp
 - src/GameRenderer.cpp
 - src/Game.cpp
 - src/InputHandler.cpp
-- src/StrategyTrainer.cpp
 - include/nlohmann/json.hpp
 - .summaries/0.4/CONTEXT.md
 - .summaries/0.6/LEDGER.md
 - .summaries/0.6/METRICS.jsonl
+- src/BasicStrategy.cpp, include/BasicStrategy.hpp, include/ActionEV.hpp, src/ActionEV.cpp, CMakeLists.txt, tools/visual_check/check_leak_legibility.py, RESULT.md (root)
 
 ## Carry over
-- Suite measured at **775** at HEAD `9d2218d` (floor 686 at `c815905`); the floor is the harness's, never the coder's. `ctest -R "Leaks:source:"` prints `No tests were found!!!` today.
-- The preserved attempt's `work.patch` applies clean at HEAD (verified with `git apply --check`); its test-TU hunk is includes only, so apply it with `--exclude=tests/test_leak_report.cpp` **after** the red test is written.
-- Both prior legs ran 5,282 s and 3,167 s against `TIMEOUT: 3600` and ran out of budget before writing the report; the operator should raise this item's TIMEOUT to 5400 (the planner is read-only and cannot amend the manifest).
-- Both prior legs failed `scope_complete` (declared files that were never written) and `read_budget` — this TASK.md drops five manifest scope files and ranges every read.
-- Follow-up items this round hands on, in order: (1) the UNGATED public `PlayerProfile::addShoeRecord()` career branch (writer-side gate, its own item); (2) D3c — never flag a forced action, never accuse a split hand; (3) D3d — the record's split / forced-action signal plus save/load migration.
-- The Progress tab's Career/Daily/Tournament picker (`shoesForSource`, `src/StatsDashboard.cpp:79-91`) and the Leaks tab's career-only ledger are the operator's answer (a); if a future item ever offers leaks per source, it must reuse `HistoryBrowser` and name the mode, not add a second source model.
+- The prior leg's code was GOOD (gate True, 736→741, 4/5 postchecks green); it FAILED on `scope_complete` because `.summaries/0.7/RESULT_D3c.md` was declared and never written — the report is this round's deliverable, not an afterthought.
+- `git apply` (no `--3way`) fails on this patch: D3b's `leakSourceExcluded` and D3d's record stamping moved the context. Use `--3way` and keep both sides.
+- Operator: raise this item's `TIMEOUT` in `.summaries/0.7/PHASE_D3c.md` from 3600 to 5400 — legs ran 3943 s and 4802 s; the report is what gets lost when a leg overruns.
+- Follow-up named in the report: carry `isSplit`/`forcedAction` onto `HandOutcome`/`RoundRecord` so the from-shoes reader reads the signal instead of re-deriving it from cards.
+- Follow-up named in the report: the operator's full `split 7,7 -> hand 1: 15 vs 2, stood` parent+child form needs a hand index on `ActionEV::Leak` (out of scope here); this round ships the pair-before-total provenance only.
+- Suite is 787 at `4d94149`; expect 792 after this round. The 686 floor is measured at `c815905` by the harness, never by the coder.
