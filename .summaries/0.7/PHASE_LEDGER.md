@@ -207,3 +207,4 @@ refill from clean data and B/C's visual checks judge real data.
 - 2026-11-30 01:29Z D5c FAIL: tests 769->775, gate True, commit -, 4902.2s -- orchestrator exit 1; acceptance FAIL: read_budget,forbidden_whole_reads,coder_finished_clean
 - 2026-11-30 02:52Z D6a FAIL: tests 775->781, gate False, commit -, 4977.6s -- orchestrator exit 1; gate red; acceptance FAIL: gate_passed,scope_complete,read_budget,whole_file_reads,coder_finished_clean; postcheck failed: bash -c 'grep -q "^TABLE-SEAM:" RESU
 - 2026-11-30 02:52Z D6a PRE-AUDIT: PARTIAL 2/6 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
+- 2026-11-30 10:33Z D3b PRE-AUDIT: PARTIAL 1/5 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
