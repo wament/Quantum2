@@ -59,4 +59,6 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 686 at c815905)"; test "$n" -ge 686'
 DONE_WHEN: The tagged cases went red first, printed the accusing rows verbatim, and are green; zero rows for forced stands; no row attributes a split to a post-split hand; a genuine unforced leak still books; the chart and the schema are untouched; the fixture is checked in; suite >= floor. Write the report at `.summaries/0.7/RESULT_D3c.md`; the harness folds it into root RESULT.md. Do NOT rewrite root RESULT.md.
 COMMIT: fix(D3c): leak rows never flag a forced action
+DRIVER: verify
+
 ```

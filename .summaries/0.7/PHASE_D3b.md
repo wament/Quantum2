@@ -60,5 +60,7 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 686 at c815905)"; test "$n" -ge 686'
 DONE_WHEN: The tagged cases went red first, printed the per-session table, and are green; rows appear only for Regular human hands; the NPC shoe yields zero rows; the `WRITERS:` list enumerates every writer with its verdict; no ungated writer was silently fixed here; suite >= floor. Write the report at `.summaries/0.7/RESULT_D3b.md`; the harness folds it into root RESULT.md before the postchecks. Do NOT rewrite root RESULT.md.
 COMMIT: test(D3b): leak ledger proven Regular-human-only; every writer enumerated
+DRIVER: verify
+
 ```
 

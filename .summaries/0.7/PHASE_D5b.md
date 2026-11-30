@@ -67,4 +67,6 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 686 at c815905)"; test "$n" -ge 686'
 DONE_WHEN: The tagged cases went red first, printed the value list and intervals, and are green; the tournament has its own speed on the run; **T** cycles it; the HUD control resolves by name at both sizes; `gameSpeed` is byte-identical in both directions and across a tournament round-trip; no new enum value; one durable write; suite >= floor. Write the report at `.summaries/0.7/RESULT_D5b.md`; the harness folds it into root RESULT.md. Do NOT rewrite root RESULT.md.
 COMMIT: feat(D5b): tournament-only speed on the HUD, cycled by T
+DRIVER: verify
+
 ```
