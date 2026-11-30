@@ -55,8 +55,12 @@ POSTCHECK:
   - bash -c 'grep -q tournamentSpeed include/Tournament.hpp && echo "the tournament speed is a named, testable value"'
   # RED TODAY: -R matches nothing that can pass
   - bash -c 'ctest --test-dir build -R "Tournament:speed:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the tempo cases are GREEN, not merely registered"'
-  # RED TODAY: the enum gains a value the moment anyone adds one
-  - bash -c 'test "$(grep -c -E "Fast|Normal|Slow|AutoPlay|Hyper|Gamer" include/Constants.hpp)" -le 8 && echo "no new GameSpeed value leaked in"'
+  # GUARD, green at baseline: counts the enum MEMBERS (6), not every textual mention of a
+  # speed name. The old check grepped the whole file and counted 38 mentions -> red at
+  # baseline and unachievable (Mode-D manifest defect, fixed 2026-11-30). Goes red ONLY if a
+  # 7th value (e.g. Tournament) is added to the global GameSpeed enum -- the tournament speed
+  # must live in Tournament.hpp, not as a new GameSpeed enumerator.
+  - bash -c 'n=$(awk "/enum class GameSpeed/,/^};/" include/Constants.hpp | grep -cE "^ *[A-Za-z]+,?$"); test "$n" -le 6 && echo "no new GameSpeed value leaked in (enum has $n members)"'
   # RED TODAY: RESULT.md carries no TEMPO-SURFACE: line
   - bash -c 'grep -q "^TEMPO-SURFACE:" RESULT.md && echo "the value set, the key and the control are on the record"'
   # FLOOR, not the gate: it counts tests, green at baseline (trap 32). Floor measured at c815905, never by the coder.
