@@ -226,3 +226,4 @@ refill from clean data and B/C's visual checks judge real data.
 - 2026-11-30 21:32Z D6c FAIL: tests 814->824, gate False, commit -, 7128.7s -- orchestrator exit 1; gate red; acceptance FAIL: gate_passed,scope_complete,do_not_touch_clean,read_budget,coder_finished_clean
 - 2026-11-30 21:32Z D6c PRE-AUDIT: PARTIAL 2/5 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
 - 2026-11-30 22:29Z D6c FAIL: tests 814->824, gate None, commit -, 3387.4s -- D6C-STALL: the coder transcript (1796076301388_cd9i7.messages.json) has not advanced in 720s -- clite is livelocked, the coder server is idle  [RAM avail 9.29 GB, swap in use 3.30 
+- 2026-11-30 22:53Z D6d FAIL: tests 814->814, gate True, commit -, 1440.8s -- orchestrator exit 1; acceptance FAIL: scope_complete; postcheck failed: bash -c 'ctest --test-dir build -R "Counting:prompt:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "
