@@ -21,7 +21,7 @@
 #   hetero/bin/hetero_launch07.sh --check A        # gates + dry-run of the first 9 items only
 #   hetero/bin/hetero_launch07.sh --go A           # gates, then launch files 1-9  (D0a D0b D1a D1b D2a D2b D2c D3a D3b = ORDER 1-9)
 #   hetero/bin/hetero_launch07.sh --go B           # gates, then launch files 10-17 (D3c D3d D4a D4b D5a D5b D5c D6a = ORDER 10,11,12,13,14,15,16,26)
-#   hetero/bin/hetero_launch07.sh --go C           # gates, then launch files 18-26 (D6b D6c D6d D6e D7a D7b D7c D8a D8b = ORDER 17..25)
+#   hetero/bin/hetero_launch07.sh --go C           # gates, then launch files 17-26 (D6a D6b D6c D6d D6e D7a D7b D7c D8a D8b = ORDER 16..25; D6a folded in from B 2026-11-30, sorts FIRST)
 #   hetero/bin/hetero_launch07.sh --go ALL         # one night, all 26 -- the cap CUTS it, see the note
 # The slice is by FILENAME (the glob sorts D3c before D3d, and D4b sits between
 # D4a and D5a), so the file ranges are NOT the ORDER ranges. The harness re-sorts
@@ -103,8 +103,11 @@ PHASE="${2:-ALL}"
 # ---------------------------------------------------------------------------
 # THE SLATE. 26 items, ORDER 1..26. Phase A = files 1-9 (D0a D0b D1a D1b D2a D2b D2c
 # D3a D3b = ORDER 1-9), phase B = files 10-17 (D3c D3d D4a D4b D5a D5b D5c D6a =
-# ORDER 10,11,12,13,14,15,16,26), phase C = files 18-26 (D6b D6c D6d D6e D7a D7b D7c
-# D8a D8b = ORDER 17..25). The slice is by FILENAME; the harness re-sorts by ORDER
+# ORDER 10,11,12,13,14,15,16,26), phase C = files 17-26 (D6a D6b D6c D6d D6e D7a D7b D7c
+# D8a D8b = ORDER 16..25). D6a (index 16, ORDER 16) sits in BOTH the B and C slices: it was
+# FOLDED into C on 2026-11-30 (it is the drill foundation D6b-D6e build on, and its B-night
+# round never landed); ORDER 16 < D6b's 17, so the sort runs D6a FIRST in C. The slice is by
+# FILENAME; the harness re-sorts by ORDER
 # (hetero_phase.py:500), so the run order inside each night is 10,11,12,...,26.
 # The split is a BUDGET split, not a
 # dependency split: 9 items x 2 passes x 13,500 s = 67.5 h fits the 72 h cap,
@@ -120,7 +123,7 @@ fi
 case "$PHASE" in
   A)     SLATE=("${ALL_SLATE[@]:0:9}") ;;    # items 1-9   D0a..D3b
   B)     SLATE=("${ALL_SLATE[@]:9:8}") ;;   # items 10-17 D3d..D6b
-  C)     SLATE=("${ALL_SLATE[@]:17}") ;;   # items 18-25 D6c..D8b
+  C)     SLATE=("${ALL_SLATE[@]:16}") ;;   # items 17-26 D6a..D8b (D6a folded in from B 2026-11-30: it is the drill foundation D6b-D6e build on, and ORDER 16 sorts it FIRST)
   ALL)   SLATE=("${ALL_SLATE[@]}") ;;
   *) echo "[launch07] HALT: phase must be A, B, C or ALL (got '$PHASE')"; exit 1 ;;
 esac
