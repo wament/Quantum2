@@ -26,6 +26,11 @@
 #include "GameRules.hpp"
 #include "Achievement.hpp"
 #include "PresentationLayout.hpp"
+// D7c: the replay Analysis panel's line boxes. ReplayLayout.hpp is SFML-free (it takes the
+// measured box as an argument), so the dump builds the panel's stack from the header's pinned
+// reference table and the draw site builds the SAME boxes from the live font -- one table, and
+// tests/test_replay_layout.cpp pins the two together.
+#include "ReplayLayout.hpp"
 // D1a: the Profits tab's graph furniture -- the SAME profitsGraphLayout() the renderer
 // draws from, so --print-layout emits the title slot, the axis labels and the legend
 // rows at the y the graph draws them at, and the harness resolves them BY NAME
@@ -360,6 +365,35 @@ inline std::string dump(float worldW, float worldH)
         }
         if (!targets.empty())
             out << "counting\t" << targets.size() << "\tprompt_ask\t" << targets[0].position.y - 26.f << '\n';
+    }
+
+    // D7c: the replay Analysis panel's line boxes, appended as ONE new section at the END of
+    // dump() -- no existing section's line changes a byte, which is what keeps the other dump
+    // tests green. The rows come from the header's font-free reference stack (analysisReferenceSpecs
+    // maps the pinned measured boxes over the panel's line table), so the harness resolves a
+    // panel line BY NAME and the dump can never disagree with the screen: the draw site builds
+    // the same boxes from the live font, and tests/test_replay_layout.cpp pins the pinned boxes
+    // to that font. `scrolled_past` and `overflow_units` are what make a dropped line LOUD
+    // rather than silent (rule 7) -- the panel's scroll is not wired to the wheel yet, so both
+    // say "nothing is past the top" today, and they stop saying it the moment anything is.
+    {
+        const ReplayLayout::Geometry g = ReplayLayout::geometryFor(worldW, worldH);
+        const std::vector<ReplayLayout::AnalysisLineSpec> specs = ReplayLayout::analysisReferenceSpecs();
+        const ReplayLayout::AnalysisStack stack =
+            ReplayLayout::analysisStack(specs, g.panelTop, g.panelH, 0);
+        // The panel's own rect first, so the harness crops the band by name (the value column
+        // carries an x for the two vertical edges -- the contract is one number per row).
+        out << "replay\t" << -1 << "\tpanel_left\t" << g.panelX << '\n';
+        out << "replay\t" << -1 << "\tpanel_right\t" << g.panelX + g.panelW << '\n';
+        out << "replay\t" << -1 << "\tpanel_top\t" << g.panelTop << '\n';
+        out << "replay\t" << -1 << "\tpanel_bottom\t" << g.panelTop + g.panelH << '\n';
+        // Then one row per panel line, in panel order, at the box's top.
+        for (std::size_t i = 0; i < stack.boxes.size(); ++i)
+            out << "replay\t" << i << '\t' << stack.boxes[i].key << '\t' << stack.boxes[i].top << '\n';
+        // What is past the top edge and how much the content overflows: a dropped line says
+        // so rather than being silently gone.
+        out << "replay\t" << -1 << "\tscrolled_past\t" << stack.scrolledPastLines << '\n';
+        out << "replay\t" << -1 << "\toverflow_units\t" << stack.contentHeight - g.panelH << '\n';
     }
 
     return out.str();

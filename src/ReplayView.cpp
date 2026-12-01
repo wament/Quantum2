@@ -289,63 +289,80 @@ void ReplayView::drawAnalysisOverlay(const ReplayInternals::ReplayState &state)
     // so it stands beside the table at every window size instead of mid-table at 900x560.
     const ReplayLayout::Geometry g = ReplayLayout::geometryFor(worldDrawSize(window).x, worldDrawSize(window).y);
     const float panelX = g.panelX;
-    float y = 45.f;
-    const float lineHeight = 22.f;
     int bankrollAtStep = replay.startingBankroll + state.shoeProfit;
 
-    // Panel background
-    sf::RectangleShape bg(sf::Vector2f(260.f, g.panelH));
-    bg.setPosition({panelX, 10.f});
+    // Panel background -- the panel's OWN named width and top, never a literal.
+    sf::RectangleShape bg(sf::Vector2f(g.panelW, g.panelH));
+    bg.setPosition({panelX, g.panelTop});
     bg.setFillColor(sf::Color(15, 15, 25));
     bg.setOutlineColor(sf::Color(60, 60, 90));
     bg.setOutlineThickness(1.f);
     window.draw(bg);
 
-    // Title
-    sf::Text title(font, "Analysis", 16);
-    title.setString("Analysis");
-    title.setPosition({panelX + 10.f, y});
-    window.draw(title);
-    y += lineHeight + 5.f;
+    // --- The one stepped cursor the table draws from (D7c) ---------------------------------
+    // The panel's lines come from ReplayLayout::analysisPanelLines() -- the ONE table the
+    // layout dump and the tests read too -- and each line's box is MEASURED from the live
+    // font here (the only place the box is produced), so the pitch is the font's own extent
+    // plus the header's named gap rather than a typed 22. The conditions below are exactly
+    // the ones the overlay had before: a line the state hides is simply not in the stack, so
+    // the lines that ARE drawn never overlap and never leave a hole where a hidden line was.
+    // The scroll offset is the literal 0: the wheel event is consumed in src/Replay.cpp, a
+    // DO_NOT_TOUCH file this round, so nothing is scrolled past today -- analysisMaxScrollOffset
+    // returns 0 at every window size (the world is the fixed 1600x900 view, so panelH is 680
+    // and the measured stack fits), and the dump's scrolled_past row says so. Wiring the wheel
+    // is the named follow-up.
+    const int panelScrollOffset = 0;
 
-    // --- Count overlay ---
-    sf::Text countLabel(font, "Running Count: " + std::to_string(state.runningCount), 14);
-    countLabel.setString("Running Count: " + std::to_string(state.runningCount));
-    countLabel.setPosition({panelX + 10.f, y});
-    window.draw(countLabel);
-    y += lineHeight;
+    // The strings, colours and fills the overlay draws today, unchanged, resolved by key.
+    // The size is carried here from the table so the draw and the box agree on ONE number.
+    struct PanelLineDraw
+    {
+        std::string key;
+        std::string text;
+        sf::Color fill;
+        unsigned size;
+    };
 
-    sf::Text tcLabel(font, "", 14);
-    tcLabel.setFillColor(sf::Color(200, 200, 200));
-    std::ostringstream tcStream;
-    tcStream << std::fixed << std::setprecision(1);
-    tcStream << "True Count: " << state.trueCount;
-    tcLabel.setString(tcStream.str());
-    tcLabel.setPosition({panelX + 10.f, y});
-    window.draw(tcLabel);
-    y += lineHeight;
+    std::vector<PanelLineDraw> drawn;
+    std::vector<ReplayLayout::AnalysisLineSpec> specs;
 
-    sf::Text remLabel(font, "Cards Remaining: " + std::to_string(state.cardsRemaining), 14);
-    remLabel.setString("Cards Remaining: " + std::to_string(state.cardsRemaining));
-    remLabel.setPosition({panelX + 10.f, y});
-    window.draw(remLabel);
-    y += lineHeight + 8.f;
+    // Push one panel line: the table's key/size/section, the box measured from the live font.
+    auto pushLine = [&](const std::string& key, const std::string& text, const sf::Color& fill)
+    {
+        for (const ReplayLayout::AnalysisPanelLine& line : ReplayLayout::analysisPanelLines())
+        {
+            if (line.key != key)
+                continue;
+            specs.push_back({key,
+                             font.getAscent(line.size) - font.getDescent(line.size),
+                             line.startsSection});
+            drawn.push_back({key, text, fill, line.size});
+            return;
+        }
+    };
 
-    // --- Basic Strategy overlay ---
-    if (!state.playerHands.empty() && state.dealerHand.size() >= 2 &&
+    pushLine("analysis_title", "Analysis", sf::Color::White);
+    pushLine("running_count", "Running Count: " + std::to_string(state.runningCount), sf::Color::White);
+    {
+        std::ostringstream tcStream;
+        tcStream << std::fixed << std::setprecision(1);
+        tcStream << "True Count: " << state.trueCount;
+        pushLine("true_count", tcStream.str(), sf::Color(200, 200, 200));
+    }
+    pushLine("cards_remaining", "Cards Remaining: " + std::to_string(state.cardsRemaining), sf::Color::White);
+
+    // --- Basic Strategy overlay: only when the hand is live ------------------
+    const bool handIsLive = !state.playerHands.empty() && state.dealerHand.size() >= 2 &&
         state.currentHandIndex >= 0 &&
         state.currentHandIndex < static_cast<int>(state.playerHands.size()) &&
-        !state.playerHands[state.currentHandIndex].isFinished)
-    {
-        sf::Text bsTitle(font, "Basic Strategy:", 14);
-        bsTitle.setString("Basic Strategy:");
-        bsTitle.setPosition({panelX + 10.f, y});
-        window.draw(bsTitle);
-        y += lineHeight;
+        !state.playerHands[state.currentHandIndex].isFinished;
+    char bookAction = 'S';
+    if (handIsLive)
+        bookAction = replay.getBasicStrategyAction(state);
 
-        char bookAction = replay.getBasicStrategyAction(state);
-        sf::Text bsAction(font, "", 18);
-        bsAction.setFillColor(sf::Color(255, 215, 0));
+    if (handIsLive)
+    {
+        pushLine("basic_strategy_header", "Basic Strategy:", sf::Color::White);
 
         std::string actionStr;
         switch (bookAction)
@@ -370,19 +387,14 @@ void ReplayView::drawAnalysisOverlay(const ReplayInternals::ReplayState &state)
             actionStr = "-";
             break;
         }
-        bsAction.setString(actionStr);
-        bsAction.setPosition({panelX + 10.f, y});
-        window.draw(bsAction);
-        y += lineHeight + 8.f;
+        pushLine("book_action", actionStr, sf::Color(255, 215, 0));
 
-        // Current actual action
-        int handIdx = state.currentHandIndex;
+        // The Actual: line only when the hand has taken an action.
+        const int handIdx = state.currentHandIndex;
         if (handIdx >= 0 && handIdx < static_cast<int>(state.playerHands.size()) &&
             !state.playerHands[handIdx].actionsTaken.empty())
         {
             const std::string &actual = state.playerHands[handIdx].actionsTaken.back();
-            sf::Text actualLabel(font, "", 13);
-            actualLabel.setFillColor(sf::Color(160, 160, 160));
 
             std::string actualStr;
             if (actual == "H")
@@ -398,85 +410,63 @@ void ReplayView::drawAnalysisOverlay(const ReplayInternals::ReplayState &state)
             else
                 actualStr = actual;
 
-            bool matches = (bookAction == actual[0] || bookAction == tolower(actual[0]));
-            actualLabel.setFillColor(matches ? sf::Color(100, 200, 100) : sf::Color(255, 200, 50));
-            actualLabel.setString("Actual: " + actualStr +
-                                  (matches ? " [ok]" : " (deviation)"));
-            actualLabel.setPosition({panelX + 10.f, y});
-            window.draw(actualLabel);
-            y += lineHeight + 8.f;
+            const bool matches = (bookAction == actual[0] || bookAction == tolower(actual[0]));
+            pushLine("actual_action", "Actual: " + actualStr + (matches ? " [ok]" : " (deviation)"),
+                     matches ? sf::Color(100, 200, 100) : sf::Color(255, 200, 50));
         }
     }
 
-    // --- Kelly Bet overlay ---
-    sf::Text kellyTitle(font, "Kelly Optimal Bet:", 14);
-    kellyTitle.setString("Kelly Optimal Bet:");
-    kellyTitle.setPosition({panelX + 10.f, y});
-    window.draw(kellyTitle);
-    y += lineHeight;
+    // --- Kelly Bet overlay ---------------------------------------------------
+    pushLine("kelly_title", "Kelly Optimal Bet:", sf::Color::White);
 
     float kellyFraction = 0.33f;
-    int kellyBet = BasicStrategy::calculateKellyBet(
+    const int kellyBet = BasicStrategy::calculateKellyBet(
         state.trueCount,
         kellyFraction,
         bankrollAtStep,
         Constants::MINIMUM_BET,
         Constants::MAXIMUM_BET);
-
-    sf::Text kellyLabel(font, "$" + std::to_string(kellyBet), 16);
-    kellyLabel.setString("$" + std::to_string(kellyBet));
-    kellyLabel.setPosition({panelX + 10.f, y});
-    window.draw(kellyLabel);
-    y += lineHeight + 8.f;
+    pushLine("kelly_bet", "$" + std::to_string(kellyBet), sf::Color::White);
 
     if (!state.playerHands.empty())
     {
         int actualBet = 0;
         for (const auto &h : state.playerHands)
             actualBet += h.bet;
-        bool betMatches = (actualBet == kellyBet || actualBet == 0);
-        sf::Text kellyCompare(font, "", 12);
-        kellyCompare.setString(std::string("Actual: $") + std::to_string(actualBet) +
-                               (betMatches ? " [ok]" : " (mismatch)"));
-        kellyCompare.setPosition({panelX + 10.f, y});
-        window.draw(kellyCompare);
-        y += lineHeight;
+        const bool betMatches = (actualBet == kellyBet || actualBet == 0);
+        pushLine("kelly_actual", std::string("Actual: $") + std::to_string(actualBet) +
+                                  (betMatches ? " [ok]" : " (mismatch)"),
+                 betMatches ? sf::Color(100, 200, 100) : sf::Color(255, 200, 50));
     }
 
-    // --- Profit tracking ---
-    sf::Text profitTitle(font, "Profit", 14);
-    profitTitle.setString("Profit");
-    profitTitle.setPosition({panelX + 10.f, y});
-    window.draw(profitTitle);
-    y += lineHeight;
-
-    sf::Text roundProfitLabel(font, "", 14);
-    roundProfitLabel.setFillColor(state.roundProfit >= 0 ? sf::Color(100, 200, 100)
-                                                         : sf::Color(220, 100, 100));
-    roundProfitLabel.setString(std::string("This Round: ") +
+    // --- Profit tracking -----------------------------------------------------
+    pushLine("profit_title", "Profit", sf::Color::White);
+    pushLine("round_profit", std::string("This Round: ") +
                                (state.roundProfit >= 0 ? "+" : "") +
-                               std::to_string(state.roundProfit));
-
-    roundProfitLabel.setPosition({panelX + 10.f, y});
-    window.draw(roundProfitLabel);
-    y += lineHeight;
-
-    sf::Text shoeProfitLabel(font, "", 14);
-    shoeProfitLabel.setFillColor(state.shoeProfit >= 0 ? sf::Color(100, 200, 100)
-                                                       : sf::Color(220, 100, 100));
-    shoeProfitLabel.setString(std::string("Shoe So Far: ") +
+                               std::to_string(state.roundProfit),
+             state.roundProfit >= 0 ? sf::Color(100, 200, 100) : sf::Color(220, 100, 100));
+    pushLine("shoe_profit", std::string("Shoe So Far: ") +
                               (state.shoeProfit >= 0 ? "+" : "") +
-                              std::to_string(state.shoeProfit));
-    shoeProfitLabel.setPosition({panelX + 10.f, y});
-    window.draw(shoeProfitLabel);
-    y += lineHeight + 8.f;
+                              std::to_string(state.shoeProfit),
+             state.shoeProfit >= 0 ? sf::Color(100, 200, 100) : sf::Color(220, 100, 100));
 
-    // --- Session context ---
-    sf::Text contextLabel(font, "Shoe " + std::to_string(replay.currentShoeIndex + 1), 12);
-    contextLabel.setString("Shoe " + std::to_string(replay.currentShoeIndex + 1));
-    contextLabel.setPosition({panelX + 10.f, y});
-    window.draw(contextLabel);
-    y += lineHeight;
+    // --- Session context -----------------------------------------------------
+    pushLine("shoe_context", "Shoe " + std::to_string(replay.currentShoeIndex + 1), sf::Color::White);
+
+    // ONE stack, one stepped cursor: every text lands on its own measured box's top.
+    const ReplayLayout::AnalysisStack stack =
+        ReplayLayout::analysisStack(specs, g.panelTop, g.panelH, panelScrollOffset);
+
+    for (std::size_t i = 0; i < drawn.size(); ++i)
+    {
+        // The size and the box come from the SAME table entry the stack stepped over.
+        sf::Text line(font, drawn[i].text, drawn[i].size);
+        line.setString(drawn[i].text);
+        line.setCharacterSize(drawn[i].size);
+        line.setFillColor(drawn[i].fill);
+        line.setPosition({panelX + ReplayLayout::kAnalysisInnerPadding, stack.boxes[i].top});
+        window.draw(line);
+    }
 }
 
 void ReplayView::drawRoundSlider(const ReplayInternals::ReplayState &state)

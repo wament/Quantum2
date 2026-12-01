@@ -25,6 +25,10 @@
 #include "Achievement.hpp"
 #include "LayoutDump.hpp"
 #include "PresentationLayout.hpp"
+// D7c: the replay Analysis panel's line boxes. ReplayLayout.hpp is SFML-free, so the dump's
+// rows and the draw site read ONE table (the A3 coordinate-basis rule) and this case can
+// compare the emitted rows against the stack the panel builds without a renderer.
+#include "ReplayLayout.hpp"
 
 using Catch::Approx;
 
@@ -72,6 +76,16 @@ std::vector<Row> section(const std::string &name, float w, float h)
     return out;
 }
 
+// Resolve a row BY NAME -- the whole point of the dump (rule 2 of tools/visual_check/README.md
+// is "never guess the pixels"), so a test that indexed rows positionally would not catch a
+// rename, and the harness would not either.
+const Row &rowByKey(const std::vector<Row> &rows, const std::string &key)
+{
+    for (const Row &r : rows)
+        if (r.key == key)
+            return r;
+    throw std::runtime_error("the layout dump has no row named " + key);
+}
 } // namespace
 
 TEST_CASE("the layout dump emits one row per main-menu item, in table order, at the drawn y",
@@ -286,4 +300,46 @@ TEST_CASE("the Achievements list clip is real: a tiny world shows fewer rows, al
     for (const Row &r : rows)
         if (r.key.rfind("row", 0) == 0)
             REQUIRE(r.y < A.footerY);
+}
+
+TEST_CASE("Replay:analysis: the layout dump reports the panel's line boxes and what is scrolled past",
+          "[layout][dump][Replay][analysis]")
+{
+    // D7c: the panel's rows must come from the SAME stack the draw site builds, so the harness
+    // resolves a panel line BY NAME and the dump can never disagree with the screen. The stack
+    // here is the font-free reference stack (analysisReferenceSpecs maps the header's pinned
+    // measured boxes over the panel's line table); the draw site builds the same boxes from the
+    // live font, and tests/test_replay_layout.cpp pins the pinned boxes to that font.
+    const ReplayLayout::Geometry g = ReplayLayout::geometryFor(1600.f, 900.f);
+    const std::vector<ReplayLayout::AnalysisLineSpec> specs = ReplayLayout::analysisReferenceSpecs();
+    const ReplayLayout::AnalysisStack stack =
+        ReplayLayout::analysisStack(specs, g.panelTop, g.panelH, 0);
+
+    const std::vector<Row> rows = section("replay", 1600.f, 900.f);
+
+    // The panel's own rect, resolved BY NAME (the file's own precedent: never a guessed index).
+    const Row &left = rowByKey(rows, "panel_left");
+    const Row &right = rowByKey(rows, "panel_right");
+    REQUIRE(left.y == Approx(g.panelX).margin(0.005));
+    REQUIRE(right.y == Approx(g.panelX + g.panelW).margin(0.005));
+
+    // One row per panel line, keyed by the name the draw site draws under, at the box's top.
+    for (const ReplayLayout::AnalysisLineBox &box : stack.boxes)
+    {
+        const Row &r = rowByKey(rows, box.key);
+        // The dump prints two decimals, so a box top whose third decimal is exactly 5 (155.875
+        // here) rounds to the far side of the half-cent and lands 0.005 + float representation
+        // error away from the parsed value. 0.01f is two text-resolution steps, still far below
+        // the 4-unit line gap, so it cannot hide a moved or overlapping row.
+        REQUIRE(r.y == Approx(box.top).margin(0.01f));
+    }
+    // The section carries nothing else: no row was renamed, added or dropped.
+    REQUIRE(rows.size() == stack.boxes.size() + 6u); // four rect rows + the two scroll rows
+
+    // What is scrolled past and how much the content overflows: truncation is never silent.
+    const Row &scrolled = rowByKey(rows, "scrolled_past");
+    REQUIRE(scrolled.y == Approx(static_cast<float>(stack.scrolledPastLines)).margin(0.005));
+    const Row &overflow = rowByKey(rows, "overflow_units");
+    REQUIRE(overflow.y == Approx(stack.contentHeight - g.panelH).margin(0.005));
+    REQUIRE(overflow.y <= 0.f);
 }

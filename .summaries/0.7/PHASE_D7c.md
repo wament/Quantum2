@@ -59,5 +59,6 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 686 at c815905)"; test "$n" -ge 686'
 DONE_WHEN: The tagged cases went red first, printed the colliding boxes, and are green; no adjacent line box intersects at 1600x900, 1280x720 or 1024x640; every box sits inside the panel; the widest string fits; the geometry fields are appended, not reordered; suite >= floor. Write the report at `.summaries/0.7/RESULT_D7c.md`; the harness folds it into root RESULT.md before the postchecks. Do NOT rewrite root RESULT.md.
 COMMIT: fix(D7c): replay Analysis panel derives its pitch from measured text; no overlap
+DRIVER: verify
 ```
 
