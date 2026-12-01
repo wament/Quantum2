@@ -247,3 +247,4 @@ refill from clean data and B/C's visual checks judge real data.
 - 2026-12-01 17:52Z D6e VERIFY: 5/5 postchecks green in 0.5s -- the shipped work holds, no round dispatched
 - 2026-12-01 17:52Z D7a VERIFY: 5/5 postchecks green in 0.2s -- the shipped work holds, no round dispatched
 - 2026-12-01 17:52Z D7b VERIFY: 5/5 postchecks green in 0.1s -- the shipped work holds, no round dispatched
+- 2026-12-01 19:04Z D7c FAIL: tests 842->849, gate True, commit -, 4329.5s -- orchestrator exit 1; acceptance FAIL: scope_complete,read_budget,whole_file_reads; postcheck failed: bash -c 'grep -q "^ANALYSIS-PITCH:" RESULT.md && echo "the pitch before and aft
