@@ -5,6 +5,7 @@ Started 2026-12-01T13:59:11Z   manifests: PHASE_D6a.md, PHASE_D6b.md, PHASE_D6c.
 | pass | item | verdict | postchecks | tests | gate | commit | secs |
 |---|---|---|---|---|---|---|---|
 | 0 | D6a | DONE | 6/6 | - | True | None | 1.1 |
+| 0 | D6b | DONE | 5/5 | - | True | None | 0.7 |
 
 - `PHASE_D6a.md` -> `.summaries/0.5/NIGHT_REPORT_D6a.md`
 - `PHASE_D6b.md` -> `.summaries/0.5/NIGHT_REPORT_D6b.md`

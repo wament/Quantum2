@@ -235,3 +235,4 @@ refill from clean data and B/C's visual checks judge real data.
 - 2026-12-01 02:26Z D7a FAIL: tests 820->825, gate True, commit -, 2424.7s -- orchestrator exit 1; acceptance FAIL: scope_complete
 - 2026-12-01 03:13Z D7b FAIL: tests 825->826, gate True, commit -, 2865.7s -- orchestrator exit 1; acceptance FAIL: scope_complete,coder_finished_clean
 - 2026-12-01 13:59Z D6a VERIFY: 6/6 postchecks green in 1.1s -- the shipped work holds, no round dispatched
+- 2026-12-01 13:59Z D6b VERIFY: 5/5 postchecks green in 0.7s -- the shipped work holds, no round dispatched
