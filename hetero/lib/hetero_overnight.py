@@ -150,6 +150,16 @@ def commit_rescue(item: str, rec: dict) -> str | None:
                                text=True, capture_output=True).stdout.strip()
     if not porcelain:
         return "clean"
+    # The rescue rule says the work landed (postchecks ALL GREEN). Mark the manifest
+    # DRIVER: verify so the landed item LEAVES the LIVE set. A live manifest that grew a
+    # file rots the read-claims of every other live manifest quoting it, and the healthcheck
+    # then blocks the NEXT launch -- the D3b/D3c/D5b and D6a/D6b/D6e/D7a/D7b pattern, three
+    # nights running. mark_verify is idempotent; the `git add -A` below folds the marker into
+    # this same rescue commit, so the item is a verify row the moment it lands.
+    try:
+        P.mark_verify(MANIFEST, item)
+    except Exception as e:
+        print(f"[overnight] mark_verify({item}) failed: {e}")
     subprocess.run(["git", "-C", str(REPO), "add", "-A"], check=True)
     body = (f"item: {item}\n"
             f"verdict: {rec.get('verdict')} (acceptance), postchecks: ALL GREEN\n"
