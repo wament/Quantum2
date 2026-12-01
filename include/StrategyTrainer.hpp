@@ -82,6 +82,34 @@ class StrategyTrainer
     // Deterministic variant of startSession() for tests (B18): the shoe is built exactly as startSession() builds it,
     // but shuffled from `seed` rather than the OS RNG, so the whole sequence of auto-dealt questions is reproducible.
     // Production never calls it — startSession() keeps the OS seed, so real sessions stay unpredictable.
+
+    // D6e: the Counting branch's ONE arm door -- both of the branch's call sites go through here, so
+    // the deck count and the seed a shoe is built from are minted in one place (the session's counter,
+    // never a literal at a call site). The scale follows the game's counting style, so the caller names
+    // it. This is the only thing that advances the session's counter.
+    void startDrill(drill::CountScale scale);
+    // The same door with the seed the caller names -- the seam that lets a test reproduce the shoe of
+    // the seed the panel prints. It does NOT advance the counter: replaying a printed seed is not a
+    // new session of the series.
+    void startDrillWithSeedForTest(drill::CountScale scale, unsigned long long seed);
+
+    // D6e: the deck count the NEXT drill shoe is built from, and the count the shoe in play was built
+    // from -- two named states, so changing the one mid-shoe cannot restart the other. The range is the
+    // authored control's (2-8, step 1); the step goes through the control's own stepper, so the clamp
+    // lives there and never in the scorer.
+    void stepDrillDeckCount(int direction);
+    void setDrillDeckCountForTest(int decks);
+    int drillDeckCountForTest() const;
+    int drillDecksPendingForTest() const;
+    int drillDecksInPlayForTest() const;
+    // The seed this session mints next, and the one it just minted -- the number the panel prints and
+    // a test reads back to reproduce the shoe card for card.
+    unsigned long long drillSessionSeedForTest() const;
+    unsigned long long drillSeedIndexForTest() const;
+    // The ONE mint: a base seed plus the session's counter, so a session's shoes are a reproducible
+    // series. Pure -- it advances nothing.
+    unsigned long long drillNextSeedFor(unsigned long long baseSeed, unsigned long long runIndex) const;
+
     void startSessionWithSeedForTest(int deckCount, int secondsPerSession, unsigned long long seed);
 
     // Present a specific player hand + dealer up-card as the current question (tests inject known hands here; the
@@ -243,6 +271,22 @@ class StrategyTrainer
     inline static bool countRevealed_ = false;
 
     int deckCount = 6;
+    // D6e: the deck count the NEXT drill shoe is built from -- a named state, distinct from the
+    // count the shoe in play was built from, so a step taken mid-shoe cannot restart that shoe.
+    // Shared at module scope on the same footing as the visibility state above and the drill
+    // singleton the branch reads through: the line accessor is static, so the state it prints is
+    // too. Every case arms it explicitly, exactly like the shipped arm-before-asserting line.
+    inline static int drillDeckCount = 6;
+    // -1: no step is waiting, i.e. the shoe in play already matches the value above.
+    inline static int drillDecksPending = -1;
+    // The count the shoe now in play was built from; 0 means no shoe is armed.
+    inline static int drillDecksInPlay = 0;
+    // D6e: the session's seed series -- a base plus the session's counter, so a session's shoes
+    // are a reproducible series and the panel can print the one it used. The index is advanced
+    // ONLY by the one arm door and reset to 0 ONLY when a new drill session begins.
+    inline static unsigned long long drillBaseSeed = 0x5A17C0DEULL;
+    inline static unsigned long long drillSeedIndex = 0;
+    inline static unsigned long long drillSessionSeed = 0;
 
     bool active = false;   // a session is running (answers being graded)
     // B5a: the chooser's state -- a state inside this machine, not a mode and not an ad-hoc flag in

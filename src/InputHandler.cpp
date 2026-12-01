@@ -855,11 +855,15 @@ void InputHandler::processTrainerEvents(const sf::Event& event)
                         // style so the drill teaches the number the player's own screen shows.
                         // rule 5: the session says so with the shared predicate -- the gate is
                         // restored in returnToMainMenu, so no later session inherits the opt-out.
-                        drill::liveDrill().beginDrill(drill::DrillType::BetToEdge, 6, 0xB5B5ULL,
-                                                     game.countingStyleForTest() ==
-                                                         static_cast<int>(BasicStrategy::CountingStyle::REKO)
-                                                         ? drill::CountScale::Reko
-                                                         : drill::CountScale::HiLo);
+                        // D6e (the DECK-SEAM): the deck count and the seed are the trainer's NAMED
+                        // state -- the authored control's value and the session's counter-minted
+                        // seed -- never a literal at a call site. The one door is
+                        // StrategyTrainer::startDrill, which mints the seed and applies any count
+                        // stepped mid-shoe.
+                        game.trainer->startDrill(game.countingStyleForTest() ==
+                                                     static_cast<int>(BasicStrategy::CountingStyle::REKO)
+                                                 ? drill::CountScale::Reko
+                                                 : drill::CountScale::HiLo);
                         // D6b: the drill trains the COUNT, so the number is hidden from the first
                         // card -- the arm site states the default rather than leaving it implied.
                         // The drill's own speed stays at its default (Steady); the main game's
@@ -900,11 +904,12 @@ void InputHandler::processTrainerEvents(const sf::Event& event)
                 // B5b (milestone 5): the same arm as the click path -- one branch, one door. The
                 // drill owns its shoe and its practice stack, so no trainer session is started and
                 // the trainer's deck stays empty (tests/test_practice_chooser.cpp stays green).
-                drill::liveDrill().beginDrill(drill::DrillType::BetToEdge, 6, 0xB5B5ULL,
-                                             game.countingStyleForTest() ==
-                                                 static_cast<int>(BasicStrategy::CountingStyle::REKO)
-                                                 ? drill::CountScale::Reko
-                                                 : drill::CountScale::HiLo);
+                // D6e (the DECK-SEAM): the same one door as the click path -- the deck count is
+                // the trainer's named value and the seed is the session's counter-minted one.
+                game.trainer->startDrill(game.countingStyleForTest() ==
+                                             static_cast<int>(BasicStrategy::CountingStyle::REKO)
+                                         ? drill::CountScale::Reko
+                                         : drill::CountScale::HiLo);
                 // D6b: the same arm as the click path -- one branch, one door. The count is hidden
                 // on entry, and the drill's own speed is left at its default.
                 game.trainer->setCountRevealedForTest(false);
@@ -932,6 +937,31 @@ void InputHandler::processTrainerEvents(const sf::Event& event)
                                                   static_cast<float>(game.window.getSize().y));
             if (idx >= 0)
                 game.trainer->submitAction(game.trainer->buttonActions()[idx]);
+            // D6e: the deck count's CLICK path -- the rect, the hit test and the click's meaning
+            // are D0b's authored table (valuecontrol::rect / valuecontrol::clickAction), in WORLD
+            // units from mapPixelToCoords -- never window pixels (the shape at :300-:345). The
+            // step goes through the trainer's own stepper, so the clamp is the Spec's.
+            if (game.trainer && game.trainer->branchForTest() == practice::Branch::Counting)
+            {
+                const sf::Vector2f topLeft = game.window.mapPixelToCoords(sf::Vector2i(0, 0));
+                const sf::Vector2f bottomRight = game.window.mapPixelToCoords(
+                    sf::Vector2i(static_cast<int>(game.window.getSize().x),
+                                 static_cast<int>(game.window.getSize().y)));
+                const sf::Vector2f world(bottomRight.x - topLeft.x, bottomRight.y - topLeft.y);
+                const sf::Vector2f cursor =
+                    game.window.mapPixelToCoords(sf::Mouse::getPosition(game.window));
+                for (const valuecontrol::Spec& s : valuecontrol::authoredControls())
+                {
+                    if (s.name != "drill_decks")
+                        continue;
+                    const valuecontrol::ClickAction action = valuecontrol::clickAction(s, cursor, world);
+                    if (action == valuecontrol::ClickAction::Up)
+                        game.trainer->stepDrillDeckCount(1);
+                    else if (action == valuecontrol::ClickAction::Down)
+                        game.trainer->stepDrillDeckCount(-1);
+                    break;
+                }
+            }
         }
         return; // a left-click is handled here; everything else falls through to the key handling below
     }
@@ -939,6 +969,24 @@ void InputHandler::processTrainerEvents(const sf::Event& event)
     auto pressed = event.getIf<sf::Event::KeyPressed>();
     if (!pressed)
         return;
+
+    // D6e: the deck count's KEY is the authored Spec's key -- never a literal key code here (the
+    // D2c shape at :411). The case is gated to the Counting branch, so the Basic Strategy branch's
+    // 'D' below stays its Double action: one key, two meanings, one branch each.
+    if (game.trainer && game.trainer->branchForTest() == practice::Branch::Counting)
+    {
+        for (const valuecontrol::Spec& s : valuecontrol::authoredControls())
+        {
+            if (s.name != "drill_decks")
+                continue;
+            if (pressed->code == static_cast<sf::Keyboard::Key>(s.key))
+            {
+                game.trainer->stepDrillDeckCount(1);
+                return;
+            }
+            break;
+        }
+    }
 
     switch (pressed->code)
     {
@@ -956,7 +1004,16 @@ void InputHandler::processTrainerEvents(const sf::Event& event)
     case sf::Keyboard::Key::F: game.trainer->cycleDrillSpeed(1); break;
     case sf::Keyboard::Key::Space:
     case sf::Keyboard::Key::Enter:
-        game.startTrainerSession();
+        // D6e (milestone 5): the manual HUD restart. On the Counting branch it RE-ENTERS the shoe
+        // at the CURRENT deck count with a fresh counter-minted seed printed on screen -- the one
+        // door, startDrill. On the Basic Strategy branch the key keeps starting its session.
+        if (game.trainer && game.trainer->branchForTest() == practice::Branch::Counting)
+            game.trainer->startDrill(game.countingStyleForTest() ==
+                                        static_cast<int>(BasicStrategy::CountingStyle::REKO)
+                                    ? drill::CountScale::Reko
+                                    : drill::CountScale::HiLo);
+        else
+            game.startTrainerSession();
         break;
     case sf::Keyboard::Key::Escape:
         returnToMainMenu(game, "strategy trainer");

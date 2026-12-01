@@ -1,0 +1,171 @@
+# RESULT: D6c — the count quiz (restore round)
+
+QUIZ-CONTRACT: asked at the end of EVERY round, through the drill's own cadence tick; stage 1 = the RUNNING count, stage 2 = the TRUE count (Hi-Lo only); wrong running count = red border + reveal the running count; right running count = ask the true count; right true count = all green; Reko asks ONCE and goes green because trueCount() == runningCount() (grading one number twice is a fake skill); keys = Num0-Num9, Add (+), Subtract (-), Backspace, Enter/Space submits; focus rule = while the box is open Enter submits and the five plays (H/D/S/P/R + Enter/Space + the action-button click) are suspended, and on close they are restored EXACTLY; the shoe PAUSES while the box is open (operator answer 8); after the verdict HOLD 3 SECONDS as a named constant on drillClock_, never wall clock, never scaled by the 1x/2x/4x multiplier; graded ONLY against DrillScorer's runningCount()/trueCount(); NO profile write.
+
+## OPEN_DECISIONS answers
+
+(a) **The shoe PAUSES while the box is open.** The operator was asked and has not answered, so this
+states the assumption the code implements: operator answer 8 — a GATE on the cadence tick in
+`StrategyTrainer::update()` (`src/StrategyTrainer.cpp:243-255`), not a timer change: while
+`quizPaused()` the tick must not fire at all (the `return` at `:255` precedes `drillClock_ += deltaTime`
+at `:256`), so no card is dealt behind an unanswered box. After a verdict, `QUIZ_HOLD_SECONDS`
+(`include/StrategyTrainer.hpp:285`, `3.0f`) is counted on the drill's own `drillClock_` accumulator —
+never a wall-clock read, and never divided by the 1x/2x/4x multiplier (`drillRoundSeconds()` at
+`src/StrategyTrainer.cpp:260` stays the ONE place the multiplier is applied), so the hold is the same
+length at every tier.
+
+(b) **The quiz is ON by default** for the Counting branch: no modifier, no toggle built this round.
+The two drill arm sites (`src/InputHandler.cpp:868-872`, `:916-918`) state that entry default
+explicitly (`setQuizForTest(QuizStage::Off)` — no box on entry; the first opens at the end of the
+first round). A drill-HUD modifier switch is D6d's `valuecontrol` 2-value Spec (D0b's
+`CONTROL-SURFACE:`), and `include/ValueControl.hpp` is off-limits this round.
+
+(c) **A streak is NOT scored into anything durable.** The running/right tallies live in the
+trainer's own in-memory state and are dropped on Escape. A profile write would be a NEW durable
+write, and `persistsProgress()` is the ONE predicate — so nothing is persisted: the saved profile
+stays byte-identical and the gate is reversible.
+
+## What this round changed
+
+The tree was clean at HEAD `1bcedaf`, so the preserved patch was applied in two halves and never
+read (66,326 B stayed out of the window; only its `diff`/`+++` headers were grepped). Total landed:
+916 insertions / 25 deletions across the five scope files.
+
+Step 1 — `git apply --include='tests/*' --exclude='RESULT.md' "$P"` (exit 0) landed ONLY
+`tests/test_practice_drill.cpp` (+538/-25): the ten tagged cases plus the `drive_shoe_closed_box`
+helper at `:279` that the four shipped shoe-drive cases now call at `:410`, `:790`, `:822`, `:908`.
+
+Step 3 — `git apply --exclude='RESULT.md' --exclude='tests/*' "$P"` (exit 0) landed the engine half:
+
+- `include/StrategyTrainer.hpp` (+62) — `enum class QuizStage` at `:190`, the ONE named pause state:
+  `quizActive()` `:208`, `quizStage()` `:209`, `quizPaused()` `:210`, `setQuizForTest` `:215`,
+  `quizBufferForTest()` `:217`, `quizLines()` `:227`, `countingBoxYAt(int,float)` `:232`,
+  `static constexpr float QUIZ_HOLD_SECONDS = 3.0f` at `:285`, the state (`quizStage_` `:303`,
+  `quizBuffer_` `:304`). The postcheck tokens appear ONLY as declarations — never in a comment.
+- `src/StrategyTrainer.cpp` (+246) — the pause GATE at the top of the Counting branch
+  (`:243-255`: `if (quizPaused()) { …hold…; return; }` before `drillClock_ += deltaTime` at `:256`),
+  the `askQuiz()` call after `live.settle(...)` at `:299`, definitions `quizPaused()` `:756`,
+  `askQuiz()` `:763` (grades against `liveDrill().runningCount()` then `trueCount()` — the quiz
+  keeps NO count of its own; sets `quizHoldRemaining_ = QUIZ_HOLD_SECONDS` at `:868`),
+  `quizLines()` `:877`, `countingBoxYAt()` `:911` (world units from the height parameter), and the
+  box drawn in `StrategyTrainer::draw()` at `:450-463` from `countingBoxYAt` — `GameRenderer.cpp`
+  untouched.
+- `src/InputHandler.cpp` (+49) — the click-play gate at `:934` (`quizActive() && MouseButtonPressed`),
+  and the focus branch at `:963-990` in `processTrainerEvents()`: `Num0`-`Num9` `:967-976`,
+  `Add` `:977`, `Subtract` `:978`, `Backspace` `:979`, `Space`/`Enter` -> `submitQuizAnswer()`
+  `:980-983`, `Escape` leaves `:984`, `default: return;` `:987` suspends the five plays. Appended
+  after the chooser path — no existing row changed a byte.
+- `include/LayoutDump.hpp` (+21) — the `prompt` / `box` / `border` rows appended at the END of the
+  `counting` section at `:337-348`, indices read from the live line set's size, y from
+  `countingBoxYAt(..., worldH)`. No existing section's line changed.
+- `tests/test_practice_drill.cpp` (+538/-25) — the ten `Counting:quiz:` cases at `:1205`...`:1626`,
+  tagged `[CountingQuiz][D6c]`, and the `drive_shoe_closed_box` drive at `:279` for the four
+  shipped shoe-drive cases. The three escalating cases state the scale precondition the arm site
+  would otherwise overwrite — `game.setCountingStyleForTest(BasicStrategy::CountingStyle::HI_LO)`
+  at `:1308`, `:1406`, `:1454` (the shipped convention at `:1053`); the Reko case at `:1353` does
+  NOT state HI_LO, since asking once is its contract.
+
+`src/DrillScorer.cpp` / `include/DrillScorer.hpp` are unmodified (ONE SCORER), `CMakeLists.txt`
+untouched (the TU is already registered at `:303`), `src/GameRenderer.cpp` untouched.
+
+## Test counts and the exact commands
+
+Before: 814 registered at HEAD `1bcedaf`; the tag printed `No tests were found!!!`; the TU did not
+compile once the test half was in. After: 824 registered (814 + 10 quiz cases), 823 run under the
+full gate (`-E "Bench"` excludes the Bench group), 0 failed. Nothing is still red.
+
+```
+# step 1 — RED FIRST (test half only)
+P=/home/william-ament/.cache/hetero_phase/halted/D6c-20261130-213240/work.patch
+git apply --include='tests/*' --exclude='RESULT.md' "$P"                       # exit 0
+cmake --build build -j2 > /tmp/red_build.log 2>&1                             # BUILD_EXIT=2 (COMPILE-RED)
+grep -m 5 -E 'quizActive|error:' /tmp/red_build.log
+  tests/test_practice_drill.cpp:284:37: error: 'quizActive' is not a member of 'StrategyTrainer'
+  tests/test_practice_drill.cpp:286:40: error: 'QuizStage' in 'class StrategyTrainer' does not name a type
+  tests/test_practice_drill.cpp:287:21: error: 'stage' was not declared in this scope
+ctest --test-dir build -R "Counting:quiz:" 2>&1 | tail -4                    # exit 1
+  No tests were found!!!
+
+# step 3 — engine half, then the tag
+git apply --exclude='RESULT.md' --exclude='tests/*' "$P"                      # exit 0
+cmake --build build -j4 > /tmp/b.log 2>&1; tail -6 /tmp/b.log                # BUILD_EXIT=0, "[100%] Built target Blackjack2Tests"
+ctest --test-dir build -R "Counting:quiz:" --output-on-failure                # QUIZ_EXIT=0
+  100% tests passed, 0 tests failed out of 10
+
+# step 6 — shipped cases survive (the four shoe-drive cases go through drive_shoe_closed_box)
+ctest --test-dir build -R "Practice:available:" --output-on-failure           # exit 0, 100% of 5
+ctest --test-dir build -R "Counting:hide:" --output-on-failure                # exit 0, 100% of 9
+ctest --test-dir build -R "Counting:table:" --output-on-failure               # exit 0, 100% of 6
+
+# step 7 — non-vacuity: comment out the askQuiz() call, rebuild, watch #735 go red
+#   src/StrategyTrainer.cpp:299  askQuiz();  ->  // NON-VACUITY PROOF: askQuiz();
+cmake --build build -j4 > /tmp/b2.log 2>&1                                    # BUILD_EXIT=0
+ctest --test-dir build -R "Counting:quiz:"                                    # NV_EXIT=8
+  40% tests passed, 6 tests failed out of 10   (735, 736, 737, 738, 740, 741 Failed)
+# restored askQuiz(); at :299, rebuilt, went green again
+cmake --build build -j4 > /tmp/b3.log 2>&1; ctest --test-dir build -R "Counting:quiz:"
+  100% tests passed, 0 tests failed out of 10                                 # GREEN_EXIT=0
+
+# step 8 — the harness's own gate (run detached; the leg exceeds the tool's 30 s window)
+cmake --build build -j4 && ctest --test-dir build -j8 --output-on-failure -E "Bench" > /tmp/gate.log 2>&1
+  GATE_EXIT=0
+  100% tests passed, 0 tests failed out of 823
+n=$(ctest --test-dir build -N | grep -c "Test *#"); echo $n                   # 824 (baseline 814 + 10; floor 686)
+```
+
+## Printed line sets (non-vacuity proof, step 7)
+
+Captured with `./build/Blackjack2Tests -s -v high "[CountingQuiz]" > /tmp/q.log 2>&1` (exit 0),
+then `grep -o 'COUNTING-QUIZ.*' /tmp/q.log`. The asked rows carry NO running count and NO true
+count; the wrong row is the ONE reveal; the scale label survives (the out-of-scope C4a case at
+`tests/test_practice_chooser.cpp:421-452` needs the title/grade/not-career/scale-label lines, and
+it is green — `ctest --test-dir build -R "Practice:available:"` passes).
+
+ASKED (Hi-Lo/Reko arm, box open — no running count, no true count handed over):
+```
+Count the cards. Bet the count.
+Betting Count (Reko): hidden - press C to reveal
+Practice stack: 9999   Cards left: 303
+You are graded on how closely your wagers tracked the edge, not on whether you won.
+Samples: 1   Mean error: 0.000000   Correlation: n/a
+Practice never touches your bankroll, your stats, your achievements or a streak.
+Count box: type the RUNNING count. Keys: the digit keys, + for plus, - for minus, Enter submits
+You typed:
+border: asking
+C: show the count    F: speed Steady (1x) / Brisk (2x) / Rapid (4x)
+```
+
+WRONG (typed 9, the running count is 2 — red border + the reveal):
+```
+Count box: wrong - the running count is 2. Enter: continue
+You typed: 9
+border: red
+```
+
+ESCALATED (right running answer on Hi-Lo — the true-count prompt, no red):
+```
+True Count (Hi-Lo): hidden - press C to reveal
+Count box: now type the TRUE count. Keys: the digit keys, + for plus, - for minus, Enter submits
+You typed:
+border: asking
+```
+
+GREEN (right true answer):
+```
+Count box: correct - all green. Enter: continue
+You typed: 0
+border: green
+```
+
+REKO (asks ONCE, goes green; the true-count wording never appears; scale label printed):
+```
+COUNTING-QUIZ scale label: Betting Count (Reko)
+Count box: correct - all green. Enter: continue
+You typed: 2
+border: green
+```
+
+NEGATIVE (the minus sign is a key, not a decoration):
+```
+COUNTING-QUIZ negative count: -2
+```

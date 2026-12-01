@@ -5,6 +5,11 @@
 #include "FontManager.hpp"
 #include "Graphics.hpp"   // Graphics::makeCardSprite renders the real cards on screen (shared tilemap from game.cardTexture).
 
+// D6e: the deck count is D0b's authored control, consumed as published -- the range, the step,
+// the clamp, the label and the value string all come from the one authored table (no hand-rolled
+// rect, no second stepper, no widened Spec). Pure-logic header, no include cycle.
+#include "ValueControl.hpp"
+
 #include <algorithm>
 
 // C4a: the Counting branch settles its practice stack from the edge the count implies on the
@@ -76,6 +81,133 @@ void StrategyTrainer::startSessionWithSeedForTest(int deckCount_, int secondsPer
     startSessionWith(deckCount_, secondsPerSession_, seed);
 }
 
+// D6e: the authored row, looked up BY NAME in the one authored table (rule 7) -- the range, the
+// step, the key, the label and the value string all come from it, so the screen, the key, the
+// click and the dump index the same control. This round CONSUMES D0b's Spec; it does not re-author
+// it and the Spec is never widened.
+static const valuecontrol::Spec* drillDecksSpec()
+{
+    for (const valuecontrol::Spec& s : valuecontrol::authoredControls())
+        if (s.name == "drill_decks")
+            return &s;
+    return nullptr;
+}
+
+// D6e (milestone 3): the ONE mint, the D2a-2 shape -- a base seed plus the session's counter, so
+// a session's shoes are a reproducible SERIES. Pure: it advances nothing, so only the one arm door
+// below can move the counter, and the value reaches the RNG only through Deck::shuffleWithSeed
+// (which beginDrill already does) -- no new RNG, no second generator.
+unsigned long long StrategyTrainer::drillNextSeedFor(unsigned long long baseSeed, unsigned long long runIndex) const
+{
+    return baseSeed + runIndex;
+}
+
+// D6e: the Counting branch's ONE arm door. Both of the branch's call sites go through here, so
+// the deck count and the seed a shoe is built from are minted in one place -- never a literal at
+// a call site. The deck count is the named value (the control's, clamped by the control's stepper),
+// and any count stepped mid-shoe is applied HERE, at the point the shoe is re-entered -- never in
+// update(), which is the one place the live shoe is advanced (OPERATOR DECISION 2026-11-28,
+// answer (b): a step taken mid-shoe does not restart the running shoe).
+void StrategyTrainer::startDrill(drill::CountScale scale)
+{
+    // A new shoe is armed, so the counter mints this session's seed and then advances.
+    drillSessionSeed = drillNextSeedFor(drillBaseSeed, drillSeedIndex);
+    drillSeedIndex += 1;
+    // The pending count becomes the count in play -- the shoe is re-entered at the CURRENT value,
+    // so no step is waiting any more and the pending value equals the one in play.
+    drillDecksInPlay = drillDeckCount;
+    drillDecksPending = drillDecksInPlay;
+
+    drill::liveDrill().reset();
+    drill::liveDrill().beginDrill(drill::DrillType::BetToEdge, drillDecksInPlay, drillSessionSeed, scale);
+
+    // The branch is up: no trainer session and no chooser (the drill owns its shoe and its
+    // practice stack, so tests/test_practice_chooser.cpp stays green untouched).
+    branch = Branch::Counting;
+    chooserActive = false;
+    active = false;
+    complete = false;
+    drillClock_ = 0.f;
+}
+
+// The same door with the seed the caller names -- the seam that lets a test reproduce the shoe of
+// the seed the panel prints. It does NOT advance the counter: replaying a printed seed is not a
+// new session of the series.
+void StrategyTrainer::startDrillWithSeedForTest(drill::CountScale scale, unsigned long long seed)
+{
+    drillSessionSeed = seed;
+    drillDecksInPlay = drillDeckCount;
+    drillDecksPending = drillDecksInPlay;
+
+    drill::liveDrill().reset();
+    drill::liveDrill().beginDrill(drill::DrillType::BetToEdge, drillDecksInPlay, drillSessionSeed, scale);
+
+    branch = Branch::Counting;
+    chooserActive = false;
+    active = false;
+    complete = false;
+    drillClock_ = 0.f;
+}
+
+// D6e: one step of the deck count. The step goes through the authored Spec's own stepper, so the
+// grid, the clamp and the range live THERE -- never a bounds compare here, never a widened Spec,
+// and the clamp never wraps (a deck count that walked 8->1 mid-shoe is a defect). The stepped
+// value is a named PENDING state: the shoe in play keeps its own count.
+void StrategyTrainer::stepDrillDeckCount(int direction)
+{
+    const valuecontrol::Spec* decks = drillDecksSpec();
+    if (!decks)
+        return;
+    double value = static_cast<double>(drillDeckCount);
+    if (direction > 0)
+        value = valuecontrol::stepUp(*decks, value).value;
+    else if (direction < 0)
+        value = valuecontrol::stepDown(*decks, value).value;
+    drillDeckCount = static_cast<int>(value);
+    // A shoe in play does not restart, so the stepped value waits as a named pending state.
+    drillDecksPending = drillDecksInPlay > 0 ? drillDeckCount : -1;
+}
+
+// The named value, set directly (the *ForTest() seam for the range and the clamp cases). The
+// authored Spec still owns the bounds, so a value outside them is CLAMPED here, not wrapped.
+void StrategyTrainer::setDrillDeckCountForTest(int decks)
+{
+    const valuecontrol::Spec* spec = drillDecksSpec();
+    if (!spec)
+        return;
+    double value = static_cast<double>(decks);
+    if (value < spec->min)
+        value = spec->min;
+    if (value > spec->max)
+        value = spec->max;
+    drillDeckCount = static_cast<int>(value);
+}
+
+int StrategyTrainer::drillDeckCountForTest() const
+{
+    return drillDeckCount;
+}
+
+int StrategyTrainer::drillDecksPendingForTest() const
+{
+    return drillDecksPending;
+}
+
+int StrategyTrainer::drillDecksInPlayForTest() const
+{
+    return drillDecksInPlay;
+}
+
+unsigned long long StrategyTrainer::drillSessionSeedForTest() const
+{
+    return drillSessionSeed;
+}
+
+unsigned long long StrategyTrainer::drillSeedIndexForTest() const
+{
+    return drillSeedIndex;
+}
+
 // B5a: the chooser's entry state. Deliberately does NOT touch `deck`, `deckCount`, `timed` or
 // secondsPerSession -- the menu row used to call startSession() here, which dealt a shoe before the player
 // chose anything. A shoe is dealt only after a branch is chosen, so the tool's own entry point deals none.
@@ -87,6 +219,11 @@ void StrategyTrainer::openChooser()
     active = false;
     complete = false;
     lastVerdict.clear();
+    // D6e: a new drill session begins a NEW seed series -- the counter is reset here and nowhere
+    // else, so two sessions in a row mint different seeds and a session's shoes are reproducible
+    // as a series (the D2a-2 rule). The deck count is a SETTING, not a session's state, so it
+    // stays exactly as the player left it.
+    drillSeedIndex = 0;
 }
 
 // B5a: the only transition out of the chooser. Exactly one branch, and the chooser is gone. This does not
@@ -638,6 +775,14 @@ std::vector<std::string> StrategyTrainer::countingScreenLines()
                         "   (running " + std::to_string(live.runningCount()) + ")");
     else
         lines.push_back(live.countLabel() + ": hidden - press C to reveal");
+    // D6e (milestone 5): the deck count and the seed this session minted, on the panel, from the
+    // ONE line source the screen and the test share (rule 7). The count and the value string come
+    // from D0b's authored Spec -- valueString is the published API, so the label, the number's
+    // format and the range live in the table, not here. Joined AFTER the count line, so the
+    // shipped `count->index == 1` dump assertion and the count line's own index stay true.
+    if (const valuecontrol::Spec* decks = drillDecksSpec())
+        lines.push_back(decks->label + ": " + valuecontrol::valueString(*decks, static_cast<double>(drillDecksInPlay)) +
+                           "    seed #" + std::to_string(drillSessionSeed));
     lines.push_back("Practice stack: " + std::to_string(live.practiceBankroll()) +
                     "   Cards left: " + std::to_string(live.shoeRemaining()));
     const drill::Score grade = live.score();

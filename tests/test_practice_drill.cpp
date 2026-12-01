@@ -892,6 +892,360 @@ TEST_CASE("Counting:table: a live-table drill run leaves the saved profile byte-
     CHECK(read_whole_file(profilePath) != before);
 }
 
+// D6e (DECISIONS_07.md D6e answer 10, OPERATOR DECISION 2026-11-28): the drill's deck count comes
+// from D0b's on-screen control (range 2-8, clamped IN THE CONTROL, not the scorer), and every drill
+// session mints its OWN seed from a session counter (base + index, advanced only by the one arm
+// door, reset only at session start) -- so two sessions in a row deal DIFFERENT shoes, and each
+// shoe reproduces card-for-card from the seed the panel prints. The literals at
+// src/InputHandler.cpp:858 and :903 are the seam this item fixes; the six cases below are the
+// gate, and the red run prints the two identical card sequences (FIRST_RED_TEST).
+namespace
+{
+    // The first `n` cards the live table has dealt, in deal order, from the ONE shoe.
+    std::vector<std::string> dealt_cards(int n)
+    {
+        std::vector<std::string> out;
+        for (const Card& c : drill::liveDrill().countedCards())
+        {
+            if (static_cast<int>(out.size()) >= n)
+                break;
+            if (c.isCutCard())
+                continue;
+            out.push_back(std::to_string(c.value) + std::to_string(static_cast<int>(c.suit)));
+        }
+        return out;
+    }
+
+    void print_cards(const char* tag, const std::vector<std::string>& cards)
+    {
+        std::cout << tag << " first cards:";
+        for (const auto& c : cards)
+            std::cout << " " << c;
+        std::cout << std::endl;
+    }
+
+    // The seed the panel prints, read back from the ONE line source (rule 7).
+    unsigned long long printedSeed()
+    {
+        for (const auto& line : StrategyTrainer::countingScreenLines())
+        {
+            const std::string marker = "seed #";
+            const std::size_t at = line.find(marker);
+            if (at == std::string::npos)
+                continue;
+            std::istringstream in(line.substr(at + marker.size()));
+            unsigned long long value = 0;
+            if (in >> value)
+                return value;
+        }
+        return 0;
+    }
+
+    // The deck count the panel prints, read back from the same source.
+    int printedDecks()
+    {
+        for (const auto& line : StrategyTrainer::countingScreenLines())
+        {
+            const std::string marker = "Decks: ";
+            const std::size_t at = line.find(marker);
+            if (at == std::string::npos)
+                continue;
+            std::istringstream in(line.substr(at + marker.size()));
+            int value = -1;
+            if (in >> value)
+                return value;
+        }
+        return -1;
+    }
+
+    // Arm the Counting branch through the REAL door and deal `rounds` table rounds.
+    void arm_and_deal(Game& game, InputHandler& input, int rounds)
+    {
+        input.openPracticeToolForTest();
+        input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Down));
+        input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Enter));
+        game.setAppModeForTest(AppMode::StrategyTrainer);
+        for (int frame = 0; frame < rounds; ++frame)
+            game.update(1.5f);
+    }
+}
+
+TEST_CASE("Counting:decks: two sessions in a row deal DIFFERENT shoes", "[CountingDecks][D6e]")
+{
+    drill::liveDrill().reset(); // arm before asserting (the static is shared across the binary)
+
+    test_support::IsolatedHome home("d6e-different-shoes");
+    Game game(true);
+    PracticeTool tool(game);
+    REQUIRE(tool.input.practiceChooserActiveForTest());
+
+    arm_and_deal(game, tool.input, 3);
+    REQUIRE(tool.input.practiceBranchForTest() == static_cast<int>(practice::Branch::Counting));
+    CHECK_FALSE(game.persistsProgress());
+    const std::vector<std::string> first = dealt_cards(8);
+    REQUIRE(first.size() >= 8u);
+
+    // The second session: the same settings, reached through the branch's OWN restart door
+    // (Space/Enter on the Counting branch -- milestone 5's manual restart), which re-enters the
+    // shoe with a FRESH counter-minted seed. Today that door starts a trainer session instead and
+    // both arm sites pass the same literal seed, so the two sequences are equal.
+    // The red run prints BOTH sequences side by side (FIRST_RED_TEST) BEFORE the claims, so the
+    // red run's output is the evidence: today both arms are the same literal seed on the same 6
+    // decks, so the two sequences are equal.
+    print_cards("COUNTING-DECKS session 1", first);
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Enter));
+    game.setAppModeForTest(AppMode::StrategyTrainer);
+    for (int frame = 0; frame < 3; ++frame)
+        game.update(1.5f); // the branch's own cadence deals the second shoe's rounds
+    const std::vector<std::string> second = dealt_cards(8);
+    print_cards("COUNTING-DECKS session 2", second);
+
+    // The claims, after the print (the shipped print-while-red convention).
+    REQUIRE(tool.input.practiceBranchForTest() == static_cast<int>(practice::Branch::Counting));
+    REQUIRE(tool.input.practiceSessionActiveForTest() == false); // the drill owns its shoe, not a session
+    REQUIRE(second.size() >= 8u);
+    CHECK(first != second);
+    CHECK(printedSeed() != 0ull);
+}
+
+TEST_CASE("Counting:decks: a session reproduces from the seed it prints", "[CountingDecks][D6e]")
+{
+    drill::liveDrill().reset();
+
+    test_support::IsolatedHome home("d6e-reproduce-seed");
+    Game game(true);
+    PracticeTool tool(game);
+    REQUIRE(tool.input.practiceChooserActiveForTest());
+
+    arm_and_deal(game, tool.input, 3);
+    const std::vector<std::string> first = dealt_cards(8);
+    REQUIRE(first.size() >= 8u);
+
+    // The seed the panel prints -- read from the ONE line source, never from a member.
+    const unsigned long long printed = printedSeed();
+    print_cards("COUNTING-DECKS first shoe", first);
+    std::cout << "COUNTING-DECKS printed seed: " << printed << std::endl;
+
+    // Start again WITH that seed: the shoe is the same shoe, card for card.
+    StrategyTrainer trainer;
+    trainer.startDrillWithSeedForTest(drill::CountScale::HiLo, printed);
+    for (int frame = 0; frame < 3; ++frame)
+        trainer.update(1.5f);
+    const std::vector<std::string> again = dealt_cards(8);
+    print_cards("COUNTING-DECKS printed seed shoe", again);
+
+    // The claims, after the print (the shipped print-while-red convention).
+    REQUIRE(printed != 0ull); // the panel prints a seed at all
+    const int decks = printedDecks();
+    REQUIRE(decks >= 2);
+    REQUIRE(decks <= 8);
+    REQUIRE(again.size() >= 8u);
+    CHECK(again == first); // card for card, from the seed the panel printed
+    CHECK(printedSeed() == printed);
+}
+
+TEST_CASE("Counting:decks: the deck count is settable within 2-8 and the shoe is decks x 52 + 1",
+          "[CountingDecks][D6e]")
+{
+    drill::liveDrill().reset();
+    StrategyTrainer trainer;
+
+    // The named value's range is the authored control's -- 2-8, never a widened control.
+    REQUIRE(trainer.drillDeckCountForTest() >= 2);
+    REQUIRE(trainer.drillDeckCountForTest() <= 8);
+
+    for (const int decks : {2, 8})
+    {
+        trainer.setDrillDeckCountForTest(decks);
+        REQUIRE(trainer.drillDeckCountForTest() == decks);
+        trainer.startDrill(drill::CountScale::HiLo);
+        // The shoe's card count is decks*52 + 1 -- Deck::shuffleWith inserts the cut card.
+        REQUIRE(drill::liveDrill().shoeRemaining() == decks * 52 + 1);
+        REQUIRE(trainer.drillDecksInPlayForTest() == decks);
+        // The panel and the test read ONE source.
+        REQUIRE(printedDecks() == decks);
+    }
+
+    // A step past either end CLAMPS -- it never wraps 2->8 or 8->2.
+    trainer.setDrillDeckCountForTest(2);
+    trainer.stepDrillDeckCount(-1);
+    REQUIRE(trainer.drillDeckCountForTest() == 2);
+    REQUIRE(trainer.drillDecksPendingForTest() == 2);
+    trainer.setDrillDeckCountForTest(8);
+    trainer.stepDrillDeckCount(+1);
+    REQUIRE(trainer.drillDeckCountForTest() == 8);
+    REQUIRE(trainer.drillDecksPendingForTest() == 8);
+    trainer.startDrill(drill::CountScale::HiLo);
+    REQUIRE(drill::liveDrill().shoeRemaining() == 8 * 52 + 1);
+}
+
+TEST_CASE("Counting:decks: changing decks mid-shoe does not restart the running shoe",
+          "[CountingDecks][D6e]")
+{
+    drill::liveDrill().reset(); // arm before asserting (the static is shared across the binary)
+
+    // The machine the branch drives, reached through the chooser's own transition (the shipped
+    // pattern at tests/test_practice_chooser.cpp:93) -- the drill's shoe is the module's, so the
+    // machine and the live table cannot disagree about the count it was built from.
+    StrategyTrainer machine;
+    machine.openChooser();
+    machine.chooseBranch(practice::Branch::Counting);
+    machine.startDrill(drill::CountScale::HiLo);
+    for (int frame = 0; frame < 3; ++frame)
+        machine.update(1.5f); // the branch's own cadence deals the rounds
+
+    drill::DrillScorer& live = drill::liveDrill();
+    const int inPlay = live.shoeRemaining();
+    REQUIRE(inPlay > 0);
+    const std::vector<std::string> before = dealt_cards(8);
+    REQUIRE(before.size() >= 8u);
+    REQUIRE(machine.drillDecksInPlayForTest() == 6);
+
+    // The step taken mid-shoe: the shoe in play is untouched, and the new count is a named
+    // pending state distinct from it (OPERATOR DECISION 2026-11-28, answer (b)).
+    machine.stepDrillDeckCount(-1);
+    CHECK(live.shoeRemaining() == inPlay);
+    CHECK(machine.drillDecksPendingForTest() != machine.drillDecksInPlayForTest());
+    CHECK(machine.drillDecksInPlayForTest() != machine.drillDeckCountForTest());
+    CHECK(dealt_cards(8) == before);
+    CHECK(printedDecks() == 6); // the panel still says what the shoe in play was built from
+
+    // The manual HUD restart (Space/Enter on the branch) re-enters the shoe at the CURRENT
+    // count with a fresh counter-minted seed printed on screen.
+    machine.startDrill(drill::CountScale::HiLo);
+    CHECK(live.shoeRemaining() == machine.drillDeckCountForTest() * 52 + 1);
+    CHECK(machine.drillDecksInPlayForTest() == machine.drillDeckCountForTest());
+    CHECK(machine.drillDecksPendingForTest() == machine.drillDecksInPlayForTest());
+    CHECK(printedDecks() == machine.drillDeckCountForTest());
+    CHECK(printedSeed() != 0ull);
+    CHECK(machine.drillSeedIndexForTest() == 2ull); // the one door advanced the counter twice
+}
+
+TEST_CASE("Counting:decks: the deck control resolves BY NAME from --print-layout at 1280x720 and 1024x640",
+          "[CountingDecks][D6e]")
+{
+    const float sizes[2][2] = {{1280.f, 720.f}, {1024.f, 640.f}};
+    for (const auto& size : sizes)
+    {
+        const float w = size[0];
+        const float h = size[1];
+        const std::vector<LayoutRow> rows = layoutSection("valuecontrol", w, h);
+        const LayoutRow* decks = nullptr;
+        for (const LayoutRow& r : rows)
+            if (r.key == "drill_decks")
+                decks = &r;
+        REQUIRE(decks != nullptr); // the control resolves BY NAME at both sizes
+        REQUIRE(decks->index == -1);
+        REQUIRE(decks->y >= 0.f);
+        REQUIRE(decks->y <= h);
+        // The y IS the authored rect's centre -- the same arithmetic the click uses, never a
+        // hand-rolled rect. The dump prints the y at two decimals (the shipped tolerance in
+        // tests/test_value_control.cpp:345), so the compare is the Approx one.
+        REQUIRE(decks->y == Approx(valuecontrol::slotYAt("drill_decks", h)).margin(0.005));
+    }
+
+    // The key the branch binds IS the Spec's key, never a literal key code.
+    const valuecontrol::Spec* spec = nullptr;
+    for (const valuecontrol::Spec& s : valuecontrol::authoredControls())
+        if (s.name == "drill_decks")
+            spec = &s;
+    REQUIRE(spec != nullptr);
+    REQUIRE(spec->name == "drill_decks");
+    REQUIRE(spec->min == 2.0);
+    REQUIRE(spec->max == 8.0);
+    const bool bound = [spec]() {
+        Game game(true);
+        InputHandler input(game);
+        input.openPracticeToolForTest();
+        input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Down));
+        input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Enter));
+        // The named value is read through the module's own accessor (the shipped pattern at
+        // tests/test_practice_chooser.cpp:93 -- the state is module scope, shared with the
+        // machine the mode drives), never through Game's private member.
+        StrategyTrainer probe;
+        const int before = probe.drillDeckCountForTest();
+        input.processTrainerEvents(keyEvent(static_cast<sf::Keyboard::Key>(spec->key)));
+        return probe.drillDeckCountForTest() != before;
+    }();
+    REQUIRE(bound);
+    // The same key on the Basic Strategy branch is still its Double action -- the deck key is
+    // gated to the Counting branch, so that binding is unchanged.
+    Game game(true);
+    InputHandler input(game);
+    input.openPracticeToolForTest();
+    input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Up));
+    input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Enter));
+    REQUIRE(input.practiceBranchForTest() == static_cast<int>(practice::Branch::BasicStrategy));
+    input.processTrainerEvents(keyEvent(static_cast<sf::Keyboard::Key>(spec->key)));
+    REQUIRE(input.practiceSessionActiveForTest() == true);
+}
+
+TEST_CASE("Counting:decks: a drill session makes no profile write", "[CountingDecks][D6e]")
+{
+    drill::liveDrill().reset(); // arm before asserting (the static is shared across the binary)
+
+    // Phase 1 -- ordinary career play, so a real career file exists with rounds in it.
+    test_support::IsolatedHome home("d6e-identical");
+    const std::filesystem::path profilePath = home.profilePath();
+
+    Game game(true);
+    seat_persisting_human(game);
+    drive_rounds(game, static_cast<int>(Constants::AUTO_SAVE_EVERY_HANDS) + 1);
+    REQUIRE(game.testPlayer(0).saveWriteCount >= 1);
+    REQUIRE(std::filesystem::exists(profilePath));
+    const std::string before = read_whole_file(profilePath);
+    REQUIRE_FALSE(before.empty());
+    const int writesBefore = game.testPlayer(0).saveWriteCount;
+    const int careerBankroll = game.testPlayer(0).getBankroll();
+
+    // Phase 2 -- the Counting branch through the REAL events, then the SCREEN's own path.
+    PracticeTool tool(game);
+    REQUIRE(tool.input.practiceChooserActiveForTest());
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Down));
+    REQUIRE(tool.input.practiceChooserRowForTest() == practice::indexOf(practice::Branch::Counting));
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Enter));
+    REQUIRE(tool.input.practiceBranchForTest() == static_cast<int>(practice::Branch::Counting));
+
+    // The arm site says the session does not persist, with the ONE predicate (rule 5).
+    CHECK_FALSE(game.persistsProgress());
+
+    // The trainer's own deck is still empty -- the drill owns its shoe.
+    REQUIRE(tool.input.practiceSessionActiveForTest() == false);
+    REQUIRE(tool.input.practiceRemainingCardsForTest() == 0);
+
+    // The screen's path: the mode's updater deals the drill's rounds.
+    drill::DrillScorer& live = drill::liveDrill();
+    const int armedWith = live.shoeRemaining();
+    REQUIRE(armedWith == 313); // the default 6 decks + the cut card
+    game.setAppModeForTest(AppMode::StrategyTrainer);
+    for (int frame = 0; frame < 12; ++frame)
+        game.update(1.5f);
+    CHECK(live.shoeRemainingForTest() < armedWith);
+    CHECK(live.sampleSizeForTest() >= 1);
+    CHECK(live.practiceBankroll() != GameConfig::STARTING_BANKROLL);
+    CHECK(game.testPlayer(0).getBankroll() == careerBankroll);
+    REQUIRE(tool.input.practiceSessionActiveForTest() == false);
+    REQUIRE(tool.input.practiceRemainingCardsForTest() == 0);
+
+    // The real shoe boundary and the exit choke point, both of which write when the gate is open.
+    game.startNewShoeWithSeedForTest(0xC0FFEEULL);
+    test_support::seed_deck(game, drill_shoe()); // re-seed after the boundary (B18/B20)
+    drive_rounds(game, static_cast<int>(Constants::AUTO_SAVE_EVERY_HANDS) + 1);
+    game.persistOnExit();
+
+    // The one non-negotiable claim: the saved profile is byte-identical, and nothing wrote.
+    CHECK(game.testPlayer(0).saveWriteCount == writesBefore);
+    CHECK(read_whole_file(profilePath) == before);
+
+    // The gate is reversible: Escape restores it, and the next ordinary session writes again.
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Escape));
+    CHECK(game.getAppModeForTest() == AppMode::MainMenu);
+    CHECK(game.persistsProgress());
+    drive_rounds(game, static_cast<int>(Constants::AUTO_SAVE_EVERY_HANDS) + 1);
+    CHECK(game.testPlayer(0).saveWriteCount > writesBefore);
+    CHECK(read_whole_file(profilePath) != before);
+}
+
 TEST_CASE("practice drill (Basic Strategy branch): a full run leaves the saved profile byte-identical", "[PracticeDrill][rule5]")
 {
     // The sibling branch, same contract. The Basic Strategy branch is today's trainer, so the gate is
