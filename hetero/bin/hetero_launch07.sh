@@ -85,7 +85,11 @@ set -a; source "$REPO/hetero/.hetero.env"; set +a
 # leg is a worse round, not a cheaper one (trap 8). The retry pass runs a FRESH
 # planner+coder context, which is the cure for a round that burned its context on a dead end.
 ITEM_TIMEOUT="${ITEM_TIMEOUT:-13500}"     # 3.75 h/item: slack-clean for every 0.7 row
-TOTAL_BUDGET="${TOTAL_BUDGET:-259200}"    # 72 h CAP, PER PHASE, measured 2026-11-28 with
+TOTAL_BUDGET="${TOTAL_BUDGET:-288000}"    # 80 h CAP, PER PHASE (raised 2026-12-01 from 72 h:
+                                          # C is now 10 items with D6a folded in -- 10 x 2 x
+                                          # 13,500 = 270,000 s = 75 h worst-case 2-pass, over
+                                          # the old 72 h cap, which cut the last item's retry).
+                                          # Measured 2026-11-28 with
                                           # `hetero_overnight.funding_warnings()` over the 26
                                           # rows: 12,600 is ZERO-slack on 15 of them (gate 5
                                           # HALTS -- trap 26); 13,500 is slack-clean on ALL 26.

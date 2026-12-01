@@ -1641,6 +1641,7 @@ try:
     #        arm the clock. This is the exact trap that killed B2c at 745s: the newest
     #        transcript on disk was the last round's, frozen for hours.
     os.environ['HETERO_PLANNER_SESSIONS'] = str(_ctl_pl)
+    _ctl_pl_tx.write_text('[]', encoding='utf-8')   # ensure present: the ll-5 leg's SIGKILL can leave it absent
     _old = time.time() - 3600
     os.utime(_ctl_pl_tx, (_old, _old))
     _st = Path('/tmp/hetero_selftest_staleplanner.log')
@@ -2962,7 +2963,12 @@ bad.append((f"every 0.6 dispatch row gets its retry pass inside the launcher's b
             f"9 rows x 2 passes = {_worst:,}s = {_worst/3600:.1f} h vs a {_l_tb/3600:.1f} h "
             "budget -- the operator asked for every phase to get a chance; a budget that "
             "runs out at item 7 is a queue that halts, which is what was asked against"))
-_fat = [(i, to + 1800) for i, to in _c16]
+# Pin the premise to the launcher's 9 dispatch rows, NOT the live _c16 set: the live set
+# shrinks to 0 as 0.6 items land and are marked `DRIVER: verify`, and _slack_clean([])
+# returns True -- so the "must be REJECTED" assertion goes red on the EMPTY premise, not on
+# a regression. Same rot as _too_big (hetero_selftest.py:2976-2981), which pins to _c16_9.
+_c16_9 = [(f"C{i}", 5400) for i in range(1, 10)]      # the launcher's 9 dispatch rows
+_fat = [(i, to + 1800) for i, to in _c16_9]
 _ok_fat, _why_fat = _slack_clean(_fat, _l_ito)
 bad.append(("a fatter TIMEOUT slate is REJECTED by the slack check (opposite half)",
             _ok_fat is False,
