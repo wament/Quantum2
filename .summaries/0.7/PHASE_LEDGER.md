@@ -232,3 +232,4 @@ refill from clean data and B/C's visual checks judge real data.
 - 2026-12-01 01:11Z D6e FAIL: tests 814->820, gate True, commit -, 4728.8s -- orchestrator exit 1; acceptance FAIL: scope_complete,read_budget,coder_finished_clean; postcheck failed: bash -c 'grep -q "^DECK-SEAM:" RESULT.md && echo "the fixed call sites, the
 - 2026-12-01 01:11Z D6e PRE-AUDIT: PARTIAL 2/5 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
 - 2026-12-01 01:45Z D6e FAIL: tests 814->820, gate True, commit -, 2022.3s -- orchestrator exit 1; acceptance FAIL: scope_complete,read_budget
+- 2026-12-01 02:26Z D7a FAIL: tests 820->825, gate True, commit -, 2424.7s -- orchestrator exit 1; acceptance FAIL: scope_complete

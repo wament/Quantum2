@@ -36,19 +36,20 @@ float Replay::playerRevealAt(int handIndex, int cardIndex)
     return revealAt;
 }
 
-// C3b: the deal-animation AGE of a card slot, derived from the STEPPED POSITION -- the cards
-// the current step shows -- plus the time spent since that step landed. Reuses the ordinal
-// arithmetic above (player ordinals first, dealer after) and the same replayDealClock_;
-// ReplayAnim::animAge clamps into [0, DEAL_SLIDE_SECONDS] so a parked replay never skips a
-// tween and a jump never freezes one. Presentation-only: the step/tick logic is untouched.
+// D7a: the deal-animation AGE of a card slot. The age is still a function of the STEPPED
+// POSITION -- the current step plus secondsSinceStep() off replayDealClock_ -- but only the
+// ONE card the current step revealed is ever inside the animating range: every other shown
+// slot is finished at exactly duration, so a settled tween lands on its slot and cannot move
+// again. The slot ordinal arithmetic is unchanged (player ordinals first, dealer after);
+// only the age rule changed. Presentation-only: the step/tick logic is untouched.
 float Replay::animAgeForPlayer(int handIndex, int cardIndex) const
 {
     int ordinal = 0;
     for (int k = 0; k < handIndex; ++k)
         ordinal += static_cast<int>(currentState.playerHands[k].cards.size());
     ordinal += cardIndex;
-    return ReplayAnim::animAge(ordinal, shownCardCount(), secondsSinceStep(),
-                               Constants::DEAL_STAGGER_SECONDS, Constants::DEAL_SLIDE_SECONDS);
+    return ReplayAnim::ageForCard(ordinal, animatingCardOrdinal(), secondsSinceStep(),
+                                  Constants::DEAL_SLIDE_SECONDS);
 }
 
 float Replay::animAgeForDealer(int dealerIndex) const
@@ -57,8 +58,55 @@ float Replay::animAgeForDealer(int dealerIndex) const
     for (const auto &ph : currentState.playerHands)
         playerTotal += static_cast<int>(ph.cards.size());
     const int ordinal = playerTotal + dealerIndex; // every player card before the dealer's
-    return ReplayAnim::animAge(ordinal, shownCardCount(), secondsSinceStep(),
-                               Constants::DEAL_STAGGER_SECONDS, Constants::DEAL_SLIDE_SECONDS);
+    return ReplayAnim::ageForCard(ordinal, animatingCardOrdinal(), secondsSinceStep(),
+                                  Constants::DEAL_SLIDE_SECONDS);
+}
+
+// D7a: the deal ordinal the CURRENT step revealed, or -1 when the current step reveals no
+// card. This is the ONE place that maps a step type to a slot ordinal: DealCard and DealerDraw
+// reveal a card, and their slot's ordinal comes from the same arithmetic the age methods above
+// use (a player slot is the sum of earlier hands' card counts plus its index within the hand;
+// a dealer slot is the total player cards plus its index within the dealer row). PlayerDecision,
+// InsuranceOffer, InsuranceDecision and RoundEnd reveal nothing (OPERATOR D7a-1), so they map
+// to -1 and nothing animates. A jump's landing step is read the same way (OPERATOR D7a-2):
+// only the card that landing step revealed animates, and every card the jump skipped over is
+// already settled.
+int Replay::animatingCardOrdinal() const
+{
+    if (currentStepIndex < 0 || currentStepIndex >= static_cast<int>(steps.size()))
+        return -1;
+    const ReplayInternals::ReplayStep &step = steps[static_cast<std::size_t>(currentStepIndex)];
+    if (step.type != ReplayInternals::ReplayStep::Type::DealCard &&
+        step.type != ReplayInternals::ReplayStep::Type::DealerDraw)
+        return -1;
+
+    int playerTotal = 0;
+    for (const auto &ph : currentState.playerHands)
+        playerTotal += static_cast<int>(ph.cards.size());
+
+    if (step.isDealerCard)
+    {
+        // The dealer slot this step revealed: the dealer row's shown cards minus the one just
+        // dealt is its index, so its ordinal is the total player cards plus that index.
+        const int dealerShown = static_cast<int>(currentState.dealerHand.size());
+        if (dealerShown < 1)
+            return -1;
+        return playerTotal + (dealerShown - 1);
+    }
+
+    // The player slot this step revealed: the sum of earlier hands' card counts plus the index
+    // of the card just dealt within that hand.
+    const int h = step.handIndex;
+    if (h < 0 || h >= static_cast<int>(currentState.playerHands.size()))
+        return -1;
+    int ordinal = 0;
+    for (int k = 0; k < h; ++k)
+        ordinal += static_cast<int>(currentState.playerHands[k].cards.size());
+    const int handShown = static_cast<int>(currentState.playerHands[static_cast<std::size_t>(h)].cards.size());
+    if (handShown < 1)
+        return -1;
+    ordinal += handShown - 1;
+    return ordinal;
 }
 
 // The current round's shown-card count -- the same total the count-drop clear in update()

@@ -127,13 +127,32 @@ struct ReplayHistoryEntry
 // no Game&, no Replay state: that is what makes tests/test_deal_timing.cpp reach it headlessly.
 namespace ReplayAnim
 {
+    // D7a: the ONE card a step reveals. The deal ordinal of the card the current step put on
+    // the table, or -1 when there is no such card (a step that reveals nothing, or a slot
+    // outside the shown slice). Pure, header-only, SFML-free.
+    inline int animatingCardOrdinal(int cardsShown, int revealedOrdinal)
+    {
+        return (revealedOrdinal >= 0 && revealedOrdinal < cardsShown) ? revealedOrdinal : -1;
+    }
+    // D7a: the age of one card given the single animating ordinal. The animating card ages
+    // with the time spent since the step landed, clamped into [0, duration]; every OTHER
+    // shown card is already finished, so its age is exactly duration -- a settled tween lands
+    // on its slot and cannot move again. No sweep, no stagger: one step means one card.
+    inline float ageForCard(int dealOrdinal, int animatingOrdinal, float secondsSinceStep, float duration)
+    {
+        if (dealOrdinal != animatingOrdinal)
+            return duration;
+        const float sinceStep = secondsSinceStep < 0.f ? 0.f : secondsSinceStep;
+        return sinceStep > duration ? duration : sinceStep;
+    }
+
+    // The frozen five-parameter surface the shipped cases call: redefined in terms of the two
+    // helpers above, taking the newest shown card as the revealed ordinal. `stagger` stays a
+    // parameter (the signature is byte-identical) and is no longer used -- the sweep window
+    // has collapsed to a single card.
     inline float animAge(int dealOrdinal, int cardsShown, float secondsSinceStep, float stagger, float duration)
     {
-        const float sinceStep = secondsSinceStep < 0.f ? 0.f : secondsSinceStep;
-        const int behind = cardsShown - 1 - dealOrdinal;
-        const float sweep = (behind < 0 ? 0.f : static_cast<float>(behind)) * stagger;
-        const float age = sinceStep + sweep;
-        return age > duration ? duration : age;
+        return ageForCard(dealOrdinal, animatingCardOrdinal(cardsShown, cardsShown - 1), secondsSinceStep, duration);
     }
 }
 
@@ -253,6 +272,12 @@ public:
     float animAgeForDealer(int dealerIndex) const;
     float animAgeForPlayer(int handIndex, int cardIndex) const;
     float secondsSinceStep() const { return replayDealClock_ - stepAnimStart_; }
+
+    // D7a: the deal ordinal of the card the CURRENT step revealed, or -1 when the current
+    // step reveals no card (a round boundary, a settlement step, a decision step). The one
+    // place that maps a step type to a slot ordinal -- the two animAgeFor* bodies above
+    // consume it, and a future round that changes where a jump LANDS reuses this mapping.
+    int animatingCardOrdinal() const;
 
     // Allow the extracted view layer to read this class's private step/state data for rendering.
     friend class ReplayView;
