@@ -737,7 +737,15 @@ def preserve_and_clean(item: str, rec: dict,
         + f"  rm -rf {dest}\n", encoding="utf-8")
 
     if tracked:
-        subprocess.run(["git", "-C", str(REPO), "checkout", "--", *tracked], check=True)
+        # `git checkout -- <path>` FAILS on an unmerged path ("path X is unmerged"), which
+        # killed the whole C queue on 2026-12-01: the PARTIAL seeding applies halted work with
+        # `git apply -3`, and a 3-way conflict leaves the path unmerged in the index. The
+        # reverse-apply check above already proved the patch describes the tree, so the work is
+        # safe in work.patch; force-checkout HEAD's copy to clear the unmerged stages (1/2/3 ->
+        # 0) AND the working file in one step. -f is required: without it a dirty/unmerged path
+        # is refused. This is the clean, not the preserve -- the preserve already succeeded.
+        subprocess.run(["git", "-C", str(REPO), "checkout", "-f", "HEAD", "--", *tracked],
+                       check=True)
     for rel in untracked:
         f = REPO / rel
         if f.is_file():
