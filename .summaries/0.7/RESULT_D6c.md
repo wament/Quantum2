@@ -169,3 +169,163 @@ NEGATIVE (the minus sign is a key, not a decoration):
 ```
 COUNTING-QUIZ negative count: -2
 ```
+
+---
+
+## Restore round (2026-12-01) — the D6c-20261130-222927 leg died STALL/137, work preserved
+
+The QUIZ-CONTRACT line at the top of this file is the contract, and this round changed no word of
+it: the restored code implements exactly that contract. Where it lives in today's tree — the ask is
+`askQuiz()` at `src/StrategyTrainer.cpp:436`, right after the round is complete; the pause is the
+gate at `src/StrategyTrainer.cpp:380-392` (while the box is up the cadence tick returns before
+`drillClock_ += deltaTime` at `:393`, so no card is dealt behind an unanswered box); the hold is
+`QUIZ_HOLD_SECONDS = 3.0f` at `include/StrategyTrainer.hpp:313`, counted on `drillClock_` and never
+divided by the 1x/2x/4x multiplier (`drillRoundSeconds()` at `src/StrategyTrainer.cpp:1065` stays
+the ONE place the multiplier is applied); the focus rule is `src/InputHandler.cpp:986-1020` plus the
+click suspension at `:939`; the grading reads only `drill::liveDrill().runningCount()` /
+`trueCount()` — the quiz keeps no count of its own.
+
+### Step 0 — the restore, and the two conflicts resolved by hand
+
+`git apply --exclude=RESULT.md --3way /home/william-ament/.cache/hetero_phase/halted/D6c-20261130-222927/work.patch`
+applied 4 of 5 files cleanly and left ONE conflict (`U src/InputHandler.cpp`, exit 1). The
+`include/StrategyTrainer.hpp` hunk the manifest warned about applied CLEANLY this time — D6e's
+deck-control code sits elsewhere in that header. The one real conflict is the key path in
+`src/InputHandler.cpp`: D6e landed a deck-count KEY block right after `auto pressed = ...`, and
+D6c's focus rule wants its own `if (quizActive())` block in the same place.
+
+DECISION (recorded, not asked): the focus-rule block goes FIRST, and D6e's deck-control block
+stays intact after it. Reason: the focus rule's own contract is "EVERY other key returns", and the
+deck key is one of the branch's two controls the acceptance says must be suspended while the box
+is open — putting D6e's block first would let the deck key fire behind an unanswered box. The
+focus block's `default: return;` therefore covers it. Box closed: neither block is taken and the
+switch below runs byte-for-byte as today.
+
+`src/InputHandler.cpp:939` — the click path's suspension (restored from the patch, unchanged).
+`src/InputHandler.cpp:986-1020` — the focus rule (digits / Add / Subtract / Backspace / Enter-
+Space submit / Escape, `default: return;`). `src/InputHandler.cpp:1022-1038` — D6e's deck-key
+block, kept verbatim, moved below the focus rule.
+
+### Step 1 — red-first proof, both ways
+
+(a) the gate, before the restore: `ctest --test-dir build -R "Counting:quiz:" 2>&1 | tail -4`
+printed `No tests were found!!!` (the tag matched nothing on the clean tree).
+(b) the runtime, with the ask broken: commenting out `askQuiz()` at `src/StrategyTrainer.cpp:436`
+and rebuilding made 6 of the 10 tagged cases red —
+`40% tests passed, 6 tests failed out of 10`, first failure
+`tests/test_practice_drill.cpp:1578: FAILED: REQUIRE( StrategyTrainer::quizActive() ) with
+expansion: false`, then `:1620`, `:1667`, `:1721`, `:1814`, `:1894` all
+`REQUIRE( StrategyTrainer::quizStage() == QuizStage::Running )` → `0 == 1`.
+The ask was restored immediately after; the cases are green with it in place.
+
+### What this round changed (file:line)
+
+The restore landed 994 insertions / 91 deletions across the five scope files (measured with
+`git diff --stat HEAD`, which also counts the three `.summaries` files the driver had dirtied).
+This round's own edits, on top of the restored patch:
+
+- `src/InputHandler.cpp:986-1038` — resolved the `--3way` conflict as above (focus rule first,
+  D6e's deck block intact below it).
+- `tests/test_practice_drill.cpp:1848-1868` — the box-CLOSED half of the focus-rule case. The
+  preserved case asserted `practiceSessionActiveForTest() == true` and
+  `practiceRemainingCardsForTest() > 0` after Enter, i.e. the PRE-D6e Enter (startTrainerSession
+  + a trainer deck). On today's tree the Counting branch's Enter case is D6e's manual HUD restart
+  (`startDrill`, `src/InputHandler.cpp:1059-1063`), which sets `active = false` and owns a shoe in
+  the drill module — the shipped D6e case at `:1045` asserts exactly that. The focus rule's
+  contract is that the switch runs UNCHANGED, so the box-closed half now asserts today's behaviour
+  of that same switch: the key reaches the branch's own door (a fresh shoe at the same deck count,
+  a new printed seed), the five plays reach the switch and leave the branch's state as today, and
+  the reveal key flips.
+- `tests/test_practice_drill.cpp:1820-1838` — made the box-OPEN half non-vacuous: the old
+  assertions only read the trainer's own deck, which is always 0 on the Counting branch, so they
+  passed whether or not the plays fired. Added `shoeRemaining()`/`printedSeed()` snapshots around
+  the five plays and the click, so a play that re-dealt the shoe or started a session goes red.
+
+### Counts and commands
+
+Before this round: 826 tests (`ctest --test-dir build -N | grep -c "Test *#"`).
+After: 836 (the 10 tagged quiz cases; the prior attempt reported 814→824 against an older tree).
+`ctest --test-dir build -R "Counting:quiz:"` → `100% tests passed, 0 tests failed out of 10`.
+`ctest --test-dir build -R "Practice:available:"` (the out-of-scope case the panel's lines feed)
+→ `100% tests passed, 0 tests failed out of 5`.
+Build: `cmake --build build -j4` → exit 0.
+Full suite: see the GATE section below.
+
+### Open decisions — unchanged, carried over
+
+(a) the shoe PAUSES while the box is open (operator answer 8): a gate on the cadence tick, not a
+timer change; (b) the quiz is ON for the Counting branch, no modifier and no toggle built this
+round (a HUD switch is D6d's valuecontrol shape); (c) NO streak is scored and NO profile field is
+added — `persistsProgress()` is the ONE predicate and the byte-identical-profile case proves it.
+
+### Still red
+
+Nothing. The four RED checks and the already-green floor check are addressed below.
+
+---
+
+## Gate round (2026-12-01, second leg) — the driver's gate came back with ONE red test
+
+The gate `cmake --build build -j4 && ctest --test-dir build -j8 --output-on-failure -E "Bench"`
+returned one failure: `Test #752: Counting:quiz: with the box open the five plays do not fire and
+with it closed they fire again`, at `tests/test_practice_drill.cpp:1868`,
+`REQUIRE( drill::liveDrill().shoeRemaining() == shoeBefore )` → `313 == 305`.
+
+### What this leg changed (file:line)
+
+1. `tests/test_practice_drill.cpp:1862-1874` — the flagged case #752. The restored case captured
+   `shoeBefore` MID-SHOE (305 cards left after the round dealt 8) and then asserted the shoe
+   still held that count after the box-CLOSED Enter. But with the box closed the switch runs
+   byte-for-byte as today, and today's Enter case on the Counting branch is D6e's manual HUD
+   restart (`startDrill`, `src/InputHandler.cpp:1059-1063`) — the ONE door that RE-ENTERS the
+   shoe at the current deck count with a fresh counter-minted seed. A fresh 6-deck shoe is
+   6*52+1 = 313 (Deck::shuffleWith inserts the cut card), so 313 != 305 is the door working
+   exactly as D6e shipped it (the already-green D6e case at `:1156` asserts
+   `shoeRemaining() == drillDeckCountForTest() * 52 + 1`). The line's own comment said
+   "a FRESH shoe at the same deck count -- the door re-entered, it did not keep dealing": the
+   assertion compared the wrong quantities. Fixed by pinning the count in play through the
+   panel's own read-out and asserting the fresh shoe at it:
+   `printedDecks()` unchanged, `shoeRemaining() == decksInPlay * 52 + 1`, and
+   `shoeRemaining() != shoeBefore` so the check is non-vacuous in both directions
+   (re-entry vs. the shoe carrying on). No engine line moved; the switch stays untouched.
+
+2. `tests/test_practice_drill.cpp:701-706` (`Counting:table: every seat action...`, D6a) and
+   `tests/test_practice_drill.cpp:1006-1027` (`arm_and_deal`, feeding the two D6e
+   `Counting:decks:` session cases) — three shipped cases the restored pause starves: a raw
+   `game.update()` loop now deals only the FIRST round, because the box opens at the end of
+   every round and the gate in `update()` returns before `drillClock_ += deltaTime` while
+   `quizPaused()`. Symptom: `REQUIRE_FALSE(seat.actions.empty())` (`:709`) and
+   `REQUIRE(again.size() >= 8u)` (`:1082`) → `0 >= 8`. Fixed with the pattern the preserved
+   patch already establishes (`drive_shoe_closed_box`, `:279`: "only the drive changes, the
+   contract does not") — the drive answers each box through the REAL keys
+   (`type_into_box` + `setQuizForTest(Off)`), so `rounds` keeps meaning table rounds. The
+   shipped frame budgets (6 / 3) and every assertion below stay exactly as shipped.
+
+### DECISION (no question asked — rule 10)
+
+The flagged #752 failure was fixed on the TEST side, not the engine side, because the engine's
+behaviour there is D6e's already-shipped, already-green manual-restart door and the focus rule's
+contract is that the box-closed switch runs UNCHANGED. Changing `startDrill` to preserve a
+mid-shoe remainder would have broken the D6e deck-control item's own green cases. Recorded here
+because it is a load-bearing choice, not a mechanical repair.
+
+### Counts and commands (this leg)
+
+Before: 836 registered (`ctest --test-dir build -N | grep -c "Test *#"`), 834/835 passing in the
+gate (Bench excluded). After: 836 registered, `100% tests passed, 0 tests failed out of 835`.
+
+    cmake --build build -j4 > /tmp/b.log 2>&1; tail -3 /tmp/b.log        # exit 0, "Built target Blackjack2Tests"
+    ./build/Blackjack2Tests "Counting:quiz: with the box open*"          # before: 1 failed / 17 assertions
+    ctest --test-dir build -R "Counting:quiz:" 2>&1 | tail -4           # 100% tests passed, 0 failed out of 10
+    ctest --test-dir build -R "Counting:" 2>&1 | tail -3                # 100% tests passed, 0 failed out of 31
+    ctest --test-dir build -R "Practice:available:" 2>&1 | tail -3      # 100% tests passed, 0 failed out of 5
+    ctest --test-dir build -j8 --output-on-failure -E "Bench" > /tmp/gate3.log 2>&1   # 100% tests passed, 0 failed out of 835
+
+Postchecks: `grep -q quizActive include/StrategyTrainer.hpp` green (declaration at `:237`);
+`grep -q "Counting:quiz:" tests/test_practice_drill.cpp` green (TEST_CASE names);
+`^QUIZ-CONTRACT:` present at `.summaries/0.7/RESULT_D6c.md:3` (the harness folds this file into
+root RESULT.md; root RESULT.md was never opened or edited).
+
+### Still red
+
+Nothing. The tree is left dirty as the evidence; nothing was committed.
