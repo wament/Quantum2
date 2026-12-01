@@ -60,5 +60,7 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 686 at c815905)"; test "$n" -ge 686'
 DONE_WHEN: The tagged cases went red first, printed the visible count, and are green; the default lines carry no count; the reveal shows the labelled count and hides again; the drill's 3 speeds are distinct, ordered and separate from `GameSpeed` in both directions; no new `GameSpeed` value; the reveal control resolves by name on screen; suite >= floor. Write the report at `.summaries/0.7/RESULT_D6b.md`; the harness folds it into root RESULT.md before the postchecks. Do NOT rewrite root RESULT.md.
 COMMIT: feat(D6b): counting drill hides the count behind a reveal key, with 3 own speeds
+DRIVER: verify
+
 ```
 

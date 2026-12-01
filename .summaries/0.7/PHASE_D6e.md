@@ -62,4 +62,6 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 686 at c815905)"; test "$n" -ge 686'
 DONE_WHEN: The tagged cases went red first, printed the identical sequences, and are green; consecutive sessions deal different shoes; a session reproduces from its printed seed; the deck count is settable within a stated range and the shoe is decks x 52; the control resolves by name at both sizes; no profile write; no new RNG; the scorer API untouched; every existing drill test green unedited; suite >= floor. Write the report at `.summaries/0.7/RESULT_D6e.md`; the harness folds it into root RESULT.md. Do NOT rewrite root RESULT.md.
 COMMIT: feat(D6e): the drill gets an editable deck count and a per-session seed
+DRIVER: verify
+
 ```

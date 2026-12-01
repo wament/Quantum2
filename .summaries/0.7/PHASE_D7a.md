@@ -58,5 +58,7 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 686 at c815905)"; test "$n" -ge 686'
 DONE_WHEN: The tagged cases went red first, printed the per-card ages, and are green; at every step exactly one card animates; older cards are finished; un-revealed cards have no age; the age is position-derived and route-independent; the public surface is appended, not reordered; suite >= floor. Write the report at `.summaries/0.7/RESULT_D7a.md`; the harness folds it into root RESULT.md before the postchecks. Do NOT rewrite root RESULT.md.
 COMMIT: fix(D7a): replay animates exactly one card per step
+DRIVER: verify
+
 ```
 

@@ -64,5 +64,7 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 686 at c815905)"; test "$n" -ge 686'
 DONE_WHEN: The tagged cases went red first, printed the empty seat list, and are green; a seeded drill deals cards to 3 NPC seats on basic strategy; the count is driven by exactly those cards; the shoe stops at the cut card and shows the summary; no profile write; ONE engine, ONE RNG, ONE strategy table; layout at 1280x720 and 1024x640; suite >= floor. Write the report at `.summaries/0.7/RESULT_D6a.md`; the harness folds it into root RESULT.md. Do NOT rewrite root RESULT.md.
 COMMIT: feat(D6a): counting drill runs a live table with 3 NPC seats
+DRIVER: verify
+
 ```
 

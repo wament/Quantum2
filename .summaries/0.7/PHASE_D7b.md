@@ -58,5 +58,7 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 686 at c815905)"; test "$n" -ge 686'
 DONE_WHEN: The tagged cases went red first, printed the landing table, and are green; "H" walks post-deal then player by player; "R" once ends the round and twice reaches the NEXT round's start; one cursor; D7a's one-card rule holds; the single-step path is unchanged; suite >= floor. Write the report at `.summaries/0.7/RESULT_D7b.md`; the harness folds it into root RESULT.md before the postchecks. Do NOT rewrite root RESULT.md.
 COMMIT: fix(D7b): replay H walks player by player; R lands at the next round's start
+DRIVER: verify
+
 ```
 
