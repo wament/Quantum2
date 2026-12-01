@@ -214,6 +214,51 @@ class StrategyTrainer
     static void toggleCountRevealed();
     static void setCountRevealedForTest(bool revealed);
 
+    // D6c: the count quiz's ONE named state.
+    enum class QuizStage
+    {
+        Off = 0,
+        Running = 1,
+        True = 2,
+        Wrong = 3,
+        Green = 4
+    };
+
+    // D6c (the count quiz): a box at the end of EVERY round asks for the count the drill exists
+    // to train. The ask, the two stages, the verdict and the pause are ONE named state on the
+    // same shared-module-scope footing as the visibility above and the drill singleton below --
+    // the pure line accessor is static and reads the drill through drill::liveDrill(), so the
+    // state the box reads is too, and every case sets it explicitly at its top. The quiz keeps
+    // NO count of its own: the answer is graded against the drill's own read-outs (ONE SCORER).
+    // The doc comments deliberately do not name the identifiers, because a POSTCHECK greps this
+    // header for them and a token in a comment would answer the check with a comment instead of
+    // a declaration.
+    static bool quizActive();
+    static QuizStage quizStage();
+    static bool quizPaused();
+    static void askQuiz();
+    static void submitQuizAnswer();
+    static void appendQuizKey(int code);
+    static void quizBackspace();
+    static void setQuizForTest(QuizStage);
+    static void setQuizBufferForTest(const std::string&);
+    static std::string quizBufferForTest();
+
+    // D6c: the hold's length, through the same named door the cadence is read through -- the
+    // value is the constant above and is NOT divided by the drill's 1x/2x/4x multiplier, so a
+    // test can assert the pause is the same length at every tier.
+    static float quizHoldSeconds();
+
+    // D6c: the box's own prompt, the typed buffer and the border state word -- the ONE source
+    // draw() renders and the test asserts (rule 7). Appended to the panel, never replacing a
+    // line the branch draws today.
+    static std::vector<std::string> quizLines();
+
+    // D6c: the ONE box-geometry source, the same idiom as the line source below -- world units
+    // from the height passed in, never window pixels. draw() and the --print-layout table both
+    // ask this, so the screen and the harness cannot disagree about where the box sits.
+    static float countingBoxYAt(int index, float h);
+
     // D6b: the drill's OWN 3 speeds -- a SEPARATE enum, appended. `GameSpeed` gains no value and
     // is never read or written from the drill's path: the main game keeps its one lever
     // (InputHandler::cycleGameSpeed and the tables in Constants.hpp that key off its last value),
@@ -261,6 +306,12 @@ class StrategyTrainer
     // DRILL_ROUND_SECONDS of them.
     float drillClock_ = 0.f;
     static constexpr float DRILL_ROUND_SECONDS = 0.5f;
+    // D6c (operator answer 8): the HOLD that follows a verdict -- a named constant on the drill's
+    // OWN accumulator below, never a wall-clock read (the cadence is the machine's, not a session
+    // timer), and never divided by the drill's 1x/2x/4x multiplier: drillRoundSeconds() stays the
+    // ONE place the multiplier is applied, so the pause is the same length at every speed tier.
+    static constexpr float QUIZ_HOLD_SECONDS = 3.0f;
+
     // D6b: the drill's own speed -- a state inside this machine, never the main game's (see the
     // separate enum above and the two directions asserted in tests/test_practice_drill.cpp).
     // Steady keeps DRILL_ROUND_SECONDS exactly as it is; the multiplier only ever divides it.
@@ -269,6 +320,17 @@ class StrategyTrainer
     // branch reads through -- the pure line accessor is static, so the state it reads is too.
     // Hidden is the default: the drill trains the count, it does not print it.
     inline static bool countRevealed_ = false;
+
+    // D6c: the quiz's ONE named state, shared at module scope on the same footing as the
+    // visibility above and the drill singleton the branch reads through -- the pure line
+    // accessor is static, so the state it reads is too, and every case sets it explicitly at
+    // its top. The stage IS the pause: while it is a stage other than Off the shoe's cadence
+    // tick is gated and the five plays are suspended. The typed buffer is the only string the
+    // box holds; the ANSWER is never kept here -- it is graded against the drill's own read-
+    // outs, and no count of the shoe's lives in this machine.
+    inline static QuizStage quizStage_ = QuizStage::Off;
+    inline static std::string quizBuffer_;
+    inline static float quizHoldRemaining_ = 0.f;
 
     int deckCount = 6;
     // D6e: the deck count the NEXT drill shoe is built from -- a named state, distinct from the

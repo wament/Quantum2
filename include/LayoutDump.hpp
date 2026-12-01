@@ -325,6 +325,27 @@ inline std::string dump(float worldW, float worldH)
             out << "counting\t" << revealIndex << "\treveal\t"
                 << StrategyTrainer::countingLineYAt(revealIndex, worldH) << '\n';
         }
+
+        // D6c: the count box's rows, appended at the END of the same section -- no existing
+        // section's line changes a byte, which is what keeps tests/test_layout_dump.cpp,
+        // tests/test_daily_summary.cpp and tests/test_tournament_mode.cpp green. The box, its
+        // border state and its prompt resolve BY NAME at 1280x720 and 1024x640, and their y
+        // come from the trainer's ONE box-geometry source (the same one draw() asks), so the
+        // screen and the harness cannot disagree about where the box sits (rule 7). The indices
+        // are read from the live line set's size -- the quiz rows sit just above the footer --
+        // so a row that moves here moves on the screen.
+        if (StrategyTrainer::quizActive() && lines.size() >= 4u)
+        {
+            const int promptIndex = static_cast<int>(lines.size()) - 4u; // the box's prompt row
+            const int typedIndex = static_cast<int>(lines.size()) - 3u; // the box's typed buffer
+            const int borderIndex = static_cast<int>(lines.size()) - 2u; // the box's border state
+            out << "counting\t" << promptIndex << "\tprompt\t"
+                << StrategyTrainer::countingBoxYAt(0, worldH) << '\n';
+            out << "counting\t" << typedIndex << "\tbox\t"
+                << StrategyTrainer::countingBoxYAt(1, worldH) << '\n';
+            out << "counting\t" << borderIndex << "\tborder\t"
+                << StrategyTrainer::countingBoxYAt(2, worldH) << '\n';
+        }
     }
 
     return out.str();

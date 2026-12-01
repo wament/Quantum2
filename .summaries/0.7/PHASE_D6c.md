@@ -61,4 +61,5 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 686 at c815905)"; test "$n" -ge 686'
 DONE_WHEN: The tagged cases went red first, printed the line sets, and are green; the quiz is asked with no answer shown; wrong goes red and reveals; right escalates to green; Reko asks once; a negative count grades; the five plays are suspended and restored; the box resolves by name at both sizes; no write; ONE scorer; suite >= floor. Write the report at `.summaries/0.7/RESULT_D6c.md`; the harness folds it into root RESULT.md. Do NOT rewrite root RESULT.md.
 COMMIT: feat(D6c): the count quiz, red on wrong, green on right
+DRIVER: verify
 ```

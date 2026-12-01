@@ -329,3 +329,241 @@ root RESULT.md; root RESULT.md was never opened or edited).
 ### Still red
 
 Nothing. The tree is left dirty as the evidence; nothing was committed.
+
+---
+
+## Restore round 2 (2026-12-01, second attempt) — the D6c-20261201-155358 leg died mid-round, work preserved
+
+The QUIZ-CONTRACT line at line 3 of this file is the contract and was not touched: this round
+restored the preserved patches mechanically, resolved the ONE conflict by hand, and landed the
+gate. Nothing in the contract was rewritten, weakened or re-litigated.
+
+### Step 0 — the restore, in the order the manifest gives (all exits as designed)
+
+    P1=/home/william-ament/.cache/hetero_phase/halted/D6c-20261130-222927/work.patch
+    P2=/home/william-ament/.cache/hetero_phase/halted/D6c-20261201-155358/work.patch
+
+1. `git apply --include='tests/*' --exclude='RESULT.md' "$P1"` -> **exit 0** (the ten tagged cases
+   + the rewired drives land; this is the RED state).
+2. `ctest --test-dir build -R "Counting:quiz:" 2>&1 | tail -4` -> `No tests were found!!!` — the
+   FIRST_RED_TEST proof BEFORE the engine half. Test id:
+   `Counting:quiz: at a round end the quiz is asked and the emitted lines carry no answer`
+   (`tests/test_practice_drill.cpp:1581`, tag `[CountingQuiz][D6c]`).
+3. `cmake --build build -j4 > /tmp/red_build.log 2>&1` -> **exit 2** (compile-red);
+   `grep -m 3 -E 'quizActive|QuizStage' /tmp/red_build.log` ->
+   `error: 'quizActive' is not a member of 'StrategyTrainer'` at `tests/test_practice_drill.cpp:284`
+   and `'QuizStage' in 'class StrategyTrainer' does not name a type` at `:286`.
+4. `git apply --exclude='tests/*' --exclude='RESULT.md' --3way "$P1"` -> **exit 1 by design**:
+   `include/LayoutDump.hpp`, `include/StrategyTrainer.hpp`, `src/StrategyTrainer.cpp` applied
+   cleanly; ONE conflict `UU src/InputHandler.cpp` (markers at 986 / 1002 / 1036).
+5. `git apply --exclude='RESULT.md' "$P2"` -> **exit 0** (the test-side repairs: the gate's one
+   red test at `:1895`, the non-vacuity half, the rewired drives). It changes nothing in
+   `src/InputHandler.cpp` — the conflict is still the coder's.
+6. Resolved the ONE conflict by hand, then `git add src/InputHandler.cpp && git reset -q -- src/InputHandler.cpp`
+   -> `git ls-files -u | wc -l` prints **0**, and `grep -rn '^<<<<<<<' src include tests` prints
+   **nothing**. The unmerged stages are what killed the whole C queue on 2026-12-01 (commit `4025f49`).
+7. `cmake --build build -j4 > /tmp/b.log 2>&1` -> **exit 0**.
+
+DECISION (recorded, not asked — the same decision already on the record at `RESULT_D6c.md:197-202`,
+continued rather than rewritten): the D6c focus-rule block (`>>>>>>> theirs`) goes FIRST, D6e's
+deck-key block (`<<<<<<< ours`) stays intact below it, separated by one blank line, then the
+untouched five-play switch. Reason: the focus rule's own contract is "EVERY other key returns",
+and the deck key is one of the branch's two controls the acceptance says must be suspended while
+the box is open — putting D6e's block first would let the deck key fire behind an unanswered box.
+The focus block's `default: return;` therefore covers it. Box closed: neither block is taken and
+the switch below runs byte-for-byte as today.
+
+One mechanical note: the `--3way` markers split the two blocks at their shared closing braces, so
+keeping the theirs side FIRST required moving the whole focus block up and closing it explicitly
+(`src/InputHandler.cpp:1014-1020`), then re-emitting D6e's block body verbatim below it
+(`src/InputHandler.cpp:1022-1038`). The result is byte-identical to the preserved theirs text —
+including the `case sf::Keyboard::Key::Escape:` arm the first pass dropped — and no case was
+added, reordered or reformatted in the five-play switch at `:1040` and below.
+
+### Step 1 — red-first proof, both ways (measured this round)
+
+- Before the restore: `ctest --test-dir build -R "Counting:quiz:" 2>&1 | tail -4` ->
+  `No tests were found!!!` (the tag matched nothing on the clean tree).
+- With the ask broken: commenting out `askQuiz()` at `src/StrategyTrainer.cpp:436`, rebuilding
+  (`cmake --build build -j4` -> exit 0), then `ctest --test-dir build -R "Counting:quiz:"` ->
+  **`40% tests passed, 6 tests failed out of 10`** — exactly the manifest's non-vacuity number.
+  The call was restored immediately after; the rebuilt suite gives
+  **`100% tests passed, 0 tests failed out of 10`**.
+
+### What this round changed (file:line)
+
+The restore landed the preserved patches across the five scope files; this round's own edits, on
+the restored tree:
+
+- `src/InputHandler.cpp:986-1020` — the D6c focus rule (digits / `Add` / `Subtract` / Backspace /
+  Enter-Space submit / Escape, `default: return;`) resolved FIRST out of the `--3way` conflict,
+  with the Escape arm restored so the block matches the preserved text byte-for-byte.
+- `src/InputHandler.cpp:939` — the click suspension (`quizActive() && MouseButtonPressed` returns
+  before the action-button hit test): the click IS the fifth play, so it is suspended while the
+  box is open.
+- `src/InputHandler.cpp:1022-1038` — D6e's deck-key block, kept verbatim, moved below the focus
+  rule.
+- `src/InputHandler.cpp:1040` and below — the five-play switch: UNTOUCHED, byte-for-byte as today
+  (H/D/S/P/R, `C`, `F`, Enter-Space, Escape). Append-only discipline held: no new case, no
+  reordering, no new `AppMode`, no new `GameSpeed` value.
+- `include/StrategyTrainer.hpp:236` — `quizActive()` is a **declaration**, never a comment
+  (the postcheck token, milestone 7).
+- `src/StrategyTrainer.cpp:436` — `askQuiz()` after the round settles (restored, then
+  commented out and restored again for the non-vacuity proof).
+- `src/StrategyTrainer.cpp:370-445` — the pause GATE in `update()`: the `return` precedes
+  `drillClock_ += deltaTime`, so no card is dealt behind an unanswered box (open decision (a),
+  operator answer 8: a gate on the cadence tick, not a timer change).
+- `src/StrategyTrainer.cpp:880-1110` — the quiz definitions: `submitQuizAnswer()` grades ONLY
+  against `drill::liveDrill().runningCount()` then `trueCount()`; the quiz keeps no count of its
+  own (milestone 4, ONE scorer).
+- `include/LayoutDump.hpp:318-354` — the `prompt` / `box` / `border` rows appended at the END of
+  the `counting` section, y from `countingBoxYAt` — the same source `draw()` asks (milestone 6).
+  No existing section's line changed a byte, which is what keeps `tests/test_layout_dump.cpp`,
+  `tests/test_daily_summary.cpp`, `tests/test_tournament_mode.cpp` green.
+- `tests/test_practice_drill.cpp` — the ten tagged cases and the rewired drives
+  (`drive_shoe_closed_box` at `:279`, `arm_and_deal` at `:1015`) land from the preserved patches;
+  the repair of the gate's one red test (the box-closed half asserting TODAY's Enter behaviour:
+  a fresh shoe at the deck count in play, `shoeRemaining() == decksInPlay * 52 + 1` AND
+  `!= shoeBefore`) was already in the restore at `:1895` — verified, not re-litigated.
+
+### Milestones 1-2 — the line sets, captured with the named command
+
+    ./build/Blackjack2Tests -s -v high "[CountingQuiz]" > /tmp/q.log 2>&1
+    grep -o 'COUNTING-QUIZ.*' /tmp/q.log | sort -u
+
+ASKED (the emitted lines carry NO answer — no `running count is` / `true count is` row appears
+while the box is asking):
+
+    COUNTING-QUIZ asked line: Count box: type the RUNNING count. Keys: the digit keys, + for plus, - for minus, Enter submits
+    COUNTING-QUIZ asked line: border: asking
+    COUNTING-QUIZ asked line: You typed:
+    COUNTING-QUIZ asked line: Count the cards. Bet the count.
+    COUNTING-QUIZ asked line: Practice stack: 9999   Cards left: 305
+    COUNTING-QUIZ asked line: Decks: 6    seed #1511506142
+    COUNTING-QUIZ asked line: Betting Count (Reko): hidden - press C to reveal
+    COUNTING-QUIZ asked line: C: show the count    F: speed Steady (1x) / Brisk (2x) / Rapid (4x)
+    COUNTING-QUIZ asked line: Practice never touches your bankroll, your stats, your achievements or a streak.
+    COUNTING-QUIZ asked line: You are graded on how closely your wagers tracked the edge, not on whether you won.
+    COUNTING-QUIZ asked line: Samples: 1   Mean error: 0.000000   Correlation: n/a
+
+WRONG (red border AND the reveal row NAMES the running count):
+
+    COUNTING-QUIZ wrong line: border: red
+    COUNTING-QUIZ wrong line: Count box: wrong - the running count is -4. Enter: continue
+    COUNTING-QUIZ wrong line: You typed: 3
+
+ESCALATED (right running count -> ask the TRUE count, Hi-Lo wording):
+
+    COUNTING-QUIZ escalated line: border: asking
+    COUNTING-QUIZ escalated line: Count box: now type the TRUE count. Keys: the digit keys, + for plus, - for minus, Enter submits
+    COUNTING-QUIZ escalated line: True Count (Hi-Lo): hidden - press C to reveal
+
+GREEN (right true count -> all green):
+
+    COUNTING-QUIZ green line: border: green
+    COUNTING-QUIZ green line: Count box: correct - all green. Enter: continue
+    COUNTING-QUIZ green line: You typed: 0
+
+REKO (asks ONCE and goes green — the true-count wording never appears on the Reko run; the
+scale label is printed):
+
+    COUNTING-QUIZ reko line: border: green
+    COUNTING-QUIZ reko line: Count box: correct - all green. Enter: continue
+    COUNTING-QUIZ reko line: You typed: -4
+    COUNTING-QUIZ scale label: Betting Count (Reko)
+
+NEGATIVE (a negative count grades, and the minus sign is a key, not a decoration):
+
+    COUNTING-QUIZ negative count: -2
+
+### Open decisions (continued from the record at `RESULT_D6c.md:5-26`, not rewritten)
+
+(a) The shoe **PAUSES** while the box is open — operator answer 8, implemented as a GATE on the
+cadence tick in `StrategyTrainer::update()` (the `return` precedes `drillClock_ += deltaTime`),
+not a timer change. `QUIZ_HOLD_SECONDS = 3.0f` (`include/StrategyTrainer.hpp:313`) is counted on
+the drill's own `drillClock_` and never divided by the 1x/2x/4x multiplier; `drillRoundSeconds()`
+stays the ONE place the multiplier is applied, so the hold is the same length at every tier.
+(b) The quiz is **ON by default** for the Counting branch — no modifier, no toggle built this
+round; the two drill arm sites state the entry default explicitly
+(`setQuizForTest(QuizStage::Off)` — no box on entry, the first opens at the end of the first
+round). A HUD switch is D6d's `valuecontrol` shape and `include/ValueControl.hpp` is off-limits.
+(c) **No streak is scored into anything durable.** A profile write would be a NEW durable write,
+so nothing is persisted: `persistsProgress()` is the ONE predicate, the saved profile stays
+byte-identical, and the case at `tests/test_practice_drill.cpp:2028-2079` proves it (including
+that Escape restores the gate). `Count Checked` (deferred by D4b to D6c) is NOT booked here.
+
+### Milestone 3 — ONE scorer
+
+`submitQuizAnswer()` reads only `drill::liveDrill().runningCount()` and `trueCount()`
+(`include/DrillScorer.hpp:118-150`, read-only). The quiz keeps no count of its own;
+`include/DrillScorer.hpp` and `src/DrillScorer.cpp` were not touched.
+
+### Milestone 4 — the five plays suspended and RESTORED exactly
+
+Box open: digits / `Add` / `Subtract` edit the buffer, Enter/Space submits, and H/D/S/P/R, `C`,
+`F`, the deck key and the action-button click reach nothing — asserted through the read-outs they
+MOVE (`shoeRemaining()`, `printedSeed()`, `printedDecks()`), so the check is non-vacuous. Box
+closed: the switch runs byte-for-byte as today, and the case at `:1817` asserts BOTH directions.
+
+### Milestone 5 — the box resolves BY NAME
+
+The `prompt` / `box` / `border` rows sit at the END of the `counting` section in
+`include/LayoutDump.hpp` (`:339-347`, y from `countingBoxYAt`) — the same source `draw()` asks
+(`src/StrategyTrainer.cpp:587-600`), in WORLD units, never window pixels. Asserted at 1280x720
+and 1024x640 (`tests/test_practice_drill.cpp:1954-1998`). ASCII only into `sf::Text`: the minus
+sign is `-`.
+
+### Milestone 6 — the postcheck token
+
+`grep -q quizActive include/StrategyTrainer.hpp` is green on a DECLARATION at `:236`
+(`static bool quizActive();`). Neither `quizActive`, `Counting:quiz:` nor `QUIZ-CONTRACT` was
+written into a comment in a file a postcheck greps.
+
+### Suite counts and the gate (all measured this round)
+
+- Before this round: `ctest --test-dir build -N | grep -c "Test *#"` -> **826** (the baseline the
+  manifest names; floor 686 at c815905).
+- After the restore: **836** — the ten tagged cases, nothing else added or removed.
+- Gate, run detached and polled (the leg exceeds the tool's 30 s window):
+  `setsid sh -c 'ctest --test-dir build -j8 --output-on-failure -E "Bench" > /tmp/gate.log 2>&1; echo exit=$? > /tmp/gate_exit.txt' &`
+  -> `/tmp/gate_exit.txt` prints **exit=0**, and
+  `grep -E 'tests passed|Failed' /tmp/gate.log` -> **`100% tests passed, 0 tests failed out of 835`**
+  (Total Test time (real) = 39.03 sec). The preceding `cmake --build build -j4 > /tmp/b.log 2>&1`
+  -> **exit 0**.
+- Targeted runs, all green:
+  - `ctest --test-dir build -R "Counting:quiz:"` -> `100% tests passed, 0 tests failed out of 10`
+  - `ctest --test-dir build -R "Counting:"` -> `100% tests passed, 0 tests failed out of 31`
+  - `ctest --test-dir build -R "Counting:table:"` -> `100% tests passed, 0 tests failed out of 6`
+  - `ctest --test-dir build -R "Counting:decks:"` -> `100% tests passed, 0 tests failed out of 6`
+  - `ctest --test-dir build -R "Practice:available:"` -> `100% tests passed, 0 tests failed out of 5`
+  (the out-of-scope case at `tests/test_practice_chooser.cpp:421-452` needs the panel's
+  title/grade/not-career/scale-label lines — green, the panel's lines were not disturbed.)
+- `grep -q quizActive include/StrategyTrainer.hpp` -> green on the declaration at `:236`.
+- `grep -q "Counting:quiz:" tests/test_practice_drill.cpp` -> green on TEST_CASE names.
+- `grep -q "^QUIZ-CONTRACT:" RESULT.md` -> stays green: this file's line 3 was not touched, and
+  the harness folds this fragment into root `RESULT.md` (which this round never opened).
+- `git ls-files -u` prints nothing; no conflict marker survives (`grep -rn '^<<<<<<<' src include tests`
+  -> nothing). The tree is left dirty as the evidence; nothing was committed.
+
+### Still red
+
+Nothing. The gate is GREEN (exit 0, `100% tests passed, 0 tests failed out of 835`), the ten
+`Counting:quiz:` cases run and pass, and all five postchecks are green. The command the operator
+should run to reproduce the gate: `cmake --build build -j4 && ctest --test-dir build -j8 --output-on-failure -E "Bench"`.
+
+### The one red test this round actually hit, and its repair
+
+After the first resolution pass the gate had exactly one red case:
+`Counting:quiz: the quiz is asked, answered and held without a profile write` at
+`tests/test_practice_drill.cpp:2077-2078` —
+`CHECK( game.getAppModeForTest() == AppMode::MainMenu )` -> `5 == 0` and
+`CHECK( game.persistsProgress() )` -> `false`. Cause: the `--3way` markers split the two blocks at
+their SHARED closing braces, so the first edit kept the theirs side but dropped its
+`case sf::Keyboard::Key::Escape:` arm (and mangled the shared tail). Repair: restored the Escape
+arm (`src/InputHandler.cpp:1014-1016`) so the focus block matches the preserved theirs text
+byte-for-byte, and re-emitted D6e's block body verbatim below it. `ctest --test-dir build -R
+"Counting:quiz:"` then went `90% tests passed, 1 tests failed out of 10` ->
+`100% tests passed, 0 tests failed out of 10`, and the full gate went green.
+
+The repair at `:1895` (the box-closed half asserting TODAY's Enter behaviour) was already in the
+restore from P2 — verified green, not re-litigated, exactly as the manifest says.

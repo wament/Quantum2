@@ -251,6 +251,50 @@ TEST_CASE("practice drill (Counting branch): a full run leaves the saved profile
     CHECK(read_whole_file(profilePath) != before);
 }
 
+namespace
+{
+    // D6c: type a signed integer into the count box through the REAL keys -- Subtract for the
+    // minus sign, the digit keys for the digits, Enter to submit. The minus sign is a key, not
+    // a decoration, and this helper is the only place that shape is written.
+    void type_into_box(InputHandler& input, int value)
+    {
+        if (value < 0)
+        {
+            input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Subtract));
+            value = -value;
+        }
+        const std::string digits = std::to_string(value);
+        for (const char c : digits)
+            input.processTrainerEvents(keyEvent(static_cast<sf::Keyboard::Key>(
+                static_cast<int>(sf::Keyboard::Key::Num0) + static_cast<int>(c - '0'))));
+        input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Enter));
+    }
+
+    // D6c: the shipped cases drive to `shoeIsOver()` through the cadence; the new pause means a
+    // box is open after every round, so the drive answers it correctly through the REAL keys and
+    // closes it through the named test door. The frame budget stays the shipped one (the hold's
+    // own length is asserted by the Counting:quiz: case that steps it), and the penetration /
+    // hands-played / summary / byte-identical assertions stay exactly as they are -- only the
+    // drive changes, the contract does not.
+    void drive_shoe_closed_box(Game& game, InputHandler& input, int maxFrames)
+    {
+        for (int frame = 0; frame < maxFrames && !drill::liveDrill().shoeIsOver(); ++frame)
+        {
+            game.update(1.5f);
+            while (StrategyTrainer::quizActive() && !drill::liveDrill().shoeIsOver())
+            {
+                const StrategyTrainer::QuizStage stage = StrategyTrainer::quizStage();
+                if (stage == StrategyTrainer::QuizStage::Running)
+                    type_into_box(input, drill::liveDrill().runningCount());
+                else if (stage == StrategyTrainer::QuizStage::True)
+                    type_into_box(input, drill::liveDrill().trueCount());
+                else
+                    StrategyTrainer::setQuizForTest(StrategyTrainer::QuizStage::Off); // the hold, through the named door
+            }
+        }
+    }
+}
+
 // D6b (critiques.md:16): the drill exists to train the COUNT, so the count must not be handed to
 // the player. Every case below names the hidden/reveal contract and the drill's OWN 3 speeds, and
 // every one arms the drill and sets the visibility explicitly at the top -- the visibility is a
@@ -359,12 +403,11 @@ TEST_CASE("Counting:hide: the count stays hidden at the shoe's end",
 
     game.setAppModeForTest(AppMode::StrategyTrainer);
     StrategyTrainer trainer;
-    int frames = 0;
-    while (frames < 120 && !trainer.shoeIsOver())
-    {
-        game.update(1.5f);
-        ++frames;
-    }
+    // D6c: the new pause means a box is open after every round, so the drive answers it
+    // correctly through the REAL keys and steps the hold. The frame budget is unchanged and
+    // every assertion below stays exactly as shipped -- the drive changes, the contract does
+    // not (the shoe still reaches the cut card).
+    drive_shoe_closed_box(game, tool.input, 120);
     REQUIRE(trainer.shoeIsOver());
 
     const std::vector<std::string> lines = StrategyTrainer::countingScreenLines();
@@ -651,8 +694,12 @@ TEST_CASE("Counting:table: every seat action equals BasicStrategy::getRecommende
 
     game.setAppModeForTest(AppMode::StrategyTrainer);
     StrategyTrainer trainer; // the machine the mode drives (the shipped pattern at tests/test_practice_chooser.cpp:93)
-    for (int frame = 0; frame < 6; ++frame)
-        game.update(1.5f);
+    // D6c: the pause means a box is open after every round, so a raw cadence loop now deals
+    // only the first one -- the seats would hold a single round's actions. The shipped frame
+    // budget stays; the drive answers each box through the REAL keys and closes it, so the
+    // rounds below are the rounds the shipped case means (the drive changes, the contract does
+    // not).
+    drive_shoe_closed_box(game, tool.input, 6);
 
     const std::vector<drill::SeatView> seats = trainer.countingSeats();
     REQUIRE(seats.size() == 3u);
@@ -740,12 +787,11 @@ TEST_CASE("Counting:table: the shoe stops at the cut card and deals no more", "[
     const int armedWith = drill::liveDrill().shoeRemaining();
     REQUIRE(armedWith == 313); // the deck control is D6e's: 6 decks, the cut card, unchanged here
 
-    int frames = 0;
-    while (frames < 120 && !trainer.shoeIsOver())
-    {
-        game.update(1.5f);
-        ++frames;
-    }
+    // D6c: the new pause means a box is open after every round, so the drive answers it
+    // correctly through the REAL keys and steps the hold. The frame budget is unchanged and
+    // every assertion below stays exactly as shipped -- the drive changes, the contract does
+    // not (the shoe still reaches the cut card).
+    drive_shoe_closed_box(game, tool.input, 120);
     REQUIRE(trainer.shoeIsOver());
     const int dealt = drill::liveDrill().cardsDealt();
     REQUIRE(dealt > 0);
@@ -773,12 +819,11 @@ TEST_CASE("Counting:table: the end-of-shoe summary names the final count, the pe
 
     game.setAppModeForTest(AppMode::StrategyTrainer);
     StrategyTrainer trainer; // the machine the mode drives (the shipped pattern at tests/test_practice_chooser.cpp:93)
-    int frames = 0;
-    while (frames < 120 && !trainer.shoeIsOver())
-    {
-        game.update(1.5f);
-        ++frames;
-    }
+    // D6c: the new pause means a box is open after every round, so the drive answers it
+    // correctly through the REAL keys and steps the hold. The frame budget is unchanged and
+    // every assertion below stays exactly as shipped -- the drive changes, the contract does
+    // not (the shoe still reaches the cut card).
+    drive_shoe_closed_box(game, tool.input, 120);
     REQUIRE(trainer.shoeIsOver());
 
     const std::vector<std::string> summary = trainer.countingSummaryLines();
@@ -860,12 +905,11 @@ TEST_CASE("Counting:table: a live-table drill run leaves the saved profile byte-
 
     game.setAppModeForTest(AppMode::StrategyTrainer);
     StrategyTrainer trainer; // the machine the mode drives (the shipped pattern at tests/test_practice_chooser.cpp:93)
-    int frames = 0;
-    while (frames < 120 && !trainer.shoeIsOver())
-    {
-        game.update(1.5f);
-        ++frames;
-    }
+    // D6c: the new pause means a box is open after every round, so the drive answers it
+    // correctly through the REAL keys and steps the hold. The frame budget is unchanged and
+    // every assertion below stays exactly as shipped -- the drive changes, the contract does
+    // not (the shoe still reaches the cut card).
+    drive_shoe_closed_box(game, tool.input, 120);
     REQUIRE(trainer.shoeIsOver());
     CHECK(drill::liveDrill().cardsDealt() > 0);
     CHECK(drill::liveDrill().handsPlayed() >= 3);
@@ -965,8 +1009,26 @@ namespace
         input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Down));
         input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Enter));
         game.setAppModeForTest(AppMode::StrategyTrainer);
-        for (int frame = 0; frame < rounds; ++frame)
+        // D6c: the pause means a box is open after every round, so a raw cadence loop now
+        // deals only the first one and the box swallows the key the shipped cases press next.
+        // The drive answers each box through the REAL keys and closes it through the named
+        // test door -- the SAME shape drive_shoe_closed_box establishes above. `rounds` keeps
+        // meaning table rounds, which is what the shipped cases say it means; the drive
+        // changes, the contract does not.
+        for (int round = 0; round < rounds; ++round)
+        {
             game.update(1.5f);
+            while (StrategyTrainer::quizActive())
+            {
+                const StrategyTrainer::QuizStage stage = StrategyTrainer::quizStage();
+                if (stage == StrategyTrainer::QuizStage::Running)
+                    type_into_box(input, drill::liveDrill().runningCount());
+                else if (stage == StrategyTrainer::QuizStage::True)
+                    type_into_box(input, drill::liveDrill().trueCount());
+                else
+                    StrategyTrainer::setQuizForTest(StrategyTrainer::QuizStage::Off);
+            }
+        }
     }
 }
 
@@ -1515,4 +1577,503 @@ TEST_CASE("Practice:available: a drill run driven from the screen leaves the sav
     drive_rounds(game, static_cast<int>(Constants::AUTO_SAVE_EVERY_HANDS) + 1);
     CHECK(game.testPlayer(0).saveWriteCount > writesBefore);
     CHECK(read_whole_file(profilePath) != before);
+}
+TEST_CASE("Counting:quiz: at a round end the quiz is asked and the emitted lines carry no answer",
+          "[CountingQuiz][D6c]")
+{
+    StrategyTrainer::setQuizForTest(StrategyTrainer::QuizStage::Off);
+    StrategyTrainer::setCountRevealedForTest(false);
+    drill::liveDrill().reset();
+
+    test_support::IsolatedHome home("d6c-asked");
+    Game game(true);
+    PracticeTool tool(game);
+    REQUIRE(tool.input.practiceChooserActiveForTest());
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Down));
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Enter));
+    REQUIRE(tool.input.practiceBranchForTest() == static_cast<int>(practice::Branch::Counting));
+
+    game.setAppModeForTest(AppMode::StrategyTrainer);
+    game.update(1.5f); // one round through the real cadence
+
+    // FIRST RED TEST: no such accessor exists today, so this is compile-red.
+    REQUIRE(StrategyTrainer::quizActive());
+    REQUIRE(StrategyTrainer::quizStage() == StrategyTrainer::QuizStage::Running);
+
+    drill::DrillScorer& live = drill::liveDrill();
+    const std::string running = std::to_string(live.runningCount());
+    const std::string trueC = std::to_string(live.trueCount());
+    const std::vector<std::string> lines = StrategyTrainer::countingScreenLines();
+    REQUIRE_FALSE(lines.empty());
+    for (const auto& line : lines)
+    {
+        REQUIRE(PresentationLayout::isSfmlSafeAscii(line));
+        REQUIRE(line.find("(running ") == std::string::npos);
+        if (line.find("Count box:") == std::string::npos)
+            continue;
+        // The asked rows carry no answer.
+        REQUIRE(line.find(running) == std::string::npos);
+        REQUIRE(line.find(trueC) == std::string::npos);
+    }
+    bool asked = false;
+    for (const auto& line : lines)
+        if (line.find("Count box:") != std::string::npos)
+            asked = true;
+    REQUIRE(asked);
+    for (const auto& line : lines)
+        std::cout << "COUNTING-QUIZ asked line: " << line << std::endl;
+}
+
+TEST_CASE("Counting:quiz: a wrong running-count answer goes red and reveals the running count",
+          "[CountingQuiz][D6c]")
+{
+    StrategyTrainer::setQuizForTest(StrategyTrainer::QuizStage::Off);
+    StrategyTrainer::setCountRevealedForTest(false);
+    drill::liveDrill().reset();
+    drill::liveDrill().beginDrill(drill::DrillType::BetToEdge, 6, 0xB5B5ULL, drill::CountScale::HiLo);
+
+    test_support::IsolatedHome home("d6c-wrong");
+    Game game(true);
+    PracticeTool tool(game);
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Down));
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Enter));
+    game.setAppModeForTest(AppMode::StrategyTrainer);
+    game.update(1.5f); // one round: the box opens
+    REQUIRE(StrategyTrainer::quizStage() == StrategyTrainer::QuizStage::Running);
+
+    drill::DrillScorer& live = drill::liveDrill();
+    const int answer = live.runningCount() + 7; // a running count that is NOT the drill's
+    type_into_box(tool.input, answer);
+
+    REQUIRE(StrategyTrainer::quizStage() == StrategyTrainer::QuizStage::Wrong);
+    REQUIRE(StrategyTrainer::quizPaused()); // the verdict still holds the shoe paused
+    const std::vector<std::string> lines = StrategyTrainer::countingScreenLines();
+    bool revealed = false;
+    bool red = false;
+    for (const auto& line : lines)
+    {
+        REQUIRE(PresentationLayout::isSfmlSafeAscii(line));
+        if (line.find("border: red") != std::string::npos)
+            red = true; // the border state names red
+        if (line.find("Count box: wrong") == std::string::npos)
+            continue;
+        revealed = true;
+        REQUIRE(line.find(std::to_string(live.runningCount())) != std::string::npos);
+    }
+    REQUIRE(red); // the border state is named
+    REQUIRE(revealed); // and the running count is revealed on the wrong row
+    for (const auto& line : lines)
+        std::cout << "COUNTING-QUIZ wrong line: " << line << std::endl;
+}
+
+TEST_CASE("Counting:quiz: a right running-count answer on a Hi-Lo scale escalates to the true count and a right answer there is all green",
+          "[CountingQuiz][D6c]")
+{
+    StrategyTrainer::setQuizForTest(StrategyTrainer::QuizStage::Off);
+    drill::liveDrill().reset();
+    drill::liveDrill().beginDrill(drill::DrillType::BetToEdge, 6, 0xB5B5ULL, drill::CountScale::HiLo);
+
+    test_support::IsolatedHome home("d6c-escalate");
+    Game game(true);
+    PracticeTool tool(game);
+    // D6c: the scale the case CLAIMS must be the scale the REAL arm path arms. The arm site
+    // (src/InputHandler.cpp:908) derives the drill's scale from the game's own counting style,
+    // whose default is REKO (include/Game.hpp:780) -- so a case that drives Down/Enter states
+    // it, exactly as the shipped case at :1053 does. On a Reko shoe trueCount() == runningCount(),
+    // so the box would ask ONCE and go straight green instead of escalating.
+    game.setCountingStyleForTest(BasicStrategy::CountingStyle::HI_LO);
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Down));
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Enter));
+    game.setAppModeForTest(AppMode::StrategyTrainer);
+    game.update(1.5f); // one round: the box opens
+    REQUIRE(StrategyTrainer::quizStage() == StrategyTrainer::QuizStage::Running);
+
+    drill::DrillScorer& live = drill::liveDrill();
+    type_into_box(tool.input, live.runningCount()); // the RIGHT running count
+
+    REQUIRE(StrategyTrainer::quizStage() == StrategyTrainer::QuizStage::True); // escalated
+    REQUIRE(StrategyTrainer::quizActive()); // and the shoe is still paused: the box asks again
+    const std::string truePrompt = "the TRUE count";
+    const std::vector<std::string> escalated = StrategyTrainer::countingScreenLines();
+    bool namesTrue = false;
+    for (const auto& line : escalated)
+    {
+        REQUIRE(PresentationLayout::isSfmlSafeAscii(line));
+        if (line.find("Count box:") != std::string::npos)
+        {
+            REQUIRE(line.find("wrong") == std::string::npos); // no red verdict yet
+            if (line.find(truePrompt) != std::string::npos)
+                namesTrue = true;
+        }
+    }
+    REQUIRE(namesTrue); // the prompt names the true count
+    for (const auto& line : escalated)
+        std::cout << "COUNTING-QUIZ escalated line: " << line << std::endl;
+
+    type_into_box(tool.input, live.trueCount()); // the RIGHT true count
+    REQUIRE(StrategyTrainer::quizStage() == StrategyTrainer::QuizStage::Green);
+    const std::vector<std::string> green = StrategyTrainer::countingScreenLines();
+    bool allGreen = false;
+    for (const auto& line : green)
+    {
+        REQUIRE(PresentationLayout::isSfmlSafeAscii(line));
+        if (line.find("border: green") != std::string::npos)
+            allGreen = true;
+        REQUIRE(line.find("border: red") == std::string::npos); // no line says red
+    }
+    REQUIRE(allGreen);
+    for (const auto& line : green)
+        std::cout << "COUNTING-QUIZ green line: " << line << std::endl;
+}
+
+TEST_CASE("Counting:quiz: on a Reko scale the quiz asks once and goes green",
+          "[CountingQuiz][D6c]")
+{
+    StrategyTrainer::setQuizForTest(StrategyTrainer::QuizStage::Off);
+    drill::liveDrill().reset();
+    drill::liveDrill().beginDrill(drill::DrillType::BetToEdge, 6, 0xB5B5ULL, drill::CountScale::Reko);
+
+    test_support::IsolatedHome home("d6c-reko");
+    Game game(true);
+    PracticeTool tool(game);
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Down));
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Enter));
+    game.setAppModeForTest(AppMode::StrategyTrainer);
+    game.update(1.5f); // one round: the box opens
+    REQUIRE(StrategyTrainer::quizStage() == StrategyTrainer::QuizStage::Running);
+
+    drill::DrillScorer& live = drill::liveDrill();
+    // The scale rule is already the contract: Reko is unbalanced, so the running count IS the
+    // betting count. Grading one number twice would be a fake skill, so the box asks ONCE.
+    REQUIRE(live.trueCount() == live.runningCount());
+    std::cout << "COUNTING-QUIZ scale label: " << live.countLabel() << std::endl;
+
+    type_into_box(tool.input, live.runningCount());
+    REQUIRE(StrategyTrainer::quizStage() == StrategyTrainer::QuizStage::Green);
+
+    const std::vector<std::string> lines = StrategyTrainer::countingScreenLines();
+    bool allGreen = false;
+    for (const auto& line : lines)
+    {
+        REQUIRE(PresentationLayout::isSfmlSafeAscii(line));
+        // The true-count prompt is NEVER emitted on a single-count scale.
+        REQUIRE(line.find("the TRUE count") == std::string::npos);
+        if (line.find("border: green") != std::string::npos)
+            allGreen = true;
+    }
+    REQUIRE(allGreen);
+    for (const auto& line : lines)
+        std::cout << "COUNTING-QUIZ reko line: " << line << std::endl;
+}
+
+TEST_CASE("Counting:quiz: a negative count is enterable and grades correctly",
+          "[CountingQuiz][D6c]")
+{
+    StrategyTrainer::setQuizForTest(StrategyTrainer::QuizStage::Off);
+    drill::liveDrill().reset();
+
+    test_support::IsolatedHome home("d6c-negative");
+    Game game(true);
+    PracticeTool tool(game);
+    // D6c: the case grades a NEGATIVE count through stage 1 and then escalates to stage 2, so it
+    // needs a two-number scale; the REAL arm path derives the scale from the game's counting
+    // style, whose default is REKO (include/Game.hpp:780). State it, as the shipped case at :1053
+    // does -- the scale is the case's own precondition, not a decoration.
+    game.setCountingStyleForTest(BasicStrategy::CountingStyle::HI_LO);
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Down));
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Enter));
+    REQUIRE(tool.input.practiceBranchForTest() == static_cast<int>(practice::Branch::Counting));
+
+    drill::DrillScorer& live = drill::liveDrill();
+    // A bounded walk of the drill's OWN shoe (its own test door, its own seeded shoe -- no
+    // second RNG) until the count is below zero. The case that proves the minus sign is a key.
+    int steps = 0;
+    while (steps < 60 && live.runningCount() >= 0)
+    {
+        live.dealShoeRoundsForTest(1);
+        ++steps;
+    }
+    REQUIRE(live.runningCount() < 0);
+    std::cout << "COUNTING-QUIZ negative count: " << live.runningCount() << std::endl;
+
+    StrategyTrainer::askQuiz(); // the box at the end of this round
+    REQUIRE(StrategyTrainer::quizStage() == StrategyTrainer::QuizStage::Running);
+
+    // Subtract, then the digits of the magnitude -- and read the buffer BEFORE Enter, because
+    // a correct answer clears it.
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Subtract));
+    const std::string magnitude = std::to_string(-live.runningCount());
+    for (const char c : magnitude)
+        tool.input.processTrainerEvents(keyEvent(static_cast<sf::Keyboard::Key>(
+            static_cast<int>(sf::Keyboard::Key::Num0) + static_cast<int>(c - '0'))));
+    REQUIRE(StrategyTrainer::quizBufferForTest() == "-" + magnitude); // the minus sign is IN the buffer
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Enter));
+    REQUIRE(StrategyTrainer::quizStage() == StrategyTrainer::QuizStage::True); // it graded correct
+
+    type_into_box(tool.input, live.trueCount());
+    REQUIRE(StrategyTrainer::quizStage() == StrategyTrainer::QuizStage::Green);
+}
+
+TEST_CASE("Counting:quiz: with the box open the five plays do not fire and with it closed they fire again",
+          "[CountingQuiz][D6c]")
+{
+    StrategyTrainer::setQuizForTest(StrategyTrainer::QuizStage::Off);
+    StrategyTrainer::setCountRevealedForTest(false);
+    drill::liveDrill().reset();
+
+    test_support::IsolatedHome home("d6c-focus");
+    Game game(true);
+    PracticeTool tool(game);
+    // D6c: closing the box below answers stage 1 and stage 2, so the case needs the two-number
+    // scale; the REAL arm path derives it from the game's counting style, whose default is REKO
+    // (include/Game.hpp:780). State it, as the shipped case at :1053 does.
+    game.setCountingStyleForTest(BasicStrategy::CountingStyle::HI_LO);
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Down));
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Enter));
+    REQUIRE(tool.input.practiceBranchForTest() == static_cast<int>(practice::Branch::Counting));
+    game.setAppModeForTest(AppMode::StrategyTrainer);
+    game.update(1.5f); // one round through the real cadence: the box opens
+    REQUIRE(StrategyTrainer::quizActive());
+
+    // BOX OPEN -- Enter submits, and none of the five plays fires. The trainer's own tallies are
+    // not reachable across the module boundary from a headless test (the shipped C4a case has the
+    // same limit), so each play is asserted through the read-out it MOVES: a play starts a
+    // session, deals a shoe, or draws a question's cards out of the trainer's own deck.
+    const int shoeOpen = drill::liveDrill().shoeRemaining();
+    const unsigned long long seedOpen = printedSeed();
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Enter));
+    REQUIRE(StrategyTrainer::quizStage() == StrategyTrainer::QuizStage::Wrong); // Enter submitted; an empty buffer is not an answer
+    REQUIRE(tool.input.practiceSessionActiveForTest() == false); // red today: Enter reaches game.startTrainerSession()
+    REQUIRE(tool.input.practiceRemainingCardsForTest() == 0); // and dealt no shoe
+    for (auto key : {sf::Keyboard::Key::H, sf::Keyboard::Key::D, sf::Keyboard::Key::S, sf::Keyboard::Key::P, sf::Keyboard::Key::R})
+        tool.input.processTrainerEvents(keyEvent(key));
+    REQUIRE(tool.input.practiceRemainingCardsForTest() == 0); // no question was dealt either
+    // The non-vacuous half: the shoe the branch owns is untouched, so no play re-dealt it and
+    // no session took its place.
+    REQUIRE(drill::liveDrill().shoeRemaining() == shoeOpen);
+    REQUIRE(printedSeed() == seedOpen);
+    // The fifth play: an action-button click reaches nothing while the box is open.
+    {
+        sf::Event::MouseButtonPressed mb;
+        mb.button = sf::Mouse::Button::Left;
+        tool.input.processTrainerEvents(sf::Event(mb));
+    }
+    REQUIRE(tool.input.practiceRemainingCardsForTest() == 0);
+    // The branch's two controls reach nothing either (the same switch the box owns).
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::C));
+    REQUIRE(StrategyTrainer::countRevealed() == false);
+
+    // CLOSE THE BOX: answer correctly, then step the hold.
+    StrategyTrainer::setQuizForTest(StrategyTrainer::QuizStage::Running);
+    type_into_box(tool.input, drill::liveDrill().runningCount());
+    REQUIRE(StrategyTrainer::quizStage() == StrategyTrainer::QuizStage::True);
+    type_into_box(tool.input, drill::liveDrill().trueCount());
+    REQUIRE(StrategyTrainer::quizStage() == StrategyTrainer::QuizStage::Green);
+    for (int frame = 0; frame < 4 && StrategyTrainer::quizPaused(); ++frame)
+        game.update(1.5f);
+    REQUIRE_FALSE(StrategyTrainer::quizActive()); // the box is closed
+
+    // BOX CLOSED -- the switch below runs again, EXACTLY as today. D6e landed after this patch
+    // was taken, so on the Counting branch the switch's Enter case is the manual HUD restart
+    // (startDrill), not startTrainerSession: the read-out the shipped D6e case at :1045 asserts
+    // is that the drill owns its shoe, not a session. The focus rule's contract is that the
+    // switch is UNCHANGED, so this half asserts today's behaviour of that same switch: the key
+    // reaches the branch's own door (a fresh shoe is dealt and the panel's seed changes), the
+    // reveal key flips, and the speed key cycles the drill's own pacing through the shared
+    // module-scope state -- the shipped D6b pattern at :466.
+    const int decksInPlay = printedDecks(); // the count the shoe in play was built from (the panel's own read-out)
+    const int shoeBefore = drill::liveDrill().shoeRemaining();
+    const unsigned long long seedBefore = printedSeed();
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Enter));
+    REQUIRE(tool.input.practiceSessionActiveForTest() == false); // the drill owns its shoe, not a session
+    REQUIRE(printedSeed() != seedBefore); // and the panel's seed moved with it
+    REQUIRE(printedDecks() == decksInPlay); // the deck count did not move with the key
+    // The door re-entered: the shoe is FRESH at the count in play (decks*52+1, the cut card
+    // included -- the shipped D6e read-out at :1156), NOT the mid-shoe remainder `shoeBefore`
+    // the branch was dealing when the box closed. 313 vs 305 is what separates re-entry from
+    // the shoe simply carrying on, so the check is non-vacuous in both directions.
+    REQUIRE(drill::liveDrill().shoeRemaining() == decksInPlay * 52 + 1);
+    REQUIRE(drill::liveDrill().shoeRemaining() != shoeBefore);
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::H));
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::D));
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::S));
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::P));
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::R));
+    REQUIRE(tool.input.practiceSessionActiveForTest() == false); // the plays reach the switch, and the branch's state is exactly as today
+    REQUIRE(drill::liveDrill().shoeRemaining() > 0); // and the shoe the branch owns stays put
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::C));
+    REQUIRE(StrategyTrainer::countRevealed() == true); // the reveal key fires again
+}
+
+TEST_CASE("Counting:quiz: the shoe pauses while the box is open and the 3-second hold is a named constant on the drill's own clock",
+          "[CountingQuiz][D6c]")
+{
+    StrategyTrainer::setQuizForTest(StrategyTrainer::QuizStage::Off);
+    drill::liveDrill().reset();
+    drill::liveDrill().beginDrill(drill::DrillType::BetToEdge, 6, 0xB5B5ULL, drill::CountScale::HiLo);
+
+    test_support::IsolatedHome home("d6c-pause");
+    Game game(true);
+    PracticeTool tool(game);
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Down));
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Enter));
+    game.setAppModeForTest(AppMode::StrategyTrainer);
+    game.update(1.5f); // one round: the box opens
+    REQUIRE(StrategyTrainer::quizActive());
+
+    // THE PAUSE: the tick must not fire at all, so the cards dealt do not move.
+    const int frozen = drill::liveDrill().cardsDealt();
+    for (int frame = 0; frame < 8; ++frame)
+        game.update(1.5f);
+    REQUIRE(drill::liveDrill().cardsDealt() == frozen);
+
+    // SUBMIT, then the hold is still up, then it steps down and the next update deals.
+    type_into_box(tool.input, drill::liveDrill().runningCount());
+    type_into_box(tool.input, drill::liveDrill().trueCount());
+    REQUIRE(StrategyTrainer::quizPaused()); // the verdict holds the shoe paused
+    const int afterVerdict = drill::liveDrill().cardsDealt();
+    for (int frame = 0; frame < 2; ++frame)
+        game.update(1.5f);
+    REQUIRE(drill::liveDrill().cardsDealt() == afterVerdict); // still paused inside the hold
+    for (int frame = 0; frame < 4 && StrategyTrainer::quizPaused(); ++frame)
+        game.update(1.5f);
+    REQUIRE_FALSE(StrategyTrainer::quizPaused()); // the hold elapsed
+    game.update(1.5f);
+    REQUIRE(drill::liveDrill().cardsDealt() > afterVerdict); // the next tick deals
+
+    // THE HOLD IS A NAMED CONSTANT, and it is NOT scaled by the drill's 1x/2x/4x multiplier.
+    REQUIRE(StrategyTrainer::quizHoldSeconds() == 3.0f);
+    StrategyTrainer trainer;
+    for (int tier = 0; tier <= 2; ++tier)
+    {
+        trainer.setDrillSpeed(static_cast<StrategyTrainer::DrillSpeed>(tier));
+        REQUIRE(StrategyTrainer::quizHoldSeconds() == 3.0f); // unchanged at all three tiers
+    }
+}
+
+TEST_CASE("Counting:quiz: the box, its border state and its prompt resolve by name from --print-layout at 1280x720 and 1024x640",
+          "[CountingQuiz][D6c]")
+{
+    StrategyTrainer::setQuizForTest(StrategyTrainer::QuizStage::Running);
+    StrategyTrainer::setQuizBufferForTest("-12");
+    drill::liveDrill().reset();
+    drill::liveDrill().beginDrill(drill::DrillType::BetToEdge, 6, 0xB5B5ULL, drill::CountScale::HiLo);
+
+    const float sizes[2][2] = {{1280.f, 720.f}, {1024.f, 640.f}};
+    for (const auto& size : sizes)
+    {
+        const float w = size[0];
+        const float h = size[1];
+        const std::vector<LayoutRow> counting = layoutSection("counting", w, h);
+        REQUIRE(counting.size() >= 5u); // the shipped two rows plus the box's three
+        const LayoutRow* count = nullptr;
+        const LayoutRow* box = nullptr;
+        const LayoutRow* border = nullptr;
+        const LayoutRow* prompt = nullptr;
+        for (const LayoutRow& r : counting)
+        {
+            if (r.key == "count")
+                count = &r;
+            if (r.key == "box")
+                box = &r;
+            if (r.key == "border")
+                border = &r;
+            if (r.key == "prompt")
+                prompt = &r;
+        }
+        REQUIRE(count != nullptr); // the shipped row is still there
+        REQUIRE(box != nullptr); // the box resolves BY NAME
+        REQUIRE(border != nullptr); // and so do its border state and its prompt (milestone 5)
+        REQUIRE(prompt != nullptr);
+        const LayoutRow* rows[3] = {box, border, prompt};
+        for (const LayoutRow* r : rows)
+        {
+            REQUIRE(r->y >= 0.f); // world units, inside the view at BOTH sizes
+            REQUIRE(r->y <= h);
+        }
+        REQUIRE(prompt->y > count->y); // the prompt sits below the count row
+        REQUIRE(border->y > prompt->y); // and the border state is the box's last row
+    }
+}
+
+TEST_CASE("Counting:quiz: every quiz string is ASCII and the prompt names the keys and the minus sign",
+          "[CountingQuiz][D6c]")
+{
+    StrategyTrainer::setQuizForTest(StrategyTrainer::QuizStage::Running);
+    StrategyTrainer::setQuizBufferForTest("-7");
+    drill::liveDrill().reset();
+    drill::liveDrill().beginDrill(drill::DrillType::BetToEdge, 6, 0xB5B5ULL, drill::CountScale::HiLo);
+
+    const std::vector<std::string> box = StrategyTrainer::quizLines();
+    REQUIRE(box.size() >= 3u); // the prompt, the typed buffer, the border state
+    for (const auto& line : box)
+    {
+        REQUIRE(PresentationLayout::isSfmlSafeAscii(line));
+        for (const unsigned char c : line)
+            REQUIRE(c <= 0x7Fu); // no byte above ASCII anywhere
+    }
+    REQUIRE(box[0].find("digit keys") != std::string::npos);
+    REQUIRE(box[0].find("+") != std::string::npos);
+    REQUIRE(box[0].find("-") != std::string::npos); // a minus sign, never a Unicode dash
+    REQUIRE(box[0].find("Enter") != std::string::npos);
+    REQUIRE(box[1].find("-7") != std::string::npos); // the typed buffer is shown verbatim
+
+    const std::vector<std::string> lines = StrategyTrainer::countingScreenLines();
+    for (const auto& line : lines)
+        REQUIRE(PresentationLayout::isSfmlSafeAscii(line));
+    for (const auto& wanted : box)
+        REQUIRE(std::find(lines.begin(), lines.end(), wanted) != lines.end());
+}
+
+TEST_CASE("Counting:quiz: the quiz is asked, answered and held without a profile write",
+          "[CountingQuiz][rule5][D6c]")
+{
+    drill::liveDrill().reset();
+
+    // Phase 1 -- ordinary career play, so a real career file exists with rounds in it.
+    test_support::IsolatedHome home("d6c-identical");
+    const std::filesystem::path profilePath = home.profilePath();
+
+    Game game(true);
+    seat_persisting_human(game);
+    drive_rounds(game, static_cast<int>(Constants::AUTO_SAVE_EVERY_HANDS) + 1);
+    REQUIRE(game.testPlayer(0).saveWriteCount >= 1);
+    REQUIRE(std::filesystem::exists(profilePath));
+    const std::string before = read_whole_file(profilePath);
+    REQUIRE_FALSE(before.empty());
+    const int writesBefore = game.testPlayer(0).saveWriteCount;
+    const int careerBankroll = game.testPlayer(0).getBankroll();
+
+    // Phase 2 -- the Counting branch through the REAL events, the quiz asked and answered.
+    PracticeTool tool(game);
+    REQUIRE(tool.input.practiceChooserActiveForTest());
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Down));
+    REQUIRE(tool.input.practiceChooserRowForTest() == practice::indexOf(practice::Branch::Counting));
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Enter));
+    REQUIRE(tool.input.practiceBranchForTest() == static_cast<int>(practice::Branch::Counting));
+    CHECK_FALSE(game.persistsProgress()); // the arm site says so with the ONE predicate
+
+    game.setAppModeForTest(AppMode::StrategyTrainer);
+    StrategyTrainer trainer; // the machine the mode drives
+    drive_shoe_closed_box(game, tool.input, 120); // the quiz is asked and answered throughout
+    REQUIRE(trainer.shoeIsOver());
+    CHECK(drill::liveDrill().cardsDealt() > 0);
+    CHECK(drill::liveDrill().handsPlayed() >= 3);
+    CHECK(game.testPlayer(0).getBankroll() == careerBankroll);
+    CHECK_FALSE(game.persistsProgress()); // the quiz never opened the gate
+
+    // The real shoe boundary and the exit choke point, both of which write when the gate is open.
+    game.startNewShoeWithSeedForTest(0xC0FFEEULL);
+    test_support::seed_deck(game, drill_shoe());
+    drive_rounds(game, static_cast<int>(Constants::AUTO_SAVE_EVERY_HANDS) + 1);
+    game.persistOnExit();
+
+    // The one non-negotiable claim: nothing the quiz did wrote.
+    CHECK(game.testPlayer(0).saveWriteCount == writesBefore);
+    CHECK(read_whole_file(profilePath) == before);
+
+    // Phase 3 -- the gate is reversible: Escape restores it.
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Escape));
+    CHECK(game.getAppModeForTest() == AppMode::MainMenu);
+    CHECK(game.persistsProgress());
 }

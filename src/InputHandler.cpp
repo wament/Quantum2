@@ -869,6 +869,11 @@ void InputHandler::processTrainerEvents(const sf::Event& event)
                         // The drill's own speed stays at its default (Steady); the main game's
                         // speed is never read or written here (milestone 4: the round-trip).
                         game.trainer->setCountRevealedForTest(false);
+                        // D6c: the quiz is ON for this branch (no modifier, no toggle built this
+                        // round -- a HUD switch is D6d's valuecontrol shape), and its ENTRY state
+                        // is no box: the first one opens at the end of the first round. The arm
+                        // site states that default rather than leaving it implied.
+                        StrategyTrainer::setQuizForTest(StrategyTrainer::QuizStage::Off);
                         game.setPersistsProgress(false);
                     }
                 }
@@ -913,6 +918,9 @@ void InputHandler::processTrainerEvents(const sf::Event& event)
                 // D6b: the same arm as the click path -- one branch, one door. The count is hidden
                 // on entry, and the drill's own speed is left at its default.
                 game.trainer->setCountRevealedForTest(false);
+                // D6c: the same arm as the click path -- the quiz is ON for this branch and its
+                // entry state is no box (the first one opens at the end of the first round).
+                StrategyTrainer::setQuizForTest(StrategyTrainer::QuizStage::Off);
                 game.setPersistsProgress(false);
             }
             return; // the Enter that chose a branch graded nothing inside it
@@ -925,6 +933,11 @@ void InputHandler::processTrainerEvents(const sf::Event& event)
     }
 
     // Mouse clicks on the action buttons (drawn by the trainer). The five plays remain available via keyboard below; this lets
+    // D6c (the focus rule): while the count box is open the click IS the fifth play, so it is
+    // suspended here -- the box owns the input, and on close the path below runs byte-for-byte as
+    // today (restored EXACTLY, no reordering, no new case).
+    if (game.trainer && StrategyTrainer::quizActive() && event.getIf<sf::Event::MouseButtonPressed>())
+        return;
     // either input grade an answer. buttonIndexAt() recomputes the same button geometry draw() renders
     // exactly. submitAction() is a no-op while no question is live
     if (auto clicked = event.getIf<sf::Event::MouseButtonPressed>())
@@ -969,6 +982,42 @@ void InputHandler::processTrainerEvents(const sf::Event& event)
     auto pressed = event.getIf<sf::Event::KeyPressed>();
     if (!pressed)
         return;
+
+    // D6c (the focus rule): while the count box is open it owns the input. The digit keys,
+    // `Add` (+) and `Subtract` (-) feed the box, Backspace edits it, Enter/Space submits the
+    // answer, Escape leaves the branch (which restores the persistence gate exactly as the switch
+    // below does) -- and EVERY other key returns, so the five plays (H/D/S/P/R + Enter/Space),
+    // the reveal key and the speed key reach nothing. When the box is closed this branch is not
+    // taken at all and the switch below runs byte-for-byte as today: the plays are restored
+    // EXACTLY, with no reordering and no new case.
+    if (game.trainer && StrategyTrainer::quizActive())
+    {
+        switch (pressed->code)
+        {
+        case sf::Keyboard::Key::Num0: StrategyTrainer::appendQuizKey('0'); return;
+        case sf::Keyboard::Key::Num1: StrategyTrainer::appendQuizKey('1'); return;
+        case sf::Keyboard::Key::Num2: StrategyTrainer::appendQuizKey('2'); return;
+        case sf::Keyboard::Key::Num3: StrategyTrainer::appendQuizKey('3'); return;
+        case sf::Keyboard::Key::Num4: StrategyTrainer::appendQuizKey('4'); return;
+        case sf::Keyboard::Key::Num5: StrategyTrainer::appendQuizKey('5'); return;
+        case sf::Keyboard::Key::Num6: StrategyTrainer::appendQuizKey('6'); return;
+        case sf::Keyboard::Key::Num7: StrategyTrainer::appendQuizKey('7'); return;
+        case sf::Keyboard::Key::Num8: StrategyTrainer::appendQuizKey('8'); return;
+        case sf::Keyboard::Key::Num9: StrategyTrainer::appendQuizKey('9'); return;
+        case sf::Keyboard::Key::Add: StrategyTrainer::appendQuizKey('+'); return;
+        case sf::Keyboard::Key::Subtract: StrategyTrainer::appendQuizKey('-'); return;
+        case sf::Keyboard::Key::Backspace: StrategyTrainer::quizBackspace(); return;
+        case sf::Keyboard::Key::Space:
+        case sf::Keyboard::Key::Enter:
+            StrategyTrainer::submitQuizAnswer(); // Enter submits the ANSWER, not a session
+            return;
+        case sf::Keyboard::Key::Escape:
+            returnToMainMenu(game, "strategy trainer");
+            return;
+        default:
+            return; // the five plays and the branch's two controls are suspended
+        }
+    }
 
     // D6e: the deck count's KEY is the authored Spec's key -- never a literal key code here (the
     // D2c shape at :411). The case is gated to the Counting branch, so the Basic Strategy branch's

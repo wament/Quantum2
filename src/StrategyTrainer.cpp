@@ -371,6 +371,25 @@ void StrategyTrainer::update(float deltaTime)
     // and not a wall-clock session timer.
     if (branch == Branch::Counting && !chooserActive)
     {
+        // D6c (operator answer 8): the shoe PAUSES while the box is open. A pause is a GATE on
+        // the tick below, not a timer change -- while the box is up the tick must not fire at
+        // all, so no card is dealt behind an unanswered box. The 3-second hold that follows a
+        // verdict is counted on this machine's own frame accumulation (never a wall-clock read,
+        // and never divided by the drill's 1x/2x/4x multiplier: drillRoundSeconds() stays the
+        // ONE place the multiplier is applied), so the pause is the same length at every tier.
+        if (quizPaused())
+        {
+            if (quizHoldRemaining_ > 0.f)
+            {
+                quizHoldRemaining_ -= deltaTime;
+                if (quizHoldRemaining_ <= 0.f)
+                {
+                    quizHoldRemaining_ = 0.f;
+                    quizStage_ = QuizStage::Off; // the box closes: the five plays are restored
+                }
+            }
+            return;
+        }
         drillClock_ += deltaTime;
         // D6b: the ONE place the drill's own speed is applied. The base interval stays
         // DRILL_ROUND_SECONDS; the multiplier only ever divides it, and nothing here reads or
@@ -411,6 +430,10 @@ void StrategyTrainer::update(float deltaTime)
         // the drill stakes in, and it is the same number for the text drill and the table.
         const double units = static_cast<double>(wager) / static_cast<double>(Constants::MINIMUM_BET);
         live.settle(static_cast<int>(std::lround(units * edgePercent)));
+        // D6c: the round is COMPLETE -- the box opens here, and the shoe pauses (the gate above
+        // stops the next tick until the answer arrives). The ask never keeps a count of its own
+        // and never starts a second shoe: it reads the drill's own stage through liveDrill().
+        askQuiz();
         return;
     }
 
@@ -547,6 +570,34 @@ void StrategyTrainer::draw(sf::RenderWindow& window, const sf::Texture& cardText
             drawCardAt(dealer[0], cx, dealerY);
             centeredText(window, "Dealer shows - " + dealer[0].getBlackjackValueToString(),
                          16, sf::Color(255, 215, 0), cx, dealerY + cardEdge / 2.f + 22.f);
+        }
+
+        // D6c: the count box, drawn from the ONE box-geometry source (world units from the h
+        // parameter only, never window pixels) -- the same shape the --print-layout table asks,
+        // so the screen and the harness cannot disagree about where the box sits (rule 7). The
+        // border's colour IS the verdict: neutral while the box asks, red on a wrong answer,
+        // green on a right one. The box's own rows (the prompt, the typed buffer, the border
+        // state word) come from quizLines(), the same source the panel's text lines come from.
+        if (quizActive())
+        {
+            const QuizStage stage = quizStage();
+            const sf::Color border = stage == QuizStage::Wrong   ? sf::Color(235, 70, 70)
+                                     : stage == QuizStage::Green ? sf::Color(90, 220, 110)
+                                                                : sf::Color(225, 215, 0);
+            const float boxTop = countingBoxYAt(0, h);
+            const float boxBottom = countingBoxYAt(2, h) + 26.f;
+            const float boxLeft = cx - w * 0.22f;
+            const float boxRight = cx + w * 0.22f;
+            const sf::Rect<float> frame{{boxLeft, boxTop}, {boxRight - boxLeft, boxBottom - boxTop}};
+            sf::RectangleShape shape(sf::Vector2f(frame.size.x, frame.size.y));
+            shape.setPosition(sf::Vector2f(frame.position.x, frame.position.y));
+            shape.setFillColor(sf::Color(18, 18, 24, 235));
+            shape.setOutlineColor(border);
+            shape.setOutlineThickness(3.f);
+            window.draw(shape);
+            const std::vector<std::string> boxLines = quizLines();
+            for (std::size_t i = 0; i < boxLines.size(); ++i)
+                centeredText(window, boxLines[i], 15, border, cx, countingBoxYAt(static_cast<int>(i), h));
         }
 
         // The Counting branch owns its whole screen -- the text panel and the table -- so it never
@@ -798,6 +849,16 @@ std::vector<std::string> StrategyTrainer::countingScreenLines()
         running += "   Correlation: n/a";
     lines.push_back(running);
     lines.push_back(drill::notCareerPlayLine());
+    // D6c: the count box's rows are APPENDED here -- every line the branch draws today stays,
+    // and the footer stays the LAST line of the panel (the shipped cases read it off lines.back()
+    // and the --print-layout `reveal` row is index-derived from the live set's size, so both
+    // move together). While the box is open the asked rows carry the prompt and the typed
+    // buffer and NO answer: the number the drill exists to train is not handed over. The wrong
+    // row is the ONE reveal (the running count, verbatim from the drill's own read-out) -- the
+    // single exception to D6b's no-auto-reveal, and only in this display copy: the drill's own
+    // summaryLines() stays byte-for-byte as it is.
+    for (const auto& line : quizLines())
+        lines.push_back(line);
     lines.push_back(footer);
     return lines;
 }
@@ -818,6 +879,183 @@ void StrategyTrainer::toggleCountRevealed()
 void StrategyTrainer::setCountRevealedForTest(bool revealed)
 {
     countRevealed_ = revealed;
+}
+
+// D6c: the count quiz's ONE named state. The stage IS the pause -- while it is anything other
+// than Off the cadence tick is gated in update() and the five plays are suspended in the input
+// path, so there is no second boolean beside it (D6d's prompt shares this one gate). The state
+// is shared at module scope on the same footing as the visibility above and the drill singleton
+// the branch reads through: the pure line accessor is static, so the state it reads is too, and
+// every case sets it explicitly at its top. The quiz keeps NO count of its own -- the typed
+// buffer is the only string it holds, and the answer is graded against the drill's read-outs.
+bool StrategyTrainer::quizActive()
+{
+    return quizStage_ != QuizStage::Off;
+}
+
+StrategyTrainer::QuizStage StrategyTrainer::quizStage()
+{
+    return quizStage_;
+}
+
+bool StrategyTrainer::quizPaused()
+{
+    return quizStage_ != QuizStage::Off;
+}
+
+// Open the box at the end of a round: stage 1 asks the RUNNING count on every scale. The ask
+// reads no count itself -- it only names the stage the answer is graded against.
+void StrategyTrainer::askQuiz()
+{
+    quizStage_ = QuizStage::Running;
+    quizBuffer_.clear();
+    quizHoldRemaining_ = 0.f;
+}
+
+// One typed key. `code` is the ASCII code the input path maps a key onto (a digit, '+' or '-'),
+// so this module never reaches an SFML key enum. The buffer is bounded so a held key cannot
+// grow an unbounded string.
+void StrategyTrainer::appendQuizKey(int code)
+{
+    if (quizStage_ == QuizStage::Off)
+        return;
+    if (code == '+' || code == '-' || (code >= '0' && code <= '9'))
+    {
+        if (quizBuffer_.size() < 8u)
+            quizBuffer_.push_back(static_cast<char>(code));
+    }
+}
+
+void StrategyTrainer::quizBackspace()
+{
+    if (!quizBuffer_.empty())
+        quizBuffer_.pop_back();
+}
+
+std::string StrategyTrainer::quizBufferForTest()
+{
+    return quizBuffer_;
+}
+
+void StrategyTrainer::setQuizBufferForTest(const std::string& typed)
+{
+    quizBuffer_.clear();
+    for (const char c : typed)
+        if (c == '+' || c == '-' || (c >= '0' && c <= '9'))
+            if (quizBuffer_.size() < 8u)
+                quizBuffer_.push_back(c);
+}
+
+void StrategyTrainer::setQuizForTest(QuizStage stage)
+{
+    quizStage_ = stage;
+    if (stage == QuizStage::Off)
+    {
+        quizBuffer_.clear();
+        quizHoldRemaining_ = 0.f;
+    }
+}
+
+// Grade the typed buffer against the drill's OWN read-outs (ONE SCORER): stage 1 against
+// runningCount(), stage 2 against trueCount(). A buffer that is empty, a bare '-', or that does
+// not parse is simply NOT correct -- never a crash, never a silent 0. The quiz keeps no count
+// of its own and never re-derives one.
+//
+// The verdicts: a wrong running answer goes red AND reveals the running count (the one
+    // exception to D6b's no-auto-reveal, and only in this display copy). A right running answer
+    // escalates to the true count; a right answer there goes green. On a single-count scale the
+    // box asks ONCE: DrillScorer::trueCount() returns the running count itself for Reko
+    // ("Reko is unbalanced so the running count IS the betting count"), so a second question
+    // would grade ONE number twice -- a fake skill. The scale is read from the drill's own
+    // label, never from a second enum, and the ANSWER is still graded only against the drill's
+    // runningCount()/trueCount() read-outs.
+void StrategyTrainer::submitQuizAnswer()
+{
+    drill::DrillScorer& live = drill::liveDrill();
+
+    // Sanitise: only ASCII digits and a leading minus are a number; an empty buffer, a bare
+    // '-', or something that does not parse is simply NOT correct -- never a crash, never a
+    // silent 0.
+    std::string digits;
+    for (const char c : quizBuffer_)
+        if (c >= '0' && c <= '9')
+            digits.push_back(c);
+    const bool negative = !quizBuffer_.empty() && quizBuffer_.front() == '-';
+    const bool parseable = !digits.empty() && digits.size() <= 7u;
+
+    const int typed = parseable ? std::stoi((negative ? "-" : "") + digits) : 0;
+    const bool hasTrueCount = live.countLabel() != drill::countScaleLabel(drill::CountScale::Reko);
+
+    if (quizStage_ == QuizStage::Running)
+    {
+        if (parseable && typed == live.runningCount())
+        {
+            // Right: on a scale with a separate true count, ask for it; on a single-count scale
+            // the one answer IS the whole quiz, so it goes green here.
+            quizStage_ = hasTrueCount ? QuizStage::True : QuizStage::Green;
+        }
+        else
+            quizStage_ = QuizStage::Wrong; // the reveal is the box's own row (quizLines()), never
+            // a change to the drill's visibility state -- D6b's hidden/revealed contract stays as
+            // shipped, and the panel's count line stays exactly as D6b left it.
+    }
+    else if (quizStage_ == QuizStage::True)
+    {
+        if (parseable && typed == live.trueCount())
+            quizStage_ = QuizStage::Green;
+        else
+            quizStage_ = QuizStage::Wrong;
+    }
+
+    // A verdict (right or wrong) closes the box after the hold; an escalation keeps it open and
+    // asks again, so the shoe stays paused until the player has answered every stage.
+    if (quizStage_ == QuizStage::Wrong || quizStage_ == QuizStage::Green)
+        quizHoldRemaining_ = QUIZ_HOLD_SECONDS;
+    else
+        quizBuffer_.clear();
+}
+
+// D6c: the box's own rows -- the prompt that names the keys and the minus sign, the typed
+// buffer, and the border state word. ASCII (U13): a minus sign '-', never a Unicode dash. The
+// asked rows carry NO answer: the number the drill exists to train is not handed over while the
+// box is open. The wrong row is the ONE reveal (the running count, verbatim from the drill).
+std::vector<std::string> StrategyTrainer::quizLines()
+{
+    std::vector<std::string> lines;
+    if (quizStage_ == QuizStage::Off)
+        return lines;
+    drill::DrillScorer& live = drill::liveDrill();
+
+    std::string prompt;
+    if (quizStage_ == QuizStage::Running)
+        prompt = "Count box: type the RUNNING count. Keys: the digit keys, + for plus, - for minus, Enter submits";
+    else if (quizStage_ == QuizStage::True)
+        prompt = "Count box: now type the TRUE count. Keys: the digit keys, + for plus, - for minus, Enter submits";
+    else if (quizStage_ == QuizStage::Wrong)
+        prompt = "Count box: wrong - the running count is " + std::to_string(live.runningCount()) +
+                 ". Enter: continue";
+    else
+        prompt = "Count box: correct - all green. Enter: continue";
+    lines.push_back(prompt);
+    lines.push_back("You typed: " + quizBuffer_);
+
+    std::string state;
+    if (quizStage_ == QuizStage::Wrong)
+        state = "border: red";
+    else if (quizStage_ == QuizStage::Green)
+        state = "border: green";
+    else
+        state = "border: asking";
+    lines.push_back(state);
+    return lines;
+}
+
+// D6c: the ONE box-geometry source, the same idiom as the line source below -- world units
+// from the height passed in, never window pixels. The box sits below the panel's rows, and the
+// prompt row (index 0) is below the count row, as the by-name layout case asserts.
+float StrategyTrainer::countingBoxYAt(int index, float h)
+{
+    return h * 0.30f + 34.f * 9.f + static_cast<float>(index) * 26.f;
 }
 
 // D6b: the drill's OWN pacing -- a separate enum, never GameSpeed. Steady keeps the base interval
@@ -859,6 +1097,14 @@ void StrategyTrainer::cycleDrillSpeed(int direction)
 float StrategyTrainer::countingLineYAt(int index, float h)
 {
     return h * 0.30f + static_cast<float>(index) * 34.f;
+}
+
+// D6c: the hold's length, read through the same named door the cadence is read through -- the
+// value is the constant above and is deliberately NOT divided by the drill's 1x/2x/4x
+// multiplier, so the pause is the same length at every tier (D6b-3's rule, asserted in tests).
+float StrategyTrainer::quizHoldSeconds()
+{
+    return QUIZ_HOLD_SECONDS;
 }
 
 // C4a: is the Counting branch's drill live? The drill is not a member of this machine -- it lives
