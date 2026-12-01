@@ -874,6 +874,9 @@ void InputHandler::processTrainerEvents(const sf::Event& event)
                         // is no box: the first one opens at the end of the first round. The arm
                         // site states that default rather than leaving it implied.
                         StrategyTrainer::setQuizForTest(StrategyTrainer::QuizStage::Off);
+                        // D6d: the same stated default for the prompt modifier -- OFF is named at
+                        // the arm site, not implied by the header.
+                        game.trainer->setPromptOnForTest(false);
                         game.setPersistsProgress(false);
                     }
                 }
@@ -921,6 +924,8 @@ void InputHandler::processTrainerEvents(const sf::Event& event)
                 // D6c: the same arm as the click path -- the quiz is ON for this branch and its
                 // entry state is no box (the first one opens at the end of the first round).
                 StrategyTrainer::setQuizForTest(StrategyTrainer::QuizStage::Off);
+                // D6d: the same stated default as the click path -- the prompt is OFF on entry.
+                game.trainer->setPromptOnForTest(false);
                 game.setPersistsProgress(false);
             }
             return; // the Enter that chose a branch graded nothing inside it
@@ -944,6 +949,41 @@ void InputHandler::processTrainerEvents(const sf::Event& event)
     {
         if (clicked->button == sf::Mouse::Button::Left)
         {
+            // D6d: an open prompt owns the click -- it resolves through the prompt's own boxes and
+            // returns, so the click that answers the prompt never also grades an action through
+            // buttonIndexAt/submitAction (the consume-and-return shape the chooser uses).
+            if (game.trainer->promptActive())
+            {
+                const auto pos = sf::Mouse::getPosition(game.window);
+                const int idx = game.trainer->promptIndexAt(static_cast<float>(pos.x), static_cast<float>(pos.y),
+                                                           static_cast<float>(game.window.getSize().x),
+                                                           static_cast<float>(game.window.getSize().y));
+                if (idx >= 0)
+                    game.trainer->clickPrompt(idx);
+                return;
+            }
+            // D6d: the drill's own HUD switch, clicked through the authored table -- the rect, the
+            // hit test and the click's meaning are the Spec's, in WORLD units from mapPixelToCoords
+            // (the D2c shape at :313-339), never window pixels.
+            {
+                const sf::Vector2f topLeft = game.window.mapPixelToCoords(sf::Vector2i(0, 0));
+                const sf::Vector2f bottomRight = game.window.mapPixelToCoords(
+                    sf::Vector2i(static_cast<int>(game.window.getSize().x),
+                                 static_cast<int>(game.window.getSize().y)));
+                const sf::Vector2f world(bottomRight.x - topLeft.x, bottomRight.y - topLeft.y);
+                const sf::Vector2f cursor = game.window.mapPixelToCoords(sf::Mouse::getPosition(game.window));
+                for (const valuecontrol::Spec& s : valuecontrol::authoredControls())
+                {
+                    if (s.name != "drill_npc_prompt")
+                        continue;
+                    const valuecontrol::ClickAction action = valuecontrol::clickAction(s, cursor, world);
+                    if (action == valuecontrol::ClickAction::Up)
+                        game.trainer->setPromptOnForTest(true);
+                    else if (action == valuecontrol::ClickAction::Down)
+                        game.trainer->setPromptOnForTest(false);
+                    break;
+                }
+            }
             auto pos = sf::Mouse::getPosition(game.window);
             int idx = game.trainer->buttonIndexAt(static_cast<float>(pos.x), static_cast<float>(pos.y),
                                                   static_cast<float>(game.window.getSize().x),
@@ -1067,6 +1107,9 @@ void InputHandler::processTrainerEvents(const sf::Event& event)
     case sf::Keyboard::Key::Escape:
         returnToMainMenu(game, "strategy trainer");
         break;
+    // D6d: the drill's own HUD switch. The key is the authored Spec's (77 = 'M'); nothing here
+    // repeats the number, and the click path above reads the same Spec.
+    case sf::Keyboard::Key::M: game.trainer->togglePrompt(); break;
     }
 }
 

@@ -212,6 +212,25 @@ const std::vector<Spec>& authoredControls()
              0.30f,
              0.36f,
              14.f},
+        // D6d: the Counting drill's own "what should I do?" modifier -- a D0b switch on the
+        // drill's HUD (the operator's answer 9), NOT a chooser row. Scope::Drill and default 0.0
+        // mean it is OFF and ABSENT from every other screen's dump. Key 'M' (77): 'D' is taken by
+        // the deck-count row and by submitAction('D'), and C/F are the drill's other two.
+        Spec{"drill_npc_prompt",
+             "NPC prompt",
+             0.0,
+             1.0,
+             1.0,
+             0.0,
+             77, // 'M'
+             Scope::Drill,
+             "On",
+             "Off",
+             0.70f,
+             0.90f,
+             0.80f,
+             0.86f,
+             14.f},
     };
     return controls;
 }

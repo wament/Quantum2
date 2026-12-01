@@ -390,6 +390,11 @@ void StrategyTrainer::update(float deltaTime)
             }
             return;
         }
+        // D6d: the pause is a GATE on the cadence tick -- it returns BEFORE the clock accumulates,
+        // so an open prompt holds the drill still without changing any timer and without being
+        // scaled by the drill's own speed multiplier.
+        if (promptPaused())
+            return;
         drillClock_ += deltaTime;
         // D6b: the ONE place the drill's own speed is applied. The base interval stays
         // DRILL_ROUND_SECONDS; the multiplier only ever divides it, and nothing here reads or
@@ -414,6 +419,11 @@ void StrategyTrainer::update(float deltaTime)
         // card is dealt past the cut card.
         if (!live.shoeIsOver())
             live.dealTableRound();
+        // D6d: the prompt's trigger, after the round's cards are on the table. A pure function of
+        // the drill's OWN dealt state -- no RNG, no OS draw, no clock, no new seed. Capped per hand
+        // and never fired when the seat has no recorded action or the shoe has stopped.
+        if (promptOn_)
+            maybeOpenPrompt(live);
         // The round's result, as the edge the count implied on the wager the player placed -- the
         // number the bet-to-edge drill exists to grade. Deterministic (no RNG, rule 3's one seam
         // stays the shoe's), and it is what makes the practice stack move while the career's does
@@ -598,6 +608,47 @@ void StrategyTrainer::draw(sf::RenderWindow& window, const sf::Texture& cardText
             const std::vector<std::string> boxLines = quizLines();
             for (std::size_t i = 0; i < boxLines.size(); ++i)
                 centeredText(window, boxLines[i], 15, border, cx, countingBoxYAt(static_cast<int>(i), h));
+        }
+        // D6d: the five targets, drawn from the ONE geometry the hit-test and the --print-layout
+        // rows ask too, filled by the light each box shows (red on a wrong click, green on the
+        // truth, neutral before a click). World units from the w/h parameters only.
+        const std::vector<sf::Rect<float>> boxes = promptBoxes(w, h);
+        const std::vector<Action> actions = buttonActions();
+        for (int i = 0; i < static_cast<int>(boxes.size()); ++i)
+        {
+            const PromptColour colour = promptBoxColour(i);
+            sf::RectangleShape tile(sf::Vector2f(boxes[static_cast<std::size_t>(i)].size.x, boxes[static_cast<std::size_t>(i)].size.y));
+            tile.setPosition(boxes[static_cast<std::size_t>(i)].position);
+            tile.setFillColor(colour == PromptColour::Green ? sf::Color(60, 200, 90, 220)
+                            : colour == PromptColour::Red ? sf::Color(210, 60, 60, 220)
+                                                         : sf::Color(60, 60, 70, 200));
+            window.draw(tile);
+            if (i < static_cast<int>(actions.size()))
+                centeredText(window, std::string(1, static_cast<char>(actions[static_cast<std::size_t>(i)])),
+                             18, sf::Color(235, 235, 235),
+                             boxes[static_cast<std::size_t>(i)].position.x + boxes[static_cast<std::size_t>(i)].size.x / 2.f,
+                             boxes[static_cast<std::size_t>(i)].position.y + boxes[static_cast<std::size_t>(i)].size.y / 2.f);
+        }
+        // The ask itself, above the boxes, from the same accessor the panel appends.
+        for (const auto& line : promptLines())
+            centeredText(window, line, 15, sf::Color(255, 215, 0), cx, boxes.empty() ? h * 0.9f : boxes[0].position.y - 26.f);
+
+        // D6d: the drill's own HUD switch, drawn from the authored Spec -- the rect, the label and
+        // the value string all come from the ONE table, so the screen and the dump cannot drift.
+        for (const valuecontrol::Spec& s : valuecontrol::authoredControls())
+        {
+            if (s.name != "drill_npc_prompt")
+                continue;
+            const sf::FloatRect slot = valuecontrol::rect(s, sf::Vector2f(w, h));
+            sf::RectangleShape tile(sf::Vector2f(slot.size.x, slot.size.y));
+            tile.setPosition(slot.position);
+            tile.setFillColor(sf::Color(40, 40, 50, 200));
+            window.draw(tile);
+            const double value = promptOn_ ? 1.0 : 0.0;
+            centeredText(window, s.label + ": " + valuecontrol::valueString(s, value),
+                         static_cast<unsigned>(s.fontPx), sf::Color(200, 200, 200),
+                         slot.position.x + slot.size.x / 2.f, valuecontrol::slotYAt(s.name, h));
+            break;
         }
 
         // The Counting branch owns its whole screen -- the text panel and the table -- so it never
@@ -860,6 +911,10 @@ std::vector<std::string> StrategyTrainer::countingScreenLines()
     for (const auto& line : quizLines())
         lines.push_back(line);
     lines.push_back(footer);
+    // D6d: the ask and the verdict, appended ONLY when the modifier is on. With it off this
+    // accessor emits today's lines byte-for-byte and the footer above stays the last line.
+    for (const auto& line : promptLines())
+        lines.push_back(line);
     return lines;
 }
 
@@ -1056,6 +1111,273 @@ std::vector<std::string> StrategyTrainer::quizLines()
 float StrategyTrainer::countingBoxYAt(int index, float h)
 {
     return h * 0.30f + 34.f * 9.f + static_cast<float>(index) * 26.f;
+}
+
+// D6d: the prompt's own modifier and its doors, on the same module-scope footing as the visibility
+// above -- the line accessor that owns the panel is static, so the state it reads is too.
+bool StrategyTrainer::promptOn()
+{
+    return promptOn_;
+}
+
+void StrategyTrainer::togglePrompt()
+{
+    promptOn_ = !promptOn_;
+    if (!promptOn_)
+    {
+        promptState_ = PromptState::Off;
+        promptClicked_ = 0;
+        promptSeat_ = -1;
+        promptHand_ = -1;
+        promptsThisHand_ = 0;
+        for (int i = 0; i < 5; ++i)
+            promptBoxColours_[i] = PromptColour::None;
+    }
+}
+
+void StrategyTrainer::setPromptOnForTest(bool on)
+{
+    promptOn_ = on;
+    if (!on)
+    {
+        promptState_ = PromptState::Off;
+        promptClicked_ = 0;
+        promptSeat_ = -1;
+        promptHand_ = -1;
+        promptsThisHand_ = 0;
+        for (int i = 0; i < 5; ++i)
+            promptBoxColours_[i] = PromptColour::None;
+    }
+}
+
+// D6d: is a prompt open, and is the cadence tick held behind it? The pause is a GATE on the tick
+// (update() returns before the clock accumulates), never a timer change and never scaled by the
+// drill's own speed multiplier.
+bool StrategyTrainer::promptActive()
+{
+    return promptOn_ && (promptState_ == PromptState::Asked);
+}
+
+bool StrategyTrainer::promptPaused()
+{
+    return promptActive();
+}
+
+StrategyTrainer::PromptState StrategyTrainer::promptState() const
+{
+    return promptState_;
+}
+
+char StrategyTrainer::promptCorrectAction() const
+{
+    return promptCorrect_;
+}
+
+char StrategyTrainer::promptClickedAction() const
+{
+    return promptClicked_;
+}
+
+bool StrategyTrainer::promptIsRight() const
+{
+    return promptState_ == PromptState::Right;
+}
+
+int StrategyTrainer::promptSeat() const
+{
+    return promptSeat_;
+}
+
+int StrategyTrainer::promptHand() const
+{
+    return promptHand_;
+}
+
+StrategyTrainer::PromptColour StrategyTrainer::promptBoxColour(int index) const
+{
+    if (index < 0 || index >= 5)
+        return PromptColour::None;
+    return promptBoxColours_[index];
+}
+
+// D6d: the click that resolves the prompt. It stores the letter clicked, sets the light on the
+// clicked box and (when wrong) the light on the truth, and clears the pause so the drill resumes.
+void StrategyTrainer::clickPrompt(int index)
+{
+    // With the modifier off or no prompt asked, a click resolves nothing.
+    if (!promptOn_ || promptState_ == PromptState::Off)
+        return;
+    const std::vector<StrategyTrainer::Action> actions = buttonActions();
+    if (index < 0 || index >= static_cast<int>(actions.size()))
+        return;
+    const char chosen = static_cast<char>(actions[static_cast<std::size_t>(index)]);
+    promptClicked_ = chosen;
+    const bool right = (chosen == promptCorrect_);
+    promptState_ = right ? PromptState::Right : PromptState::Wrong;
+    for (int i = 0; i < 5; ++i)
+        promptBoxColours_[i] = PromptColour::None;
+    promptBoxColours_[index] = right ? PromptColour::Green : PromptColour::Red;
+    if (!right)
+    {
+        for (int i = 0; i < static_cast<int>(actions.size()); ++i)
+            if (static_cast<char>(actions[static_cast<std::size_t>(i)]) == promptCorrect_)
+                promptBoxColours_[i] = PromptColour::Green;
+    }
+}
+
+// D6d: the prompt's trigger. A pure function of the drill's OWN dealt state -- the round ordinal,
+// the cards dealt and the running count -- so the sequence reproduces from the shoe's seed with no
+// RNG, no OS draw and no clock anywhere on the path. Capped per hand, and never fired when the
+// seat it would ask about has no recorded action or the shoe has stopped.
+void StrategyTrainer::maybeOpenPrompt(drill::DrillScorer& live)
+{
+    if (promptActive())
+        return; // one open prompt at a time: the pause already holds the drill still
+    if (live.shoeIsOver())
+        return;
+
+    const int hand = live.handsPlayed();
+    if (hand != promptHand_)
+    {
+        promptHand_ = hand;
+        promptsThisHand_ = 0;
+    }
+    if (promptsThisHand_ >= MAX_PROMPTS_PER_HAND)
+        return;
+
+    // The round ordinal the table has played -- the drill's own dealt state, not a draw. The
+    // cadence is a fixed stride over that state, so the sequence reproduces from the shoe's seed.
+    const int round = (hand + 2) / 3;
+    if (round < 1)
+        return; // the first round's cards are on the table, so the ask can be about them
+    if (round % 2 == 0)
+        return; // every other table round asks: a stride, never a draw
+
+    const int seatCount = drill::TABLE_SEATS;
+    const std::vector<drill::SeatView> views = live.seats();
+    if (views.empty())
+        return;
+    const int seatIndex = (round + live.cardsDealt() / 7 + live.runningCount() + 1024) % seatCount;
+    if (seatIndex < 0)
+        return;
+    if (seatIndex >= static_cast<int>(views.size()))
+        return;
+    const drill::SeatView& view = views[static_cast<std::size_t>(seatIndex)];
+    if (view.actions.empty())
+        return; // no recorded situation: there is nothing to ask about
+
+    // The truth: ONE call to the ONE advisor primitive, from the inputs the seat's own record
+    // stores. No second table, no re-derivation, and the chart file is untouched.
+    const drill::SeatAction& acted = view.actions.back();
+    promptSeat_ = seatIndex;
+    promptCorrect_ = BasicStrategy::getRecommendedAction(acted.playerValue, acted.dealerUpValue,
+                                                         acted.hasAce, acted.isPair, acted.pairValue);
+    promptState_ = PromptState::Asked;
+    promptClicked_ = 0;
+    for (int i = 0; i < 5; ++i)
+        promptBoxColours_[i] = PromptColour::None;
+    ++promptsThisHand_;
+}
+
+// D6d: the five targets, in the fixed buttonActions() order (H, D, S, P, R), in world units from
+// the w/h parameters only -- never window pixels, never a pixel literal read off a comment. The row
+// sits in a band clear of the seat bands: below them when that fits, above them when it does not,
+// always inside the view. Pairwise non-overlapping at 1280x720 and 1024x640.
+std::vector<sf::Rect<float>> StrategyTrainer::promptBoxes(float w, float h) const
+{
+    std::vector<sf::Rect<float>> boxes;
+    const float availW = w * 0.84f;
+    const float gap = 16.f;
+    const float boxW = (availW - 4.f * gap) / 5.f;
+    const float totalW = boxW * 5.f + 4.f * gap;
+    const float startX = w / 2.0f - totalW / 2.f;
+    if (boxW < 1.f)
+        return boxes;
+
+    const float boxH = h * 0.055f;
+    if (boxH < 1.f)
+        return boxes;
+
+    // The seat bands the table draws into, so the prompt row cannot sit on top of the cards.
+    float bandTop = h;
+    float bandBottom = 0.f;
+    for (const sf::Rect<float>& band : countingSeatRects(w, h))
+    {
+        bandTop = std::min(bandTop, band.position.y);
+        bandBottom = std::max(bandBottom, band.position.y + band.size.y);
+    }
+
+    const float margin = h * 0.02f;
+    float rowTop = bandBottom + margin;
+    if (rowTop + boxH > h)
+        rowTop = bandTop - margin - boxH;
+    if (rowTop < 0.f)
+        rowTop = h - boxH - margin;
+    if (rowTop + boxH > h)
+        rowTop = h - boxH;
+    if (rowTop < 0.f)
+        rowTop = 0.f;
+
+    for (int i = 0; i < 5; ++i)
+        boxes.emplace_back(sf::Rect<float>(sf::Vector2f(startX + static_cast<float>(i) * (boxW + gap), rowTop),
+                                           sf::Vector2f(boxW, boxH)));
+    return boxes;
+}
+
+// D6d: the box under (x,y) in world units, or -1 when the click is outside every box -- the same
+// hit-test shape as buttonIndexAt/chooserIndexAt, so a click resolves exactly what is drawn.
+int StrategyTrainer::promptIndexAt(float x, float y, float w, float h) const
+{
+    const auto boxes = promptBoxes(w, h);
+    for (int i = 0; i < static_cast<int>(boxes.size()); ++i)
+    {
+        const float left = boxes[i].position.x;
+        const float top = boxes[i].position.y;
+        const float right = left + boxes[i].size.x;
+        const float bottom = top + boxes[i].size.y;
+        if (x >= left && x <= right && y >= top && y <= bottom)
+            return i;
+    }
+    return -1;
+}
+
+// D6d: the ask and the verdict, as the lines the screen shows. Pure, ASCII, and EMPTY when the
+// modifier is off -- the OFF path emits nothing here, so countingScreenLines() stays byte-identical.
+std::vector<std::string> StrategyTrainer::promptLines()
+{
+    std::vector<std::string> lines;
+    if (!promptOn_)
+        return lines;
+    if (promptState_ == PromptState::Off)
+        return lines;
+
+    const drill::SeatView* seat = nullptr;
+    const drill::SeatAction* acted = nullptr;
+    const std::vector<drill::SeatView> seats = drill::liveDrill().seats();
+    if (promptSeat_ >= 0 && promptSeat_ < static_cast<int>(seats.size()))
+    {
+        seat = &seats[static_cast<std::size_t>(promptSeat_)];
+        if (!seat->actions.empty())
+            acted = &seat->actions.back();
+    }
+    if (seat == nullptr || acted == nullptr)
+        return lines;
+
+    if (promptState_ == PromptState::Asked)
+    {
+        lines.push_back("What should I do? Seat " + seat->name + " holds " + std::to_string(acted->playerValue) +
+                        ", dealer shows " + std::to_string(acted->dealerUpValue));
+        lines.push_back("Choose one: Hit / Double / Stand / Split / Surrender");
+        return lines;
+    }
+
+    lines.push_back("You chose " + std::string(1, promptClicked_) + ". Correct: " + std::string(1, promptCorrect_) +
+                    " -- the play basic strategy prescribes.");
+    if (promptState_ == PromptState::Right)
+        lines.push_back("Green: that is the play basic strategy prescribes.");
+    else
+        lines.push_back("Red on your box, green on the one that is right.");
+    return lines;
 }
 
 // D6b: the drill's OWN pacing -- a separate enum, never GameSpeed. Steady keeps the base interval

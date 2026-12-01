@@ -346,6 +346,20 @@ inline std::string dump(float worldW, float worldH)
             out << "counting\t" << borderIndex << "\tborder\t"
                 << StrategyTrainer::countingBoxYAt(2, worldH) << '\n';
         }
+        // D6d: the prompt's five targets and its ask line, appended at the END of this section --
+        // no existing row changes a byte. The geometry is the prompt's own (the same boxes the
+        // hit-test and draw() ask), so the harness resolves each target BY NAME at 1280x720 and
+        // 1024x640 and the three cannot disagree about where it sits (rule 7). Geometry only is
+        // read -- no prompt state -- so the rows resolve with the modifier OFF.
+        const StrategyTrainer trainer;
+        const std::vector<sf::Rect<float>> targets = trainer.promptBoxes(worldW, worldH);
+        for (std::size_t i = 0; i < targets.size(); ++i)
+        {
+            const float centerY = targets[i].position.y + targets[i].size.y / 2.f;
+            out << "counting\t" << i << "\tprompt_box_" << i << "\t" << centerY << '\n';
+        }
+        if (!targets.empty())
+            out << "counting\t" << targets.size() << "\tprompt_ask\t" << targets[0].position.y - 26.f << '\n';
     }
 
     return out.str();

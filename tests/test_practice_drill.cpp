@@ -293,6 +293,398 @@ namespace
             }
         }
     }
+// D6d (the NPC "what should I do?" prompt on the Counting drill): six cases, every one named with
+// the prompt prefix in its NAME (the tag the gates run) and tagged [CountingPrompt][D6d]. Each is
+// reached through the real arm site (the chooser's Down+Enter door) and stepped through the screen's
+// own path (game.update(1.5f)) -- never a hand-built state. The prompt's truth is the ONE advisor
+// primitive, called once per prompt and stored; the trigger is a pure function of the drill's own
+// seeded dealt state (no RNG, no clock); the pause is a gate on the cadence tick.
+TEST_CASE("Counting:prompt: a seeded hand with the modifier ON fires at least one prompt naming the situation and the five actions",
+          "[CountingPrompt][D6d]")
+{
+    // The DEFAULT is read before anything sets it: ctest runs each case as its own process, so this
+    // reads the state the module starts in.
+    REQUIRE(StrategyTrainer::promptOn() == false);
+    StrategyTrainer::setPromptOnForTest(false);
+    drill::liveDrill().reset(); // arm before asserting (the state is shared across the binary)
+
+    test_support::IsolatedHome home("d6d-prompt-fire");
+    Game game(true);
+    PracticeTool tool(game);
+    REQUIRE(tool.input.practiceChooserActiveForTest());
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Down));
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Enter));
+    REQUIRE(tool.input.practiceBranchForTest() == static_cast<int>(practice::Branch::Counting));
+    CHECK_FALSE(game.persistsProgress());
+
+    // The modifier is switched ON through the machine's own door AFTER the arm (the arm site states
+    // the OFF default, so the switch is the door, not the header's initialiser).
+    StrategyTrainer::setPromptOnForTest(true);
+    REQUIRE(StrategyTrainer::promptOn() == true);
+
+    game.setAppModeForTest(AppMode::StrategyTrainer);
+    StrategyTrainer trainer;
+    bool opened = false;
+    for (int frame = 0; frame < 6 && !opened; ++frame)
+    {
+        game.update(1.5f);
+        if (trainer.promptActive())
+            opened = true;
+    }
+    REQUIRE(opened);
+    REQUIRE(trainer.promptActive());
+    REQUIRE(trainer.promptState() == StrategyTrainer::PromptState::Asked);
+
+    const std::vector<std::string> ask = trainer.promptLines();
+    REQUIRE(ask.size() >= 1u);
+    const std::vector<drill::SeatView> seats = trainer.countingSeats();
+    REQUIRE(seats.size() == 3u);
+    REQUIRE(trainer.promptSeat() >= 0);
+    REQUIRE(trainer.promptSeat() < static_cast<int>(seats.size()));
+    const drill::SeatView& askedSeat = seats[static_cast<std::size_t>(trainer.promptSeat())];
+    REQUIRE_FALSE(askedSeat.actions.empty());
+    const drill::SeatAction& acted = askedSeat.actions.back();
+    bool namesSeat = false;
+    bool namesValue = false;
+    bool namesDealer = false;
+    bool namesActions = false;
+    for (const auto& line : ask)
+    {
+        REQUIRE(PresentationLayout::isSfmlSafeAscii(line));
+        if (line.find(askedSeat.name) != std::string::npos)
+            namesSeat = true;
+        if (line.find("holds " + std::to_string(acted.playerValue)) != std::string::npos)
+            namesValue = true;
+        if (line.find("dealer shows " + std::to_string(acted.dealerUpValue)) != std::string::npos)
+            namesDealer = true;
+        if (line.find("Hit / Double / Stand / Split / Surrender") != std::string::npos)
+            namesActions = true;
+    }
+    REQUIRE(namesSeat);
+    REQUIRE(namesValue);
+    REQUIRE(namesDealer);
+    REQUIRE(namesActions);
+
+    std::cout << "COUNTING-PROMPT asked seat=" << askedSeat.name << " value=" << acted.playerValue
+              << " dealer=" << acted.dealerUpValue << std::endl;
+    for (const auto& line : ask)
+        std::cout << "COUNTING-PROMPT line: " << line << std::endl;
+
+    StrategyTrainer::setPromptOnForTest(false); // back to the OFF default on the way out
+}
+
+TEST_CASE("Counting:prompt: the prompt's correct action equals BasicStrategy::getRecommendedAction for the situation it shows",
+          "[CountingPrompt][D6d]")
+{
+    // The DEFAULT is read before anything sets it.
+    REQUIRE(StrategyTrainer::promptOn() == false);
+    StrategyTrainer::setPromptOnForTest(false);
+    drill::liveDrill().reset();
+
+    test_support::IsolatedHome home("d6d-prompt-truth");
+    Game game(true);
+    PracticeTool tool(game);
+    REQUIRE(tool.input.practiceChooserActiveForTest());
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Down));
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Enter));
+    REQUIRE(tool.input.practiceBranchForTest() == static_cast<int>(practice::Branch::Counting));
+
+    // The modifier is switched ON through the machine's own door after the arm.
+    StrategyTrainer::setPromptOnForTest(true);
+    game.setAppModeForTest(AppMode::StrategyTrainer);
+    StrategyTrainer trainer;
+    for (int frame = 0; frame < 6; ++frame)
+        game.update(1.5f);
+    REQUIRE(trainer.promptActive());
+
+    const std::vector<drill::SeatView> seats = trainer.countingSeats();
+    REQUIRE(seats.size() == 3u);
+    const drill::SeatView& askedSeat = seats[static_cast<std::size_t>(trainer.promptSeat())];
+    REQUIRE_FALSE(askedSeat.actions.empty());
+    const drill::SeatAction& acted = askedSeat.actions.back();
+    const char truth = BasicStrategy::getRecommendedAction(acted.playerValue, acted.dealerUpValue,
+                                                           acted.hasAce, acted.isPair, acted.pairValue);
+    REQUIRE(trainer.promptCorrectAction() == truth); // the ONE chart, never a hard-coded letter
+    std::cout << "COUNTING-PROMPT truth=" << truth << " stored=" << trainer.promptCorrectAction() << std::endl;
+
+    StrategyTrainer::setPromptOnForTest(false);
+}
+
+TEST_CASE("Counting:prompt: clicking the correct box is green; clicking a wrong box is red on the click AND green on the truth",
+          "[CountingPrompt][D6d]")
+{
+    // The DEFAULT is read before anything sets it.
+    REQUIRE(StrategyTrainer::promptOn() == false);
+    StrategyTrainer::setPromptOnForTest(false);
+    drill::liveDrill().reset();
+
+    test_support::IsolatedHome home("d6d-prompt-click");
+    Game game(true);
+    PracticeTool tool(game);
+    REQUIRE(tool.input.practiceChooserActiveForTest());
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Down));
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Enter));
+    REQUIRE(tool.input.practiceBranchForTest() == static_cast<int>(practice::Branch::Counting));
+
+    // The modifier is switched ON through the machine's own door after the arm.
+    StrategyTrainer::setPromptOnForTest(true);
+    game.setAppModeForTest(AppMode::StrategyTrainer);
+    StrategyTrainer trainer;
+    for (int frame = 0; frame < 6; ++frame)
+        game.update(1.5f);
+    REQUIRE(trainer.promptActive());
+
+    const float w = 1280.f;
+    const float h = 720.f;
+    const std::vector<StrategyTrainer::Action> actions = trainer.buttonActions();
+    REQUIRE(actions.size() == 5u);
+    const std::vector<sf::Rect<float>> boxes = trainer.promptBoxes(w, h);
+    REQUIRE(boxes.size() == 5u);
+
+    int correctIndex = -1;
+    for (int i = 0; i < 5; ++i)
+        if (static_cast<char>(actions[static_cast<std::size_t>(i)]) == trainer.promptCorrectAction())
+            correctIndex = i;
+    REQUIRE(correctIndex >= 0);
+
+    // The right click: green on the clicked box, and nothing red anywhere.
+    trainer.clickPrompt(correctIndex);
+    REQUIRE(trainer.promptIsRight());
+    REQUIRE(trainer.promptClickedAction() == trainer.promptCorrectAction());
+    REQUIRE(trainer.promptBoxColour(correctIndex) == StrategyTrainer::PromptColour::Green);
+    for (int i = 0; i < 5; ++i)
+        if (i != correctIndex)
+            REQUIRE(trainer.promptBoxColour(i) != StrategyTrainer::PromptColour::Red);
+
+    // A wrong click: red on the clicked box AND green on the truth, and the lines name it.
+    const int wrongIndex = (correctIndex + 1) % 5;
+    trainer.clickPrompt(wrongIndex);
+    REQUIRE_FALSE(trainer.promptIsRight());
+    REQUIRE(trainer.promptBoxColour(wrongIndex) == StrategyTrainer::PromptColour::Red);
+    REQUIRE(trainer.promptBoxColour(correctIndex) == StrategyTrainer::PromptColour::Green);
+    const std::string names = "Correct: " + std::string(1, trainer.promptCorrectAction());
+    bool named = false;
+    for (const auto& line : trainer.promptLines())
+        if (line.find(names) != std::string::npos)
+            named = true;
+    REQUIRE(named);
+    std::cout << "COUNTING-PROMPT click wrong index=" << wrongIndex << " correct index=" << correctIndex << std::endl;
+    for (const auto& line : trainer.promptLines())
+        std::cout << "COUNTING-PROMPT verdict: " << line << std::endl;
+
+    StrategyTrainer::setPromptOnForTest(false);
+}
+
+TEST_CASE("Counting:prompt: with the modifier OFF the emitted lines are byte-identical and the tick is not gated",
+          "[CountingPrompt][D6d]")
+{
+    // The DEFAULT is read before anything sets it.
+    REQUIRE(StrategyTrainer::promptOn() == false);
+    REQUIRE_FALSE(StrategyTrainer::promptPaused());
+
+    // The OFF baseline: the same seeded drill reached through the screen's own path with the
+    // modifier never armed.
+    std::vector<std::string> baseline;
+    int baselineHands = -1;
+    int baselineCards = -1;
+    {
+        drill::liveDrill().reset();
+        test_support::IsolatedHome home("d6d-prompt-baseline");
+        Game game(true);
+        PracticeTool tool(game);
+        REQUIRE(tool.input.practiceChooserActiveForTest());
+        tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Down));
+        tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Enter));
+        REQUIRE(tool.input.practiceBranchForTest() == static_cast<int>(practice::Branch::Counting));
+        game.setAppModeForTest(AppMode::StrategyTrainer);
+        for (int frame = 0; frame < 4; ++frame)
+            game.update(1.5f);
+        baseline = StrategyTrainer::countingScreenLines();
+        baselineHands = drill::liveDrill().handsPlayed();
+        baselineCards = drill::liveDrill().cardsDealt();
+    }
+    REQUIRE_FALSE(baseline.empty());
+
+    // The same seed, the same frames, with the modifier stated OFF at the top: the lines are
+    // byte-for-byte the baseline's and the same number of table rounds happened, so the tick was
+    // never gated.
+    StrategyTrainer::setPromptOnForTest(false);
+    drill::liveDrill().reset();
+    test_support::IsolatedHome home("d6d-prompt-off");
+    Game game(true);
+    PracticeTool tool(game);
+    REQUIRE(tool.input.practiceChooserActiveForTest());
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Down));
+    tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Enter));
+    REQUIRE(tool.input.practiceBranchForTest() == static_cast<int>(practice::Branch::Counting));
+    game.setAppModeForTest(AppMode::StrategyTrainer);
+    StrategyTrainer trainer;
+    for (int frame = 0; frame < 4; ++frame)
+        game.update(1.5f);
+
+    REQUIRE(trainer.promptActive() == false);
+    REQUIRE_FALSE(trainer.promptPaused());
+    REQUIRE(StrategyTrainer::promptLines().empty());
+    const std::vector<std::string> off = StrategyTrainer::countingScreenLines();
+    REQUIRE(off.size() == baseline.size());
+    for (std::size_t i = 0; i < baseline.size(); ++i)
+        REQUIRE(off[i] == baseline[i]);
+    REQUIRE(drill::liveDrill().handsPlayed() == baselineHands);
+    REQUIRE(drill::liveDrill().cardsDealt() == baselineCards);
+
+    const std::string footer = off.back();
+    REQUIRE(footer.find("C:") != std::string::npos);
+    REQUIRE(footer.find("F:") != std::string::npos);
+    REQUIRE(footer.find("speed") != std::string::npos);
+
+    StrategyTrainer::setPromptOnForTest(false);
+}
+
+TEST_CASE("Counting:prompt: the prompt sequence is reproducible from the seed",
+          "[CountingPrompt][D6d]")
+{
+    // The DEFAULT is read before anything sets it.
+    REQUIRE(StrategyTrainer::promptOn() == false);
+    StrategyTrainer::setPromptOnForTest(false);
+
+    std::vector<int> firstRun;
+    std::vector<int> secondRun;
+    for (int run = 0; run < 2; ++run)
+    {
+        drill::liveDrill().reset();
+        test_support::IsolatedHome home(run == 0 ? "d6d-prompt-seed-a" : "d6d-prompt-seed-b");
+        Game game(true);
+        PracticeTool tool(game);
+        REQUIRE(tool.input.practiceChooserActiveForTest());
+        tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Down));
+        tool.input.processTrainerEvents(keyEvent(sf::Keyboard::Key::Enter));
+        REQUIRE(tool.input.practiceBranchForTest() == static_cast<int>(practice::Branch::Counting));
+
+        // The modifier is switched ON through the machine's own door after the arm.
+        StrategyTrainer::setPromptOnForTest(true);
+        game.setAppModeForTest(AppMode::StrategyTrainer);
+        StrategyTrainer trainer;
+        int seen = -1;
+        for (int frame = 0; frame < 8; ++frame)
+        {
+            game.update(1.5f);
+            if (!trainer.promptActive())
+                continue;
+            const int hand = drill::liveDrill().handsPlayed();
+            if (hand != seen)
+            {
+                (run == 0 ? firstRun : secondRun).push_back(hand);
+                seen = hand;
+            }
+        }
+    }
+    REQUIRE_FALSE(firstRun.empty());
+    REQUIRE(firstRun.size() == secondRun.size());
+    for (std::size_t i = 0; i < firstRun.size(); ++i)
+        REQUIRE(firstRun[i] == secondRun[i]);
+    std::cout << "COUNTING-PROMPT seeded hands:";
+    for (const int hand : firstRun)
+        std::cout << " " << hand;
+    std::cout << std::endl;
+
+    StrategyTrainer::setPromptOnForTest(false);
+}
+
+TEST_CASE("Counting:prompt: the five boxes and the HUD switch resolve BY NAME at 1280x720 and 1024x640, pairwise non-overlapping",
+          "[CountingPrompt][D6d]")
+{
+    StrategyTrainer::setPromptOnForTest(false);
+    REQUIRE(StrategyTrainer::promptOn() == false);
+
+    // The authored Spec, asserted field-by-field, and present in the scoped dump.
+    const valuecontrol::Spec authored = []() {
+        for (const valuecontrol::Spec& s : valuecontrol::authoredControls())
+            if (s.name == "drill_npc_prompt")
+                return s;
+        return valuecontrol::Spec{};
+    }();
+    REQUIRE(authored.name == "drill_npc_prompt");
+    REQUIRE(authored.label == "NPC prompt");
+    REQUIRE(authored.min == 0.0);
+    REQUIRE(authored.max == 1.0);
+    REQUIRE(authored.step == 1.0);
+    REQUIRE(authored.value == 0.0); // OFF is the default
+    REQUIRE(authored.key == 77);   // 'M'
+    REQUIRE(authored.scope == valuecontrol::Scope::Drill);
+    REQUIRE(authored.onText == "On");
+    REQUIRE(authored.offText == "Off");
+
+    // Absent from the default dump: a Drill-scoped control is not on any other screen.
+    for (const sf::Vector2f& draw : {sf::Vector2f(1280.f, 720.f), sf::Vector2f(1024.f, 640.f)})
+    {
+        std::size_t defaultHits = 0;
+        for (const LayoutRow& r : layoutSection("valuecontrol", draw.x, draw.y))
+            if (r.key == authored.name)
+                ++defaultHits;
+        REQUIRE(defaultHits == 0u);
+    }
+
+    StrategyTrainer trainer;
+    for (const sf::Vector2f& draw : {sf::Vector2f(1280.f, 720.f), sf::Vector2f(1024.f, 640.f)})
+    {
+        const float w = draw.x;
+        const float h = draw.y;
+
+        const std::vector<sf::Rect<float>> boxes = trainer.promptBoxes(w, h);
+        REQUIRE(boxes.size() == 5u);
+        for (const auto& box : boxes)
+        {
+            REQUIRE(box.position.x >= 0.f);
+            REQUIRE(box.position.y >= 0.f);
+            REQUIRE(box.position.x + box.size.x <= w);
+            REQUIRE(box.position.y + box.size.y <= h);
+        }
+        for (std::size_t a = 0; a < boxes.size(); ++a)
+            for (std::size_t b = a + 1; b < boxes.size(); ++b)
+            {
+                const bool disjointX = boxes[a].position.x + boxes[a].size.x <= boxes[b].position.x ||
+                                       boxes[b].position.x + boxes[b].size.x <= boxes[a].position.x;
+                const bool disjointY = boxes[a].position.y + boxes[a].size.y <= boxes[b].position.y ||
+                                       boxes[b].position.y + boxes[b].size.y <= boxes[a].position.y;
+                REQUIRE((disjointX || disjointY));
+            }
+
+        // The five rows and the ask row resolve BY NAME from the dump.
+        const std::vector<LayoutRow> counting = layoutSection("counting", w, h);
+        for (int i = 0; i < 5; ++i)
+        {
+            const LayoutRow* row = nullptr;
+            for (const LayoutRow& r : counting)
+                if (r.key == "prompt_box_" + std::to_string(i))
+                    row = &r;
+            REQUIRE(row != nullptr);
+            REQUIRE(row->index == i);
+            REQUIRE(row->y >= 0.f);
+            REQUIRE(row->y <= h);
+            REQUIRE(row->y >= boxes[static_cast<std::size_t>(i)].position.y);
+            REQUIRE(row->y <= boxes[static_cast<std::size_t>(i)].position.y + boxes[static_cast<std::size_t>(i)].size.y);
+        }
+        const LayoutRow* ask = nullptr;
+        for (const LayoutRow& r : counting)
+            if (r.key == "prompt_ask")
+                ask = &r;
+        REQUIRE(ask != nullptr);
+        REQUIRE(ask->y >= 0.f);
+        REQUIRE(ask->y <= h);
+
+        // The switch resolves BY NAME in the drill context (the D2c pattern).
+        valuecontrol::Context ctx;
+        ctx.inDrill = true;
+        const std::string scoped = valuecontrol::dumpSection(w, h, ctx);
+        std::size_t hits = 0;
+        for (const LayoutRow& r : parseLayout(scoped))
+            if (r.key == authored.name)
+                ++hits;
+        REQUIRE(hits == 1u);
+    }
+
+    StrategyTrainer::setPromptOnForTest(false);
+}
 }
 
 // D6b (critiques.md:16): the drill exists to train the COUNT, so the count must not be handed to

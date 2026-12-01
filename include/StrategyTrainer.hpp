@@ -295,6 +295,67 @@ class StrategyTrainer
     std::vector<sf::Rect<float>> chooserRowRects(float w, float h) const;
     int chooserIndexAt(float x, float y, float w, float h) const;
 
+    // D6d: the NPC "what should I do?" prompt on the Counting drill. The prompt is a state INSIDE
+    // this machine -- no new AppMode, no new branch, no second strategy table. The five targets are
+    // the trainer's own five actions in the fixed order buttonActions() gives; the truth is the ONE
+    // advisor primitive, called once per prompt and stored. The trigger is a pure function of the
+    // drill's own seeded dealt state (no RNG, no clock), capped per hand, and the pause is a gate
+    // on the cadence tick. The modifier is OFF by default: with it off nothing here is read.
+    enum class PromptState
+    {
+        Off,
+        Asked,
+        Right,
+        Wrong
+    };
+
+    // The light a box shows after a click: neutral, correct, or the wrong one.
+    enum class PromptColour
+    {
+        None,
+        Green,
+        Red
+    };
+
+    // Is a prompt open, which stage it is at, the truth it was given, the click that resolved it,
+    // whether that click matched, and the seat/hand it was asked about.
+    static bool promptActive();
+    PromptState promptState() const;
+    char promptCorrectAction() const;
+    char promptClickedAction() const;
+    bool promptIsRight() const;
+    int promptSeat() const;
+    int promptHand() const;
+
+    // The modifier and its two doors. The default is off, and a test states it explicitly.
+    static bool promptOn();
+    static void togglePrompt();
+    static void setPromptOnForTest(bool on);
+
+    // Is the cadence tick held behind an open prompt? A gate, never a timer change.
+    static bool promptPaused();
+
+    // The ask and the verdict, as the lines the screen shows. Pure, ASCII, and EMPTY when the
+    // modifier is off -- countingScreenLines() appends them only then.
+    static std::vector<std::string> promptLines();
+
+    // The light box `index` shows, or none before a click.
+    PromptColour promptBoxColour(int index) const;
+
+    // Resolve a click: the box under (x,y) in world units, or -1 outside every box, and the click
+    // that resolves the prompt (it also clears the pause).
+    int promptIndexAt(float x, float y, float w, float h) const;
+    void clickPrompt(int index);
+
+    // D6d: the prompt's trigger -- a pure function of the drill's OWN dealt state, called after a
+    // table round. No RNG, no OS draw, no clock.
+    void maybeOpenPrompt(drill::DrillScorer& live);
+
+    // The five targets given the size passed in -- world units from the parameters only, the same
+    // shape as buttonRects/chooserRowRects/countingSeatRects, in a band clear of the seat bands,
+    // pairwise non-overlapping and inside the view at 1280x720 and 1024x640.
+    std::vector<sf::Rect<float>> promptBoxes(float w, float h) const;
+
   private:
     // Shared body of startSession() / startSessionWithSeedForTest(); an engaged `seed` shuffles deterministically.
     void startSessionWith(int deckCount_, int secondsPerSession_, std::optional<unsigned long long> seed);
@@ -331,6 +392,18 @@ class StrategyTrainer
     inline static QuizStage quizStage_ = QuizStage::Off;
     inline static std::string quizBuffer_;
     inline static float quizHoldRemaining_ = 0.f;
+    // D6d: the prompt's own state, shared at module scope on the same footing as the visibility
+    // above and the drill singleton the branch reads through -- the line accessor is static, so
+    // the state it reads is too. OFF is the default, and the arm sites state it.
+    inline static bool promptOn_ = false;
+    inline static PromptState promptState_ = PromptState::Off;
+    inline static PromptColour promptBoxColours_[5] = {PromptColour::None, PromptColour::None, PromptColour::None, PromptColour::None, PromptColour::None};
+    inline static char promptCorrect_ = 'S';
+    inline static char promptClicked_ = 0;
+    inline static int promptSeat_ = -1;
+    inline static int promptHand_ = -1;
+    inline static int promptsThisHand_ = 0;
+    static constexpr int MAX_PROMPTS_PER_HAND = 2;
 
     int deckCount = 6;
     // D6e: the deck count the NEXT drill shoe is built from -- a named state, distinct from the
