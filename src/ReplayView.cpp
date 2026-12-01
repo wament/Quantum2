@@ -614,8 +614,11 @@ void ReplayView::drawControls(const ReplayInternals::ReplayState &state)
     window.draw(stepInfo);
 
     // Keyboard shortcuts legend (right side)
-    sf::Text legend(font, "Left/Right Step  *  Space Play/Pause  *  H Skip Hand  *  R Skip Round  *  Esc Exit", 12);
-    legend.setString("Left/Right Step  *  Space Play/Pause  *  H Skip Hand  *  R Skip Round  *  Esc Exit");
+    // D7b: the legend is the on-screen contract for H/R, so it names what the keys NOW do --
+    // "H" walks the round player by player and "R" ends the round then lands at the next
+    // round's start. ASCII only, right-anchored on geometryFor's legendRightX (world units).
+    sf::Text legend(font, "Left/Right Step  *  Space Play/Pause  *  H Next Player  *  R Next Round  *  Esc Exit", 12);
+    legend.setString("Left/Right Step  *  Space Play/Pause  *  H Next Player  *  R Next Round  *  Esc Exit");
     sf::FloatRect lb = legend.getLocalBounds();
     legend.setPosition({g.legendRightX - lb.size.x, y - 15.f});
     window.draw(legend);
@@ -680,6 +683,13 @@ void ReplayView::drawStepSummary(const ReplayInternals::ReplayState &state)
 
     sf::Text summaryText(font, summary, 14);
     summaryText.setFillColor(sf::Color(255, 215, 0));
+
+    // D7b: the refusal half of the shoe-end contract (OPERATOR D7b-2 = (a)). statusMessage_
+    // is one field with two consumers -- the history list's line and this one -- so a key
+    // that is refused says so on the line the operator is reading, at the same position,
+    // same 14pt, world units. Nothing moves: the cursor stayed.
+    if (!replay.statusMessage().empty())
+        summary += "  |  " + replay.statusMessage();
 
     // U14 / A3: the step-summary line sits at the WORLD's summary band (geometryFor's summaryTop),
     // so it lands at world y 720 at every window size rather than 380 at 900x560.

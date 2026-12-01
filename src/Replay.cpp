@@ -279,6 +279,11 @@ void Replay::loadShoe(const ShoeRecord &shoe, int shoeIndex)
     autoPlay = false;
     autoPlayTimer = 0.0f;
 
+    // D7b: the status line has two consumers now -- the history list's line under the
+    // instructions and the playing view's step-summary line. Loading a shoe starts a fresh
+    // view, so a copy/paste note or a skip refusal cannot leak into it.
+    statusMessage_.clear();
+
     roundInfos.clear();
     for (const auto &round : shoe.rounds)
     {
@@ -778,43 +783,57 @@ void Replay::goToRound(int roundIndex)
 
 void Replay::skipHand()
 {
-    // Jump to the next hand's start, or to dealer turn if no more hands.
-    const auto &state = getCurrentState();
-    int nextHand = state.currentHandIndex + 1;
-
-    if (nextHand < static_cast<int>(currentShoe.rounds[state.roundIndex].playerHands.size()))
+    // D7b: "H" walks the round PLAYER BY PLAYER, not hand-start by hand-start. If the round
+    // has already finished there is no player left in it, so the key advances to the NEXT
+    // round's START (OPERATOR D7b-1 = (b): the deal is seen, the deal is where the count
+    // moves) through the existing goToRound route; otherwise it defers to the per-player
+    // seam below. currentStepIndex stays the ONLY position variable -- nothing here keeps a
+    // second index or a parallel playhead.
+    const int round = currentState.roundIndex;
+    const int end = ReplaySkip::roundEndStep(steps, round);
+    if (end >= 0 && currentStepIndex >= end)
     {
-        currentStepIndex = findHandStartStep(state.roundIndex, nextHand);
+        goToRound(round + 1);
+        return;
     }
-    else
-    {
-        // Skip to dealer turn: find first dealer draw after last player decision,
-        // or the first step where all player hands are done.
-        int searchFrom = currentStepIndex + 1;
-        while (searchFrom < static_cast<int>(steps.size()) &&
-               steps[searchFrom].type != ReplayInternals::ReplayStep::Type::DealerDraw)
-        {
-            ++searchFrom;
-        }
-        if (searchFrom < static_cast<int>(steps.size()))
-        {
-            currentStepIndex = searchFrom;
-        }
-    }
+    skipToNextPlayer();
+}
 
+// D7b: the per-player half of "H" as a named seam -- finish the CURRENT player and stop with
+// the NEXT player acting; past the last player, land on the dealer's FIRST action rather than
+// past the settlement. The landing itself is the pure ReplaySkip rule (the same one the test
+// TU asserts headlessly); this body only moves the one cursor and rebuilds the shown slice.
+void Replay::skipToNextPlayer()
+{
+    const int land = ReplaySkip::nextPlayerLanding(steps, currentStepIndex);
+    if (land < 0 || land >= static_cast<int>(steps.size()))
+        return; // nowhere to go: the cursor stays where it is
+
+    currentStepIndex = land;
     currentState = buildStateAtStep(currentStepIndex);
     currentState.currentStepIndex = currentStepIndex;
 }
 
 void Replay::skipRound()
 {
-    int endStep = findRoundEndStep(currentState.roundIndex);
-    if (endStep < static_cast<int>(steps.size()))
+    // D7b: "R" ends the CURRENT round; a second press lands on the FIRST step of the NEXT
+    // round -- the beginning, not the end -- and a third ends that round. At the shoe's end
+    // there is no next round: the cursor does not loop and the refusal is stated (OPERATOR
+    // D7b-2 = (a): a replay is a record, not a loop), drawn by the replay view's summary
+    // line. The landing is the pure ReplaySkip rule; the cursor stays the only position.
+    if (currentStepIndex < 0 || currentStepIndex >= static_cast<int>(steps.size()))
+        return;
+
+    const int land = ReplaySkip::skipRoundLanding(steps, currentStepIndex);
+    if (land == currentStepIndex)
     {
-        currentStepIndex = endStep;
-        currentState = buildStateAtStep(currentStepIndex);
-        currentState.currentStepIndex = currentStepIndex;
+        statusMessage_ = "End of shoe - R does not loop";
+        return;
     }
+
+    currentStepIndex = land;
+    currentState = buildStateAtStep(currentStepIndex);
+    currentState.currentStepIndex = currentStepIndex;
 }
 
 void Replay::setAutoPlay(bool enable, float stepsPerSecond)

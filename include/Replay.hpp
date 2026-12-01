@@ -215,6 +215,10 @@ public:
     void goToRound(int roundIndex);
     void skipHand();
     void skipRound();
+    // D7b: the per-player half of "H" -- finish the CURRENT player and stop with the NEXT
+    // player acting (or the dealer's first action, or the next round's start). skipHand()
+    // dispatches to this once the round has finished. The landing math is ReplaySkip::nextPlayerLanding.
+    void skipToNextPlayer();
     void setAutoPlay(bool enable, float stepsPerSecond = 2.0f);
     void setStartingBankroll(int bankroll);
 
@@ -401,3 +405,130 @@ private:
     float stepAnimStart_ = 0.f;                // replayDealClock_ value at the step that landed last
     int prevStepIndex_ = -2;                   // previous frame's currentStepIndex, for the one change detector
 };
+
+// D7b: the skip keys' LANDING RULE, as a pure header-only namespace -- the same seam shape
+// ReplayAnim is (`:122`): no SFML type, no Game&, no Replay state, it takes the step vector
+// and returns a step index. That is what lets tests/test_deal_timing.cpp drive "H" and "R"
+// headlessly -- Replay itself cannot be constructed in a test TU (it takes a window, a texture
+// and a font). skipHand / skipToNextPlayer / skipRound in src/Replay.cpp are thin wrappers
+// over these names; future rounds extend THIS namespace, not the class.
+//
+// The rule is pure: it reads the step vector and returns a step index -- no second position,
+// no playhead. -1 means "there is nowhere to go" (no next round); the callers keep the cursor
+// there. The engine's own findRoundStartStep / findHandStartStep / findRoundEndStep /
+// findNextDecisionStep are the same scans over the same steps; this namespace is the headless
+// mirror of them so a test TU can assert the landings without constructing Replay.
+namespace ReplaySkip
+{
+    // The first step of a round -- the round's start, or -1 when the shoe has no such round.
+    inline int roundStartStep(const std::vector<ReplayInternals::ReplayStep> &steps, int roundIndex)
+    {
+        for (int i = 0; i < static_cast<int>(steps.size()); ++i)
+            if (steps[static_cast<std::size_t>(i)].roundIndex == roundIndex)
+                return i;
+        return -1;
+    }
+
+    // The last step of a round, or -1 when the shoe has no such round.
+    inline int roundEndStep(const std::vector<ReplayInternals::ReplayStep> &steps, int roundIndex)
+    {
+        for (int i = static_cast<int>(steps.size()) - 1; i >= 0; --i)
+            if (steps[static_cast<std::size_t>(i)].roundIndex == roundIndex)
+                return i;
+        return -1;
+    }
+
+    // The first step of the NEXT round, or -1 at the shoe's end.
+    inline int nextRoundStartStep(const std::vector<ReplayInternals::ReplayStep> &steps, int roundIndex)
+    {
+        return roundStartStep(steps, roundIndex + 1);
+    }
+
+    // "H" on a fresh round: the round's first NON-deal step -- the initial deal is all DealCard
+    // steps, so this is the InsuranceOffer, else the first PlayerDecision, else the first DealerDraw,
+    // else RoundEnd, in that natural order. Falls back to the round's start when the round is empty.
+    inline int postDealActionStep(const std::vector<ReplayInternals::ReplayStep> &steps, int roundIndex)
+    {
+        const int start = roundStartStep(steps, roundIndex);
+        if (start < 0)
+            return -1;
+        for (int i = start; i < static_cast<int>(steps.size()); ++i)
+        {
+            const ReplayInternals::ReplayStep &s = steps[static_cast<std::size_t>(i)];
+            if (s.roundIndex != roundIndex)
+                break;
+            if (s.type != ReplayInternals::ReplayStep::Type::DealCard)
+                return i;
+        }
+        return start;
+    }
+
+    // The hand that has PLAYED at a step: the hand of the last PlayerDecision at or before it
+    // in that round, or -1 while the initial deal is still running -- no hand has played yet,
+    // so "H" from a round's first step must NOT exclude the first player (that is what makes
+    // the fresh-round landing the post-deal action point with the FIRST player acting).
+    inline int playedHand(const std::vector<ReplayInternals::ReplayStep> &steps, int fromStep)
+    {
+        if (fromStep < 0 || fromStep >= static_cast<int>(steps.size()))
+            return -1;
+        const int round = steps[static_cast<std::size_t>(fromStep)].roundIndex;
+        int decision = -1;
+        for (int i = 0; i <= fromStep; ++i)
+        {
+            const ReplayInternals::ReplayStep &s = steps[static_cast<std::size_t>(i)];
+            if (s.roundIndex == round && s.type == ReplayInternals::ReplayStep::Type::PlayerDecision)
+                decision = s.handIndex;
+        }
+        return decision;
+    }
+
+    // "H": finish the CURRENT player and stop with the NEXT player acting -- the first
+    // PlayerDecision after the cursor whose handIndex is above the acting hand. From the
+    // round's first step that is the first player's first action, i.e. the post-deal action
+    // point (the deal has put two cards on every hand by then). Past the last player it lands
+    // on the dealer's FIRST action (the first DealerDraw after the cursor), not past the
+    // settlement. When the round has run out -- no player decision and no dealer draw left --
+    // it advances to the NEXT round's START (OPERATOR D7b-1 = (b): the deal is seen, the deal
+    // is where the count moves), and -1 when there is no next round.
+    inline int nextPlayerLanding(const std::vector<ReplayInternals::ReplayStep> &steps, int fromStep)
+    {
+        if (fromStep < 0 || fromStep >= static_cast<int>(steps.size()))
+            return fromStep;
+        const int round = steps[static_cast<std::size_t>(fromStep)].roundIndex;
+        const int played = playedHand(steps, fromStep);
+        for (int i = fromStep + 1; i < static_cast<int>(steps.size()); ++i)
+        {
+            const ReplayInternals::ReplayStep &s = steps[static_cast<std::size_t>(i)];
+            if (s.roundIndex != round)
+                break;
+            if (s.type == ReplayInternals::ReplayStep::Type::PlayerDecision && s.handIndex > played)
+                return i;
+        }
+        for (int i = fromStep + 1; i < static_cast<int>(steps.size()); ++i)
+        {
+            const ReplayInternals::ReplayStep &s = steps[static_cast<std::size_t>(i)];
+            if (s.roundIndex != round)
+                break;
+            if (s.type == ReplayInternals::ReplayStep::Type::DealerDraw)
+                return i;
+        }
+        return nextRoundStartStep(steps, round);
+    }
+
+    // "R": end the CURRENT round -- the round's end step when the cursor is before it. From
+    // that end step the next press lands on the FIRST step of the NEXT round (OPERATOR: "R
+    // then R = skip the current round, then the BEGINNING of the next"), and a third press
+    // ends that round. At the shoe's end there is no next round: the cursor is returned
+    // unchanged (OPERATOR D7b-2 = (a): stop and say so -- a replay is a record, not a loop).
+    inline int skipRoundLanding(const std::vector<ReplayInternals::ReplayStep> &steps, int fromStep)
+    {
+        if (fromStep < 0 || fromStep >= static_cast<int>(steps.size()))
+            return fromStep;
+        const int round = steps[static_cast<std::size_t>(fromStep)].roundIndex;
+        const int end = roundEndStep(steps, round);
+        if (fromStep < end)
+            return end;
+        const int nextStart = nextRoundStartStep(steps, round);
+        return nextStart >= 0 ? nextStart : fromStep;
+    }
+}

@@ -774,6 +774,126 @@ int oneCardAnimatingCount(const OneCardAges &a)
             ++n;
     return n;
 }
+
+// D7b: the skip fixture -- a 3-round shoe whose rounds each carry THREE player hands
+// (three players, 2+ cards each, actions {"H","S"} on hand 0 and {"S"} on the others) and
+// dealer rows of 3/4/5 cards, so the walk has a real post-deal action point, three real
+// player turns, a real dealer's first action and a real round end. No ace up-card, so the
+// deal is followed by the first PlayerDecision rather than by InsuranceOffer.
+ShoeRecord make_skip_shoe()
+{
+    ShoeRecord shoe;
+    shoe.mode = ShoeMode::Regular;
+    shoe.isContinuation = false;
+    shoe.shuffleSeed = 20261130ULL;
+    shoe.shoeDecks = 6;
+    shoe.shoeCardCount = 6 * 52 + 1;
+    for (int r = 0; r < 3; ++r)
+    {
+        RoundRecord round;
+        // The dealer row: 3, 4 and 5 cards, so rounds 1 and 2 have real dealer draws.
+        const int dealerCount = 3 + r;
+        for (int d = 0; d < dealerCount; ++d)
+            round.dealerCards.push_back(test_support::make_card(6 + d, Suit::Diamonds));
+        for (int h = 0; h < 3; ++h)
+        {
+            HandOutcome human;
+            const int cards = h == 0 ? 3 : 2;
+            for (int c = 0; c < cards; ++c)
+                human.cards.push_back(test_support::make_card(4 + c, Suit::Spades));
+            if (h == 0)
+                human.actions = {"H", "S"};
+            else
+                human.actions = {"S"};
+            human.playerIndex = h;
+            human.wager = 10;
+            round.playerHands.push_back(human);
+        }
+        shoe.rounds.push_back(round);
+    }
+    return shoe;
+}
+
+// The fixture's steps as the REAL step type the pure ReplaySkip rule reads: the shipped
+// stepEvents() walk mirrors Replay::buildSteps' emission order, so mapping its slots onto
+// ReplayInternals::ReplayStep gives the same indices the engine builds -- one step model,
+// not a second one.
+std::vector<ReplayInternals::ReplayStep> skipSteps(const ShoeRecord &shoe)
+{
+    std::vector<ReplayInternals::ReplayStep> out;
+    for (const StepEvent &e : stepEvents(shoe))
+    {
+        ReplayInternals::ReplayStep s;
+        s.type = e.type;
+        s.roundIndex = e.round;
+        s.handIndex = e.hand >= 0 ? e.hand : 0;
+        s.isDealerCard = e.hand < 0 &&
+                         (e.type == ReplayInternals::ReplayStep::Type::DealCard ||
+                          e.type == ReplayInternals::ReplayStep::Type::DealerDraw);
+        out.push_back(s);
+    }
+    return out;
+}
+
+// The acting seat at a landing: the LAST hand that has played a decision at or before the
+// landing in that round, or -1 when the round has played none (a round start, mid-deal).
+int actingSeatAtStep(const std::vector<ReplayInternals::ReplayStep> &steps, int step)
+{
+    if (step < 0 || step >= static_cast<int>(steps.size()))
+        return -1;
+    const int round = steps[static_cast<std::size_t>(step)].roundIndex;
+    int seat = -1;
+    for (int i = 0; i <= step; ++i)
+    {
+        const ReplayInternals::ReplayStep &s = steps[static_cast<std::size_t>(i)];
+        if (s.roundIndex == round && s.type == ReplayInternals::ReplayStep::Type::PlayerDecision)
+            seat = s.handIndex;
+    }
+    return seat;
+}
+
+// A one-letter name for a step type, for the landing table.
+char stepTypeChar(ReplayInternals::ReplayStep::Type type)
+{
+    switch (type)
+    {
+    case ReplayInternals::ReplayStep::Type::DealCard:
+        return 'D';
+    case ReplayInternals::ReplayStep::Type::PlayerDecision:
+        return 'P';
+    case ReplayInternals::ReplayStep::Type::InsuranceOffer:
+        return 'I';
+    case ReplayInternals::ReplayStep::Type::InsuranceDecision:
+        return 'N';
+    case ReplayInternals::ReplayStep::Type::DealerDraw:
+        return 'X';
+    case ReplayInternals::ReplayStep::Type::RoundEnd:
+        return 'E';
+    }
+    return '?';
+}
+
+// The per-hand shown counts at a landing -- the table's slice at that step, i.e. how many
+// cards each player holds THERE (the same prefix slice buildStateAtStep takes).
+std::vector<int> shownPerHandAtStep(const std::vector<ReplayInternals::ReplayStep> &steps, int step)
+{
+    std::vector<int> out;
+    if (step < 0 || step >= static_cast<int>(steps.size()))
+        return out;
+    const int round = steps[static_cast<std::size_t>(step)].roundIndex;
+    for (int i = 0; i <= step; ++i)
+    {
+        const ReplayInternals::ReplayStep &s = steps[static_cast<std::size_t>(i)];
+        if (s.roundIndex == round && !s.isDealerCard &&
+            s.type == ReplayInternals::ReplayStep::Type::DealCard)
+        {
+            if (static_cast<std::size_t>(s.handIndex) >= out.size())
+                out.resize(static_cast<std::size_t>(s.handIndex) + 1, 0);
+            out[static_cast<std::size_t>(s.handIndex)] += 1;
+        }
+    }
+    return out;
+}
 } // namespace
 
 // The sweep window: how many successive ordinals can still be mid-slide at once
@@ -1215,4 +1335,136 @@ TEST_CASE("Replay:one-card: the age is position-derived, never wall-clock", "[ca
     if (walkedClock > Constants::DEAL_SLIDE_SECONDS)
         INFO("a wall-clock model would age the newest card " +
              describeTriple(step, fresh.ordinal.back(), walkedClock));
+}
+
+TEST_CASE("Replay:skip: the two reported jumps -- H lands post-deal, R twice reaches the next round's start", "[replay-skip][replay-anim]")
+{
+    const ShoeRecord shoe = make_skip_shoe();
+    const std::vector<ReplayInternals::ReplayStep> steps = skipSteps(shoe);
+    const int total = static_cast<int>(steps.size());
+    INFO("shoe: 3 rounds x 3 player hands, steps=" + std::to_string(total));
+    REQUIRE(total > 0);
+
+    // The landing table: step index, round, hand, acting seat, the per-hand shown counts.
+    // Built for the operator's WHOLE sequence first, printed in full, THEN asserted -- so a
+    // red run still shows both reported jumps rather than dying at the first REQUIRE.
+    struct Landing
+    {
+        int press = 0;
+        int at = 0;
+    };
+    std::vector<Landing> table;
+    const char *presses = "HHHHRRR";
+
+    int pos = 0; // the round's first step
+    REQUIRE(pos >= 0);
+    REQUIRE(pos < total);
+    for (int p = 0; p < 7; ++p)
+    {
+        const int before = pos;
+        pos = presses[p] == 'H' ? ReplaySkip::nextPlayerLanding(steps, pos)
+                                : ReplaySkip::skipRoundLanding(steps, pos);
+        table.push_back({p, pos});
+        if (presses[p] == 'R' && pos == before)
+            INFO("press " + std::to_string(p) + " 'R' is a NO-OP: same step index twice (" +
+                 std::to_string(before) + ")");
+    }
+
+    // The landing table as ONE string, reported with the first assertion that fails -- Catch
+    // keeps only the last INFO before a FAILED assertion, and a lost red-first proof cannot
+    // be recovered after the fact, so the table must survive the red run.
+    std::string tableText;
+    for (const Landing &l : table)
+    {
+        const int at = l.at;
+        const bool inside = at >= 0 && at < total;
+        tableText += "press " + std::to_string(l.press) + " '" +
+                     std::string(1, presses[static_cast<std::size_t>(l.press)]) + " -> step=" +
+                     std::to_string(at) + (inside ? "" : " OUTSIDE THE SHOE;");
+        if (!inside)
+            continue;
+        tableText += " round=" + std::to_string(steps[static_cast<std::size_t>(at)].roundIndex) +
+                     " hand=" + std::to_string(steps[static_cast<std::size_t>(at)].handIndex) +
+                     " acting_seat=" + std::to_string(actingSeatAtStep(steps, at)) +
+                     " type=" + std::string(1, stepTypeChar(steps[static_cast<std::size_t>(at)].type)) +
+                     " shown_per_hand=";
+        for (int v : shownPerHandAtStep(steps, at))
+            tableText += std::to_string(v) + ",";
+        tableText += ";";
+    }
+
+    // Each check carries the landing table in its INFO, so the FIRST failing check -- the
+    // red-first proof -- prints the step index, round, hand and acting seat at every stop.
+    auto check = [&](bool cond, const std::string &which) {
+        INFO(which + " | landing table: " + tableText);
+        REQUIRE(cond);
+    };
+
+    // Every landing is a real step index inside the shoe.
+    for (const Landing &l : table)
+        check(l.at >= 0 && l.at < total, "landing " + std::to_string(l.press) + " is inside the shoe");
+
+    // (a) one H from the round's first step lands post-deal: every player holds exactly two
+    // cards and the FIRST player has the first action.
+    const int postDeal = ReplaySkip::postDealActionStep(steps, 0);
+    check(postDeal >= 0 && postDeal < total, "(a) post-deal action point exists");
+    check(table[0].at == postDeal, "(a) one H lands on the post-deal action point");
+    check(steps[static_cast<std::size_t>(table[0].at)].type == ReplayInternals::ReplayStep::Type::PlayerDecision &&
+              steps[static_cast<std::size_t>(table[0].at)].handIndex == 0,
+          "(a) the first player has the first action");
+    {
+        const std::vector<int> shown = shownPerHandAtStep(steps, table[0].at);
+        bool allTwo = shown.size() == 3;
+        for (int v : shown)
+            allTwo = allTwo && v == 2;
+        check(allTwo, "(a) every player holds exactly two cards");
+    }
+
+    // (b) each further H advances exactly ONE player and stops with the next player acting.
+    for (int press = 1; press <= 2; ++press)
+    {
+        const int before = actingSeatAtStep(steps, table[press - 1].at);
+        const int after = actingSeatAtStep(steps, table[press].at);
+        check(after == before + 1 &&
+                  steps[static_cast<std::size_t>(table[press].at)].type == ReplayInternals::ReplayStep::Type::PlayerDecision &&
+                  steps[static_cast<std::size_t>(table[press].at)].handIndex == after,
+              "(b) press " + std::to_string(press) + " advances exactly one player");
+    }
+
+    // (c) H past the last player lands on the dealer's first action, not past the settlement.
+    check(steps[static_cast<std::size_t>(table[3].at)].type == ReplayInternals::ReplayStep::Type::DealerDraw &&
+              steps[static_cast<std::size_t>(table[3].at)].roundIndex == 0,
+          "(c) H past the last player lands on the dealer's first action");
+
+    // (d) from mid-round, one R lands on the round's end step and a SECOND R lands on the
+    // FIRST step of the NEXT round (a round start, all hands empty), not on that end.
+    const int end0 = table[4].at;
+    check(end0 >= 0 && end0 < total &&
+              steps[static_cast<std::size_t>(end0)].type == ReplayInternals::ReplayStep::Type::RoundEnd &&
+              steps[static_cast<std::size_t>(end0)].roundIndex == 0,
+          "(d) one R lands on the round's end step");
+    const int nextStart = table[5].at;
+    check(nextStart >= 0 && nextStart < total && nextStart != end0 &&
+              steps[static_cast<std::size_t>(nextStart)].roundIndex == 1 &&
+              nextStart == ReplaySkip::nextRoundStartStep(steps, 0) &&
+              actingSeatAtStep(steps, nextStart) == -1,
+          "(d) a second R lands on the NEXT round's start, not its end");
+    {
+        // The round's FIRST step is its first DealCard, so the beginning of a round is the
+        // deal's first card with NO player having played -- not an empty table (that state is
+        // the cursor's "before first step", which is not a step index and the contract says
+        // every landing must be one). Assert the beginning, not an empty slice.
+        const std::vector<int> shown = shownPerHandAtStep(steps, nextStart);
+        bool beginning = shown.size() <= 1;
+        for (int v : shown)
+            beginning = beginning && v <= 1;
+        check(beginning, "(d) the next round's start is the round's beginning (deal in progress, no player acting)");
+    }
+
+    // (e) a third R reaches that round's end.
+    const int end1 = table[6].at;
+    check(end1 >= 0 && end1 < total &&
+              steps[static_cast<std::size_t>(end1)].type == ReplayInternals::ReplayStep::Type::RoundEnd &&
+              steps[static_cast<std::size_t>(end1)].roundIndex == 1,
+          "(e) a third R reaches that round's end");
 }
