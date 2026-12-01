@@ -12,10 +12,12 @@ Started 2026-11-30T16:13:20Z   manifests: PHASE_D6a.md, PHASE_D6b.md, PHASE_D6c.
 | 0 | D7a | FAIL | 5/5 | 820->825 | True | 49162b4 | 2424.7 |
 | 0 | D7b | FAIL | 5/5 | 825->826 | True | e5de53c | 2865.7 |
 | 0 | D7c | PREFLIGHT | 0/0 | None | None | None | None |
+| 0 | D8a | PREFLIGHT | 0/0 | None | None | None | None |
 | 1 | D6c | FAIL | 5/5 | 814->824 | None | None | 3387.4 |
 | 1 | D6d | FAIL | 4/5 | 814->820 | True | None | 3498.6 |
 | 1 | D6e | FAIL | 5/5 | 814->820 | True | a87bf27 | 2022.3 |
 | 1 | D7c | PREFLIGHT | 0/0 | None | None | None | None |
+| 1 | D8a | PREFLIGHT | 0/0 | None | None | None | None |
 
 - `PHASE_D6a.md` -> `.summaries/0.5/NIGHT_REPORT_D6a.md`
 - `PHASE_D6b.md` -> `.summaries/0.5/NIGHT_REPORT_D6b.md`
@@ -30,7 +32,7 @@ Started 2026-11-30T16:13:20Z   manifests: PHASE_D6a.md, PHASE_D6b.md, PHASE_D6c.
 
 ## NOT FINISHED
 
-**7 of 12 rows are neither DONE nor committed.**
+**9 of 14 rows are neither DONE nor committed.**
 
 | item | pass | verdict | commit | why |
 |---|---|---|---|---|
@@ -41,5 +43,7 @@ Started 2026-11-30T16:13:20Z   manifests: PHASE_D6a.md, PHASE_D6b.md, PHASE_D6c.
 | D6e | 0 | FAIL | PRESERVED | postcheck RED: bash -c 'grep -q "^DECK-SEAM:" RESULT.md && echo "the fixed call sites |
 | D7c | 0 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching D7c: hetero_healthcheck.py exited 1 -- a round cannot start broken |
 | D7c | 1 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching D7c: hetero_healthcheck.py exited 1 -- a round cannot start broken |
+| D8a | 0 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching D8a: hetero_healthcheck.py exited 1 -- a round cannot start broken |
+| D8a | 1 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching D8a: hetero_healthcheck.py exited 1 -- a round cannot start broken |
 
 Resume: `python3 hetero/lib/hetero_overnight.py --manifest <the manifests that did not finish> --cascade --retry-passes 1 --yes`

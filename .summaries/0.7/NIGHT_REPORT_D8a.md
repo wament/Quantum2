@@ -8,6 +8,7 @@ commits a round whose postchecks are green and stops on anything it cannot verif
 | pass | item | verdict | postchecks | tests | gate | commit | secs |
 |---|---|---|---|---|---|---|---|
 | 0 | D8a | PREFLIGHT | 0/0 green | None | None | PRESERVED | None |
+| 1 | D8a | PREFLIGHT | 0/0 green | None | None | PRESERVED | None |
 
 ## pass 0 · D8a
 
@@ -16,12 +17,20 @@ commits a round whose postchecks are green and stops on anything it cannot verif
 - the queue's own rule said: **the driver HALTED before dispatching D8a: hetero_healthcheck.py exited 1 -- a round cannot start broken**
 - **work preserved, not discarded**: `/home/william-ament/.cache/hetero_phase/halted/D8a-20261201-031352` — read its `MANIFEST.txt`, which carries the restore commands
 
+## pass 1 · D8a
+
+- verdict **PREFLIGHT**, queue exit 1, 0.6s
+- **the driver's own line** (PREFLIGHT): `the driver HALTED before dispatching D8a: hetero_healthcheck.py exited 1 -- a round cannot start broken`
+- the queue's own rule said: **the driver HALTED before dispatching D8a: hetero_healthcheck.py exited 1 -- a round cannot start broken**
+- **work preserved, not discarded**: `/home/william-ament/.cache/hetero_phase/halted/D8a-20261201-031352` — read its `MANIFEST.txt`, which carries the restore commands
+
 ## NOT FINISHED
 
-**1 of 1 rows are neither DONE nor committed.**
+**2 of 2 rows are neither DONE nor committed.**
 
 | item | pass | verdict | commit | why |
 |---|---|---|---|---|
 | D8a | 0 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching D8a: hetero_healthcheck.py exited 1 -- a round cannot start broken |
+| D8a | 1 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching D8a: hetero_healthcheck.py exited 1 -- a round cannot start broken |
 
 Resume: `python3 hetero/lib/hetero_phase.py --from <item> --xvfb`
