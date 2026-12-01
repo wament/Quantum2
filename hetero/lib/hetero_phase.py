@@ -1151,6 +1151,29 @@ def requote_manifest(repo: str, manifest: str) -> str:
     return ""
 
 
+def _selfheal_coder() -> bool:
+    """Layer-2 self-heal: if the CODER server is down at an item boundary, restart it once
+    and probe-wait. preflight() runs BETWEEN items, so no leg is in flight -- a restart is
+    safe. The heartbeat watchdog (Layer 1) recovers within 60 s; this closes the gap at the
+    item boundary so a dead coder does not PREFLIGHT-halt the item. Fires only when the
+    coder's model id is ABSENT from /models -- after an OOM the wrapper LINGERS with the
+    port answering, so the port is not the signal, the model id is. Bounded: one restart
+    per preflight. Disable with HETERO_SELFHEAL=0. Returns True if a restart was attempted.
+    """
+    try:
+        _, ids = H.fetch_models(H.CODER_URL)
+    except Exception:  # noqa: BLE001 - an unreachable server reads as "no model"
+        ids = []
+    if H.SEED_WORKER_ID in ids:
+        return False                      # coder is UP -- not a coder-down failure, don't touch it
+    lb = os.path.expanduser("~/Documents/strata/Strata/launch-both.sh")
+    if not os.path.exists(lb):
+        return False
+    print(f"[phase] self-heal: coder {H.CODER_URL} lists no model -- restarting (no leg in flight)")
+    subprocess.run([lb, "--coder-only"], cwd=os.path.dirname(lb))   # launch-both probes/waits for ready
+    return True
+
+
 def preflight(repo: str, manifest: str = "") -> str | None:
     """Return a halt reason, or None when it is safe to launch a round.
 
@@ -1174,6 +1197,8 @@ def preflight(repo: str, manifest: str = "") -> str | None:
     if manifest:
         cmd += ["--manifest", str(manifest)]
     rc = subprocess.run(cmd, cwd=repo).returncode
+    if rc != 0 and os.environ.get("HETERO_SELFHEAL", "1") == "1" and _selfheal_coder():
+        rc = subprocess.run(cmd, cwd=repo).returncode
     if rc != 0:
         return f"hetero_healthcheck.py exited {rc} -- a round cannot start broken"
     dirty = unexplained_dirt(repo)
