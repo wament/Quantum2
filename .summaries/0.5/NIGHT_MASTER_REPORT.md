@@ -10,6 +10,7 @@ Started 2026-12-01T16:14:50Z   manifests: PHASE_D6a.md, PHASE_D6b.md, PHASE_D6c.
 | 0 | D6d | FAIL | 5/5 | 836->842 | True | 7c6b484 | 2505.4 |
 | 0 | D6e | DONE | 5/5 | - | True | None | 0.5 |
 | 0 | D7a | DONE | 5/5 | - | True | None | 0.2 |
+| 0 | D7b | DONE | 5/5 | - | True | None | 0.1 |
 
 - `PHASE_D6a.md` -> `.summaries/0.5/NIGHT_REPORT_D6a.md`
 - `PHASE_D6b.md` -> `.summaries/0.5/NIGHT_REPORT_D6b.md`

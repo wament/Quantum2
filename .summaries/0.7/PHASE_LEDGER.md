@@ -246,3 +246,4 @@ refill from clean data and B/C's visual checks judge real data.
 - 2026-12-01 17:52Z D6d FAIL: tests 836->842, gate True, commit -, 2505.4s -- orchestrator exit 1; acceptance FAIL: do_not_touch_clean,read_budget
 - 2026-12-01 17:52Z D6e VERIFY: 5/5 postchecks green in 0.5s -- the shipped work holds, no round dispatched
 - 2026-12-01 17:52Z D7a VERIFY: 5/5 postchecks green in 0.2s -- the shipped work holds, no round dispatched
+- 2026-12-01 17:52Z D7b VERIFY: 5/5 postchecks green in 0.1s -- the shipped work holds, no round dispatched
