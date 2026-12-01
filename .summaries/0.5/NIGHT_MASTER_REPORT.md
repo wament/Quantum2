@@ -8,6 +8,7 @@ Started 2026-12-01T16:14:50Z   manifests: PHASE_D6a.md, PHASE_D6b.md, PHASE_D6c.
 | 0 | D6b | DONE | 5/5 | - | True | None | 0.6 |
 | 0 | D6c | FAIL | 5/5 | 826->836 | True | c6ba194 | 3332.6 |
 | 0 | D6d | FAIL | 5/5 | 836->842 | True | 7c6b484 | 2505.4 |
+| 0 | D6e | DONE | 5/5 | - | True | None | 0.5 |
 
 - `PHASE_D6a.md` -> `.summaries/0.5/NIGHT_REPORT_D6a.md`
 - `PHASE_D6b.md` -> `.summaries/0.5/NIGHT_REPORT_D6b.md`
