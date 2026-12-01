@@ -239,3 +239,4 @@ refill from clean data and B/C's visual checks judge real data.
 - 2026-12-01 13:59Z D6c PRE-AUDIT: PARTIAL 1/5 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
 - 2026-12-01 15:53Z D6c FAIL: tests 826->836, gate False, commit -, 6884.7s -- orchestrator exit 1; gate red; acceptance FAIL: gate_passed,read_budget,whole_file_reads,coder_finished_clean
 - 2026-12-01 16:14Z D6a VERIFY: 6/6 postchecks green in 1.1s -- the shipped work holds, no round dispatched
+- 2026-12-01 16:14Z D6b VERIFY: 5/5 postchecks green in 0.6s -- the shipped work holds, no round dispatched
