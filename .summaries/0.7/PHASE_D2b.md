@@ -57,5 +57,6 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 686 at c815905)"; test "$n" -ge 686'
 DONE_WHEN: The tagged cases went red first, printed the measured ratio and the colliding bands, and are green; the plot honours a named minimum height at 1600x900, 1280x720 and 1024x640; no adjacent row band intersects at any of the three sizes; the row table is appended, not reordered; suite >= floor. Write the report at `.summaries/0.7/RESULT_D2b.md`; the harness folds it into root RESULT.md before the postchecks. Do NOT rewrite root RESULT.md: a round that rewrites it erases its predecessors.
 COMMIT: fix(D2b): Lab plot gets real height; result labels stop stacking
+DRIVER: verify
 ```
 

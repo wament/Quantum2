@@ -65,4 +65,5 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 686 at c815905)"; test "$n" -ge 686'
 DONE_WHEN: The tagged cases went red first and are green; OFF writes nothing; ON writes exactly one summary row with the profile bytes unchanged and BOTH gates false; the row is size-bounded with no action tree; the aggregate matches the retained runs; the cap holds; the switch resolves by name at both sizes; ONE $HOME logic; suite >= floor. Write the report at `.summaries/0.7/RESULT_D2c.md` -- the harness folds it into root RESULT.md. Do NOT rewrite root RESULT.md.
 COMMIT: feat(D2c): Lab run history behind an opt-in switch, as a second file
+DRIVER: verify
 ```

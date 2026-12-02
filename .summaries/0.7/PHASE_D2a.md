@@ -59,5 +59,6 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 686 at c815905)"; test "$n" -ge 686'
 DONE_WHEN: The tagged cases went red first, printed the identical seeds, and are green; R draws a different seed; the 3-run series reproduces exactly; the same seed reproduces the same summary; the setup survives; the same-seed path is deleted and the footer tells the truth; no profile write; ONE seed source. Write the report at `.summaries/0.7/RESULT_D2a.md`; the harness folds it into root RESULT.md. Do NOT rewrite root RESULT.md (0.6: C4a erased C2a's and C3b's).
 COMMIT: feat(D2a): Lab runs a new seed per R, as a reproducible series
+DRIVER: verify
 ```
 

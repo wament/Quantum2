@@ -57,5 +57,6 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 686 at c815905)"; test "$n" -ge 686'
 DONE_WHEN: The tagged cases went red first, printed the colliding rects, and are green; ticks are evenly spaced over a Range and safe on flat and empty series; legend and axis-label boxes do not overlap each other or the plot frame at 1280x720 AND 1024x640; the pre-existing `chart::` cases are untouched; suite >= floor. Write the report at `.summaries/0.7/RESULT_D0a.md` -- the harness folds it into the repo-root RESULT.md after the leg and BEFORE the postchecks, so every POSTCHECK grepping root RESULT.md for this item's token sees it. Do NOT rewrite root RESULT.md: it is one shared file; a round that rewrites it erases its predecessors (0.6: C4a destroyed C2a's and C3b's).
 COMMIT: feat(D0a): chart:: axis, tick, axis-label and legend primitives -- shared graph furniture
+DRIVER: verify
 ```
 

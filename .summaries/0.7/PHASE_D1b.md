@@ -59,5 +59,6 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 686 at c815905)"; test "$n" -ge 686'
 DONE_WHEN: The tagged cases went red first, printed the zero gain area, and are green; a rising series yields a positive gain region and a falling one yields none; the drawdown band is unchanged; every colour the panel emits has a legend entry; gain and loss encodings differ in hue by the stated margin at 1280x720 and 1024x640; suite >= floor. Write the report at `.summaries/0.7/RESULT_D1b.md`; the harness folds it into root RESULT.md before the postchecks. Do NOT rewrite root RESULT.md: a round that rewrites it erases its predecessors.
 COMMIT: fix(D1b): Progress tab encodes gains as visibly as drawdown, with a legend
+DRIVER: verify
 ```
 

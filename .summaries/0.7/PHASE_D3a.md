@@ -63,5 +63,6 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 686 at c815905)"; test "$n" -ge 686'
 DONE_WHEN: The tagged cases went red first, printed the rows verbatim, and are green; no row describes an impossible decision; the fixture is checked in; the verdict line names the field and rules out the rejected hypothesis with evidence; `BasicStrategy` is untouched; suite >= floor. Write the report at `.summaries/0.7/RESULT_D3a.md`; the harness folds it into root RESULT.md before the postchecks. Do NOT rewrite root RESULT.md.
 COMMIT: fix(D3a): leak rows describe only decisions a player could have faced
+DRIVER: verify
 ```
 

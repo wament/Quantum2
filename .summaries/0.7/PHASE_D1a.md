@@ -60,5 +60,6 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 686 at c815905)"; test "$n" -ge 686'
 DONE_WHEN: The tagged cases went red first, printed both ranges, and are green; the window is smaller than the series so no bar is sub-pixel; the y range comes from the visible samples; the pane coupling survives; title, axis labels, units and legend resolve by name from --print-layout at 1280x720 and 1024x640; suite >= floor. Write the report at `.summaries/0.7/RESULT_D1a.md`; the harness folds it into root RESULT.md before the postchecks. Do NOT rewrite root RESULT.md.
 COMMIT: fix(D1a): Profits tab scrolls, rescales to the visible window, labels its graph
+DRIVER: verify
 ```
 

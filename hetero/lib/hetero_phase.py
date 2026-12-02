@@ -1866,6 +1866,16 @@ def main() -> int:
             committed = commit_item(item, repo)
             if not committed["ok"]:
                 reasons.append("commit failed: " + committed["why"])
+            else:
+                # A clean-DONE round landed: mark the manifest DRIVER: verify so it LEAVES
+                # the LIVE set the moment it lands. The rescue path (hetero_overnight
+                # commit_rescue) already does this; the clean-PASS path did NOT, so every
+                # clean-landed item re-seeded the read-claim rot -- D0b landed clean, stayed
+                # live, quoted a file the sprint grew, and BLOCKED the healthcheck.
+                try:
+                    mark_verify(Path(args.manifest), item["ITEM"])
+                except Exception as e:
+                    print(f"[phase] mark_verify({item['ITEM']}) after DONE commit failed: {e}")
         t_after = test_count(repo, bd)
         acc = (rec or {}).get("acceptance") or {}
         coder = (rec or {}).get("coder") or {}
