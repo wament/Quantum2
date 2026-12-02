@@ -1009,6 +1009,11 @@ def main() -> int:
     ap.add_argument("--status", action="store_true",
                     help="print where a running queue got to and exit (no dispatch)")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--qa-vision", action="store_true",
+                    help="after all items land, run the sprint-end vision-QA soft gate "
+                         "(the 8080 vision model looks at the running app; blocks only on CRITICAL)")
+    ap.add_argument("--sprint", default="0.7",
+                    help="which sprint's screen list the vision-QA pass checks (default 0.7)")
     args = ap.parse_args()
     manifests = [Path(m) for m in (args.manifests or [str(MANIFEST_DEFAULT)])]
     if args.part_b:
@@ -1144,6 +1149,21 @@ def main() -> int:
         print(f"  pass{r.get('pass', 0)} {str(r.get('item')):5s} "
               f"{str(r.get('verdict')):8s} commit={r.get('commit_sha')}{extra}")
     print(f"\n[queue] master report: {REPO / '.summaries' / '0.5' / 'NIGHT_MASTER_REPORT.md'}")
+
+    # Sprint-end VISION-QA soft gate: the 8080 vision model looks at the running app.
+    # Runs ONCE, after every item has landed. Advisory on MINOR findings; blocks
+    # sprint-complete (exit 1) only on CRITICAL (blank/crash/gross overlap). Bounded:
+    # one pass, a fixed screen list, 2 sizes, one vision call per screen.
+    if getattr(args, "qa_vision", False) and not args.dry_run:
+        qa_script = Path(__file__).resolve().parent / "hetero_qa_vision.py"
+        print("\n[queue] sprint-end vision-QA (soft gate on CRITICAL)...")
+        rc = subprocess.run([sys.executable, str(qa_script),
+                             "--sprint", args.sprint, "--gate"]).returncode
+        if rc != 0:
+            print("[queue] vision-QA CRITICAL findings -- sprint NOT complete "
+                  "(see .summaries/%s/QA_VISION_REPORT.md)" % args.sprint)
+            stopped = (stopped or "") + " vision-QA CRITICAL"
+
     return 0 if not stopped else 1
 
 
