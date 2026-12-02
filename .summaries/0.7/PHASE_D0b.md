@@ -60,5 +60,6 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 686 at c815905)"; test "$n" -ge 686'
 DONE_WHEN: The tagged cases went red first and are green; the control steps, clamps, hit-tests in world space and resolves BY NAME at 1280x720 and 1024x640; a 2-value spec works as a switch; the control is pure; NO consumer wired; no new enum value; suite >= floor. Write the report at `.summaries/0.7/RESULT_D0b.md` -- the harness folds it into root RESULT.md. Do NOT rewrite root RESULT.md.
 COMMIT: feat(D0b): shared on-screen editable-value control, published for D5b, D6e and D2c
+DRIVER: verify
 ```
 
