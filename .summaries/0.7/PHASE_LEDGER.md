@@ -251,3 +251,5 @@ refill from clean data and B/C's visual checks judge real data.
 - 2026-12-01 19:04Z D7c PRE-AUDIT: PARTIAL 2/5 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
 - 2026-12-01 20:22Z D7c FAIL: tests 842->851, gate True, commit -, 4688.0s -- orchestrator exit 1; acceptance FAIL: do_not_touch_clean,read_budget
 - 2026-12-01 22:20Z D8a FAIL: tests 851->851, gate False, commit -, 7056.2s -- orchestrator exit 1; gate red; acceptance FAIL: gate_passed,scope_complete,read_budget,whole_file_reads,forbidden_whole_reads; postcheck failed: bash -c 'ctest --test-dir build -R 
+- 2026-12-01 22:20Z D8a PRE-AUDIT: PARTIAL 1/5 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
+- 2026-12-02 00:42Z D8a FAIL: tests 851->853, gate False, commit -, 8528.5s -- orchestrator exit 1; gate red; acceptance FAIL: gate_passed,scope_complete,read_budget,whole_file_reads,forbidden_whole_reads,coder_finished_clean; postcheck failed: bash -c 'test 
