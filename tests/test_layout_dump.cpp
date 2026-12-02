@@ -157,8 +157,13 @@ TEST_CASE("resolving a row BY NAME finds the row the renderer draws (the stale-p
     REQUIRE(ach != nullptr);
     REQUIRE(tour != nullptr);
     REQUIRE(ach->y == Approx(mainMenuRowYAt(ach->index, 900.f)));
-    REQUIRE(ach->y != Approx(460.f));
-    REQUIRE(tour->y == Approx(460.f));
+    // D8a moved the design pitch from 40 to 46 (the measured 24 pt noto line box is 32.688
+    // world units and a 40-unit design pitch collapses to 28.44 at 1024x640), so Tournament
+    // -- index 6 -- now sits at 220 + 6*46 = 496. The `!=` form is kept on the NEW literal
+    // so the case still proves the harness's old y=460 bug is dead: a name lookup for
+    // Achievements must not land on the row the old table put Tournament on.
+    REQUIRE(ach->y != Approx(496.f));
+    REQUIRE(tour->y == Approx(496.f));
     // Distinct rows, distinct y -- a name lookup is unambiguous.
     REQUIRE(ach->index != tour->index);
 }

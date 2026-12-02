@@ -26,8 +26,9 @@
 | D7a | Replay -- animate EXACTLY one card per step; older cards stay still | `PHASE_D7a.md` | 21 | C | scheduled |
 | D7b | Replay -- "H" walks player by player; "R" lands at a round's start, not its end | `PHASE_D7b.md` | 22 | C | scheduled |
 | D7c | Replay -- the Analysis panel's stats text is spaced out and sits clear of the table | `PHASE_D7c.md` | 23 | C | scheduled |
-| D8a | Full text-overlap audit -- document every collision, fix what is provable, land a guard | `PHASE_D8a.md` | 24 | C | scheduled |
-| D8b | Full graph audit -- every graph scored against the five-point rubric, then fixed | `PHASE_D8b.md` | 25 | C | scheduled |
+| D8a | Full text-overlap audit -- document every collision, fix what is provable, land a guard | `PHASE_D8a.md` | 24 | C | **COMPLETE 2026-12-02 (manual)** -- guard landed (13 sections + 1 excluded), audit `.summaries/0.7/TEXT_OVERLAP_AUDIT.md`, 3 collisions fixed in tables, 5 named as follow-ups |
+| D8b | Full graph audit -- every graph scored against the five-point rubric, then fixed | `PHASE_D8b.md` | 25 | C | **COMPLETE 2026-12-02 (manual)** -- 8 graphs scored + fixed through `chart::axesLayout`, 2 declared not-graphs, audit `.summaries/0.7/GRAPH_AUDIT.md` |
+| **D8c** | **Counting-drill screen layout redesign -- the one CRITICAL left in 0.7** | *(manifest to write; the geometry is in `.summaries/0.7/TEXT_OVERLAP_AUDIT.md`)* | 27 | C | **OPEN 2026-12-02** -- see "WHAT IS LEFT IN 0.7" below |
 | D4b | Achievements tier -- the simple feats the operator moved out of challenges, appended with near-miss tests | `PHASE_D4b.md` | 26 | B | scheduled (created by D4a-1, 2026-11-28; runs on night B, right after D4a, because the launcher slices by filename and D4b sorts between D4a and D5a) |
 | D9a | Full data reset: archive the profile, prove the graphs refill | `PARKED_D9a.md` | — | — | **DROPPED 2026-11-28: operator resets by hand** |
 
@@ -176,4 +177,61 @@ mid-slate -- that is why 0.7 is THREE nights. The 26 legs sum to 112,200 s = 31.
 Re-measure before every launch; never shorten a leg to buy slack. Watch
 `tail -f /tmp/overnight.out` · `python3 hetero/lib/hetero_overnight.py --status`; stop
 `hetero/bin/hetero_stop.sh`; do not poll a live queue (trap 28).
+
+
+---
+
+# WHAT IS LEFT IN 0.7 (as of 2026-12-02, after D8a + D8b)
+
+Suite: **860 tests, 860 passing** (851 at the start of D8a; +9 from the overlap guard, the
+graph rubric and `Profits:empty:`). Tree: 19 files modified, 8 new, +959/-69.
+
+## The ONE blocker: D8c, the counting-drill screen
+
+The vision gate's only remaining product CRITICAL. The screen is over-subscribed: at
+1600x900 the mid-shoe panel emits NINE text lines (title, count, decks+seed, practice
+stack, grade, running, ... , footer) from `countingLineYAt(i) = h*0.30 + i*34`, so the last
+line lands at 542. The seat band's top is `max(PLAYER_Y, h*0.30 + 34*7 + 20)` = 528 -- a
+SEVEN-line assumption -- and the dealer card is pinned ABOVE the seats
+(`dealerY = bands[0].position.y - cardEdge*0.75`, src/StrategyTrainer.cpp:579), i.e. inside
+the panel's band. So the panel's last lines, the dealer card and its "Dealer shows -8"
+label, the seat cards and the H/D/S/P/R tiles all share the same band. The count box
+(`countingBoxYAt(0..2)`) lands on the seat cards too.
+
+The fix is a layout redesign, not a pitch bump: the panel, the dealer, the seats and the
+count box must be laid out as ONE stack from the world height, with the panel's line count
+as DATA (it varies: 3 lines at the shoe's end, 9 mid-shoe, more with the D6e deck/seed
+line). The guard does NOT cover this screen's cards/box -- its `counting` section models
+only the text lines and the prompt boxes, which is why the guard stayed green while the
+screen was broken. D8c's acceptance must be the vision crops at 1600x900 AND 900x560, not
+the guard.
+
+Files: src/StrategyTrainer.cpp:517-615 (the draw), :828-905 (`countingScreenLines`),
+:1111 (`countingBoxYAt`), :1419 (`countingLineYAt`), :1466 (`countingSeatRects`);
+include/StrategyTrainer.hpp:260/:287/:292.
+
+## Named follow-ups from the overlap guard (in `overlapGuardFollowUps()`, each with a reason)
+
+- `simlab:history_header` / `simlab:history_aggregate` -- the History screen's header is a
+  22 pt UNSCALED literal (src/GameRenderer.cpp:2305) over SCALED rows; needs
+  src/SimLabSurface.cpp:rowGeometry().
+- `rules:Double After Split` / `rules:widest_value` -- the rules columns' widths are
+  hand-measured literals (include/PresentationLayout.hpp:398-412) stale by 1.5 / 3.4 units
+  against the shipped noto advance sums.
+- `tournament` -- EXCLUDED with a reason: the fractions are pinned by
+  tests/test_tournament_mode.cpp:1004/:1311 and the drawn sizes are unscaled. The vision
+  pass independently flags "Player name label 'Tempo' overlaps the curved 'INSURANCE' table
+  text" (MINOR) on that screen, so the exclusion is a real to-do, not a formality.
+- Two MINOR legibility items (dim-gray text on the dark backdrop, low contrast) -- advisory,
+  not collisions.
+
+## Gate reliability (read before running the gate again)
+
+`DISPLAY=:97` must be pinned (inheriting `:0` screenshots the login screen and every
+finding is fiction). The gate is NOISY: the same tree scored critical=1 and critical=3 on
+runs minutes apart, and it scored the counting drill "clean" while the crops showed severe
+overlap. Read the findings and the crops, not the number. Nav: `statistics_leaks` is ONE
+Left (advanceTab wraps, src/StatsDashboard.cpp:1596); `counting_drill` is Down+Return (the
+Practice chooser opens with no row selected). The Profits tab's CRITICAL in the last run was
+a nav race (the shot landed on Leaks), not a regression -- the single-screen run passed.
 

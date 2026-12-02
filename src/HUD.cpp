@@ -760,6 +760,100 @@ std::vector<sf::Rect<float>> HUD::chartPaneBounds() const
     return {m_bankrollChartRect, m_edgeChartRect, m_betsChartRect};
 }
 
+// ---------------------------------------------------------------------------
+// D8b-5 -- the three panes' rubric: the five points as DATA, reached through the
+// ONE chart::axesLayout call each pane makes. This is not a second description
+// of the charts: it reads the SAME series drawCharts() draws (activeBankrollSeries
+// / activeEdgeSeries / activeBetHistogram) and the SAME pane geometry leftPanelCharts
+// + plotArea give it, so a pane that hand-places a title, a label or a tick cannot
+// agree with the recomputation the audit does.
+//
+// DECISION (recorded in RESULT_D8b.md): the pane geometry is the HUD's OWN design
+// world -- Constants::Hud::SIDE_WIDTH / SIDE_HEIGHT, never window.getSize() --
+// because that is what the panes are actually drawn from (tests/test_hud_layout.cpp
+// :206-210 asserts that invariance, and the side panels do not reflow with the
+// window). The world size the caller passes is used as the DRAW SIZE for the layout,
+// which is what makes the label boxes, the inset plot and the tick density assertable
+// at 1280x720 and 1024x640 (rule 3) rather than only at the 1600x900 design size.
+//
+// The panes are LEGEND-EXEMPT (D0a-2's carve-out): one series each, so an empty
+// series is passed and axesLayout returns an empty legend. They stay in the rubric
+// for title, labels, intervals and plotted data.
+// ---------------------------------------------------------------------------
+std::vector<HUD::ChartRubricEntry> HUD::chartRubric(float worldW, float worldH) const
+{
+    // The HUD's own left panel -- the same bounds layoutLeftPanels() lays the panes
+    // from. Not the render window's size: the side panels are a fixed design-world
+    // column, and the rubric measures the geometry the panes actually have.
+    const sf::Rect<float> panel(sf::Vector2f(0.f, 0.f),
+                                sf::Vector2f(Constants::Hud::SIDE_WIDTH, Constants::Hud::SIDE_HEIGHT));
+    const std::vector<sf::Rect<float>> rects = leftPanelCharts(panel);
+
+    struct Pane
+    {
+        const char* id;
+        const char* title;
+        const char* sessionTitle;
+        const char* yText;
+        const char* xText;
+        const char* unit;
+        bool scopeSession;
+    };
+    const Pane panes[] = {
+        {"hud-bankroll", "Bankroll Curve", "Session Bankroll Curve", "bankroll, in chips",
+         "rounds this shoe (oldest at the left)", "chips", m_bankrollScopeSession},
+         {"hud-edge", "Edge Over Time", "Session Edge Over Time", "player edge, in percent",
+         "rounds this shoe (oldest at the left)", "percent", m_edgeScopeSession},
+        {"hud-bets", "Bets Placed", "Session Bets Placed", "wagers, in count",
+         "wager size, in chips", "chips", m_betsScopeSession},
+    };
+
+    std::vector<ChartRubricEntry> out;
+    const std::size_t paneCount = sizeof(panes) / sizeof(panes[0]);
+    for (std::size_t i = 0; i < paneCount && i < rects.size(); ++i)
+    {
+        const Pane& p = panes[i];
+        ChartRubricEntry e;
+        e.id = p.id;
+        e.unit = p.unit;
+        // The title names the ACTIVE view, exactly as drawCharts() titles the pane.
+        e.title = p.scopeSession ? p.sessionTitle : p.title;
+        e.xLabel = p.xText;
+        e.yLabel = p.yText;
+
+        // The series the pane plots right now -- the same accessor drawCharts() reads.
+        if (i == 0u)
+            for (float v : activeBankrollSeries())
+                e.plotted.push_back(static_cast<double>(v));
+        else if (i == 1u)
+            for (double v : activeEdgeSeries())
+                e.plotted.push_back(v);
+        else
+            for (int count : activeBetHistogram())
+                e.plotted.push_back(static_cast<double>(count));
+
+        // THE ONE CALL this pane makes: title strip, axis labels, inset plot,
+        // density ticks, (empty) gutter legend. The fonts are the pane's own
+        // CHART_TITLE_FONT / CHART_LABEL_FONT, so the furniture sits in the strips
+        // the pane already reserves.
+        const chart::Frame plot{rects[i].position.x + Constants::Hud::CHART_GUTTER,
+                                rects[i].position.x + rects[i].size.x - Constants::Hud::CHART_GUTTER - 6.f,
+                                rects[i].position.y + Constants::Hud::CHART_TITLE + 8.f,
+                                rects[i].position.y + rects[i].size.y - Constants::Hud::CHART_TITLE - 8.f - Constants::Hud::CHART_XAXIS - 4.f};
+        e.axes = chart::axesLayout(e.title, e.yLabel, e.xLabel, chart::range(e.plotted),
+                                   e.plotted.size() >= 2u, std::vector<chart::LegendEntry>(),
+                                   plot, sf::Vector2f(worldW, worldH),
+                                   static_cast<float>(Constants::Hud::CHART_LABEL_FONT),
+                                   static_cast<float>(Constants::Hud::CHART_LABEL_FONT));
+        e.title = e.axes.title.text;
+        e.xLabel = e.axes.labels.x.text;
+        e.yLabel = e.axes.labels.y.text;
+        e.frame = e.axes.plot;
+        out.push_back(e);
+    }
+    return out;
+}
+
 // Folds the raw per-wager distribution into `bucketCount` evenly spaced ranges spanning [axisLo, axisHi]: bucket i
 // covers [axisLo + i*width, axisLo + (i+1)*width). Wagers below axisLo land in the first bucket; wagers at or above
 // axisHi clamp into the last. See computeAxisMax for how the upper bound grows with the largest placed wager.

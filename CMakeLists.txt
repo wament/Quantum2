@@ -331,6 +331,16 @@ add_executable(Blackjack2Tests
     # round-trip, and the migration for records serialized before this item). The suite is an
     # explicit source list, not a glob -- an unregistered TU looks like coverage and is nothing.
     tests/test_game_record_roundtrip.cpp
+    # D8a: the text-overlap guard (cases named Layout:overlap:) -- it walks every section
+    # include/LayoutDump.hpp emits, builds the rows' boxes from the renderer's OWN tables
+    # with the measured line box (ascent + descent from the font metrics), and asserts no
+    # two text rows in a co-drawn group intersect. The suite is an explicit source list,
+    # not a glob -- an unregistered TU looks like coverage and is nothing.
+    tests/test_text_overlap_guard.cpp
+    # D8b: the graph rubric -- every graph states five things, audited through
+    # StatsDashboard::graphRubricTitle and the registry. The suite is an explicit
+    # source list, not a glob -- an unregistered TU looks like coverage and is nothing.
+    tests/test_graph_rubric.cpp
 )
 
 target_include_directories(Blackjack2Tests PRIVATE include)

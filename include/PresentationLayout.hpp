@@ -554,6 +554,43 @@ inline constexpr float kLeakOverflowHeight = 18.f;
 // footer hint -- the same promise the list screens make with kListFooterGap.
 inline constexpr float kLeakFooterGap = 12.f;
 
+// ---- D8a: the dashboard's own title, derived from the section title -----------------
+//
+// The Statistics dashboard draws TWO centred strings in the top band: its own
+// "STATISTICS DASHBOARD" and the active tab's section title ("LEAK REPORT" /
+// "HAND EXTREMES" / "CAREER OVERVIEW"). The dashboard title used to be a 34 pt literal
+// at 0.08*worldH, which put its measured box (72..118 at 900) ON TOP of the section
+// title's box (91..132) -- the text-on-text the operator saw. A fraction cannot fix
+// that: at 900x560 the section title's top is 0.16*560 - 41 - 12 = 36.6, so NOTHING
+// 34 pt tall (line box 46.3) fits above it. The size and the y are therefore derived
+// from the section title, from one function, so the two can never drift into each other.
+//
+// 22 pt is the largest size whose measured line box (22 * 1.362 = 29.96, rounded up)
+// clears the section title at every asserted world size, including 900x560.
+inline constexpr unsigned kStatsDashboardTitlePt = 22u;
+inline constexpr float kStatsDashboardTitleLineBox = 30.f;
+
+// The row panels' (Leaks / Hands / Overview) centred section title, ABOVE the tab bar at
+// every size. ONE function so leakLayout / handsLayout / overviewLayout, the layout dump
+// and the overlap guard all resolve the same top -- the value is byte-identical to the
+// formula those three layouts used before (max(0.06*h, 0.16*h - kLeakTitleHeight -
+// kLeakFooterGap)), so the Hands tab's visibleRows and the asserted invariants are
+// untouched; only the dashboard title moves.
+inline float statsSectionTitleY(float worldH)
+{
+    return std::max(worldH * 0.06f,
+                    worldH * 0.16f - kLeakTitleHeight - kLeakFooterGap);
+}
+
+// The dashboard title's top: the section title's top minus one gap minus its own line
+// box, floored at the world's top edge. At 900x560 the floor binds (the title sits at
+// y=0 with 6.6 units of clearance to the section title); at every larger size the
+// derivation binds and the gap is the full kLeakFooterGap.
+inline float statsDashboardTitleY(float worldH)
+{
+    return std::max(0.f, statsSectionTitleY(worldH) - kLeakFooterGap - kStatsDashboardTitleLineBox);
+}
+
 // The panel's fractions. Every one is a fraction of the WORLD rect, and the
 // header stack starts BELOW the tab bar (tabTop = h*0.16 plus a 0.035*h
 // underline), which is the collision the hand-placed 0.155 / 0.185 / 0.225
@@ -598,7 +635,14 @@ inline LeakPanelLayout leakLayout(float worldW, float worldH, int rowCount)
     // The title sits ABOVE the tab bar at every size, so its y is derived from the
     // bar rather than authored as a fraction: a fraction clears the bar at 900 and
     // lands inside it at 640, which is the same defect class as the header stack.
-    L.titleY = std::max(worldH * 0.06f, tabBarTop - kLeakTitleHeight - kLeakFooterGap);
+    // The title sits ABOVE the tab bar at every size, so its y is derived from the
+    // bar rather than authored as a fraction: a fraction clears the bar at 900 and
+    // lands inside it at 640, which is the same defect class as the header stack.
+    // D8a: the collision with the dashboard title is fixed at the dashboard title
+    // (src/StatsDashboard.cpp:1615, derived from statsSectionTitleY), NOT here -- moving
+    // this title below the bar over-consumes the top region at 900x560 and drops
+    // visibleRows below 12 (tests/test_stats_batching.cpp:467).
+    L.titleY = statsSectionTitleY(worldH);
 
     L.modeLineY = std::max(worldH * kHeaderTopFrac, tabBarBottom + kLeakLineHeight);
     L.honestyY = L.modeLineY + kHeaderLinePitch;
@@ -1259,7 +1303,10 @@ inline RowPanelLayout handsLayout(float worldW, float worldH, int rowCount)
 
     const float tabBarTop = worldH * 0.16f;
     const float tabBarBottom = tabBarTop + kProgressTabBarHeight;
-    L.titleY = std::max(worldH * 0.06f, tabBarTop - kLeakTitleHeight - kLeakFooterGap);
+    // D8a: the "HAND EXTREMES" / dashboard-title collision is fixed at the dashboard
+    // title (src/StatsDashboard.cpp:1615), NOT here -- moving this title below the bar
+    // over-consumes the top region at 900x560 and drops visibleRows below 12.
+    L.titleY = statsSectionTitleY(worldH);
     L.modeLineY = std::max(worldH * kHeaderTopFrac, tabBarBottom + kLeakLineHeight);
 
     L.rowBandTop = worldH * kRowsTopFrac;
@@ -1310,7 +1357,10 @@ inline RowPanelLayout overviewLayout(float worldW, float worldH, int rowCount)
 
     const float tabBarTop = worldH * 0.16f;
     const float tabBarBottom = tabBarTop + kProgressTabBarHeight;
-    L.titleY = std::max(worldH * 0.06f, tabBarTop - kLeakTitleHeight - kLeakFooterGap);
+    // D8a: the "CAREER OVERVIEW" / dashboard-title collision is fixed at the dashboard
+    // title (src/StatsDashboard.cpp:1615), NOT here -- moving this title below the bar
+    // over-consumes the top region at 900x560 and drops visibleRows below 12.
+    L.titleY = statsSectionTitleY(worldH);
     L.modeLineY = std::max(worldH * kHeaderTopFrac, tabBarBottom + kLeakLineHeight);
 
     L.rowBandTop = worldH * kRowsTopFrac;

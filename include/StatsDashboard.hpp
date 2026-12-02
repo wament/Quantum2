@@ -451,6 +451,14 @@ class StatsDashboard
     // A control that is not printed is a control that is never found.
     const char* profitsHintText() const;
 
+    // D8a -- the line the Profits tab draws when it has NOTHING to draw. Every sibling tab
+    // says why it is empty (the Hands tab's NO HANDS row, the Leaks tab's "No leaks
+    // recorded yet.", the Progress tab's chart-spec title); this tab used to return in
+    // silence and the vision pass scored the blank content area CRITICAL. It is an
+    // accessor so the test can assert the sentence NAMES THE SOURCE it read, which is the
+    // whole point -- a bare "no data" would not tell a player where to look.
+    static const char* profitsEmptyText();
+
     // D1a -- the Profits tab, split out of draw() for the same reason the Progress,
     // Overview and Hands tabs are: the tab's layout is one function an on-screen check
     // can reason about, and it draws ONLY what profitsVisibleWindow() returns.
@@ -529,6 +537,49 @@ class StatsDashboard
     // returns.
     void drawOverviewTab(sf::RenderWindow& window) const;
     void drawHandsTab(sf::RenderWindow& window) const;
+
+    // D8b -- the graph rubric: the operator's five points (a title, both axis
+    // labels with units, evenly spaced intervals, the plotted data, a legend per
+    // series) stated as DATA for every graph in the project, reached through ONE
+    // accessor pair. The point of the registry is not a second description of the
+    // graphs -- it is that the audit reads the SAME accessors the renderer reads
+    // (profitsGraphLayout, progressCareerSeries/progressLiveSeries, simlab::
+    // convergenceSeries, HUD::active*Series), so a graph that hand-places a title
+    // or a tick cannot agree with the recomputation the test does.
+    //
+    // The two Progress charts get their furniture from progressTopAxes/
+    // progressBottomAxes, which are the two chart::axesLayout calls that replace
+    // the hand-placed `*-axis-caption` strings at the old draw sites.
+    struct GraphRubricEntry
+    {
+        std::string id;
+        bool isGraph = true;
+        std::string exclusionReason;      // non-empty only when isGraph == false
+        std::string title;                // point 1
+        std::string xLabel;               // point 2, with its unit
+        std::string yLabel;               // point 2, with its unit
+        std::string unit;                 // the unit word both labels carry
+        std::vector<chart::LegendEntry> series; // point 5's keys
+        chart::Frame frame{};             // the inset plot the series is drawn into
+        std::vector<double> plotted;      // point 4 -- the series the renderer plots
+        chart::AxisLayout axes{};         // points 1, 2, 3, 5 from the ONE call
+    };
+
+    // The dashboard-owned graphs and row panels, in draw order: profits-curve,
+    // profits-bars, progress-top, progress-bottom, overview-rows, hands-rows.
+    // The Simulation Lab and the three gameplay-HUD panes are appended by their
+    // own modules (simlab::plotRubricEntry, HUD::chartRubric) -- this class does
+    // not reach them, and one module does not describe another's furniture.
+    std::vector<GraphRubricEntry> graphRubricRegistry(float worldW, float worldH) const;
+
+    // The seam: the title a registered graph declares, "" for an unknown id.
+    // A graph with no title has no entry to answer, which is the defect.
+    std::string graphRubricTitle(const std::string& graphId) const;
+
+    // The Progress tab's two charts' furniture -- the ONE chart::axesLayout call
+    // each makes, replacing the hand-placed caption + legend draw sites.
+    chart::AxisLayout progressTopAxes(float worldW, float worldH) const;
+    chart::AxisLayout progressBottomAxes(float worldW, float worldH) const;
   private:
     Tab tab_ = Tab::Overview;
     ComputedStats computed_{};

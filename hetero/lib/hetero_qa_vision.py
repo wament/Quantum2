@@ -68,8 +68,22 @@ SCREEN_NAV = {
     # enum order is Overview,Hands,Profits,Progress,Leaks. So Profits = Right x2, Progress = Right x3.
     "statistics_profits": [("click", "Statistics", "main"), ("key", "Right"), ("key", "Right")],
     "statistics_progress":[("click", "Statistics", "main"), ("key", "Right"), ("key", "Right"), ("key", "Right")],
+    # D8a: the Leaks tab is where the dashboard title drew on top of the section title
+    # ("STATISTICS DASHBOARD" over "LEAK REPORT"), and the Hands / Overview tabs share that
+    # titleY -- the row panels were the one screen list the vision pass did NOT visit.
+    # Tab order is Overview(0) Hands(1) Profits(2) Progress(3) Leaks(4) and advanceTab()
+    # WRAPS (src/StatsDashboard.cpp:1596), so Leaks is ONE Left from Overview. Four Rights
+    # also reaches it, but a keypress was measured dropping at 900x560 and the shot landed
+    # on Progress -- one keypress is the reliable nav, and it names the tab it lands on.
+    "statistics_leaks":  [("click", "Statistics", "main"), ("key", "Left")],
     "simlab":             [("click", "SimulationLab", "main")],
-    "counting_drill":     [("click", "StrategyTrainer", "main")],
+    # D8a: the drill is BEHIND the Practice chooser, which opens with NO row selected
+    # (practice::State::row = -1, "the chooser cannot be skipped"), row 0 = Counting and
+    # row 1 = Basic Strategy (include/PracticeChooser.hpp:chooserRows). nextRow(-1, +1)
+    # returns 0, so Down then Return lands on the Counting drill. The old nav stopped at
+    # the click, so the 1600x900 shot was the CHOOSER and the vision model correctly
+    # reported the drill's content absent -- a nav bug in the gate, not a product defect.
+    "counting_drill":     [("click", "StrategyTrainer", "main"), ("key", "Down"), ("key", "Return")],
     "tournament":         [("click", "Tournament", "main")],
     "achievements":       [("click", "Achievements", "main")],
     "replay":             [("click", "ReviewHistory", "main")],
@@ -77,8 +91,8 @@ SCREEN_NAV = {
 }
 # The sprint's screens -- the ones its items touched. Cap to CAP.
 SPRINT_SCREENS = {
-    "0.7": ["statistics_profits", "statistics_progress", "simlab", "counting_drill",
-            "tournament", "achievements", "replay", "table"],
+    "0.7": ["statistics_leaks", "statistics_profits", "statistics_progress", "simlab",
+            "counting_drill", "tournament", "achievements", "replay", "table"],
     "0.6": ["achievements", "tournament", "simlab", "counting_drill", "replay", "menu"],
     "0.5": ["table", "achievements", "replay", "menu"],
 }

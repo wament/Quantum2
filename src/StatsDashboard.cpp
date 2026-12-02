@@ -1574,6 +1574,11 @@ const char* StatsDashboard::profitsHintText() const
     return "Left/Right: tab   Wheel / PageUp-PageDown: scroll rounds   Esc: back";
 }
 
+const char* StatsDashboard::profitsEmptyText()
+{
+    return "No rounds recorded yet - this graph reads the career history, oldest round at the left";
+}
+
 // D1a -- the LIVE scroll: the input handler passes the view size it is drawing at,
 // so "one notch = one screen" is the SAME page profitsVisibleWindow() derives from
 // that size -- never a second page rule. Positive notches are NEWER (D1a-1 = (b)).
@@ -1612,7 +1617,16 @@ void StatsDashboard::draw(sf::RenderWindow& window) const
 
     window.clear(sf::Color(15, 22, 30));   // deep-teal backdrop distinct from every other mode
 
-    window.draw(centeredTitle(window, "STATISTICS DASHBOARD", 34u, h * 0.08f, sf::Color(255, 215, 0)));
+    // D8a FIX-NOW: the dashboard title's size and y are DERIVED from the row panels'
+    // section title (PresentationLayout::statsSectionTitleY), not authored as a fraction.
+    // The old 34 pt literal at h*0.08 put its measured box (72..118 at 900) on top of
+    // "LEAK REPORT" / "HAND EXTREMES" / "CAREER OVERVIEW" (91..132) -- the text-on-text
+    // the operator saw. 22 pt is the largest size that clears the section title at the
+    // smallest asserted world size (900x560), where the section title's top is 36.6.
+    window.draw(centeredTitle(window, "STATISTICS DASHBOARD",
+                              PresentationLayout::kStatsDashboardTitlePt,
+                              PresentationLayout::statsDashboardTitleY(h),
+                              sf::Color(255, 215, 0)));
 
     // Tab bar: equally-spaced labels with the active one highlighted (navigation lives in InputHandler).
     // The width is DERIVED from the tab count, not a fixed fraction: adding a tab to a hard-coded
@@ -1765,7 +1779,33 @@ void StatsDashboard::drawProfitsTab(sf::RenderWindow& window) const
     const ProfitsGraphLayout g = profitsGraphLayout(world.x, world.y);
     const ProfitsWindow win = profitsVisibleWindow(world.x, world.y, profitsScrollOffset_);
     if (win.count == 0u)
+    {
+        // D8a FIX-NOW: an empty panel must say what it looked at, not be silent. That is
+        // the rule the Hands tab states at :1136 ("An empty panel must say what it looked
+        // at, not be silent"), the Leaks tab mirrors at :2312 ("No leaks recorded yet."),
+        // and the Progress tab encodes as a chart-spec title at :483. The Profits tab used
+        // to `return` here with NO line at all, so a player with no history saw a BLANK
+        // content area under the tab bar -- the vision pass scored it CRITICAL (empty
+        // screen), and it was right: every sibling tab says why it is empty and this one
+        // said nothing. The line sits in the graph's OWN title slot (titleSlot is
+        // data-independent -- only axisTicks() reads hasData, src/ChartPrimitives.cpp:495-520),
+        // at the body size the Leaks tab's empty line uses, and names the source the graph
+        // reads -- the Progress tab's shape.
+        sf::Text empty(FontManager::get(), profitsEmptyText(), 15u);
+        empty.setFillColor(sf::Color(150, 160, 170));
+        // The position is profitsPlotRect -- the ONE rect the click and the curve read --
+        // NOT the graph's axes: with no data profitsVisibleWindow() returns a DEFAULT
+        // window whose plot is (0,0,0,0) (src/StatsDashboard.cpp:1584), so axesLayout's
+        // titleSlot computes plot.top - height = -32.7 and clamps it to y 0
+        // (src/ChartPrimitives.cpp:301-320). Drawing at the axes' title slot would put
+        // this line on top of "STATISTICS DASHBOARD" -- the collision class this round
+        // exists to eliminate. profitsPlotRect is data-independent by construction
+        // (fractions of the world only), so it is the honest band for the sentence.
+        const sf::FloatRect band = profitsPlotRect(world.x, world.y);
+        empty.setPosition(sf::Vector2f(band.position.x, band.position.y));
+        window.draw(empty);
         return;
+    }
 
     const chart::Frame plot = g.axes.plot;
 
@@ -2061,8 +2101,44 @@ void StatsDashboard::drawProgressTab(sf::RenderWindow& window) const
             window.draw(lo.data(), lo.size(), sf::PrimitiveType::Lines);
 
         // The x axis and the y range the curve is scaled to, in the words the controls use.
-        if (const ProgressChartSpec* s = findSpec("top-axis-caption"))
-            drawLine(s->title, 13, top.textLeft, top.captionY, kProgressCaptionText);
+        // D8b -- the hand-placed `top-axis-caption` string is gone: the axis
+        // words come from the ONE chart::axesLayout call the tab makes
+        // (progressTopAxes), and so do the ticks. The x label is drawn in the
+        // tab's existing caption grey at the caption band -- the on-screen
+        // check P3/P4 reads neutral ink there and no gold, so the colour and
+        // the band are the tab's, not a new one.
+        const chart::AxisLayout topAxes = progressTopAxes(w, h);
+        if (!topAxes.labels.x.text.empty())
+            drawLine(topAxes.labels.x.text, 13, topAxes.labels.x.box.left,
+                     top.captionY, kProgressCaptionText);   // the tab's caption band
+        if (!topAxes.labels.y.text.empty())
+        {
+            sf::Text yLabel(FontManager::get(), topAxes.labels.y.text, 13);
+            yLabel.setFillColor(kProgressCaptionText);
+            const sf::FloatRect measured = yLabel.getLocalBounds();
+            // The layout right-aligns the y label to the plot's left edge, in
+            // the gutter it owns -- the tree's convention (Constants.hpp:192).
+            yLabel.setOrigin(sf::Vector2f(measured.size.x, measured.position.y + measured.size.y * 0.5f));
+            yLabel.setPosition(sf::Vector2f(topAxes.labels.y.box.right,
+                                            (topAxes.labels.y.box.top + topAxes.labels.y.box.bottom) * 0.5f));
+            window.draw(yLabel);
+        }
+        for (const chart::Tick& t : topAxes.yTicks)
+        {
+            sf::VertexArray mark(sf::PrimitiveType::Lines, 2);
+            mark[0].position = sf::Vector2f(topAxes.plot.left, t.pos);
+            mark[1].position = sf::Vector2f(topAxes.plot.left + 6.f, t.pos);
+            mark[0].color = mark[1].color = kProgressCurve;
+            window.draw(mark);
+        }
+        for (const chart::Tick& t : topAxes.xTicks)
+        {
+            sf::VertexArray mark(sf::PrimitiveType::Lines, 2);
+            mark[0].position = sf::Vector2f(t.pos, topAxes.plot.bottom - 6.f);
+            mark[1].position = sf::Vector2f(t.pos, topAxes.plot.bottom);
+            mark[0].color = mark[1].color = kProgressCurve;
+            window.draw(mark);
+        }
 
         // The legend names EVERY colour the panel puts down, one element per line,
         // and each line carries the colour KEY of the ink its own element draws.
@@ -2148,8 +2224,41 @@ void StatsDashboard::drawProgressTab(sf::RenderWindow& window) const
 
         // The x axis and the y range, in the words the controls use -- the only thing
         // that separates a shoes-axis chart from a rounds-axis chart.
-        if (const ProgressChartSpec* s = findSpec("bottom-axis-caption"))
-            drawLine(s->title, 13, bottom.textLeft, bottom.captionY, kProgressCaptionText);
+        // D8b -- the hand-placed `bottom-axis-caption` string is gone: the axis
+        // words and the ticks come from the ONE chart::axesLayout call this
+        // chart makes (progressBottomAxes), in the tab's caption grey at the
+        // tab's caption band.
+        const chart::AxisLayout bottomAxes = progressBottomAxes(w, h);
+        if (!bottomAxes.labels.x.text.empty())
+            drawLine(bottomAxes.labels.x.text, 13, bottomAxes.labels.x.box.left,
+                     bottom.captionY, kProgressCaptionText);
+        if (!bottomAxes.labels.y.text.empty())
+        {
+            sf::Text yLabel(FontManager::get(), bottomAxes.labels.y.text, 13);
+            yLabel.setFillColor(kProgressCaptionText);
+            const sf::FloatRect measured = yLabel.getLocalBounds();
+            yLabel.setOrigin(sf::Vector2f(measured.position.x + measured.size.x,
+                                         measured.position.y + measured.size.y * 0.5f));
+            yLabel.setPosition(sf::Vector2f(bottomAxes.labels.y.box.right,
+                                            (bottomAxes.labels.y.box.top + bottomAxes.labels.y.box.bottom) * 0.5f));
+            window.draw(yLabel);
+        }
+        for (const chart::Tick& t : bottomAxes.yTicks)
+        {
+            sf::VertexArray mark(sf::PrimitiveType::Lines, 2);
+            mark[0].position = sf::Vector2f(bottomAxes.plot.left, t.pos);
+            mark[1].position = sf::Vector2f(bottomAxes.plot.left + 6.f, t.pos);
+            mark[0].color = mark[1].color = kProgressLiveCurve;
+            window.draw(mark);
+        }
+        for (const chart::Tick& t : bottomAxes.xTicks)
+        {
+            sf::VertexArray mark(sf::PrimitiveType::Lines, 2);
+            mark[0].position = sf::Vector2f(t.pos, bottomAxes.plot.bottom - 6.f);
+            mark[1].position = sf::Vector2f(t.pos, bottomAxes.plot.bottom);
+            mark[0].color = mark[1].color = kProgressLiveCurve;
+            window.draw(mark);
+        }
 
         // The legend names the live curve and the window it is drawn over.
         if (const ProgressChartSpec* s = findSpec("bottom-live-curve"))
@@ -2424,4 +2533,158 @@ void StatsDashboard::drawHandsTab(sf::RenderWindow& window) const
         more.setPosition(sf::Vector2f(L.rowBandLeft, L.overflowY));
         window.draw(more);
     }
+}
+
+// ---------------------------------------------------------------------------
+// D8b -- the graph rubric. The operator's five points (a title, both axis
+// labels with units, evenly spaced intervals, the plotted data, a legend per
+// series) stated as DATA for every graph this class owns. The registry is not
+// a second description of the graphs: it reads the SAME accessors the renderer
+// reads -- profitsGraphLayout()/profitsLabels() for the Profits pair,
+// progressTopAxes()/progressBottomAxes() for the Progress pair, overviewRows()
+// and handsRows() for the two row panels -- so a graph that hand-placed a
+// title, a label or a tick cannot agree with the recomputation the audit does.
+//
+// The Simulation Lab and the three gameplay-HUD panes are NOT described here:
+// each module names its own furniture (simlab::plotRubricEntry,
+// HUD::chartRubric), and the test composes the ten. One module describing
+// another's graph is how two surfaces start meaning different things.
+// ---------------------------------------------------------------------------
+// The Progress tab's two charts' furniture -- the ONE chart::axesLayout call
+// each makes. The strings come from progressChartSpec() (the top chart's title
+// is the top-career-curve row's title, its x label that row's xRange), so the
+// element list, the screen and the audit name one string. The y labels name the
+// quantity each chart encodes and its unit -- the spec rows carry the unit
+// ("chips", src/StatsDashboard.cpp:373) but not a label sentence, and the
+// hand-placed `*-axis-caption` strings that used to carry the axis words are
+// what this replaces.
+chart::AxisLayout StatsDashboard::progressTopAxes(float worldW, float worldH) const
+{
+    std::string title, xText;
+    for (const ProgressChartSpec& s : progressChartSpec())
+        if (s.id == "top-career-curve")
+        {
+            title = s.title;
+            xText = s.xRange;
+        }
+
+    const PresentationLayout::ProgressPanelLayout L =
+        PresentationLayout::progressPanelLayout(worldW, worldH, true, 4);
+    const chart::Frame plot{worldW * 0.12f, worldW * 0.88f, L.plotTop, L.plotBottom};
+    const std::vector<double> series = progressCareerSeries();
+
+    // The ONE call (D0a's published surface): title strip, axis labels, inset
+    // plot, density ticks, gutter legend. The font is the title band's own
+    // 17 pt and the legend rows the band model's 20 world units, so the
+    // furniture sits in the bands the tab already reserves.
+    return chart::axesLayout(title, "bankroll at shoe end, in chips", xText,
+                             chart::range(series), !series.empty(),
+                             progressLegendEntries(), plot,
+                             sf::Vector2f(worldW, worldH), 17.f, 20.f);
+}
+
+chart::AxisLayout StatsDashboard::progressBottomAxes(float worldW, float worldH) const
+{
+    std::string xText;
+    for (const ProgressChartSpec& s : progressChartSpec())
+        if (s.id == "bottom-live-curve")
+            xText = s.xRange;
+
+    const PresentationLayout::ProgressPanelLayout L =
+        PresentationLayout::progressPanelLayout(worldW, worldH, false, 4);
+    const chart::Frame plot{worldW * 0.12f, worldW * 0.88f, L.plotTop, L.plotBottom};
+    const std::vector<double> series = progressLiveSeries();
+
+    return chart::axesLayout("Net bankroll - this play window", "net bankroll, in chips", xText,
+                             chart::range(series), !series.empty(),
+                             progressLegendEntries(), plot,
+                             sf::Vector2f(worldW, worldH), 17.f, 20.f);
+}
+
+// The seam: the title a registered graph declares. "" for an unknown id --
+// a graph with no entry has no title to answer, which is the defect rather
+// than a pass.
+std::string StatsDashboard::graphRubricTitle(const std::string& graphId) const
+{
+    for (const GraphRubricEntry& e : graphRubricRegistry(1280.f, 720.f))
+        if (e.id == graphId)
+            return e.title;
+    return std::string();
+}
+
+std::vector<StatsDashboard::GraphRubricEntry>
+StatsDashboard::graphRubricRegistry(float worldW, float worldH) const
+{
+    std::vector<GraphRubricEntry> out;
+
+    // ---- profits-curve / profits-bars: the ONE layout the Profits tab makes.
+    // The entry's series is the legend row that names each of the two datasets
+    // the tab draws, its plotted series the visible window the curve and the
+    // bars are drawn from, and its frame the layout's own inset plot.
+    const StatsDashboard::ProfitsGraphLayout g = profitsGraphLayout(worldW, worldH);
+    const ProfitsLabels l = profitsLabels();
+    const ProfitsWindow win = profitsVisibleWindow(worldW, worldH, profitsScrollOffset_);
+
+    for (std::size_t d = 0; d < 2u; ++d)
+    {
+        GraphRubricEntry e;
+        e.id = (d == 0u) ? "profits-curve" : "profits-bars";
+        e.title = g.axes.title.text;
+        e.xLabel = g.axes.labels.x.text;
+        e.yLabel = g.axes.labels.y.text;
+        e.unit = "chips";
+        // The Profits tab draws BOTH datasets in the one plot -- the gold
+        // bankroll curve and the per-round bars -- and the ONE axesLayout call
+        // keys both. So each entry's series is the pair the graph puts down,
+        // not the one row it names: point 5 is "a legend row per series drawn",
+        // and a single-row entry over a two-series graph is the defect.
+        e.series = l.series;
+        e.axes = g.axes;
+        e.frame = g.axes.plot;
+        if (d == 0u)
+            e.plotted = win.curveSamples;
+        else
+            for (const int net : win.barNets)
+                e.plotted.push_back(static_cast<double>(net));
+        out.push_back(e);
+    }
+
+    // ---- progress-top / progress-bottom: the two new accessors, each ONE
+    // chart::axesLayout call. The strings are the layout's own, so the entry
+    // and the layout cannot name two things.
+    const char* progressIds[] = {"progress-top", "progress-bottom"};
+    for (const char* id : progressIds)
+    {
+        GraphRubricEntry e;
+        e.id = id;
+        const bool top = (std::string(id) == "progress-top");
+        e.axes = top ? progressTopAxes(worldW, worldH)
+                     : progressBottomAxes(worldW, worldH);
+        e.title = e.axes.title.text;
+        e.xLabel = e.axes.labels.x.text;
+        e.yLabel = e.axes.labels.y.text;
+        e.unit = "chips";
+        e.series = progressLegendEntries();
+        e.plotted = top ? progressCareerSeries() : progressLiveSeries();
+        e.frame = e.axes.plot;
+        out.push_back(e);
+    }
+
+    // ---- overview-rows / hands-rows: declared NOT graphs, with the reason
+    // stated as data. Both are row panels -- text rows from overviewRows() /
+    // handsRows(), no plotted series, no frame, no axes -- so the rubric's
+    // points 2, 3, 4 and 5 have nothing to answer.
+    const struct { const char* id; const char* reason; } excluded[] =
+        {{"overview-rows", "row panel: text rows from overviewRows(), no plotted series, no frame, no axes"},
+         {"hands-rows", "row panel: text rows from handsRows(), no plotted series, no frame, no axes"}};
+    for (const auto& row : excluded)
+    {
+        GraphRubricEntry e;
+        e.id = row.id;
+        e.isGraph = false;
+        e.exclusionReason = row.reason;
+        out.push_back(e);
+    }
+
+    return out;
 }

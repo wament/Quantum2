@@ -19,27 +19,40 @@
 // and InputHandler (click selection)
 struct MainMenuItem { MenuOption option; float y; };
 
+// D8a FIX-NOW -- the design pitch is 46 units, not 40, and the reason is a measurement.
+// mainMenuRowYAt() scales this table by worldH / kDesignWorldHeight, so a 40-unit design
+// pitch collapses to 28.44 at a 1024x640 world (and 24.89 at 900x560), while the rows are
+// drawn at a 24 pt UNSCALED noto size (src/GameRenderer.cpp:1370, drawMenuItem) whose
+// measured line box is ascent + descent = 1.362 * pt = 32.688 world units
+// (include/PresentationLayout.hpp:536-548 records the same basis: ascent 1069 / descent
+// -293 on a 1000 em). A pitch below the line box means adjacent rows' boxes intersect --
+// the textoverlap guard (include/TextOverlapGuard.hpp) measures exactly that, and it was
+// red on `main` at 1024x640 and 900x560. 46 is the smallest pitch that clears the measured
+// box at every world size the acceptance names (46 * 640/900 = 32.71 > 32.688). The ys
+// below are 220 + 46 * index: the ORDER is unchanged and no row is added, so the table
+// stays append-only. mainMenuHintYAt() derives from the last row, so it follows
+// automatically; at 800x1200 the last row is 968 and the hint 1028, inside the world.
 inline const std::vector<MainMenuItem> &mainMenuItems()
 {
     static const std::vector<MainMenuItem> items = {
-        {MenuOption::PlayGame,      220.f},
-        {MenuOption::DailyChallenge, 260.f},
-        {MenuOption::PlayerCount,   300.f},
-        {MenuOption::GameSpeed,     340.f},
-        {MenuOption::ReviewHistory, 380.f},
-        {MenuOption::StrategyTrainer, 420.f},
-        {MenuOption::Tournament, 460.f},
-        {MenuOption::Achievements, 500.f},
-        {MenuOption::GameRules, 540.f},
-        {MenuOption::Statistics, 580.f},
+        {MenuOption::PlayGame,       220.f},
+        {MenuOption::DailyChallenge, 266.f},
+        {MenuOption::PlayerCount,    312.f},
+        {MenuOption::GameSpeed,      358.f},
+        {MenuOption::ReviewHistory,  404.f},
+        {MenuOption::StrategyTrainer, 450.f},
+        {MenuOption::Tournament,     496.f},
+        {MenuOption::Achievements,   542.f},
+        {MenuOption::GameRules,      588.f},
+        {MenuOption::Statistics,     634.f},
         // Load a shoe from a pasted code (IDEAS.md #4). Last row, appended: the menu grows downward
         // and mainMenuRowYAt() scales it, so the last row keeps clearing the hint line below it.
-        {MenuOption::LoadShoeCode, 620.f},
+        {MenuOption::LoadShoeCode,   680.f},
         // B4c: the Simulation Lab's row. Appended, never inserted — AppMode and MenuOption
         // numeric order drive dispatch and the label tables, so the Lab is the LAST row.
         // mainMenuRowYAt() scales it, so the last row keeps clearing the hint line below it
         // (U3) and the rows stay pairwise disjoint at 900x560 (A5).
-        {MenuOption::SimulationLab, 660.f},
+        {MenuOption::SimulationLab,  726.f},
     };
     return items;
 }

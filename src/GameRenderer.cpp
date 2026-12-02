@@ -2237,12 +2237,18 @@ void GameRenderer::drawSimulationLab(Game& game)
 
             const float y = simlab::setupRowYAt(key, world.y);
             const bool selected = (game.simulationLabRow_ == static_cast<int>(i));
-            center(rows[i].label + "   " + value, 20u,
+            // D8a FIX-NOW: the drawn size scales with the world height, matching the
+            // world-scaled pitch in setupRowYAt. A 20 pt UNSCALED literal (box 27.24)
+            // against a 28-unit SCALED pitch (19.91 at 640) collided -- the "Bet policy
+            // (Flat / Kelly / RekoRamp)" row overlapped its neighbours. Drawing at
+            // 20 * scale keeps the box under the pitch at every size.
+            const unsigned setupPt = static_cast<unsigned>(20u * scale);
+            center(rows[i].label + "   " + value, setupPt,
                    selected ? sf::Color(255, 215, 0) : sf::Color(200, 200, 200), y);
             // U1: a hovered row gets the same leading marker the menu rows use, so the
             // row under the cursor and the row Enter will edit are never the same colour.
             if (static_cast<int>(i) == hovered)
-                center(menuHoverMarker(), 20u, sf::Color(255, 255, 255, 200), y);
+                center(menuHoverMarker(), setupPt, sf::Color(255, 255, 255, 200), y);
         }
         center("Up/Down: choose a row   Left/Right: change it   Enter: run it   Esc: main menu",
                14u, sf::Color(140, 140, 140), 0.92f * world.y);
@@ -2367,6 +2373,20 @@ void GameRenderer::drawSimulationLab(Game& game)
     const std::vector<double> series = simlab::convergenceSeries(summary);
     const chart::Range r = chart::range(series);
 
+    // D8b-4 -- the plot's furniture comes from the ONE chart::axesLayout call this
+    // graph makes, over the strings that live in simlab::plotLabels(). Before this
+    // the plot had NO title, NO axis labels, NO unit and NO legend key: its only
+    // axis furniture was a hand-placed loop of bucket-max numbers (deleted below),
+    // which named neither axis nor unit and moved over the curve at small windows.
+    // The layout insets the frame away from the label boxes it measures, so the
+    // curve, the band and the zero line are drawn into axes.plot -- the inset one --
+    // which is what keeps the ink inside the plot band the on-screen check reads.
+    const simlab::PlotLabels labLabels = simlab::plotLabels();
+    const chart::AxisLayout labAxes =
+        chart::axesLayout(labLabels.title, labLabels.yText, labLabels.xText, r, !series.empty(),
+                          labLabels.series, f, world, 12.f, 12.f);
+    const chart::Frame plot = labAxes.plot;
+
     // The frame itself carries ink, so the check can assert the plot is on screen even
     // when the series is flat.
     sf::RectangleShape frameShape(sf::Vector2f(f.right - f.left, f.bottom - f.top));
@@ -2378,7 +2398,7 @@ void GameRenderer::drawSimulationLab(Game& game)
 
     if (!chart::isFlat(r))
     {
-        const std::vector<sf::Vertex> bands = chart::drawdownBands(series, f, sf::Color(200, 90, 90, 60));
+        const std::vector<sf::Vertex> bands = chart::drawdownBands(series, plot, sf::Color(200, 90, 90, 60));
         if (!bands.empty())
         {
             sf::VertexArray shading(sf::PrimitiveType::Triangles);
@@ -2387,7 +2407,7 @@ void GameRenderer::drawSimulationLab(Game& game)
             game.window.draw(shading);
         }
 
-        const std::vector<sf::Vertex> line = chart::polyline(series, f, sf::Color(120, 220, 170));
+        const std::vector<sf::Vertex> line = chart::polyline(series, plot, sf::Color(120, 220, 170));
         if (line.size() >= 2)
         {
             sf::VertexArray curve(sf::PrimitiveType::Lines);
@@ -2398,22 +2418,103 @@ void GameRenderer::drawSimulationLab(Game& game)
 
         // The zero line: where the bankroll neither gained nor lost, so the player can
         // read the swing against a real reference rather than the frame's edge.
-        const float zeroY = chart::scaleY(0.0, r, f);
+        const float zeroY = chart::scaleY(0.0, r, plot);
         sf::VertexArray zeroLine(sf::PrimitiveType::Lines, 2);
-        zeroLine[0].position = sf::Vector2f(f.left, zeroY);
+        zeroLine[0].position = sf::Vector2f(plot.left, zeroY);
         zeroLine[0].color = sf::Color(160, 160, 160, 120);
-        zeroLine[1].position = sf::Vector2f(f.right, zeroY);
+        zeroLine[1].position = sf::Vector2f(plot.right, zeroY);
         zeroLine[1].color = sf::Color(160, 160, 160, 120);
         game.window.draw(zeroLine);
 
-        // The axis labels come from chart::bucketExtremes, so the labels name the true
-        // max AND the true min of each bucket rather than a sampled point (IDEAS #6).
-        const std::vector<chart::Extreme> extremes = chart::bucketExtremes(series, 8u);
-        for (const chart::Extreme& e : extremes)
+        // D8b -- the hand-placed bucket-max numbers are GONE: they named no axis,
+        // no unit and no interval, and their count was a fixed 8 rather than the
+        // density the frame's own world size implies. The ticks now come from the
+        // layout, at chart::autoTickCount's density, and the numbers printed on
+        // them are the tick's own VALUE -- the honest answer for "what is this
+        // position worth" -- rather than a bucket maximum.
+        for (const chart::Tick& t : labAxes.yTicks)
         {
-            const float x = chart::scaleX(e.firstIndex, series.size(), f);
-            center(std::to_string(static_cast<long long>(e.max)), 12u, sf::Color(150, 150, 150),
-                   chart::scaleY(e.max, r, f) - 10.f * scale);
+            sf::VertexArray mark(sf::PrimitiveType::Lines, 2);
+            mark[0].position = sf::Vector2f(plot.left - 4.f, t.pos);
+            mark[1].position = sf::Vector2f(plot.left, t.pos);
+            mark[0].color = mark[1].color = sf::Color(150, 150, 150);
+            game.window.draw(mark);
+
+            std::ostringstream oss;
+            oss << static_cast<long long>(t.value);
+            sf::Text label(FontManager::get(), oss.str(), static_cast<unsigned>(12u * scale + 0.5f));
+            label.setFillColor(sf::Color(150, 150, 150));
+            const sf::FloatRect lb = label.getLocalBounds();
+            label.setOrigin(sf::Vector2f(lb.size.x + 6.f, lb.size.y * 0.5f));
+            label.setPosition(sf::Vector2f(plot.left, t.pos));
+            game.window.draw(label);
+        }
+        for (const chart::Tick& t : labAxes.xTicks)
+        {
+            sf::VertexArray mark(sf::PrimitiveType::Lines, 2);
+            mark[0].position = sf::Vector2f(t.pos, plot.bottom);
+            mark[1].position = sf::Vector2f(t.pos, plot.bottom + 4.f);
+            mark[0].color = mark[1].color = sf::Color(150, 150, 150);
+            game.window.draw(mark);
+        }
+    }
+
+    // The title, the two axis labels and the legend keys -- all from the ONE call
+    // above, so the screen and the audit name one string (rule 7). The x label is
+    // drawn in the strip the layout measured for it; the y label right-aligned to
+    // the gutter it owns, the tree's convention.
+    if (!labAxes.title.text.empty())
+    {
+        sf::Text t(FontManager::get(), labAxes.title.text, static_cast<unsigned>(14u * scale + 0.5f));
+        t.setFillColor(sf::Color(220, 220, 220));
+        t.setPosition(sf::Vector2f(labAxes.title.box.left, labAxes.title.box.top));
+        game.window.draw(t);
+    }
+    if (!labAxes.labels.x.text.empty())
+    {
+        sf::Text t(FontManager::get(), labAxes.labels.x.text, 12u);
+        t.setFillColor(sf::Color(150, 150, 150));
+        t.setPosition(sf::Vector2f(labAxes.labels.x.box.left, labAxes.labels.x.box.top));
+        game.window.draw(t);
+    }
+    if (!labAxes.labels.y.text.empty())
+    {
+        sf::Text t(FontManager::get(), labAxes.labels.y.text, 12u);
+        t.setFillColor(sf::Color(150, 150, 150));
+        const sf::FloatRect lb = t.getLocalBounds();
+        t.setOrigin(sf::Vector2f(lb.size.x, lb.size.y * 0.5f));
+        t.setPosition(sf::Vector2f(labAxes.labels.y.box.right,
+                                   (labAxes.labels.y.box.top + labAxes.labels.y.box.bottom) * 0.5f));
+        game.window.draw(t);
+    }
+    {
+        // The legend keys: one swatch per series, in the ink that series draws.
+        const std::vector<chart::LegendRow> rows = labAxes.legend;
+        std::size_t row = 0;
+        for (const chart::LegendRow& lr : rows)
+        {
+            if (!(lr.swatch.right > lr.swatch.left) || !(lr.swatch.bottom > lr.swatch.top))
+            {
+                ++row;
+                continue;   // the gutter had no room for this row -- draw no key
+            }
+            sf::RectangleShape swatch(sf::Vector2f(lr.swatch.right - lr.swatch.left,
+                                                  lr.swatch.bottom - lr.swatch.top));
+            swatch.setPosition(sf::Vector2f(lr.swatch.left, lr.swatch.top));
+            swatch.setFillColor(row < labLabels.series.size()
+                                    ? labLabels.series[row].color
+                                    : sf::Color(200, 90, 90));
+            game.window.draw(swatch);
+            // The name is the tree's naming mechanism (R2-3(a)): the layout gives
+            // the box, the string comes from the surface's own labels.
+            if (row < labLabels.series.size() && !labLabels.series[row].name.empty())
+            {
+                sf::Text name(FontManager::get(), labLabels.series[row].name, 12u);
+                name.setFillColor(sf::Color(180, 180, 180));
+                name.setPosition(sf::Vector2f(lr.text.left, lr.text.top));
+                game.window.draw(name);
+            }
+            ++row;
         }
     }
 

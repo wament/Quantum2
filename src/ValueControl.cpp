@@ -207,10 +207,19 @@ const std::vector<Spec>& authoredControls()
              Scope::Lab,
              "On",
              "Off",
+             // D8a FIX-NOW: the rect sat at topFrac 0.30 / bottomFrac 0.36, so slotYAt's
+             // centre was 0.33*worldH -- INSIDE the Lab's 3-row setup band, whose rows hang
+             // off slotYAt("setup") = 0.30*worldH at a 34-unit scaled pitch (270/304/338 at
+             // 900, 168/189/210 at 560). "Keep history   Off" therefore drew on top of the
+             // "Bet policy (Flat / Kelly / RekoRamp)" row at every size -- the text-on-text
+             // the vision pass caught on the Sim Lab shot. The centre is now the setup band's
+             // FOURTH slot: 0.30 + 3*34/900 = 0.41333, i.e. one pitch below the last row, so
+             // the switch clears the band at 1600x900, 1280x720, 1024x640 and 900x560. The
+             // rect keeps its 0.06*worldH height, so the click target moves with the line.
              0.70f,
              0.90f,
-             0.30f,
-             0.36f,
+             0.3833f,
+             0.4433f,
              14.f},
         // D6d: the Counting drill's own "what should I do?" modifier -- a D0b switch on the
         // drill's HUD (the operator's answer 9), NOT a chooser row. Scope::Drill and default 0.0

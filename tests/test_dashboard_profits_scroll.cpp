@@ -211,7 +211,59 @@ TEST_CASE("Profits:scroll: the window clamps at the series' end and at its start
     }
 }
 
+TEST_CASE("Profits:empty: the tab names the history it read when it has nothing to draw",
+          "[Profits][empty][D8a]")
+{
+    // D8a -- the vision pass scored the Profits tab's content area CRITICAL at 1600x900:
+    // with no history the tab drew NOTHING under the tab bar. Every sibling tab says why
+    // it is empty -- the Hands tab returns a NO HANDS row (src/StatsDashboard.cpp:1135-1139),
+    // the Leaks tab draws "No leaks recorded yet." (:2312), the Progress tab encodes the
+    // sentence as a chart-spec title (:483). The rule is stated in the Hands tab's own
+    // comment: "An empty panel must say what it looked at, not be silent."
+    StatsDashboard dashboard;
+    const StatsDashboard::ProfitsWindow emptyWin =
+        dashboard.profitsVisibleWindow(1600.f, 900.f, 0);
+
+    // The window is honestly empty -- this is the state the draw site returns early on.
+    CHECK(emptyWin.count == 0u);
+    CHECK(emptyWin.curveSamples.empty());
+
+    const std::string text = StatsDashboard::profitsEmptyText();
+
+    // It says something, and it names the SOURCE the graph reads. A bare "no data" would
+    // clear the blank screen and still tell a player nothing about where the data comes from.
+    CHECK_FALSE(text.empty());
+    CHECK(text.find("career") != std::string::npos);
+    CHECK(text.find("No rounds recorded yet") != std::string::npos);
+
+    // ASCII only (U13): the tab's strings are drawn with the shipped font. The cast is
+    // required -- `char` is signed on x86, so `ch < '\x80'` compares against -128 and is
+    // false for EVERY byte, which is a check that can never pass.
+    for (const char ch : text)
+        CHECK(static_cast<unsigned char>(ch) < 0x80u);
+
+    // The line is drawn into profitsPlotRect -- the ONE rect the click and the curve read
+    // -- and NOT into the graph's axes: with no data profitsVisibleWindow() returns a
+    // DEFAULT window whose plot is (0,0,0,0) (src/StatsDashboard.cpp:1584), so axesLayout's
+    // titleSlot computes plot.top - height and CLAMPS IT TO y 0 (src/ChartPrimitives.cpp:301-320).
+    // A line drawn at the axes' title slot would land on the dashboard title. The rect is
+    // fractions of the world only, so it is valid with no career: 0.12*w, 0.26*h.
+    const sf::FloatRect band = StatsDashboard::profitsPlotRect(1600.f, 900.f);
+    CHECK(band.position.x == 1600.f * 0.12f);
+    CHECK(band.position.y == 900.f * 0.26f);
+    CHECK(band.position.y >= 900.f * 0.16f);   // below the tab bar's top
+    CHECK(band.position.y < 900.f);            // inside the world
+    CHECK(band.position.x >= 0.f);
+    CHECK(band.position.x + band.size.x <= 1600.f);
+
+    // And the axes really are unusable in this state -- which is WHY the draw site must
+    // not read them. Asserted, not assumed.
+    const StatsDashboard::ProfitsGraphLayout g = dashboard.profitsGraphLayout(1600.f, 900.f);
+    CHECK(g.axes.title.box.top == 0.f);
+}
+
 TEST_CASE("Profits:scroll: the smoothing click's pane is the SAME rect the curve is drawn into",
+
           "[Profits:scroll:]")
 {
     for (const WorldSize& world : kWorlds)

@@ -10,6 +10,7 @@
 
 #include "HUDState.hpp"
 #include "StatBox.hpp"
+#include "ChartPrimitives.hpp"   // D8b-5: chart::axesLayout -- the ONE call each pane makes
 
 // Folded out of Panel: the HUD now owns its three panels directly as HudPanel units (a background rectangle plus the
 // StatBoxes it lays out). The old separate Panel class was a one-level-of-indirection that only HUD ever used, so
@@ -80,6 +81,38 @@ public:
     // per-shoe and its session view (see cycleGraphScope), and this is the hit-test InputHandler uses. Exposed for that
     // hit-test and for the layout tests, which measure the real pane rects instead of re-deriving coordinates.
     std::vector<sf::Rect<float>> chartPaneBounds() const;
+
+    // D8b-5 -- the three panes' rubric: the five points as DATA, reached through the
+    // ONE chart::axesLayout call each pane makes. The point of the accessor is not a
+    // second description of the charts -- it is that the audit reads the SAME series
+    // drawCharts() draws (activeBankrollSeries/activeEdgeSeries/activeBetHistogram),
+    // so a pane that hand-places a title, a label or a tick cannot agree with the
+    // recomputation the test does.
+    //
+    // The world size is passed in because the rubric is asserted in WORLD UNITS at
+    // 1280x720 and 1024x640 (rule 3: never the 1600x900 design size, the one size a
+    // hand-placed panel fits). The HUD itself keeps authoring from Constants::WINDOW_*
+    // -- tests/test_hud_layout.cpp:206-210 asserts that invariance -- so this accessor
+    // describes the pane geometry at any world size without moving what is drawn.
+    //
+    // The panes are LEGEND-EXEMPT (D0a-2's carve-out: one series each, and `grep -i
+    // legend src/HUD.cpp` is empty at HEAD). They stay in the rubric for the other
+    // four points, so `series` is deliberately empty and `axes.legend` comes back
+    // empty from the same call.
+    struct ChartRubricEntry
+    {
+        std::string id;                  // hud-bankroll / hud-edge / hud-bets, in chartPaneBounds() order
+        chart::Frame frame{};            // the inset plot the pane draws its series into
+        std::string title;               // point 1
+        std::string xLabel;              // point 2, with its unit
+        std::string yLabel;              // point 2, with its unit
+        std::string unit;                // the unit word both labels carry
+        std::vector<double> plotted;     // point 4 -- the series the pane plots
+        chart::AxisLayout axes{};        // points 1, 2, 3 from the ONE call
+    };
+
+    // The three panes' entries, in chartPaneBounds() order.
+    std::vector<ChartRubricEntry> chartRubric(float worldW, float worldH) const;
 
     // U12 part 1: per-graph view toggles. Clicking a side-panel graph switches ONLY that graph between its per-shoe view
     // (the default) and the session view (every shoe in this play window); each graph is independent, so no control moves

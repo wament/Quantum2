@@ -23,6 +23,12 @@
 #include "BetPolicy.hpp"
 #include "SimLabHistory.hpp" // D2c: the run record and the aggregate this surface draws (pure, no window type)
 
+// D8b-4 needs chart::LegendEntry for the plot's legend strings. This header
+// stays window-free (rule 7): ChartPrimitives.hpp is pure geometry and colour,
+// no RenderWindow, and it is the SAME header the renderer includes -- one
+// definition of a legend entry, not a second one here.
+#include "ChartPrimitives.hpp"
+
 namespace simlab
 {
 
@@ -229,5 +235,43 @@ inline constexpr int kResultRowCount = 12;
 // a header declaration with no definition was a promise nothing could satisfy, so
 // the two accessors that used to be declared here are gone and the table is the
 // only thing the screen can read.
+
+// D8b-4 -- the Lab plot's OWN strings, in one place: the draw site and the
+// graph rubric both read this, so a label cannot move on the screen without
+// the audit following it (rule 7). The plot draws TWO datasets -- the
+// convergence curve and the running-peak drawdown band -- so the rubric's
+// fifth point (a legend per series) is not optional here: an unkeyed band
+// over an unlabelled curve is the same "what is even being conveyed" defect
+// the Progress tab's audit names. The unit is CHIPS, the panel's currency
+// (the same word the "Net" and "Max drawdown" rows print), and the x axis
+// counts HANDS -- the row above the plot says how many ran, and the series
+// is sampled every sampleStride hands. ASCII only (U13).
+struct PlotLabels
+{
+    std::string title;
+    std::string xText;
+    std::string yText;
+    std::string unit;
+    std::vector<chart::LegendEntry> series; // one entry per dataset drawn
+};
+PlotLabels plotLabels();
+
+// D8b-4 -- the Lab plot's rubric entry: the five points as data, reached
+// through the ONE chart::axesLayout call the draw site makes. The frame is
+// the layout's own inset plot, so the audit measures the geometry the screen
+// draws rather than a copy of it.
+struct RubricEntry
+{
+    std::string id;                  // "lab-plot"
+    std::string title;               // point 1
+    std::string xLabel;              // point 2, with its unit
+    std::string yLabel;              // point 2, with its unit
+    std::string unit;                // the unit word both labels carry
+    std::vector<chart::LegendEntry> series; // point 5's keys
+    chart::Frame frame{};            // the inset plot the series is drawn into
+    std::vector<double> plotted;     // point 4 -- the series the renderer plots
+    chart::AxisLayout axes{};        // points 1, 2, 3, 5 from the ONE call
+};
+RubricEntry plotRubricEntry(const RunSummary& summary, float worldW, float worldH);
 
 } // namespace simlab

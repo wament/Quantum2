@@ -269,6 +269,28 @@ inline std::string dump(float worldW, float worldH)
             out << "profits\t" << i << "\txtick" << i << "\t" << g.axes.xTicks[i].pos << '\n';
     }
 
+    // D8a -- the Statistics row panels (Leaks / Hands / Overview) and the dashboard's OWN
+    // title. These three tabs emitted no layout line at all before, so the guard could not
+    // see the dashboard title land on the tab's section title -- the collision the operator
+    // saw. The keys are the strings the tabs draw; every y comes from the panel's own layout
+    // (leakLayout, whose titleY is statsSectionTitleY) and from statsDashboardTitleY, so the
+    // screen and this table cannot drift (rule 7). Hands and Overview share the titleY and
+    // the header stack, so one section covers all three row panels.
+    {
+        const PresentationLayout::LeakPanelLayout L =
+            PresentationLayout::leakLayout(worldW, worldH, 12);
+        out << "statspanels\t-1\tdashboard_title\t"
+            << PresentationLayout::statsDashboardTitleY(worldH) << '\n';
+        out << "statspanels\t-1\tsection_title\t" << L.titleY << '\n';
+        out << "statspanels\t-1\tmode_line\t" << L.modeLineY << '\n';
+        out << "statspanels\t-1\thonesty_line\t" << L.honestyY << '\n';
+        out << "statspanels\t-1\theadline\t" << L.headlineY << '\n';
+        for (int i = 0; i < L.visibleRows; ++i)
+            out << "statspanels\t" << i << "\trow" << i << "\t"
+                << L.startRowY + L.rowPitch * static_cast<float>(i) << '\n';
+        out << "statspanels\t-1\toverflow\t" << L.overflowY << '\n';
+    }
+
     // D1b -- the Progress tab's legend rows, emitted BY NAME so the on-screen
     // check resolves them from the binary rather than guessing a pixel. The keys
     // are the tab's OWN spec ids -- the same strings progressChartSpec() builds

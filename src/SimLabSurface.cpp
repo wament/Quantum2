@@ -322,8 +322,19 @@ float setupRowYAt(const std::string& key, float worldH)
     const auto& rows = setupRows();
     for (std::size_t i = 0; i < rows.size(); ++i)
         if (rows[i].key == key)
+            // D8a FIX-NOW: the pitch is 34 design units, not 28. The rows are drawn at a
+            // 20 pt size SCALED by worldH/kDesignWorldHeight (src/GameRenderer.cpp:2240),
+            // so the drawn line box is 1.362 * 20 * scale = 27.24 * scale. A 28-unit scaled
+            // pitch left only 0.76 units of clearance at 900 and NEGATIVE clearance at 640
+            // (28*0.711 = 19.91 < 27.24*0.711 = 19.37 is false: 19.91 > 19.37, but the
+            // measured noto box is 27.24 at 20 pt, so at 640 the box is 19.37 and the pitch
+            // 19.91 -- 0.54 clearance, and the long "Bet policy (Flat / Kelly / RekoRamp)"
+            // label's ascenders/descenders ate it). 34 clears the scaled box at every world
+            // size the acceptance names (34 - 27.24 = 6.76 at 900; 34*0.711 - 27.24*0.711 =
+            // 4.79 at 640). The band hangs off slotYAt("setup") = 0.30 * worldH, so the
+            // last row (index 2) sits at 0.30*worldH + 2*34*scale, far above the 0.92 hint.
             return slotYAt("setup", worldH) +
-                   static_cast<float>(i) * (28.f * worldH /
+                   static_cast<float>(i) * (34.f * worldH /
                                             PresentationLayout::kDesignWorldHeight);
     return -1.f;
 }
@@ -342,6 +353,70 @@ PlotFrame plotFrame()
     return PlotFrame{0.10f, 0.90f,
                      L.plotTop / PresentationLayout::kDesignWorldHeight,
                      L.plotBottom / PresentationLayout::kDesignWorldHeight};
+}
+
+// ---------------------------------------------------------------------------
+// D8b-4 -- the Lab plot's OWN strings, in one place. The draw site (src/GameRenderer.cpp)
+// and the rubric both read this, so a label cannot move on the screen without the audit
+// following it (rule 7). The plot draws TWO datasets -- the convergence curve and the
+// running-peak drawdown band -- so the rubric's fifth point (a legend per series) is NOT
+// optional here: an unkeyed band over an unlabelled curve is the same "what is even being
+// conveyed" defect the Progress tab's audit names. The colours are the ink the draw site
+// puts down (src/GameRenderer.cpp:2381 the band, :2390 the curve), stated here so the key
+// and the ink are one fact. ASCII only (U13).
+// ---------------------------------------------------------------------------
+PlotLabels plotLabels()
+{
+    PlotLabels l;
+    l.title = "Bankroll over the run - Simulation Lab";
+    l.yText = "bankroll, in chips";
+    l.xText = "hands played (oldest at the left)";
+    l.unit = "chips";
+    l.series.push_back(chart::LegendEntry{"line: bankroll, in chips", sf::Color(120, 220, 170)});
+    l.series.push_back(chart::LegendEntry{"band: drawdown from the running peak, in chips", sf::Color(200, 90, 90)});
+    return l;
+}
+
+// The Lab plot's rubric entry: the five points as data, reached through the ONE
+// chart::axesLayout call the draw site makes. The frame is the layout's OWN inset plot,
+// so the audit measures the geometry the screen draws rather than a copy of it -- the
+// curve and the band must be drawn into axes.plot, not into the un-inset frame, or the
+// two disagree.
+//
+// DECISION (recorded in RESULT_D8b.md): the entry takes the RunSummary it describes
+// rather than reaching for a global, because the surface is window-free and the caller
+// (the renderer, the test) already owns the summary. The x axis counts HANDS -- the
+// series is sampled every sampleStride hands, and the row above the plot says how many
+// ran -- so the unit word is "hands", which is already in the accepted vocabulary.
+RubricEntry plotRubricEntry(const RunSummary& summary, float worldW, float worldH)
+{
+    RubricEntry e;
+    e.id = "lab-plot";
+
+    const PlotLabels l = plotLabels();
+    const std::vector<double> series = convergenceSeries(summary);
+
+    // The frame the draw site builds: chart::frame over the world size and plotFrame()'s
+    // fractions. axesLayout then insets it away from the label boxes it measures.
+    const PlotFrame pf = plotFrame();
+    const chart::Frame outer = chart::frame(sf::Vector2f(worldW, worldH),
+                                            pf.leftFrac, pf.rightFrac, pf.topFrac, pf.bottomFrac);
+
+    // THE ONE CALL (D0a's published surface): title strip, axis labels, inset plot,
+    // density ticks, gutter legend. The font is the Lab's own 12 pt label size and the
+    // legend rows one line of that height, so the furniture sits in the bands the panel
+    // already reserves.
+    e.axes = chart::axesLayout(l.title, l.yText, l.xText, chart::range(series), !series.empty(),
+                               l.series, outer, sf::Vector2f(worldW, worldH), 12.f, 12.f);
+
+    e.title = e.axes.title.text;
+    e.xLabel = e.axes.labels.x.text;
+    e.yLabel = e.axes.labels.y.text;
+    e.unit = l.unit;
+    e.series = l.series;
+    e.plotted = series;
+    e.frame = e.axes.plot;
+    return e;
 }
 
 // ---------------------------------------------------------------------------
