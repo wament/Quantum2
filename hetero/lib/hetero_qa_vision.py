@@ -35,7 +35,7 @@ PLANNER_URL   = os.environ.get("HETERO_QA_VISION_URL", "http://localhost:8080/v1
 PLANNER_MODEL = os.environ.get("HETERO_QA_VISION_MODEL",
                                os.environ.get("HETERO_PLANNER_MODEL", "swift-1.5-iq3_s"))
 MAX_TOKENS = int(os.environ.get("HETERO_QA_VISION_MAX_TOKENS", "1200"))   # reasoning model: needs room
-CALL_WALL  = int(os.environ.get("HETERO_QA_VISION_CALL_WALL", "300"))    # per vision call (reasoning model is slow with vision)
+CALL_WALL  = int(os.environ.get("HETERO_QA_VISION_CALL_WALL", "600"))    # per vision call (the reasoning model is slow + verbose with vision; 300s timed out on the 900x560 calls)
 SIZES      = [(1600, 900), (900, 560)]                                     # rule 3: the 2nd is the point
 CAP        = int(os.environ.get("HETERO_QA_VISION_MAX_SCREENS", "8"))      # the "not too much" bound
 
@@ -45,8 +45,11 @@ CAP        = int(os.environ.get("HETERO_QA_VISION_MAX_SCREENS", "8"))      # the
 # Tournament now). Each screen is reached by a FRESH launch, so nav state cannot leak.
 SCREEN_NAV = {
     "menu":               [],
-    "statistics_profits": [("click", "Statistics", "main")],
-    "statistics_progress":[("click", "Statistics", "main"), ("key", "Tab")],
+    # The Stats screen opens on Overview (StatsDashboard tab_ default = Overview). Right
+    # cycles tabs FORWARD (InputHandler:1243 -> nextTabForTest -> advanceTab(true)); the
+    # enum order is Overview,Hands,Profits,Progress,Leaks. So Profits = Right x2, Progress = Right x3.
+    "statistics_profits": [("click", "Statistics", "main"), ("key", "Right"), ("key", "Right")],
+    "statistics_progress":[("click", "Statistics", "main"), ("key", "Right"), ("key", "Right"), ("key", "Right")],
     "simlab":             [("click", "SimulationLab", "main")],
     "counting_drill":     [("click", "StrategyTrainer", "main")],
     "tournament":         [("click", "Tournament", "main")],
