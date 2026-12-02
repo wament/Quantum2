@@ -1,105 +1,127 @@
-# TASK: D7c — finish the replay Analysis panel: restore the preserved pure layer, wire the draw site to the measured stack, ship the dump rows, write the report
+# TASK: D8b — inventory every graph, score each against the five-point rubric, close the gaps through chart::axesLayout, land the graphRubricTitle seam
 
 ## Files in scope
-- `include/ReplayLayout.hpp`
-- `src/ReplayView.cpp`
-- `include/LayoutDump.hpp`
-- `tests/test_replay_layout.cpp`
-- `tests/test_layout_dump.cpp`
-- `.summaries/0.7/RESULT_D7c.md`
+- tests/test_graph_rubric.cpp
+- src/StatsDashboard.cpp
+- include/StatsDashboard.hpp
+- src/SimLabSurface.cpp
+- include/SimLabSurface.hpp
+- src/GameRenderer.cpp
+- src/HUD.cpp
+- include/HUD.hpp
+- CMakeLists.txt
+- .summaries/0.7/GRAPH_AUDIT.md
+- .summaries/0.7/RESULT_D8b.md
 
 **DROPPED from the manifest's SCOPE**
-- `include/ReplayView.hpp` — `drawAnalysisOverlay(const ReplayInternals::ReplayState&)` keeps its signature; the panel's scroll offset stays 0 this round (the wheel event is consumed in `src/Replay.cpp`, a DO_NOT_TOUCH file), so no member is added and the header needs no edit.
-- `tools/visual_check/check_replay_sizes.py` — its R2 band (world x 1330–1570) is a **constraint** on the panel width, not a deliverable; `panelW` stays 260 so R2 stays green. The panel-ink overlap probe is the named follow-up in `RESULT_D7c.md`; every acceptance postcheck runs `ctest`, not the visual script.
-- `CMakeLists.txt` — `tests/test_replay_layout.cpp` (registered at line 243) and `tests/test_layout_dump.cpp` are already in the explicit source list; this round creates **no new test TU**, so the list does not change.
+- `tools/visual_check/check_graph_rubric.py` — no new on-screen script: the rubric's five points are geometry and strings, and the existing scripts already police the ink they name (`check_progress_legibility.py` P3/P4 asserts caption-band and legend-band ink; `check_simulation_lab.py` L4 asserts curve pixels in the plot band; `check_dashboard_profits.py` asserts the Profits furniture). A new script would need a row in `tools/visual_check/README.md`, which is not in scope, and no POSTCHECK names one.
 
 ## Read first
-Restore first (step 1 below) — the line numbers here are **post-restore**. If a range looks wrong, re-anchor with one cheap `grep -n '<symbol>' <file>` (allowed) rather than re-reading.
-- `include/ReplayLayout.hpp` lines 1-375 — the whole header **after** the restore: the history helpers, `Geometry` (the new `panelW` is appended at the end), and the restored D7c pure layer (`analysisLinePitch`, `analysisPanelWidth`, `AnalysisLineSpec`, `AnalysisLineBox`, `AnalysisStack`, `analysisStack`, `analysisMaxScrollOffset`) plus `geometryFor`'s panel block. This is the API the draw site and the dump must call.
-- `src/ReplayView.cpp` lines 1-40 — includes and the file-local `worldDrawSize` (the world-unit basis; the draw site must keep using it).
-- `src/ReplayView.cpp` lines 286-482 — `drawAnalysisOverlay` end to end: the `float y = 45.f` start, `const float lineHeight = 22.f`, the `sf::Vector2f(260.f, g.panelH)` background, and every line with its size, colour and **condition** (the Basic Strategy block, the `Actual:` line and the Kelly `Actual: $` line are conditional).
-- `tests/test_replay_layout.cpp` lines 1-42 — includes (the restore adds the SFML + `PresentationLayout` includes) and the file's opening comment.
-- `tests/test_replay_layout.cpp` lines 104-129 — `sameGeometry`, the field-for-field comparison; a new `Geometry` field must NOT be inserted into the existing field order.
-- `tests/test_replay_layout.cpp` lines 159-186 — the pins `panelX == 1320.f`, `panelTop == 10.f`, `panelH == 680.f` that the draw site must keep.
-- `tests/test_replay_layout.cpp` lines 187-484 — the restored `Replay:analysis:` cases (the measured-box helper, the 12-line panel table, the collision/inside/widest/start/section/scroll cases). Do not rewrite them; extend the file.
-- `include/PresentationLayout.hpp` lines 495-535 — `rectsOverlap` / `rectInside`, the shared predicates every overlap case must use.
-- `tests/test_hud_layout.cpp` lines 1-30 — the precedent for loading the real font once (`assets/fonts/roboto/RobotoFlex-VariableFont.ttf`) in a layout test.
-- `src/Replay.cpp` lines 899-912 — **read only, never edit**: `maxHistoryScrollOffset()`'s clamp shape (`entries - visible`, floored at 0) that `analysisMaxScrollOffset` mirrors.
-- `include/LayoutDump.hpp` lines 1-30 — the namespace, the `dump(worldW, worldH)` signature and the tab-separated row contract (`section\tindex\tkey\ty`).
-- `include/LayoutDump.hpp` lines 300-368 — the D6b/D6c/D6d precedent for appending a section at the **END** of `dump()` so no existing row moves a byte.
-- `tests/test_layout_dump.cpp` lines 1-75 — the include order (`Constants.hpp` before `Game.hpp`), the `Row` struct, `parse()` and the `section()` helper your new case will use.
-- `tools/visual_check/check_replay_sizes.py` lines 20-40 — the check list, including R2's "the analysis panel occupies world x 1320-1580".
-- `tools/visual_check/check_replay_sizes.py` lines 245-258 — R2's band (world 1330-1570): the panel's right edge must stay at world x 1580, so `panelW` stays 260.
-- Do NOT open: `src/Replay.cpp` whole (48,331 ch), `include/Replay.hpp` whole (25,520 ch), `src/GameRenderer.cpp`, `src/Game.cpp`, `src/InputHandler.cpp`, `src/StatsDashboard.cpp`, `include/nlohmann/json.hpp` (~230,000 tok, HTTP 400), `.summaries/0.4/CONTEXT.md`, `.summaries/0.6/LEDGER.md`, `.summaries/0.6/METRICS.jsonl`, anything under `build/`, `RESULT.md` (431,869 ch — the harness folds your fragment in; you never read it).
+- `/home/william-ament/.cache/hetero_phase/halted/D8b-20261202-021628/untracked/tests/test_graph_rubric.cpp` whole (13,648 chars) — the prior attempt's red test; it is the scorecard, reuse it
+- `/home/william-ament/.cache/hetero_phase/halted/D8b-20261202-021628/work.patch` lines 1-110 — the prior attempt's header hunks (HUD, SimLab, StatsDashboard declarations) worth keeping
+- `.summaries/0.7/critiques.md` lines 27-32 — the operator's five points, verbatim
+- `include/ChartPrimitives.hpp` lines 29-45 — `Frame`, `Range`
+- `include/ChartPrimitives.hpp` lines 151-280 — D0a's published furniture: `Tick`, `axisTicks`, `autoTickCount`, `LabelSlot`, `AxisLabels`, `LegendEntry/Row`, `AxisLayout`, `axesLayout`
+- `src/ChartPrimitives.cpp` lines 255-292 — `axisTicks`: empty for no data, ONE tick for flat, inclusive ends
+- `src/ChartPrimitives.cpp` lines 495-530 — `axesLayout`: title strip → labels → inset plot → ticks → legend, in that order
+- `include/StatsDashboard.hpp` lines 1-20 — includes; the header is headless-safe
+- `include/StatsDashboard.hpp` lines 114-135 — `ProgressData` (career/daily/tournament shoes, shoe/session bankroll)
+- `include/StatsDashboard.hpp` lines 140-150 — `ComputedStats::perRoundProfit`, `bankrollSeries`
+- `include/StatsDashboard.hpp` lines 200-232 — `ProgressChartSpec` (id, title, yQuantity, unit, xRange, legend, plotsData)
+- `include/StatsDashboard.hpp` lines 250-268 — `progressColors()`, `progressLegendEntries()`
+- `include/StatsDashboard.hpp` lines 315-325 — `bankrollSeriesForTest()`, `progressChartSpecForTest()`
+- `include/StatsDashboard.hpp` lines 420-460 — `ProfitsLabels`, `ProfitsGraphLayout`, `profitsGraphLayout()` — the pattern to copy
+- `include/StatsDashboard.hpp` lines 515-545 — the private section; where the new public seam goes (append before `private:`)
+- `src/StatsDashboard.cpp` lines 245-262 — `progressCareerSeries()`, `progressLiveSeries()`
+- `src/StatsDashboard.cpp` lines 350-395 — the spec builder's top-curve row: title, yQuantity, unit "chips", xRange
+- `src/StatsDashboard.cpp` lines 500-530 — the two `*-axis-caption` spec rows (the hand-placed captions' strings)
+- `src/StatsDashboard.cpp` lines 620-645 — `topAxisCaption()`, `bottomAxisCaption()`, `progressHintText()`
+- `src/StatsDashboard.cpp` lines 1490-1548 — `profitsVisibleWindow()`: the window, `yRange`, `yTicks`, `xTicks`
+- `src/StatsDashboard.cpp` lines 1690-1762 — `profitsLabels()` + `profitsGraphLayout()`: the ONE `axesLayout` call, the model for every graph
+- `src/StatsDashboard.cpp` lines 1955-1990 — the Progress panels' band model and `topFrame`
+- `src/StatsDashboard.cpp` lines 2055-2075 — the top chart's hand-placed caption + legend draw sites (the defect)
+- `src/StatsDashboard.cpp` lines 2143-2162 — the bottom chart's hand-placed caption + legend draw sites (the defect)
+- `src/StatsDashboard.cpp` lines 2276-2284 — `drawOverviewTab()`: proves it is a row panel, not a graph
+- `src/StatsDashboard.cpp` lines 2343-2350 — `drawHandsTab()`: same
+- `src/StatsDashboard.cpp` lines 2415-2427 — end of file; where the registry lands
+- `include/SimLabSurface.hpp` lines 1-20 — the surface's contract, window-free
+- `include/SimLabSurface.hpp` lines 110-160 — `PlotFrame`, `plotFrame()`, `convergenceSeries()`, `bandSeries()`
+- `include/SimLabSurface.hpp` lines 218-232 — end of file; where `PlotLabels` lands
+- `src/SimLabSurface.cpp` lines 320-350 — `plotFrame()`: the Lab plot's fractions
+- `src/GameRenderer.cpp` lines 2350-2427 — the Lab plot's draw site: the hand-placed bucket-max numbers (the defect)
+- `include/PresentationLayout.hpp` lines 1150-1172 — `progressPanelLayout()`: the Progress panels' plot bands
+- `include/HUD.hpp` lines 60-95 — `chartPaneBounds()`, the active-series accessors; where `chartRubric()` lands
+- `src/HUD.cpp` lines 378-425 — the HUD chart constants, `leftPanelCharts()`, `plotArea()`, `drawChartFrame()` (hand-placed title)
+- `src/HUD.cpp` lines 583-605 — `drawLineChart()`: `drawYAxis`/`drawXTicks` (hand-placed ticks)
+- `src/HUD.cpp` lines 716-745 — `drawCharts()`: the three panes' titles and series
+- `include/HUDState.hpp` lines 105-118 — `bankrollSeries`, `edgeSeries` (the HUD's plotted data)
+- `tests/test_support.hpp` lines 55-90 — `make_card`
+- `tests/test_support.hpp` lines 148-180 — `IsolatedHome`
+- `tests/test_progress_tab.cpp` lines 30-60 — `shoeEndingAt()` / `dataWith()`: the Progress fixture to copy
+- `tests/test_sim_lab_surface.cpp` lines 218-246 — the Lab series fixture (`demoSummary(0xB4C5EEDULL, 4000, BetPolicyId::Flat)`)
+- `tests/test_hud_layout.cpp` lines 24-36 — `testFont()`; lines 328-355 — the `HUDState` fixture that feeds the panes
+- `CMakeLists.txt` lines 330-336 — the end of the explicit test source list
+- **Do NOT open** whole: `src/StatsDashboard.cpp` (117,806 chars), `src/GameRenderer.cpp` (120,445), `src/Game.cpp` (123,467), `src/HUD.cpp` (43,234), `src/ChartPrimitives.cpp` (26,840), `include/PresentationLayout.hpp` (67,487), `include/nlohmann/json.hpp` (919,975 — HTTP 400, kills the round), `.summaries/0.4/CONTEXT.md`, `.summaries/0.6/METRICS.jsonl`, `.summaries/0.7/LEDGER.md`, `RESULT.md` (445,107). Read them ONLY by the ranges above.
+- **Do NOT read** `/home/william-ament/.cache/hetero_phase/halted/D8b-20261202-021628/work.patch` past line 110 — lines 213-470 are the prior attempt's broken `.cpp` (duplicate `progressTopAxes`, unbalanced braces, `id == nullptr`); copying them re-creates the gate-red round.
 
 ## Do exactly
-1. **Restore the preserved attempt, then write the new failing test and confirm it is RED.**
-   a. `cd /home/william-ament/Documents/Quantum2 && git apply --check /home/william-ament/.cache/hetero_phase/halted/D7c-20261201-190423/work.patch && git apply /home/william-ament/.cache/hetero_phase/halted/D7c-20261201-190423/work.patch` (verified to apply cleanly today, both hunks). This restores the pure layer in `include/ReplayLayout.hpp` (+206 lines) and the `Replay:analysis:` cases in `tests/test_replay_layout.cpp` (+291 lines) — the work that already makes two post-round checks green. **Do not rebuild, rewrite, reformat or "tidy" it.** Do NOT run the `rm -rf` line in that `MANIFEST.txt`.
-   b. `cmake --build build -j4 > /tmp/b.log 2>&1; tail -20 /tmp/b.log` then `ctest --test-dir build -R "Replay:analysis:" 2>&1 | tail -4` — confirm the restored cases are green (they are the two already-green postchecks).
-   c. **Write the new test FIRST, in `tests/test_layout_dump.cpp`, named exactly** `Replay:analysis: the layout dump reports the panel's line boxes and what is scrolled past` **with tags** `[layout][dump][Replay][analysis]`. It parses `layoutdump::dump(1600.f, 900.f)`, takes section `"replay"`, and requires: one row per panel line whose `key` and `y` equal `ReplayLayout::analysisStack(ReplayLayout::analysisReferenceSpecs(), g.panelTop, g.panelH, 0)`'s boxes (`Approx(...).margin(0.005)`); a `panel_left` row at `g.panelX` and a `panel_right` row at `g.panelX + g.panelW`; a `scrolled_past` row equal to the stack's `scrolledPastLines`; and an `overflow_units` row `<= 0`.
-   d. **Confirm it is red and print the reason.** It is red today for two provable reasons: `grep -c 'out << "replay' include/LayoutDump.hpp` prints `0` (the dump has no `replay` section) and `ReplayLayout::analysisPanelLines` / `analysisReferenceSpecs` / `analysisMeasuredBox` do not exist (compile failure). Record the red output in `RESULT_D7c.md` — this round's red-first evidence.
-2. **Add the named, font-free panel table to `include/ReplayLayout.hpp`** (append at the end of the namespace; never reorder `Geometry`'s existing fields — the appended `panelW` stays last):
-   - `struct AnalysisPanelLine { std::string key; unsigned size; bool startsSection; };`
-   - `inline const std::vector<AnalysisPanelLine>& analysisPanelLines();` — the panel's twelve lines in draw order, keyed by the names the dump and the harness resolve: `analysis_title` 16, `running_count` 14, `true_count` 14, `cards_remaining` 14, `basic_strategy_header` 14 **startsSection**, `book_action` 18, `actual_action` 13, `kelly_title` 14, `kelly_bet` 16, `profit_title` 14, `shoe_profit` 14, `shoe_context` 12.
-   - `inline float analysisMeasuredBox(unsigned size);` — the **measured** box (ascent − descent) for each drawn size the table uses. Measure them with the real font in the test (step 3), then pin those numbers here; the test asserts equality with the live font, so the pinned table cannot drift from `assets/fonts/roboto/RobotoFlex-VariableFont.ttf`.
-   - `inline std::vector<AnalysisLineSpec> analysisReferenceSpecs();` — `analysisMeasuredBox(size)` mapped over `analysisPanelLines()`. This is the font-free stack the **dump** builds, so `--print-layout` and the draw read ONE table.
-3. **Add the second new case to `tests/test_replay_layout.cpp`, tagged `[Replay][ReplayLayout][analysis]`, named** `Replay:analysis: the pinned reference table equals the live font measurements` — for every entry of `analysisPanelLines()`, `REQUIRE(analysisMeasuredBox(size) == Approx(font.getAscent(size) - font.getDescent(size)).margin(0.01f))`, and `REQUIRE(analysisReferenceSpecs().size() == analysisPanelLines().size())`. Confirm it is red before the header exists, green after.
-4. **Wire the draw site** (`src/ReplayView.cpp`, `drawAnalysisOverlay`, lines 286-482) to the header — this is the half the prior attempt never did, and the reason the panel still overlaps on screen:
-   - Delete `float y = 45.f`, `const float lineHeight = 22.f` and the `sf::Vector2f(260.f, g.panelH)` literal. The background becomes `sf::RectangleShape bg(sf::Vector2f(g.panelW, g.panelH)); bg.setPosition({panelX, g.panelTop});`.
-   - Build the spec vector **from the live conditions** with a local lambda that pushes `{key, font.getAscent(size) - font.getDescent(size), startsSection}`, taking the key/size/section from `ReplayLayout::analysisPanelLines()` (the draw site must call `analysisPanelLines` by name). Keep every existing condition exactly as it is: the Basic Strategy block only when the hand is live, the `Actual:` line only when `actionsTaken` is non-empty, the Kelly `Actual: $` line only when `!state.playerHands.empty()`.
-   - Call `const ReplayLayout::AnalysisStack stack = ReplayLayout::analysisStack(specs, g.panelTop, g.panelH, 0);` and position every `sf::Text` at `{panelX + ReplayLayout::kAnalysisInnerPadding, <that key's box.top>}` via one lookup over `stack.boxes`. **One stepped cursor: the stack's boxes. No second index, no `y +=` anywhere.**
-   - Keep every string, colour, size and fill exactly as today; ASCII only into `sf::Text`; no window pixel enters (the only size read stays `worldDrawSize(window)`).
-   - The scroll offset is the literal `0` with a comment naming the follow-up: the wheel is consumed in `src/Replay.cpp`, which this round's DO_NOT_TOUCH list forbids. `analysisMaxScrollOffset` is already tested and returns 0 at every window size (the world is the fixed 1600×900 view, so `panelH` is 680 everywhere and the measured stack fits), so nothing is scrolled past today and the dump says so.
-5. **Append the `replay` section at the END of `dump()` in `include/LayoutDump.hpp`** (add `#include "ReplayLayout.hpp"`; it is SFML-free, so no cycle). Emit `panel_left`, `panel_right`, `panel_top`, `panel_bottom`, one row per box (`replay\t<i>\t<key>\t<box.top>`), then `scrolled_past` (the stack's `scrolledPastLines`) and `overflow_units` (`stack.contentHeight - g.panelH`). Build it from `analysisReferenceSpecs()` and `geometryFor(worldW, worldH)`. No existing section's line changes a byte.
-6. **Make the panel width a named rule that does not move:** `g.panelW` must stay **260** (the restored clamp `std::max(analysisPanelWidth(kAnalysisWidestStringWidth), kWorldWidth - 20.f - g.panelX)` gives 260 because the measured widest string is ~197 with padding). That keeps `tests/test_presentation_layout.cpp:401` (which builds the rect with the literal `260.f`) and the visual check's R2 band green. **Do not edit `tests/test_presentation_layout.cpp`** — it is out of scope.
-7. **Re-run the full suite:** `cmake --build build -j4 > /tmp/b.log 2>&1; tail -20 /tmp/b.log` then `ctest --test-dir build -j4 --output-on-failure > /tmp/t.log 2>&1; grep -E 'Failed|tests passed' /tmp/t.log`. Then the round's own gates, all of which are RED today:
-   - `ctest --test-dir build -R "Replay:analysis:" 2>&1 | tail -4` → `100% tests passed`
-   - `grep -q analysisLinePitch include/ReplayLayout.hpp`
-   - `grep -q "Replay:analysis:" tests/test_replay_layout.cpp`
-   - `grep -q analysisPanelLines src/ReplayView.cpp`
-   - `! grep -Eq 'lineHeight = 22\.f|float y = 45\.f|Vector2f\(260\.f, g\.panelH\)' src/ReplayView.cpp`
-   - `grep -q 'out << "replay' include/LayoutDump.hpp`
-   - `n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 686 at c815905)"; test "$n" -ge 686` (today 842; the restored cases take it to ~849)
-8. **Write the report at `.summaries/0.7/RESULT_D7c.md`** — that file only, never the repo-root `RESULT.md` (one shared file; the harness folds your fragment in after the leg and before the postchecks, so the `^ANALYSIS-PITCH:` grep still works). It must contain, each on its own line:
-   - a line starting at column 0 with `ANALYSIS-PITCH:` naming the pitch's unit (the **measured** font box, ascent − descent, plus `kAnalysisLineGap`) and the stack's start (`g.panelTop`, 10, not the literal 45), with the measured pitch **before** (22, hard-coded) and **after** (per drawn size: 12/13/14/16/18 pt boxes and the pitch each yields), plus the colliding pair the red run printed (the 18 pt `Surrender` box against the 16 pt `$` box under the shipped 22).
-   - the three open decisions answered: **(a)** the panel width — a named `panelW` in `geometryFor`, measured against the widest string, **does not grow** (stays 260, right edge anchored at world x 1580, so R2 and `test_presentation_layout.cpp:401` stay green); **(b)** the Basic Strategy block is its own header with a one-line gap and **no divider** (`startsSection` + `kAnalysisSectionGap`); **(c)** at 1024×640 the world is the fixed 1600×900 view, so `panelH` is 680 at every window size and the measured stack (~280 units) fits — no font shrink, no dropped line, no grown panel; the clamp (`analysisMaxScrollOffset`, mirroring `maxHistoryScrollOffset`) plus the dump's `scrolled_past` / `overflow_units` rows are what make any future overflow loud instead of silent.
-   - the manifest amendment for the operator (the coder cannot apply it): `TIMEOUT: 3600` → `5400` (the prior leg ran 4,329.5 s); SCOPE widened by `include/LayoutDump.hpp` + `tests/test_layout_dump.cpp`, narrowed by the three drops above; three POSTCHECKs added (the draw-site table, the literal-removal, the dump section). **No POSTCHECK and no DO_NOT_TOUCH entry was removed or narrowed.**
-   - the follow-ups: the wheel wiring (blocked this round by `src/Replay.cpp` in DO_NOT_TOUCH), and the `tools/visual_check/` panel-ink overlap probe.
-9. Leave the tree **dirty** — no `git add`, `commit`, `checkout`, `reset`, `restore`, `stash`, `amend` or `push`. The driver commits what it measures.
+1. **Write the failing test FIRST and confirm it is red.** Restore the prior attempt's TU: `cp /home/william-ament/.cache/hetero_phase/halted/D8b-20261202-021628/untracked/tests/test_graph_rubric.cpp tests/test_graph_rubric.cpp`, register it in `CMakeLists.txt` after `tests/test_game_record_roundtrip.cpp` (line 333), then `cmake --build build -j4`. It is **red because it does not compile**: `StatsDashboard::graphRubricTitle`, `graphRubricRegistry`, `simlab::plotLabels`, `HUD::chartRubric` do not exist. Test id to name in the report: **`Graphs:rubric: registry -- every registered graph declares a title, both axis labels with units, a tick set and a legend per series`**, tag `[Graphs:rubric:]`. Record the red output. Then apply the four edits below to the TU before continuing:
+   - **a. Feed real data; no furniture fallback.** In every case, build the fixture as `test_support::IsolatedHome` + `Game game(true)` + `dashboard.feed(PlayerStats{}, longCareer(600))` **plus** `dashboard.setProgressData(d)` where `d.career` holds ≥12 `ShoeRecord`s with distinct `bankrollAtShoeEnd` (copy `shoeEndingAt()` from `tests/test_progress_tab.cpp:35-52`) and `d.shoeBankroll` / `d.sessionBankroll` hold ≥12 distinct cumulative values. That makes `progressCareerSeries()` and `progressLiveSeries()` non-empty and non-flat, so `axisTicks` returns a real set. **Delete `progressTopFurnitureSeries`/`progressBottomFurnitureSeries` from your plan** — reading `bankrollSeriesForTest()` for the Progress charts' scale is a second data set and breaks HARD_RULE 11 (ONE ENGINE: the audit reads the accessors the renderer reads).
+   - **b. Compose the 10 entries in the test, not in the dashboard.** `dashboard.graphRubricRegistry(w,h)` returns the **6** dashboard-owned entries (`profits-curve`, `profits-bars`, `progress-top`, `progress-bottom`, `overview-rows`, `hands-rows`). The test appends `simlab::plotRubricEntry(summary, w, h)` (1) and `hud.chartRubric(w, h)` (3) to reach 10. Assert `reg.size() == 10u` on the composed list.
+   - **c. The seam's coverage.** Assert `dashboard.graphRubricTitle(id) == e.title` for the 4 dashboard graphs only; for `lab-plot` and the three `hud-*` assert `e.title == e.axes.title.text` (the same one-call property, reached through each module's own accessor).
+   - **d. The unit vocabulary.** `hasUnit()` accepts `{"chips","rounds","hands","percent","count","shoes"}` — `shoes` is the top Progress chart's real x quantity (its `xRange` string, `src/StatsDashboard.cpp:365`); record that widening in RESULT_D8b.md.
+2. **Declare the seam and the registry in `include/StatsDashboard.hpp`** (append at line 545, before `private:`): `struct GraphRubricEntry { std::string id; bool isGraph = true; std::string exclusionReason; std::string title; std::string xLabel; std::string yLabel; std::string unit; std::vector<chart::LegendEntry> series; chart::Frame frame{}; std::vector<double> plotted; chart::AxisLayout axes{}; };`, `std::vector<GraphRubricEntry> graphRubricRegistry(float worldW, float worldH) const;`, `std::string graphRubricTitle(const std::string& graphId) const;`, `chart::AxisLayout progressTopAxes(float worldW, float worldH) const;`, `chart::AxisLayout progressBottomAxes(float worldW, float worldH) const;`.
+3. **Define them once in `src/StatsDashboard.cpp`** (append at 2427). `progressTopAxes` / `progressBottomAxes`: read the strings from `progressChartSpec()` (title = `top-career-curve`'s `title`; x label = that row's `xRange`; y label = `"bankroll at shoe end, in chips"` top / `"net bankroll, in chips"` bottom), the plot from `PresentationLayout::progressPanelLayout(w, h, true|false, 4)` as `chart::Frame{w*0.12f, w*0.88f, L.plotTop, L.plotBottom}`, the series from `progressCareerSeries()` / `progressLiveSeries()`, the legend from `progressLegendEntries()` — and make **exactly one** `chart::axesLayout(...)` call per chart. `graphRubricTitle` walks the registry and returns the entry's title, `""` for an unknown id. `graphRubricRegistry` builds: `profits-curve` and `profits-bars` from `profitsGraphLayout()` + `profitsLabels()` (entry `series` = `l.series[0]` / `l.series[1]`, `plotted` = `profitsVisibleWindow(...).curveSamples` / `.barNets` widened to `double` — **both non-empty**, `frame` = `g.axes.plot`); `progress-top` / `progress-bottom` from the two new accessors; `overview-rows` and `hands-rows` with `isGraph = false` and a non-empty `exclusionReason` ("row panel: text rows from overviewRows(), no plotted series, no frame, no axes" / "row panel: text rows from handsRows(), no plotted series, no frame, no axes"), empty `plotted`, empty `series`. **Write `graphRubricTitle` as a real function definition in this file** — POSTCHECK 1 greps this file for that token, and a comment is not a definition.
+4. **Replace the Progress tab's hand-placed furniture.** At `src/StatsDashboard.cpp:2064` and `:2151`, stop drawing the `*-axis-caption` strings; draw from `progressTopAxes()`/`progressBottomAxes()`: the title into `axes.title.box`, the y label into `axes.labels.y.box`, the x label into `axes.labels.x.box` **in the existing caption grey `kProgressCaptionText`** (that keeps `check_progress_legibility.py` P3 "top axis-caption ink" and P4 "caption grey absent from title slot" green), the ticks from `axes.yTicks`/`axes.xTicks`, and the legend rows from `axes.legend` (swatch + the spec's `legend` string). Leave the `ProgressChartSpec` rows themselves untouched — `tests/test_progress_tab.cpp` asserts them by id.
+5. **Give the Lab plot its furniture.** Append `struct PlotLabels { std::string title, xText, yText, unit; std::vector<chart::LegendEntry> series; };`, `PlotLabels plotLabels();`, `struct RubricEntry {...}` and `RubricEntry plotRubricEntry(const RunSummary&, float worldW, float worldH);` to `include/SimLabSurface.hpp` (line 232, end), `#include "ChartPrimitives.hpp"` near line 23, and define them in `src/SimLabSurface.cpp` after `plotFrame()` (line 346): title `"Bankroll over the run - Simulation Lab"`, y `"bankroll, in chips"`, x `"hands played (oldest at the left)"`, unit `"chips"`, two legend entries — the curve in `sf::Color(120,220,170)` and the band in `sf::Color(200,90,90)` (the colours `src/GameRenderer.cpp:2381`/`:2390` draw in). In `src/GameRenderer.cpp` (2350-2427): build the frame from `simlab::plotFrame()` + `chart::frame(world, ...)`, call `chart::axesLayout` **once** with `simlab::plotLabels()`, draw the title/labels/ticks from the result, and **delete the hand-placed `chart::bucketExtremes` number loop (2404-2413)**. Draw the curve and the band into `axes.plot` so the ink stays inside the check's plot band.
+6. **Give the three HUD panes title, axes and ticks (legend exempt).** Append to `include/HUD.hpp` (after `chartPaneBounds()`, line 87) `struct ChartRubricEntry { std::string id, title, xLabel, yLabel, unit; std::vector<double> plotted; chart::AxisLayout axes{}; };` and `std::vector<ChartRubricEntry> chartRubric(float worldW, float worldH) const;`, with `#include "ChartPrimitives.hpp"` after line 12. Define it in `src/HUD.cpp`: one `chart::axesLayout` call per pane over `leftPanelCharts()`/`plotArea()` in the HUD's own design world (`Constants::WINDOW_*`, never `window.getSize()` — `tests/test_hud_layout.cpp:206-210` asserts that invariance), ids `hud-bankroll` / `hud-edge` / `hud-bets`, titles `"Bankroll Curve"` / `"Edge Over Time"` / `"Bets Placed"` (session variants when the scope flag is set), y labels `"bankroll, in chips"` / `"player edge, in percent"` / `"wagers, in count"`, x labels `"rounds this shoe (oldest at the left)"` / `"rounds this shoe (oldest at the left)"` / `"wager size, in chips"`, `plotted` = `activeBankrollSeries()` / `activeEdgeSeries()` / `activeBetHistogram()` widened to `double`, **empty `series`** (the D0a-2 legend carve-out). Make `drawChartFrame()` (375-425) and `drawYAxis`/`drawXTicks` (583-605) read the title, labels and ticks from that layout — no second `sf::Text` for a title, no hand-placed tick.
+7. **Re-run the full suite**: `cmake --build build -j4 && ctest --test-dir build --output-on-failure`, then `ctest --test-dir build -R "Graphs:rubric:" 2>&1 | tail -4` (must read `100% tests passed`), then `ctest --test-dir build -N | grep -c "Test *#"` (must be ≥ 686; the tree is at 851, so expect ~855). Prove the new cases non-vacuous: break one title to `""`, watch it go red, restore.
+8. **Write `.summaries/0.7/GRAPH_AUDIT.md`**: one `GRAPH:` line per graph (8 lines, each starting at column 0 with `GRAPH:`) carrying `id`, anchor `file:line`, the five verdicts PASS/FIXED, the unit string chosen for each axis, and what was fixed vs left. Plus two `EXCLUDED:` lines for Overview and Hands with their reasons.
+9. **Write `.summaries/0.7/RESULT_D8b.md`** (that file, NOT root `RESULT.md`). Its first line must start at column 0 with `RUBRIC-SEAM:` and name the ONE call every graph makes — `chart::axesLayout`, reached through `StatsDashboard::graphRubricTitle` / `graphRubricRegistry`, `simlab::plotRubricEntry`, `HUD::chartRubric`. Then answer the three open decisions: **(a)** each axis's unit string, per graph, with `chips` marked CONFIRMED (the tree's convention, `s.unit = "chips"` at `src/StatsDashboard.cpp:329`); **(b)** Hands and Overview declared NOT a graph, each with its stated reason; **(c)** the tick count at 1024x640 for every graph, measured, against D0a-1's rule (`round(axisLengthWorld/60)` clamped [3,7]). Record the red-first evidence (the compile failure and the test id), the `shoes` unit widening, and the HUD legend carve-out.
 
 ## Acceptance
-- The tagged `Replay:analysis:` cases went **red first** (the new dump case: no `replay` section, undefined `analysisPanelLines`/`analysisReferenceSpecs`; the restored cases: the 18 pt box against the shipped 22-unit pitch), printed the colliding boxes, and are **green**: `ctest --test-dir build -R "Replay:analysis:" 2>&1 | tail -4` reports `100% tests passed`.
-- No adjacent line box intersects at 1600×900, 1280×720 **or** 1024×640; every box sits inside the panel rect; the widest measured string fits the panel's named width; the stack starts at `g.panelTop`, not at 45.
-- `grep -q analysisLinePitch include/ReplayLayout.hpp` passes; `grep -q "Replay:analysis:" tests/test_replay_layout.cpp` passes; `grep -q "^ANALYSIS-PITCH:" RESULT.md` passes **via the folded fragment** (you write `.summaries/0.7/RESULT_D7c.md`).
-- The draw site contains **no** `lineHeight = 22.f`, **no** `float y = 45.f`, **no** `Vector2f(260.f, g.panelH)`, and calls `analysisPanelLines` — the panel is fixed on screen, not only in the header.
-- `include/LayoutDump.hpp` emits a `replay` section whose rows equal the stack the draw builds, including `scrolled_past` and `overflow_units`; no existing dump row moved.
-- `Geometry`'s existing fields keep their order (`panelW` is appended, last); suite ≥ 686 (floor is the harness's, never yours to assert); the developer's profile md5 is unchanged; `git status --porcelain` names only the six scope files plus the harness's own pre-dirty `.summaries/0.7/{LEDGER,PHASE_LEDGER,METRICS.jsonl,TASK}`.
+- The tagged cases went red first (the TU did not compile), printed the per-graph scorecard, and are green: `ctest --test-dir build -R "Graphs:rubric:"` reports `100% tests passed`.
+- `grep -q graphRubricTitle src/StatsDashboard.cpp` succeeds — it is a defined accessor, not a comment.
+- `.summaries/0.7/GRAPH_AUDIT.md` carries ≥ 5 lines beginning `GRAPH:` (write 8).
+- `grep -q "^RUBRIC-SEAM:" RESULT.md` succeeds after the harness folds in `.summaries/0.7/RESULT_D8b.md`.
+- Every registered graph declares a non-empty title, both axis labels each naming a unit, a tick set of ≥ 3 finite unique evenly spaced values whose count equals `chart::autoTickCount` on the layout's own inset plot, a plotted series of ≥ 2 points inside that frame, and a legend with one row per series (HUD panes exempt from the legend only).
+- Overview and Hands are in the registry with `isGraph == false` and a non-empty reason.
+- No graph hand-places a title, axis label, tick or legend with its own `sf::Text`; every fix routes through one `chart::axesLayout` call.
+- Suite ≥ 686 and green at `-j4`; the tree's existing `Progress:meaning:`, `SimLab:layout:`, `[HUD][Layout]`, `[HUD][U12]` cases stay green.
 
 ## Guardrails
-- **One item.** D7c only. No other Part A/B item, no "while I'm here" change, nothing outside the six scope files.
-- **Gates RUN their cases** (`ctest -R "Replay:analysis:" … 100% tests passed`); the test-count floor counts tests and is **not** the gate (trap 32). Floor 686 is measured at `c815905` by the harness, never by you.
-- **APPEND, never INSERT:** `ReplayLayout::Geometry`'s fields are append-only; the `replay` dump section goes at the END of `dump()`.
-- **WORLD UNITS, never window pixels.** The pitch comes from the measured text box; the panel's X/top/height come from `geometryFor`; no `window.getSize()` enters. Assert at 1280×720 and 1024×640. ASCII only into `sf::Text` (U13).
-- **ONE ENGINE, ONE RNG:** the panel reads the SAME stepped cursor the table draws from — one stack, one index. A replay makes no profile write; the predicate is `persistsProgress()`. Never touch `~/.local/share/blackjack/saves/`.
-- **A POSTCHECK greps a file for a token: do NOT write that token in a comment in that file.** `analysisLinePitch` in `include/ReplayLayout.hpp`, `analysisPanelLines` in `src/ReplayView.cpp` and `out << "replay` in `include/LayoutDump.hpp` must appear as **real code** (the definition / the call / the emit), never as a comment.
-- Reading is the budget: read only the ranges above, read each file once, redirect build/test logs and read only the verdict lines. ~16.3k tokens of ranged reading is the whole allowance — do not exceed 18,694.
-- No git mutation, no harness run, no writing `TASK.md`, no writing the repo-root `RESULT.md`. Point-in-time claims use `git cat-file -e <sha>:<path>`, never `test -f`.
+- **One item.** D8b only. No other Part A/B item, nothing "while I'm here".
+- **Reading budget is a project rule**: ≤ 18,694 tokens (~74k chars) of ranged reading. The list above is ~74.3k chars. Read nothing outside it; the two big `.cpp` files are range-only.
+- **Gates RUN their cases** — never count tests as the gate. The floor (`-ge 686`) is the harness's, not yours; do not chase it.
+- **Append, never insert**: `Tab`'s last value is `Leaks`; the registry is append-only; `chart::` is not extended (it is in DO NOT TOUCH).
+- **ONE ENGINE, ONE RNG**: the audit reads the same accessors the renderer reads (`progressCareerSeries`, `progressLiveSeries`, `profitsVisibleWindow`, `simlab::convergenceSeries`, `HUD::active*Series`). No copied data set, no furniture-only fallback series.
+- **WORLD UNITS, never window pixels**; furniture asserted at **1280x720 and 1024x640**, never at the 1600x900 design size (the one size a hand-placed panel fits). The HUD authors from `Constants::WINDOW_*` — keep it that way.
+- **ASCII only** into `sf::Text` (U13).
+- **NEVER touch `~/.local/share/blackjack/saves/`**; drive any real `Game` under `test_support::IsolatedHome`.
+- **Do NOT rewrite root `RESULT.md`** — it is one shared file and prior rounds destroyed each other's reports. Write `.summaries/0.7/RESULT_D8b.md`; the harness folds it in.
+- **Do NOT restore the prior patch wholesale.** `git apply` of `work.patch` re-imports the duplicate `progressTopAxes` definition, the unbalanced legend loop and the `id == nullptr` comparison — that is the gate-red round that halted. Keep its declarations (patch lines 1-110) and its test TU; rewrite its `.cpp` body.
+- **Do NOT weaken a gate.** No test tagged `[Graphs:rubric:]` may be written to pass on an empty registry; the `reg.size() == 10u` and `yWant >= 3u` assertions stay.
+- Leave `git status --porcelain` clean apart from the scoped files; commit as `audit(D8b): every graph scored and fixed against the five-point rubric`.
 
 ## Do NOT touch
-- `src/Replay.cpp`
-- `include/Replay.hpp`
-- `src/GameRenderer.cpp`
-- `src/StatsDashboard.cpp`
-- `include/nlohmann/json.hpp`
-- `.summaries/0.4/CONTEXT.md`
-- `.summaries/0.6/LEDGER.md`
-- `.summaries/0.6/METRICS.jsonl`
-- also off-limits (out of scope, do not edit): `tests/test_presentation_layout.cpp`, `CMakeLists.txt`, `tools/visual_check/check_replay_sizes.py`, `include/ReplayView.hpp`, the repo-root `RESULT.md`, and the restored D7c cases inside `include/ReplayLayout.hpp` / `tests/test_replay_layout.cpp` (extend them, do not rewrite them).
+- include/ChartPrimitives.hpp
+- src/ChartPrimitives.cpp
+- src/Replay.cpp
+- src/StrategyTrainer.cpp
+- include/nlohmann/json.hpp
+- .summaries/0.4/CONTEXT.md
+- .summaries/0.6/LEDGER.md
+- .summaries/0.6/METRICS.jsonl
+- RESULT.md (root — the harness writes it; you write `.summaries/0.7/RESULT_D8b.md`)
+- tools/visual_check/README.md, tools/visual_check/check_progress_legibility.py, tools/visual_check/check_simulation_lab.py, tools/visual_check/check_dashboard_profits.py
+- tests/test_progress_tab.cpp, tests/test_hud_layout.cpp, tests/test_sim_lab_surface.cpp, tests/test_layout_dump.cpp, include/LayoutDump.hpp, include/PresentationLayout.hpp, include/HUDState.hpp
 
 ## Carry over
-- The prior attempt is restored, not rewritten: `git apply` of `/home/william-ament/.cache/hetero_phase/halted/D7c-20261201-190423/work.patch` is step 1; its `MANIFEST.txt` `rm -rf` line must NOT be run until the round is scored.
-- The prior round's three acceptance failures are the reason for this plan: `scope_complete` (7 declared files, 2 changed → three labelled drops + two adds), `read_budget`/`whole_file_reads` (this list is ~16.3k tok, all ranged, nothing outside scope), and the missing `^ANALYSIS-PITCH:` line (the report goes in `.summaries/0.7/RESULT_D7c.md`, which the harness folds into root `RESULT.md` before the postchecks).
-- The panel's scroll offset is the literal `0` in the draw site; wiring the wheel needs `src/Replay.cpp` (DO_NOT_TOUCH this round) — the pure layer (`analysisStack`'s `scrollOffset`, `analysisMaxScrollOffset`) and the dump's `scrolled_past` row are already in place for it.
-- `panelW` is pinned at 260 by the clamp; if a future string pushes the measured width past 260, the panel grows rightward from `panelX` 1320 and the visual check's R2 band (1330–1570) plus `tests/test_presentation_layout.cpp:401` are the two things that must move together.
-- `analysisMeasuredBox`'s numbers are pinned constants; the test that pins them to the live font is the drift guard — a font swap turns it red, which is the point.
-- Commit message for the driver: `fix(D7c): replay Analysis panel derives its pitch from measured text; no overlap`.
+- The prior attempt is preserved at `/home/william-ament/.cache/hetero_phase/halted/D8b-20261202-021628`; its test TU is good, its `src/StatsDashboard.cpp` body is not (duplicate `progressTopAxes`, unbalanced braces, `std::string == nullptr`, a 2-entry registry).
+- `axesLayout` returns an EMPTY tick set when `hasData == false` and exactly ONE tick for a flat range — rubric points 3 and 4 are unreachable without fed data, which is why the fixture calls `setProgressData()` and not just `feed()`.
+- `legendRows` always returns one row per entry (zero-area boxes when the gutter has no room), so `axes.legend.size() == series.size()` is satisfiable at every size; do not assert the boxes have area.
+- `check_progress_legibility.py` P3/P4 needs neutral-grey ink in the Progress caption band and no gold in it — draw the x axis label in `kProgressCaptionText` at the caption band, not a new colour.
+- `include/LayoutDump.hpp:272-311` emits the Progress legend rows keyed by spec id and `:257-269` emits the Profits furniture; D8b inherits those keys, so a label that moves on screen must move there too.
+- The HUD panes are legend-exempt (D0a-2 carve-out, one series each at `src/HUD.cpp:358`/`:388`); they stay in the rubric for title, axes, intervals and plotted data.
+- `shoes` was added to the accepted unit vocabulary for the top Progress chart's x label; if a later round renames that axis, update `hasUnit()` and the audit line together.
+- Next round: the operator's follow-up — a full data reset to view fresh graphs — is not in this item and was not started.
