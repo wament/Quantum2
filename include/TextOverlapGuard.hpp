@@ -547,6 +547,32 @@ inline std::vector<GuardSection> guardSections(float worldW, float worldH,
         }
         s.rows.push_back({"overflow", leftBox(L.rowBandLeft, L.overflowY, L.rowBandWidth,
                                               lineBox(13u)), true, 0});
+
+        // D8c: the tab bar. Five labels and five underline bars, co-drawn with everything
+        // above. The underline used to sit at `tabTop + getLocalBounds().height + 4`, which
+        // is the CAP HEIGHT for a label with no descender -- the bar ran through the middle
+        // of "Hands" / "Overview" / "Profits" and the tabs read as struck-through. The bars
+        // are registered as Frames so no text may land on them, and every label is measured
+        // at the ACTIVE size (24 pt, the larger of the two) so the row is conservative: the
+        // guard sees the biggest box the label can ever have.
+        const int tabCount = 5;  // Overview, Hands, Profits, Progress, Leaks
+        const char* tabLabels[5] = {"Overview", "Hands", "Profits", "Progress", "Leaks"};
+        const float tabTop = worldH * 0.16f;
+        const float tabWidth = worldW / static_cast<float>(tabCount);
+        for (int i = 0; i < tabCount; ++i)
+        {
+            const float labelCx = tabWidth * static_cast<float>(i) + tabWidth / 2.f;
+            const float labelW = centredWidth(tabLabels[i], 24u);
+            s.rows.push_back({"tab_" + std::to_string(i),
+                              leftBox(labelCx - labelW / 2.f, tabTop, labelW, lineBox(24u)),
+                              true, 0, GuardKind::Text, ""});
+            s.rows.push_back({"tab_bar_" + std::to_string(i),
+                              sf::Rect<float>(sf::Vector2f(tabWidth * static_cast<float>(i) + 6.f,
+                                                           tabTop + PresentationLayout::kStatsTabLineBox24
+                                                               + PresentationLayout::kStatsTabUnderlineGap),
+                                              sf::Vector2f(tabWidth - 12.f, 3.f)),
+                              false, 0, GuardKind::Frame, ""});
+        }
         out.push_back(s);
     }
 

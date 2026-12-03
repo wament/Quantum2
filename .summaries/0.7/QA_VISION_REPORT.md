@@ -1,12 +1,12 @@
 # Vision-QA report -- sprint 0.7
 
-Model: `swift-1.5-iq3_s` (vision). Screens: 9 x 2 sizes = 18 shots, cropped to the window, in 18 batched call(s) (batch=0). **Verdict: FAIL** (critical=1 minor=4)
+Model: `swift-1.5-iq3_s` (vision). Screens: 9 x 2 sizes = 18 shots, cropped to the window, in 18 batched call(s) (batch=0). **Verdict: NEEDS-REVIEW** (critical=0 minor=5)
 
 Soft gate: CRITICAL findings block sprint-complete; MINOR are advisory.
 
 ## statistics_leaks @ 1600x900  
 - shot: `tools/visual_check/shots/qa_statistics_leaks_1600x900_crop.png`
-- clean
+- **MINOR** tab bar -- Tab underline line runs through the middle of inactive tab labels (Overview, Hands, Profits, Progress), while the active 'Leaks' underline sits below its text; text remains readable
 
 ## statistics_leaks @ 900x560  
 - shot: `tools/visual_check/shots/qa_statistics_leaks_900x560_crop.png`
@@ -14,11 +14,11 @@ Soft gate: CRITICAL findings block sprint-complete; MINOR are advisory.
 
 ## statistics_profits @ 1600x900  
 - shot: `tools/visual_check/shots/qa_statistics_profits_1600x900_crop.png`
-- **MINOR** tab bar -- Tab separator lines are drawn through the middle of the inactive tab labels (Overview, Hands, Progress, Leaks), colliding with the text
+- **MINOR** Tab bar (top, inactive tabs) -- Inactive tab labels (Overview, Hands, Progress, Leaks) have a horizontal underline line passing through the middle of the text, giving a strikethrough appearance
 
 ## statistics_profits @ 900x560  
 - shot: `tools/visual_check/shots/qa_statistics_profits_900x560_crop.png`
-- clean
+- **MINOR** Tab bar, rightmost 'Leaks' tab -- Active tab underline (yellow) overlaps/crosses the 'Leaks' label text, unlike other tabs where the underline sits clearly below the text
 
 ## statistics_progress @ 1600x900  
 - shot: `tools/visual_check/shots/qa_statistics_progress_1600x900_crop.png`
@@ -30,7 +30,7 @@ Soft gate: CRITICAL findings block sprint-complete; MINOR are advisory.
 
 ## simlab @ 1600x900  
 - shot: `tools/visual_check/shots/qa_simlab_1600x900_crop.png`
-- **MINOR** center rows and bottom footer -- Low-contrast gray text (Keep history row and bottom help/footer line) is hard to read against the dark background
+- clean
 
 ## simlab @ 900x560  
 - shot: `tools/visual_check/shots/qa_simlab_900x560_crop.png`
@@ -42,8 +42,7 @@ Soft gate: CRITICAL findings block sprint-complete; MINOR are advisory.
 
 ## counting_drill @ 900x560  
 - shot: `tools/visual_check/shots/qa_counting_drill_900x560_crop.png`
-- **CRITICAL** center screen -- Text is extremely small and unreadable
-- **MINOR** center screen -- Text overlaps with cards
+- clean
 
 ## tournament @ 1600x900  
 - shot: `tools/visual_check/shots/qa_tournament_1600x900_crop.png`
@@ -51,7 +50,7 @@ Soft gate: CRITICAL findings block sprint-complete; MINOR are advisory.
 
 ## tournament @ 900x560  
 - shot: `tools/visual_check/shots/qa_tournament_900x560_crop.png`
-- clean
+- **MINOR** center table, INSURANCE arc -- Player name label 'Tempo' overlaps the 'INSURANCE' table text
 
 ## achievements @ 1600x900  
 - shot: `tools/visual_check/shots/qa_achievements_1600x900_crop.png`
@@ -59,7 +58,7 @@ Soft gate: CRITICAL findings block sprint-complete; MINOR are advisory.
 
 ## achievements @ 900x560  
 - shot: `tools/visual_check/shots/qa_achievements_900x560_crop.png`
-- clean
+- **MINOR** Center list -- Achievement description text is extremely small and difficult to read
 
 ## replay @ 1600x900  
 - shot: `tools/visual_check/shots/qa_replay_1600x900_crop.png`
@@ -67,7 +66,7 @@ Soft gate: CRITICAL findings block sprint-complete; MINOR are advisory.
 
 ## replay @ 900x560  
 - shot: `tools/visual_check/shots/qa_replay_900x560_crop.png`
-- **MINOR** top-left help/instructions row -- Separator carets in help line render as raised superscript glyphs, slightly misaligned with text baseline
+- clean
 
 ## table @ 1600x900  
 - shot: `tools/visual_check/shots/qa_table_1600x900_crop.png`

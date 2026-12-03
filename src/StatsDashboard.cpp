@@ -1650,7 +1650,16 @@ void StatsDashboard::draw(sf::RenderWindow& window) const
 
         sf::RectangleShape bar(sf::Vector2f(tabWidth - 12.f, 3.f));
         bar.setFillColor(active ? sf::Color(255, 215, 0) : sf::Color(70, 80, 90));
-        bar.setPosition(sf::Vector2f(tabWidth * i + 6.f, tabTop + bounds.size.y + 4.f));
+        // D8c: below the MEASURED line box, not below getLocalBounds().height. The old
+        // `bounds.size.y + 4` put the bar through the MIDDLE of every label with no
+        // descender ("Hands", "Overview", "Profits") -- the height that formula returns
+        // is the cap height, ~14 at 20 pt, while the glyphs' line box is 27.24. The tabs
+        // read as struck-through. The bar now clears the box at every size, and the
+        // guard registers it as a Frame so no text can land on it.
+        const float tabLineBox = active ? PresentationLayout::kStatsTabLineBox24
+                                        : PresentationLayout::kStatsTabLineBox20;
+        bar.setPosition(sf::Vector2f(tabWidth * i + 6.f,
+                                     tabTop + tabLineBox + PresentationLayout::kStatsTabUnderlineGap));
         window.draw(bar);
     }
 

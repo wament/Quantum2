@@ -49,6 +49,11 @@ dashboard-title collision was invisible to the guard -- the registry case
 height is the measured line box (ascent + descent) per drawn size, supplied by the caller
 as `lineBox(pt)`. The guard is PROGRAMMATIC ONLY (no window, no screenshot, no pixel scan)
 and asserts its own wall-clock cost < 60 s inside the test.
+INSTANCE: screen=statistics-tabbar size=1600x900,900x560 strings="Overview" / "Hands" / "Profits" / "Progress" / "Leaks" vs the tab underline bar file=src/StatsDashboard.cpp:1653 (the bar's y was `tabTop + bounds.size.y + 4`, bounds = `getLocalBounds()`) overlap=the bar sat INSIDE the labels' line box verdict=FIXED IN D8c -- FOUND BY THE VISION PASS, and it scored the SAME defect three times in one run (once per tab it happened to look at), which is how a single bug inflates a finding count. `getLocalBounds()` HUGS THE GLYPHS: for a label with no descender ("Hands", "Overview", "Profits") its height is the cap height, ~14 at 20 pt, while the shipped noto line box is 1.362 * pt = 27.24. So the bar landed at tabTop+18, in the middle of the text, and the inactive tabs read as struck-through. The bar now sits below the MEASURED line box (PresentationLayout::kStatsTabLineBox20/24 + kStatsTabUnderlineGap) -- the same basis the guard measures with. The guard now registers the five labels as Text rows (measured at the ACTIVE 24 pt, the larger of the two sizes, so the row is conservative) and the five bars as Frame rows, so a line through tab text is a COLLISION, not a MINOR the model has to happen to notice.
+RED-THEN-GREEN on the record: with the guard's bar model put back at the old `tabTop + 18`
+(the cap-height position) the collision case prints
+`COLLISION section=statspanels key=tab_0 key=tab_bar_0 kind=text kind=frame y=144 y=162 boxA=32.6875 boxB=3 overlap=3 units / UNRESOLVED (no follow-up door names this pair)` for every tab and the group FAILS (75% passed, 1 of 4 failed); with the measured-line-box position it is green. `boxA=32.6875` is the 24 pt label's measured line box -- the number `getLocalBounds()` never returns. This is the round's rule stated plainly: a decoration is a row too, and `getLocalBounds()` is never the height of a line.
+
 
 ## Vision-QA pass -- the gate that found what the guard could not
 

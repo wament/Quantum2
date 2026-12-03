@@ -234,7 +234,18 @@ means clean, not quiet.
   pass independently flags "Player name label 'Tempo' overlaps the curved 'INSURANCE' table
   text" (MINOR) on that screen, so the exclusion is a real to-do, not a formality. This is
   the ONE layout item left on the slate, and it is MINOR, not CRITICAL.
-- Two gate MINORs are recorded as NOT defects (`.summaries/0.7/RESULT_D8c.md`): "No start the
+- **OPEN, named: the achievement list's description text is genuinely tiny.** The gate scored
+  it MINOR ("Achievement description text is extremely small and difficult to read") and it is
+  a real legibility defect, not a model artifact: `descFont = std::max(10, rowH * 0.23f)`
+  (src/GameRenderer.cpp:259) floors at **10 pt**, and the challenge section's floors at 9
+  (:306). Raising the floor is NOT a one-line change and was deliberately not guessed here:
+  the row's own contract is `kMinRowH = 26.f` ("below this a name + description line stops
+  being readable", include/PresentationLayout.hpp:231), and at 12 pt the name box (16.3) plus
+  the description box (16.3) is 32.6 > 26 -- the two lines would collide. A real fix budgets
+  the row: raise `kMinRowH`, re-derive the three font sizes from it, and let the guard's `ach`
+  section prove the rows still clear at 1024x640 and 900x560. That is a small dedicated round,
+  not a patch, and it is MINOR -- the gate's soft gate says MINOR are advisory, so it does not
+  block sprint-complete.
   next stage" is the key hint "N: start the next stage" (src/Game.cpp:2604) read as the word
   "No", and the Hands tab's green empty-state line is its honest sentence, pinned by
   tests/test_stats_batching.cpp:515/:526. Two further MINORs are legibility only (dim-gray

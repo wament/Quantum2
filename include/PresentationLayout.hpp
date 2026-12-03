@@ -587,6 +587,18 @@ inline float statsSectionTitleY(float worldH)
                     worldH * 0.16f - kLeakTitleHeight - kLeakFooterGap);
 }
 
+// D8c: the Statistics tab bar's underline sat at `tabTop + getLocalBounds().height + 4`,
+// and getLocalBounds() HUGS THE GLYPHS -- for a label with no descender ("Hands",
+// "Overview", "Profits") the height is the cap height (~14 at 20 pt) while the real line
+// box is 1.362 * pt = 27.24. The bar therefore landed INSIDE the text and the inactive
+// tabs read as struck-through; the vision pass scored the same defect three times, once
+// per tab it happened to look at. The bar goes below the MEASURED line box -- the same
+// basis the overlap guard measures with (include/TextOverlapGuard.hpp:8, and the ascent
+// 1069 / descent -293 em at :545-548), rounded UP so the band contains the glyphs it owns.
+inline constexpr float kStatsTabLineBox20 = 28.f;  // 1.362 * 20 = 27.24
+inline constexpr float kStatsTabLineBox24 = 33.f;  // 1.362 * 24 = 32.69 (the active tab)
+inline constexpr float kStatsTabUnderlineGap = 6.f;
+
 // The dashboard title's top: the section title's top minus one gap minus its own line
 // box, floored at the world's top edge. At 900x560 the floor binds (the title sits at
 // y=0 with 6.6 units of clearance to the section title); at every larger size the
