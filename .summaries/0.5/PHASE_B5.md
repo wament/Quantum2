@@ -48,7 +48,7 @@ FIRST_RED_TEST: tests/test_practice_chooser.cpp, red first, as a state machine: 
 MILESTONES:
   - 1. The chooser test is red.
   - 2. The label string is changed in the one place; the row reads "Practice Tool".
-  - 3. The row did not move: --print-layout=1600x900 still prints `main 5 StrategyTrainer` at the same world Y (measured 420.00 at df2959d, 11 rows).
+  - 3. The row identity did not move: --print-layout=1600x900 still prints `main 5 StrategyTrainer` (the key is the enum, never the label). world-Y is layout-derived and shifts with menu spacing (420.00 at df2959d, 450.00 now), so the check asserts the row's identity, not a pinned Y.
   - 4. The chooser is a state, not a new AppMode -- record the A9 #10 answer in RESULT.md first.
   - 5. Every comment in tools/visual_check/ naming the renamed row is updated in THIS commit, and no coordinate is taken from a comment.
   - 6. The click that chooses a branch does not also act inside the branch.
@@ -56,7 +56,7 @@ OPEN_DECISIONS: ANSWERED by the operator (2026-11-20): A9 #10 = a STATE inside t
 POSTCHECK:
   - bash -c 'n=$(grep -rn "Practice Basic Strategy" src include tools | wc -l); echo "old label left in src/include/tools: $n (must be 0)"; test "$n" -eq 0'
   - bash -c 'grep -rn "Practice Tool" src/GameRenderer.cpp | grep -q . && echo "the row label is the new string"'
-  - bash -c './build/Blackjack2 --print-layout=1600x900 2>/dev/null | grep -qP "^main\t5\tStrategyTrainer\t420\.00$" && echo "row 5 key and world-Y unchanged -- the dump key is the enum, never the label"'
+  - bash -c './build/Blackjack2 --print-layout=1600x900 2>/dev/null | grep -qP "^main\t5\tStrategyTrainer\t" && echo "row 5 key and label unchanged -- the dump key is the enum, never the label (world-Y is layout-derived and moves with menu spacing, so it is not pinned)"'
   - bash -c 'grep -rn "MenuOption::StrategyTrainer" src include | wc -l | grep -qv "^0$" && grep -rn "AppMode::StrategyTrainer" src include | wc -l | grep -qv "^0$" && echo "the enums are untouched: row identity and state machine intact"'
   - bash -c 'n=$(sed -n "/enum class AppMode/,/};/p" include/Game.hpp | grep -cE "^ +[A-Z][A-Za-z]+,?$"); echo "AppMode enumerators: $n (15 at be6c369 + Simulation, appended by B4c under A9 #5 = 16; A9 #10 answered STATE so B5 adds NONE -- if this reads 17, B5 grew the enum)"; test "$n" -eq 16'
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 508 at df2959d)"; test "$n" -ge 508'

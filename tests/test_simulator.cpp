@@ -217,9 +217,16 @@ TEST_CASE("Simulator: a fixed seed reproduces the SimResult bit for bit", "[Simu
     CHECK(sim_result_dump(first) == sim_result_dump(second));
 }
 
+// The convergence case is a REAL capability test, but at 100,000 hands it costs ~96s — the
+// single longest thing in the gate. By the operator's call (2026-12-03) it runs in SPECIAL
+// testing, not on every gate check. It is tagged [Slow] and its name carries "(Slow, not gate)"
+// so the suite gate's `-E "Bench|Slow"` excludes it by name (the same mechanism that excludes
+// [Bench]). Run it explicitly with:  ctest --test-dir build -R "Slow"
+// The gate still runs the fast Simulator cases (fixed-seed reproducibility, ruin/stop, profile
+// byte-identity); only the 100k-hand statistical convergence moves to the special tier.
 TEST_CASE("Simulator: flat betting over a seeded run converges to the theoretical edge within the "
-          "stated band",
-          "[Simulator][Convergence]")
+          "stated band (Slow, not gate)",
+          "[Simulator][Convergence][Slow]")
 {
     // The band is DERIVED, not chosen. Its width is k standard errors of the run's own mean, and
     // sigma comes from the run's own convergence increments — so the assertion states its own

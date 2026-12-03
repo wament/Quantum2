@@ -52,13 +52,15 @@ POSTCHECK:
   - bash -c 'grep -q "struct Spec" include/ValueControl.hpp && echo "the control spec is a named, testable type"'
   # RED TODAY: -R matches nothing that can pass
   - bash -c 'ctest --test-dir build -R "Stepper:basic:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the control cases are GREEN, not merely registered"'
-  # RED TODAY: no consumer file is touched, and must stay that way
-  - bash -c '! grep -rq "ValueControl" src/InputHandler.cpp src/Game.cpp src/StrategyTrainer.cpp && echo "no consumer is wired into the foundation"'
+  # RETIRED (2026-12-03): the "no consumer wired" guard froze a build-order invariant --
+  # D0b lands the foundation BEFORE D5b/D6b/D6e/D2c consume it. Those items landed and
+  # legitimately wired ValueControl into InputHandler + StrategyTrainer, so the guard is
+  # now false BY DESIGN. D0b's contract is the published surface, not the absence of consumers.
   # RED TODAY: RESULT.md carries no CONTROL-SURFACE: block
   - bash -c 'grep -q "^CONTROL-SURFACE:" RESULT.md && echo "the published surface is on the record"'
   # FLOOR, not the gate: it counts tests, green at baseline (trap 32). Floor measured at c815905, never by the coder.
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 686 at c815905)"; test "$n" -ge 686'
-DONE_WHEN: The tagged cases went red first and are green; the control steps, clamps, hit-tests in world space and resolves BY NAME at 1280x720 and 1024x640; a 2-value spec works as a switch; the control is pure; NO consumer wired; no new enum value; suite >= floor. Write the report at `.summaries/0.7/RESULT_D0b.md` -- the harness folds it into root RESULT.md. Do NOT rewrite root RESULT.md.
+DONE_WHEN: The tagged cases went red first and are green; the control steps, clamps, hit-tests in world space and resolves BY NAME at 1280x720 and 1024x640; a 2-value spec works as a switch; the control is pure; no new enum value; suite >= floor. Write the report at `.summaries/0.7/RESULT_D0b.md` -- the harness folds it into root RESULT.md. Do NOT rewrite root RESULT.md.
 COMMIT: feat(D0b): shared on-screen editable-value control, published for D5b, D6e and D2c
 DRIVER: verify
 ```

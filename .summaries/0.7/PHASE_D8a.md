@@ -61,6 +61,7 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 686 at c815905)"; test "$n" -ge 686'
 DONE_WHEN: The tagged cases went red first, printed the collision list, and are green; the audit doc lists every instance with file:line and a verdict; every `--print-layout` section is registered or excluded with a reason; FIX-NOW instances are fixed in the layout tables only; suite >= floor. Write the report at `.summaries/0.7/RESULT_D8a.md`; the harness folds it into root RESULT.md before the postchecks. Do NOT rewrite root RESULT.md.
 COMMIT: audit(D8a): text-overlap inventory + a layout guard that fails on collision
+DRIVER: verify
 ```
 
 

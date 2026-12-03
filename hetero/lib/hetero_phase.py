@@ -72,13 +72,15 @@ ROUND_METRICS_FILE = "METRICS.jsonl"
 LEGACY_HANDOFF = ".summaries/0.4"
 
 # The gate that counts: the full suite, in the tree the gate gates on.
-# The gate. `-E "Bench"` is load-bearing, not cosmetic: a `[Bench]` case is an OBSERVATION
-# instrument, sized to resolve a measurement, and it is registered as an ordinary ctest test, so
-# an unfiltered `ctest -j8` runs it. Measured 2026-11-23: B4b's 1,000,000-hand case reached 5:50
-# and climbing as the LAST test of the suite, at ~10% CPU under -j8 contention — ~20-27 min added
-# to every verify round, which is the runtime the operator explicitly ruled out of the gate. The
-# exclusion is by TAG, so the next long observation case is excluded by writing `[Bench]`, not by
-# editing this line.
+# The gate. `-E "Bench|Slow"` is load-bearing, not cosmetic: a `[Bench]` case is an OBSERVATION
+# instrument, sized to resolve a measurement, and a `[Slow]` case is a REAL capability test whose
+# runtime is too big for every gate round. Both are registered as ordinary ctest tests, so an
+# unfiltered `ctest -j8` runs them. Measured 2026-11-23: B4b's 1,000,000-hand [Bench] case reached
+# ~20-27 min added to every verify round; measured 2026-12-03 the 100,000-hand [Slow] convergence
+# case costs ~96s. Both runtimes are the ones the operator explicitly ruled out of the gate. The
+# exclusion is by NAME (the ctest -E regex matches the test-case name), so the next long case is
+# excluded by writing `[Bench]`/`[Slow]` and putting that word in its name, not by editing this line.
+# Run the excluded tiers on demand:  ctest --test-dir build -R "Bench|Slow".
 # The `-j` counts are COMPUTED, not typed. They used to be the literal `-j8` twice, which on
 # this 24-physical-core / 32-logical box spent 8 cores building and 8 running a 660-case suite
 # while 24 sat idle; hetero_orch.py's own default was `-j4` with a fully SERIAL ctest. The
@@ -87,7 +89,7 @@ LEGACY_HANDOFF = ".summaries/0.4"
 # measurements behind it (378 MB peak RSS per compile job; ~84 GB of the 94 GB is the models').
 DEFAULT_CHECK_CMD = (f'cmake --build build -j{H.build_jobs()} && '
                      f'ctest --test-dir build -j{H.test_jobs()} --output-on-failure '
-                     '-E "Bench"')
+                     '-E "Bench|Slow"')
 
 # The driver's own files. Untracked at start, they get one opening commit so round 1 begins
 # from a clean tree (a dirty tree at an item's start is a halt condition).

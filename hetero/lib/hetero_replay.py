@@ -106,7 +106,7 @@ def audit_rows(manifests: list[Path], repo: str, measure: bool = True) -> list[d
                 continue
             leg = int((item.get("TIMEOUT") or "1800").strip().split()[0] or 1800)
             drv = P.driver_of(item)
-            row = {"item": name, "title": item["TITLE"], "manifest": mf.name,
+            row = {"item": name, "title": item["TITLE"], "manifest": str(mf),
                    "driver": drv, "leg": leg, "green": 0, "total": len(item["postchecks"]),
                    "history": prior_attempt(repo, name, hist),
                    "halted": P.halted_dir(repo, name)}
@@ -217,7 +217,12 @@ def main() -> int:
         rows = audit_rows(manifests, repo_root)
         print_audit(rows)
         if args.mark:
-            return do_mark(rows, HERE / H.handoff_dir(), args.yes)
+            # Resolve against the REAL repo root, not the default 0.5 handoff dir: --mark
+            # must reach 0.6/0.7 manifests too. r["manifest"] is the path as passed
+            # (repo-relative), so repo_root / it is the manifest. The old form pinned the
+            # root to handoff_dir() (0.5) and joined the basename, so marking a 0.7 item
+            # looked in .summaries/0.5/<name> and crashed (FileNotFoundError).
+            return do_mark(rows, Path(args.repo).resolve(), args.yes)
         return 0
 
     picked = select(manifests, want, args.verify_rows)

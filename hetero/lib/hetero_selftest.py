@@ -3016,9 +3016,15 @@ for _nd in ast.parse(_PHASE_SRC).body:
         _gate = ast.unparse(_nd.value)
         break
 bad.append(("the suite gate excludes [Bench]",
-            '-E "Bench"' in _gate,
+            '-E "Bench' in _gate,
             "a [Bench] case is an observation instrument, not a gate; unfiltered it costs "
             "20+ min of every verify round and the suite becomes the thing nobody runs"))
+bad.append(("the suite gate excludes [Slow] (the 100k convergence tier)",
+            '-E "Bench|Slow"' in _gate,
+            "a [Slow] case is a real capability test whose runtime is too big for every gate "
+            "round (the 100k-hand convergence is ~96s); it runs in special testing via "
+            'ctest -R "Slow". A gate that drops Slow from the -E regex re-adds ~96s to every '
+            "verify round -- the operator ruled that out on 2026-12-03"))
 bad.append(("the suite gate still BUILDS and still RUNS the suite (opposite half)",
             "cmake --build" in _gate and "ctest --test-dir" in _gate
             and bool(re.search(r"-j(\d+|\{)", _gate)),

@@ -62,5 +62,6 @@ POSTCHECK:
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 686 at c815905)"; test "$n" -ge 686'
 DONE_WHEN: The tagged cases went red first, printed the scorecard, and are green; every registered graph declares a title, both axis labels with units, an evenly spaced tick set, its plotted series, and a legend per series; the fixes route through D0a's primitives; the audit doc scores every graph; suite >= floor. Write the report at `.summaries/0.7/RESULT_D8b.md`; the harness folds it into root RESULT.md before the postchecks. Do NOT rewrite root RESULT.md.
 COMMIT: audit(D8b): every graph scored and fixed against the five-point rubric
+DRIVER: verify
 ```
 
