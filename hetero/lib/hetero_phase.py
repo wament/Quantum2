@@ -168,18 +168,135 @@ HANDOFF_NAMES = ("TASK.md", "RESULT.md", "LEDGER.md", "METRICS.jsonl", "EVIDENCE
                  PHASE_METRICS_FILE, PHASE_LEDGER_FILE)
 HANDOFF_ARTIFACTS = {f".summaries/0.5/{n}" for n in HANDOFF_NAMES}
 
+# The staging name a PREFETCHED task is authored under (hazard 3, layer 3).
+PENDING_SUFFIX = ".pending.md"
+
+
+def pending_name(item_id: str) -> str:
+    """The phase-dir file a prefetched TASK.md is authored into before promotion.
+
+    Why staging is needed at all: TASK.md is ONE shared path, referenced ~96 times across
+    the harness (hetero_orch 50, hetero_metrics 28, hetero_phase 13, hetero_overnight 5,
+    hetero_healthcheck 3). A prefetch for item N+1 that wrote TASK.md directly would
+    overwrite the file item N's coder is reading at that exact moment -- a write-write
+    collision that Layer 1's snapshot does NOT fix, because planner() writes TASK.md from
+    the LIVE cwd by design.
+
+    So the prefetch authors TASK_<ITEM>.pending.md and the driver promotes it to TASK.md at
+    item N+1's boundary, immediately before the orch runs with --skip-plan. By the time any
+    leg runs, TASK.md is the normal single file, so the scope parser, task_md_intact,
+    HANDOFF_ARTIFACTS and the healthcheck need no knowledge that pipelining happened.
+    """
+    return f"TASK_{str(item_id).strip()}{PENDING_SUFFIX}"
+
+
+# Layer 3's switch. OFF by default, and OFF means the loop is byte-for-byte the serial
+# harness: no prefetch process, no staging file, no --skip-plan, the original funding math.
+PIPELINE_ENV = "HETERO_PIPELINE"
+
+
+def pipeline_enabled() -> bool:
+    """Is cross-item pipelining on? OFF by default; see PIPELINE_ENV."""
+    return (os.environ.get(PIPELINE_ENV) or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def pending_path(repo: str, item_id: str) -> Path:
+    """The staging file for `item_id`, in the handoff dir of `repo`."""
+    return Path(repo) / H.handoff_dir() / pending_name(item_id)
+
+
+def task_declares(body: str) -> str:
+    """The item id a TASK.md body declares in its `# TASK: <id>` heading, or ""."""
+    m = re.search(r"^#\s*TASK[:\s]+([A-Za-z0-9_]+)", body or "", re.M)
+    return m.group(1) if m else ""
+
+
+def promote_pending(repo: str, item_id: str, verbose: bool = True) -> bool:
+    """Move TASK_<ITEM>.pending.md into TASK.md. True when the promotion happened.
+
+    This is the one moment a shared TASK.md can silently carry the wrong contract, so the
+    promotion checks IDENTITY before it moves anything. The orchestrator checks it again on
+    the real leg (task_item_mismatch, the C1c-built-C3a guard) -- the double check is the
+    point. Measured 2026-11-24: C1c was dispatched with a TASK.md declaring C3a, the coder
+    faithfully built C3a, and C1c scored FAIL on scope_complete + do_not_touch_clean +
+    read_budget after two hours of GPU, leaving a dirty tree that PREFLIGHT-halted C2a, C2b
+    and C2c. Catching that at authoring time costs a regex.
+
+    A refused promotion is not a failure: the caller falls back to a normal serial planner
+    leg, which is exactly what ran yesterday.
+    """
+    src = pending_path(repo, item_id)
+    if not src.exists():
+        return False
+    body = src.read_text(encoding="utf-8", errors="replace")
+    declared = task_declares(body)
+    if declared and declared != str(item_id):
+        if verbose:
+            print(f"[phase] prefetch REFUSED for {item_id}: the staged task declares "
+                  f"{declared!r}. The staged file is left in place for a human; the item "
+                  "runs with a normal planner leg.")
+        return False
+    if len(body.strip()) < 120:
+        if verbose:
+            print(f"[phase] prefetch REFUSED for {item_id}: the staged task is "
+                  f"{len(body.strip())} chars, below the 120 the orchestrator requires. "
+                  "The item runs with a normal planner leg.")
+        return False
+    dst = Path(repo) / H.handoff_dir() / "TASK.md"
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.write_text(body if body.endswith("\n") else body + "\n", encoding="utf-8")
+    src.unlink()
+    if verbose:
+        print(f"[phase] prefetch PROMOTED for {item_id}: {len(body):,} chars staged -> "
+              f"{dst}, dispatched with --skip-plan")
+    return True
+
 
 def live_phase_dir(p: str) -> str | None:
-    """The `.summaries/0.N` directory owning `p`, or None if it owns nothing exempt.
+    """The `.summaries/<dir>` owning `p`, or None if it owns nothing exempt.
 
-    None for anything outside a phase dir, and None for an ARCHIVE dir -- the archive is
-    history, not bookkeeping, and a coder that edits it must be measured.
+    None for anything outside a `.summaries` dir, and None for an ARCHIVE dir -- the
+    archive is history, not bookkeeping, and a coder that edits it must be measured.
+
+    A dir is LIVE in two ways:
+
+      1. by name, `0.N` -- the phase-dir convention every slate before refactor1 used;
+      2. by resolution -- it is the handoff dir THIS run resolved, i.e. `_PHASE_DIR_REL`,
+         which main() rebinds from the manifest's own directory.
+
+    (2) is the fix for the refactor1 slate, and it is the SAME defect as the 0.6 slate,
+    third time. The docstring above `ARCHIVE_PHASE_DIRS` records the 0.6 case verbatim:
+    "The queue writes its own NIGHT_REPORT_<stem>.md into the manifest's directory; under a
+    0.5-only exemption that file is 'unexplained dirt', so every item after the first
+    dispatch died at its own preflight... a control written about the directory you are in
+    is not a control over the class." The widening to `0\\.\\d+` fixed the instance, not
+    the class: it exempts dirs NAMED `0.N`, and `resolve_handoff_dir()` derives the dir
+    from the manifest's location, so a queue whose manifests live in
+    `.summaries/refactor1/` writes its NIGHT_REPORT_R3.md there and its own preflight
+    rejects it. Measured 2026-12-03: all six refactor1 ledger entries halted at PREFLIGHT
+    on `tree is not clean at this item's start: .summaries/refactor1/NIGHT_RE...`.
+
+    Case (2) is deliberately narrow, so both edges stay sharp:
+      * it compares against the dir the harness ITSELF resolved for this run, so a queue
+        cannot exempt an arbitrary directory by naming it;
+      * ARCHIVE_PHASE_DIRS is checked first, so `.summaries/0.4` stays non-exempt even if
+        a run were pointed at it (trap 17);
+      * the CALLERS still require exactly three components and a harness-record NAME
+        (`PHASE*` / `NIGHT_*` / `RESULT_<item>` / HANDOFF_NAMES), so
+        `.summaries/refactor1/notes.md` and any coder file stay dirt.
     """
-    m = re.match(r"^(\.summaries/0\.\d+)/", str(p).replace("\\", "/"))
+    s = str(p).replace("\\", "/")
+    m = re.match(r"^(\.summaries/[^/]+)/", s)
     if not m:
         return None
     d = m.group(1)
-    return None if d in ARCHIVE_PHASE_DIRS else d
+    if d in ARCHIVE_PHASE_DIRS:
+        return None
+    leaf = d.split("/", 1)[1]
+    if re.fullmatch(r"0\.\d+", leaf):
+        return d
+    cur = str(_PHASE_DIR_REL or "").strip().rstrip("/")
+    return d if cur and d == cur else None
 
 
 def is_phase_bookkeeping(p: str) -> bool:
@@ -206,8 +323,16 @@ def is_phase_bookkeeping(p: str) -> bool:
     # The pattern is narrow: `RESULT_` + an item id + `.md`, in a live `0.N` directory, at
     # exactly three components. `.summaries/0.6/notes.md`, `src/Game.cpp` and a bare
     # `RESULT.md` stay dirt, and control (ii) pins that in both directions.
+    # `TASK_<ITEM>.pending.md` joins this set for the same reason RESULT_ does, and this is
+    # hazard 3: a prefetched task file lands in the phase dir DURING item N's coder leg, and
+    # the next item's clean-tree preflight would halt on the harness's own staging file.
+    # That is the 2026-11-23 / 2026-12-03 NIGHT_REPORT failure mode reproduced exactly -- a
+    # queue killed not by a bad round but by its own bookkeeping. The pattern stays narrow:
+    # `TASK_` + item id + the literal `.pending`, so a bare `TASK_R2.md` (a name the harness
+    # never writes) stays dirt.
     return name in HANDOFF_NAMES or bool(re.fullmatch(
-        r"((PHASE|NIGHT_)[A-Za-z0-9_]*|RESULT_[A-Za-z0-9_]+)\.(md|jsonl)", name))
+        r"((PHASE|NIGHT_|SPRINT_PLAN)[A-Za-z0-9_]*|RESULT_[A-Za-z0-9_]+|TASK_[A-Za-z0-9_]+\.pending)"
+        r"\.(md|jsonl)", name))
 
 SCALAR_KEYS = ("ORDER", "ITEM", "TITLE", "HANDOFF_DIR", "BRIEF", "GOAL", "CHECK_CMD",
                "VISION", "COMMIT", "FIRST_RED_TEST", "OPEN_DECISIONS", "DONE_WHEN",
@@ -793,6 +918,144 @@ def build_cmd(item: dict, args, repo: str, handoff_dir: str, goal: str,
     if vision_ok:
         cmd += ["--vision", item["VISION"].strip()]
     return cmd
+def prefetch_cmd(item: dict, args, repo: str, handoff: str, cache: dict, manifest,
+                 pending: Path) -> list[str]:
+    """The orch command that authors `item`'s task into `pending` and stops.
+
+    It is build_cmd() plus --plan-only and --task-out. Two things are deliberately NOT
+    carried over, and both are the reason this is safe to run during another item's leg:
+
+      * --verify / the gate. A prefetch that built the tree would build the tree the
+        current item's coder is editing, mid-edit. --plan-only returns before the baseline,
+        so the gate never runs, but the flag is stripped too so a future refactor of the
+        return point cannot reintroduce it.
+      * --vision. vision_capture() spawns Xvfb and drives the app to take screenshots.
+        Doing that while a coder leg is running contends the display and the GPU for a
+        screenshot the current round does not need. The prefetched planner loses its
+        screenshots -- that is the honest, recorded cost of the overlap, not a free win.
+    """
+    cmd = build_cmd(item, args, repo, handoff, goal_text(item, str(manifest), ""),
+                    cache, vision_available(item, repo))
+    while "--vision" in cmd:
+        i = cmd.index("--vision")
+        del cmd[i:i + 2]
+    if "--verify" in cmd:
+        cmd.remove("--verify")
+    cmd += ["--plan-only", "--task-out", str(pending)]
+    return cmd
+
+
+
+def sprint_plan_path(repo: str) -> Path:
+    """The layer-2 plan file for this run's phase dir."""
+    import hetero_sched as Z
+    return Path(repo) / H.handoff_dir() / Z.SPRINT_PLAN_NAME
+
+
+def load_sprint_plan(repo: str) -> list:
+    """The layer-2 plan, or [] when there is none. [] means NO window is approved -- the
+    safe direction: a missing plan costs overlap, never correctness."""
+    import hetero_sched as Z
+    return Z.load_plan(sprint_plan_path(repo))
+
+
+def prefetchable(prev: dict, nxt: dict, repo: str) -> bool:
+    """May `nxt`'s planner leg run during `prev`'s coder leg?
+
+    Three gates, all of them a reason to serialize:
+      * the layer-2 plan must APPROVE the window. An unlisted pair is not approved --
+        a plan from an older sprint, or one that never got written, must not license an
+        overlap.
+      * `nxt` must be a real round. A verify/manual item runs no planner leg, so there is
+        nothing to prefetch.
+      * the window must be conflict-free by the manifest's own SCOPE/READ_BUDGET.
+    """
+    import hetero_sched as Z
+    if driver_of(nxt) in ("verify", "manual"):
+        return False
+    ok, _hard = Z.window_is_safe(prev, nxt)
+    if not ok:
+        return False
+    rows = load_sprint_plan(repo)
+    return Z.window_approved(rows, prev["ITEM"], nxt["ITEM"]) is True
+
+
+def start_prefetch(idx: int, items: list, args, repo: str, handoff: str, cache: dict,
+                   log_root: Path, allow: bool,
+                   deadline: float | None = None) -> dict | None:
+    """Spawn the plan-only leg for items[idx+1], in a thread. None when not applicable.
+
+    `allow` is the contention rule: prefetch when the CURRENT item has no planner leg of
+    its own (it was prefetched, so its planner leg already ran), because two planner legs
+    on one planner server is contention and contention is what makes an overlap cost more
+    than it buys.
+
+    THE RULE NEEDS A SEED, and the naive version of it is dead on arrival. "prefetch only
+    when this item was prefetched" is self-defeating: item 1 is never prefetched, so it
+    prefetches nothing, so item 2 is never prefetched, so nothing ever pipelines -- a
+    simulated 6-item sprint came out 0 pipelined, 1.00x, forever. So item 1 is allowed to
+    prefetch and PAYS the contention (its own planner leg and item 2's prefetch queue on
+    one server). Simulated at planner 750 s / coder 1,000 s: 1.00x -> 1.12x at 2 items,
+    1.37x at 4, 1.47x at 6, 1.57x at 10. The seed cost is one half-planner leg, once.
+
+    A failed promotion stops the chain (the failed item ran a planner leg, so the rule
+    refuses the next prefetch). That is the intended degradation: it falls back to serial,
+    it does not cascade, and it can never go below 1.00x.
+
+    `deadline` is the CURRENT item's wall clock, and it is not optional in practice.
+    join_prefetch() runs at the item boundary, so an unbounded prefetch that outlives the
+    coder leg BLOCKS the boundary and pushes the item past its own deadline -- the exact
+    B2b class this harness already documents (a leg killed mid-write leaves the tree dirty
+    and self-cancels every item behind it). Bounded, a prefetch that cannot finish in the
+    window is killed, promotion finds no staged file, and the next item runs a normal
+    planner leg: the overlap is skipped, never paid for in overrun.
+    """
+    if not (allow and pipeline_enabled()):
+        return None
+    if idx + 1 >= len(items):
+        return None
+    nxt, prev = items[idx + 1], items[idx]
+    nid = nxt["ITEM"]
+    if not prefetchable(prev, nxt, repo):
+        return None
+    pending = pending_path(repo, nid)
+    if pending.exists():
+        pending.unlink()          # a stale stage from a killed sprint must not be promoted
+    cmd = prefetch_cmd(nxt, args, repo, handoff, cache, args.manifest, pending)
+    box: dict = {"rc": None, "why": None}
+
+    def _run() -> None:
+        try:
+            box["rc"], box["why"] = run_stream(cmd, repo, log_root / f"{nid}.prefetch.log",
+                                               deadline=deadline,
+                                               stall_seconds=args.stall_minutes * 60,
+                                               label=f"{nid}-prefetch", kind="prefetch")
+        except Exception as e:  # noqa: BLE001 - a prefetch must never break the running item
+            box["rc"], box["why"] = 1, f"prefetch raised: {e}"
+
+    th = threading.Thread(target=_run, daemon=True)
+    th.start()
+    print(f"[phase] prefetch STARTED for {nid} (authored during {prev['ITEM']}'s coder leg; "
+          f"staged to {pending.name})")
+    return {"thread": th, "item": nid, "pending": pending, "box": box}
+
+
+def join_prefetch(pf: dict | None) -> None:
+    """Wait for the prefetch and report. Never raises: a failed prefetch means the next
+    item runs with a normal planner leg, which is what ran yesterday."""
+    if not pf:
+        return
+    pf["thread"].join()
+    box = pf.get("box") or {}
+    if box.get("rc") not in (0, None):
+        print(f"[phase] prefetch FAILED for {pf['item']}: rc {box.get('rc')} "
+              f"({box.get('why') or 'see the prefetch log'}); {pf['item']} runs with a "
+              "normal planner leg")
+        return
+    if not pf["pending"].exists():
+        print(f"[phase] prefetch produced no staged task for {pf['item']}; it runs with a "
+              "normal planner leg")
+
 
 
 def _newest_transcript(base: Path) -> tuple[float, str]:
@@ -893,9 +1156,136 @@ def mem_sample() -> str:
     return "; ".join(parts)
 
 
+# ---------------------------------------------------------------------------
+# SERVER DOWNTIME ACCOUNTING (added 2026-12-03)
+#
+# WHY. The layer split makes model residency a HANDOVER, not a constant: --idle-unload
+# gives the idle server's VRAM back and each server's --before-load hook unloads the peer,
+# so the model is ABSENT for the length of a reload -- planner 46.84 GiB at ~1.7-1.9 GiB/s,
+# coder 23.42 GiB at ~1.2 GiB/s, i.e. tens of seconds plus cache warm-up. That cost is the
+# split's entire downside, and NOTHING measured it: the ledger records leg seconds, so a 40 s
+# reload inside a 4,883 s leg is invisible, and the split cannot be judged against
+# one-model-per-card without the number. Same reasoning as mem_sample above: stop guessing,
+# sample.
+#
+# The signal is the MODEL ID in /models, NOT the port. After an OOM the wrapper LINGERS with
+# the port answering, so /health reads "up" while the model is gone -- the same fact
+# _selfheal_coder relies on ("the port is not the signal, the model id is").
+#
+# Contract, from hetero_selftest.py: a watchdog probe must RETURN, never raise, and must
+# report NUMBERS. It runs on boxes with the servers down.
+# ---------------------------------------------------------------------------
+
+DOWNTIME_SAMPLE_S = 5.0
+
+# Populated by run_stream at leg end. Module level so run_stream's (rc, reason) return
+# stays a 2-TUPLE for every existing caller, including the selftest controls.
+LEG_DOWNTIME: dict = {}
+
+
+def server_availability(timeout: float = 2.0) -> dict:
+    """{role: bool} -- is each server's model RESIDENT right now? Never raises.
+
+    Unreachable reads as False: a server that is not answering is not serving the model,
+    which is exactly the downtime being measured.
+    """
+    out: dict = {}
+    for role, url, seed in (("planner", H.PLANNER_URL, H.SEED_PLANNER_ID),
+                            ("coder", H.CODER_URL, H.SEED_WORKER_ID)):
+        try:
+            _, ids = H.fetch_models(url, timeout=timeout)
+            out[role] = seed in ids
+        except Exception:  # noqa: BLE001 - a probe that raises loses the leg's record
+            out[role] = False
+    return out
+
+
+def duty_sample() -> str:
+    """One line, numbers: what each server is doing at this instant. Never raises."""
+    a = server_availability()
+    return "; ".join(f"{r} {'resident' if up else 'UNLOADED'}" for r, up in a.items())
+
+
+def format_downtime(duty: dict, n: dict, leg_secs: float) -> str:
+    """`planner 41s (8/240 samples), coder 0s (0/240) -- 41s of 4,883s leg (0.84%)`.
+
+    Two numbers, and the distinction matters. `total` is SERVER-seconds: the sum over both
+    roles, which can exceed the leg (both models unloaded at once = 2x). What a leg actually
+    LOSES is the wall-clock window in which the model it needs was absent -- the MAX role,
+    not the sum -- so the percentage is taken on the max. Reporting the sum as a percentage
+    of the leg reads as ">100%", which is a number that means nothing.
+    """
+    total = sum(duty.get(r, 0.0) for r in ("planner", "coder"))
+    wall = max([duty.get(r, 0.0) for r in ("planner", "coder")] + [0.0])
+    pct = (100.0 * wall / leg_secs) if leg_secs > 0 else 0.0
+    parts = [f"{r} {duty.get(r, 0.0):,.0f}s ({n.get(r, 0)}/{n.get('_total', 0)} samples)"
+             for r in ("planner", "coder")]
+    return (f"{', '.join(parts)} -- {wall:,.0f}s wall impact, {total:,.0f} server-seconds, "
+            f"{pct:.2f}% of a {leg_secs:,.0f}s leg")
+
+
+# ------------------------------------------------------------------ in-flight legs
+# WHY THIS EXISTS (hazard 1, 2026-12-03). _selfheal_coder() restarts the coder server at an
+# item boundary, and its docstring states the assumption that makes that safe: "preflight()
+# runs BETWEEN items, so no leg is in flight". That is true of the SERIAL harness and it
+# stops being true the moment a planner leg is prefetched into the previous item's coder leg
+# (layer 3): at the boundary after item N, item N+1's planner leg IS running, and a
+# launch-both.sh --coder-only restart aimed at it kills the prefetch mid-write. The prefetch
+# then silently falls back to a serial planner leg, and the pipelining win is gone with no
+# record of why -- the exact shape of failure this harness keeps documenting.
+#
+# So the assumption is made CHECKABLE before the code that violates it exists. Today the
+# registry holds at most the one serial leg, preflight runs between items, the registry is
+# empty there, and self-heal behaves exactly as it always did.
+_INFLIGHT: dict = {}
+_INFLIGHT_LOCK = threading.Lock()
+
+
+def leg_begin(kind: str, label: str = "", pid=None) -> None:
+    """Record a running leg. `kind` is "serial" for the item's own leg, "prefetch" for a
+    planner leg authored during another item's coder leg."""
+    with _INFLIGHT_LOCK:
+        _INFLIGHT[kind] = {"label": label, "pid": pid, "t0": time.time()}
+
+
+def leg_end(kind: str) -> None:
+    """Record a leg finishing. Idempotent."""
+    with _INFLIGHT_LOCK:
+        _INFLIGHT.pop(kind, None)
+
+
+def _pid_alive(pid) -> bool:
+    """Is `pid` running? Unknown/unparseable counts as alive: the conservative direction is
+    to BLOCK a restart, because a restart that kills a live leg is the expensive error."""
+    if pid is None:
+        return True
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return False
+    except (PermissionError, OSError, ValueError, TypeError):
+        return True
+    return True
+
+
+def legs_in_flight() -> dict:
+    """The legs running right now, keyed by kind.
+
+    An entry whose pid has exited is DROPPED here. That matters more than it looks: a leg
+    that ends by an exception path skips leg_end(), and a phantom entry would block
+    self-heal for the rest of the sprint -- turning a recoverable dead server into a queue
+    that PREFLIGHT-halts every remaining item.
+    """
+    with _INFLIGHT_LOCK:
+        dead = [k for k, v in _INFLIGHT.items() if not _pid_alive(v.get("pid"))]
+        for k in dead:
+            _INFLIGHT.pop(k, None)
+        return dict(_INFLIGHT)
+
+
 def run_stream(cmd: list[str], cwd: str, log_path: Path,
                deadline: float | None = None, stall_seconds: int = 0,
-               label: str = "leg") -> tuple[int, str | None]:
+               label: str = "leg", kind: str = "serial") -> tuple[int, str | None]:
     """Run a leg, streaming live AND teeing to a log OUTSIDE the repo.
 
     The log location is not cosmetic: a file written inside the tree during a round enters
@@ -925,6 +1315,28 @@ def run_stream(cmd: list[str], cwd: str, log_path: Path,
     log_path.parent.mkdir(parents=True, exist_ok=True)
     printable = " ".join(repr(c) if re.search(r"[\s|;&]", c) else c for c in cmd)
     killed: dict = {}
+    leg_t0 = time.time()
+
+    # Server downtime accounting. A SEPARATE thread on its own cadence, so the watchdog's
+    # proven 15 s loop is untouched: that loop shipped a false positive that killed B2c's
+    # leg at 745 s, and retuning its timing to add instrumentation is how that happens
+    # again. The sampler only measures; it never kills, never touches `killed`.
+    duty: dict = {"planner": 0.0, "coder": 0.0}
+    duty_n: dict = {"planner": 0, "coder": 0, "_total": 0}
+    stop_duty = threading.Event()
+
+    def _duty() -> None:
+        last = time.time()
+        while not stop_duty.is_set():
+            if stop_duty.wait(DOWNTIME_SAMPLE_S):
+                break
+            now = time.time()
+            gap, last = now - last, now
+            duty_n["_total"] += 1
+            for role, up in server_availability().items():
+                if not up:
+                    duty[role] = duty.get(role, 0.0) + gap
+                    duty_n[role] = duty_n.get(role, 0) + 1
 
     with log_path.open("w", encoding="utf-8") as fh:
         fh.write(f"$ {printable}\n")
@@ -935,6 +1347,18 @@ def run_stream(cmd: list[str], cwd: str, log_path: Path,
         proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, text=True,
                                 start_new_session=True)
+        # The leg is now a fact other code can see. See legs_in_flight: this is what
+        # _selfheal_coder() checks before restarting a server.
+        leg_begin(kind, label, proc.pid)
+        # LEG_DOWNTIME is ONE module global, read by the ledger row after the item's leg.
+        # A prefetch leg running CONCURRENTLY would clear() and update() it against the
+        # serial leg and the item's downtime would be whichever leg finished last -- not
+        # wrong so much as meaningless, and it is the number the layer split is traded
+        # against. Only the serial leg owns the sampler.
+        duty_thread = None
+        if kind == "serial":
+            duty_thread = threading.Thread(target=_duty, daemon=True)
+            duty_thread.start()
 
         def _watch() -> None:
             leg_start = time.time()
@@ -973,6 +1397,9 @@ def run_stream(cmd: list[str], cwd: str, log_path: Path,
                 # memory hypothesis for interruptions has never been testable from the
                 # ledger, because the ledger only recorded WHY the leg was killed.
                 killed["why"] += f"  [{mem_sample()}]"
+                # The server state at the kill, as numbers. Kept as a SEPARATE append so
+                # the selftest control that pins the mem_sample append stays green.
+                killed["why"] += f"  [server at kill: {duty_sample()}]"
                 print(f"[phase] {killed['why']} -- killing the leg's process group")
                 try:
                     os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
@@ -987,6 +1414,24 @@ def run_stream(cmd: list[str], cwd: str, log_path: Path,
             fh.write(line)
             fh.flush()
         proc.wait()
+        leg_end(kind)
+        if duty_thread is not None:
+            stop_duty.set()
+            duty_thread.join(timeout=DOWNTIME_SAMPLE_S + 5.0)
+
+            leg_secs = time.time() - leg_t0
+            LEG_DOWNTIME.clear()
+            LEG_DOWNTIME.update({"planner": duty["planner"], "coder": duty["coder"],
+                                 "samples": duty_n["_total"], "leg_secs": leg_secs,
+                                 "total": sum(duty.get(r, 0.0) for r in ("planner", "coder")),
+                                 "wall": max([duty.get(r, 0.0) for r in ("planner", "coder")]
+                                             + [0.0])})
+            line = (f"[phase] server downtime during {label}: "
+                    f"{format_downtime(duty, duty_n, leg_secs)}\n")
+            sys.stdout.write(line)
+            sys.stdout.flush()
+            fh.write(line)
+            fh.flush()
 
     if killed.get("why"):
         return 128 + 9, killed["why"]
@@ -1161,6 +1606,11 @@ def _selfheal_coder() -> bool:
     coder's model id is ABSENT from /models -- after an OOM the wrapper LINGERS with the
     port answering, so the port is not the signal, the model id is. Bounded: one restart
     per preflight. Disable with HETERO_SELFHEAL=0. Returns True if a restart was attempted.
+
+    "no leg is in flight" is CHECKED, not asserted (hazard 1). Serially it is true; with a
+    prefetched planner leg (layer 3) it is false at the boundary after item N, and a
+    --coder-only restart aimed at that leg kills it mid-write. The restart is skipped and
+    Layer 1's watchdog, which recovers without touching a leg, is left to handle it.
     """
     try:
         _, ids = H.fetch_models(H.CODER_URL)
@@ -1170,6 +1620,13 @@ def _selfheal_coder() -> bool:
         return False                      # coder is UP -- not a coder-down failure, don't touch it
     lb = os.path.expanduser("~/Documents/strata/Strata/launch-both.sh")
     if not os.path.exists(lb):
+        return False
+    flight = legs_in_flight()
+    if flight:
+        who = ", ".join(f"{k}:{v.get('label') or k}" for k, v in sorted(flight.items()))
+        print(f"[phase] self-heal: SKIPPED -- a leg is in flight ({who}); restarting the "
+              "coder server would kill it mid-write. Layer 1's heartbeat watchdog recovers "
+              "within 60 s without touching a leg, so it is left to do that.")
         return False
     print(f"[phase] self-heal: coder {H.CODER_URL} lists no model -- restarting (no leg in flight)")
     subprocess.run([lb, "--coder-only"], cwd=os.path.dirname(lb))   # launch-both probes/waits for ready
@@ -1607,7 +2064,7 @@ def main() -> int:
     log_root = (Path("~/.cache/hetero_phase").expanduser()
                 / datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S"))
     results: list[dict] = []
-    for item in items:
+    for _idx, item in enumerate(items):
         # STATUS: done -- the manifest closes an item that already shipped, so a full phase
         # run verifies it instead of redoing it. A1a is the case that motivated this: the
         # round delivered 5/5 declared files, kept the suite at 461/461, passed every
@@ -1773,16 +2230,22 @@ def main() -> int:
         # fix for the arithmetic that killed B2b: the manifest authorized 1 planner + 3
         # coder legs (6 h) and the queue gave the item 3 h, so the round was always going
         # to be SIGKILLed mid-write.
+        # LAYER 3: is this item's task ALREADY authored? Promotion is the item-boundary
+        # moment. A promoted item pays no planner leg and dispatches with --skip-plan, so
+        # the funding math must see it -- and the prefetch that authored it must itself be
+        # funded, which is what prefetch_leg_seconds is for.
+        _prefetched = pipeline_enabled() and promote_pending(repo, item["ITEM"])
         _remaining = (run_deadline - time.time()) if run_deadline else float("inf")
         _fund = (args.max_rounds if not run_deadline
-                 else H.rounds_fundable(_remaining, _to))
+                 else H.rounds_fundable(_remaining, _to, prefetched=_prefetched))
         _rounds = max(0, min(args.max_rounds, _fund))
         print(f"[phase] per-agent leg timeout: {_to:,}s "
               f"({'the manifest TIMEOUT' if item['TIMEOUT'] else 'default --timeout'}); "
               f"a leg killed mid-round scores no_run_result and its work is discarded")
         if run_deadline:
             print(f"[phase] wall clock left {_remaining:,.0f}s -> funding "
-                  f"{H.legs_for_item(_rounds)} agent legs ({_rounds} verify round(s) of a "
+                  f"{H.legs_for_item(_rounds, prefetched=_prefetched)} agent legs "
+                  f"({_rounds} verify round(s) of a "
                   f"{args.max_rounds}-round ceiling); the driver stops itself, the queue "
                   f"never has to kill it")
         sb = scope_bytes(item, repo)
@@ -1831,12 +2294,24 @@ def main() -> int:
                         goal_text(item, str(args.manifest), seed), cache,
                         vision_available(item, repo),
                         deadline=run_deadline, max_rounds=_rounds)
+        if _prefetched:
+            # The task is on disk and identity-checked by promote_pending(); the orch's own
+            # task_item_mismatch guard (the C1c-built-C3a guard) runs again on this leg.
+            cmd.append("--skip-plan")
         log_path = log_root / f"{item['ITEM']}.log"
         t0 = time.time()
+        # LAYER 3: author the NEXT item's task during THIS item's leg. `allow` is the
+        # contention rule and it needs the item-1 SEED -- see start_prefetch, which records
+        # why the unseeded rule pipelines nothing. The prefetch is a plan-only leg: no
+        # baseline, no coder, no gate, no metrics row, and its log is outside the repo. It
+        # is bounded by THIS item's deadline so it can never overrun the item boundary.
+        _pf = start_prefetch(_idx, items, args, repo, handoff, cache, log_root,
+                             allow=(_prefetched or _idx == 0), deadline=run_deadline)
         rc, kill_why = run_stream(cmd, repo, log_path,
                                   deadline=run_deadline,
                                   stall_seconds=args.stall_minutes * 60,
                                   label=item["ITEM"])
+        join_prefetch(_pf)
         snapshot_trail(log_root, handoff, item["ITEM"])
         # Fold the round's own report fragment into the canonical record BEFORE the
         # postchecks, so a POSTCHECK that greps RESULT.md for this round's token sees it,
@@ -1890,10 +2365,17 @@ def main() -> int:
                "orchestrator_exit": rc, "record_seen": rec is not None,
                "coder_input": coder.get("input"), "coder_output": coder.get("output"),
                "coder_finish": [l.get("finish") for l in (coder.get("legs") or [])],
-               "touched": acc.get("touched"), "postchecks": posts}
+               "touched": acc.get("touched"), "postchecks": posts,
+               # The layer split's handover cost, measured per leg. See LEG_DOWNTIME: the
+               # split's only downside is the reload at a handover, and it can only be
+               # traded against one-model-per-card if the number is in the record.
+               "server_downtime": {k: round(float(v), 1) for k, v in LEG_DOWNTIME.items()}}
         results.append(row)
         line = (f"{item['ITEM']} {row['verdict']}: tests {row['tests']}, gate {row['gate']}, "
                 f"commit {row['commit'] or '-'}, {row['secs']}s"
+                + (f", server downtime {LEG_DOWNTIME.get('total', 0):.0f}s "
+                   f"(planner {LEG_DOWNTIME.get('planner', 0):.0f}s / "
+                   f"coder {LEG_DOWNTIME.get('coder', 0):.0f}s)" if LEG_DOWNTIME else "")
                 + (f" -- {'; '.join(reasons)[:180]}" if reasons else ""))
         ledger_append(repo, line)
         metrics_append(repo, {**row, "ts": now()})

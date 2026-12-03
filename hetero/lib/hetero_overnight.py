@@ -71,6 +71,7 @@ import hetero_lib as H  # noqa: E402  (the shared leg-funding arithmetic)
 import hetero_phase as P  # noqa: E402  (the driver owns manifest parsing; do not fork it)
 import hetero_replay as R  # noqa: E402  (the landed audit, shared with the operator's CLI --
                           # one implementation, so the launch table and the CLI table agree)
+import hetero_sched as Z  # noqa: E402  (the pipelining plan: which windows may overlap)
 
 # The queue's kill is a BACKSTOP, not the policy. The driver is handed a wall clock this
 # much shorter than the queue's --item-timeout, so it reaches its own deadline, preserves
@@ -1046,6 +1047,35 @@ def main() -> int:
               f"--item-timeout (and --total-budget to match), or lower TIMEOUT in the "
               f"manifest. Re-run with --dry-run to see the whole plan.")
         return 1
+
+    # LAYER 2: the pipelining plan, computed at the one moment it CAN be computed -- sprint
+    # start, when every phase is generated and every leg is allocated. Advisory: nothing
+    # consumes it until layer 3, and layer 3 reads a missing row as "serialize", never as
+    # "pipeline", so a plan that was never written costs overlap, never correctness.
+    #
+    # Written as .jsonl into the LIVE phase dir, which is_phase_bookkeeping exempts. A .json
+    # there would be DIRT, and the next item's clean-tree preflight would halt on the queue's
+    # own plan file -- the exact failure mode that killed the 2026-12-03 run via
+    # NIGHT_REPORT_*.md. A plan that reproduces that bug is worse than no plan.
+    #
+    # It never stops the queue: a plan is a report.
+    try:
+        _plan = Z.plan_manifests(manifests)
+        _ok = sum(1 for r in _plan if r["safe"])
+        print(f"[queue] pipelining plan: {len(_plan)} window(s), {_ok} safe "
+              f"({100 * _ok / max(len(_plan), 1):.0f}%)")
+        # PRINT in a dry run, WRITE only in a real run: "a dry run must not touch the repo"
+        # is this file's own rule, learned when --part-b --dry-run committed
+        # hetero_overnight.py. A plan file is a repo file.
+        if not args.dry_run:
+            _pp = Z.write_plan(Path(H.handoff_dir()) / Z.SPRINT_PLAN_NAME, _plan)
+            print(f"[queue]   plan written to {_pp}")
+        for r in _plan:
+            if not r["safe"]:
+                print(f"[queue]   SERIALIZE {r['pair']}: {', '.join(r['hard'][:4])}")
+    except Exception as e:  # noqa: BLE001 - a report must never stop a queue
+        print(f"[queue] note: the pipelining plan could not be computed ({e}); layer 3 will "
+              "serialize every window")
 
     # The landed audit, at the one moment it can still change the plan: before any leg runs.
     # The 2026-11-20 night finished with 6.0 h of LANDED work (B3, B4a, B5a) still described by

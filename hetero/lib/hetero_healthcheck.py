@@ -51,6 +51,17 @@ def _probe_server(url: str, label: str, model_seed: str) -> bool:
     try:
         _, ids = H.fetch_models(url)
     except Exception as exc:  # noqa: BLE001
+        # THREE states, not two. An EMPTY /models listing means the server is answering and
+        # its engine is UNLOADED -- the designed steady state under the layer split, where
+        # two models spanning both cards cannot both be resident and --idle-unload hands the
+        # idle server's VRAM back. The first request loads it (the before_load hook unloads
+        # the peer first). A DEAD server must still block, so the verdict comes from asking
+        # the narrow question -- is the process serving HTTP? -- not from the id list.
+        if H.server_answering(url):
+            print(f"[ OK ] {label:<18} {url}  IDLE -- engine UNLOADED, server answering. "
+                  f"The first request loads it (peer unload + load: tens of seconds).")
+            print(f"       seeded id {model_seed!r} will be served once loaded.")
+            return True
         print(f"[ !! ] {label:<18} {url}  UNREACHABLE ({exc})")
         print(f"       start it, then re-run this check.")
         return False

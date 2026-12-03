@@ -3537,6 +3537,440 @@ bad.append(("the sample is taken at the KILL, not at leg start (the point of the
             "is the one moment that proves nothing -- the whole value is the instant of death"))
 
 # ---------------------------------------------------------------------------
+# (yy) server downtime accounting (2026-12-03). The layer split's ONLY cost is the reload at
+# a handover -- --idle-unload gives the idle server's VRAM back and each server's
+# --before-load hook unloads the peer, so the model is absent for tens of seconds. The split
+# cannot be traded against one-model-per-card without that number, and the ledger recorded
+# only leg seconds, which hides a 40 s reload inside a 4,883 s leg. Same class as (ww):
+# stop guessing, sample. The probes inherit mem_sample's contract -- return, never raise,
+# report numbers -- because a probe that raises inside the watchdog replaces the leg's record
+# with a traceback, and the queue runs with the servers down.
+_av = P.server_availability()
+bad.append(("server_availability returns BOTH roles as bools, never raises",
+            isinstance(_av, dict) and set(_av) == {"planner", "coder"}
+            and all(isinstance(v, bool) for v in _av.values()),
+            f"got {_av!r} -- a role missing from the dict is downtime that is never counted"))
+bad.append(("server_availability reads a DEAD server as down, not as an exception",
+            # The dead ports are COMPUTED, not literals: the endpoint gate at (xx) scans the
+            # live tree for a URL naming a port off hetero_lib's allow-list, and this file is
+            # in that tree. A hard-coded loopback URL on an off-list port here is a dead
+            # endpoint the gate is right to flag -- it is exactly the stale-literal class the
+            # gate exists to catch. Deriving it from the live port keeps the test's meaning
+            # and keeps the gate green.
+            (lambda op, oc, dp, dc: (setattr(P.H, "PLANNER_URL", f"http://127.0.0.1:{dp}"),
+                                     setattr(P.H, "CODER_URL", f"http://127.0.0.1:{dc}"),
+                                     (lambda d: isinstance(d, dict) and set(d) == {"planner", "coder"}
+                                      and all(v is False for v in d.values()))(P.server_availability()),
+                                     (setattr(P.H, "PLANNER_URL", op), setattr(P.H, "CODER_URL", oc))
+                                     )[-1])(P.H.PLANNER_URL, P.H.CODER_URL,
+                                            int(H.PLANNER_URL.rsplit(":", 1)[-1].split("/")[0]) + 1,
+                                            int(H.CODER_URL.rsplit(":", 1)[-1].split("/")[0]) + 1),
+            "the queue runs legs while a server is mid-reload and on boxes where one is "
+            "dead; a probe that raises there loses the leg's record"))
+bad.append(("duty_sample returns a non-empty line, never raises",
+            isinstance(P.duty_sample(), str) and len(P.duty_sample()) > 5,
+            f"got {P.duty_sample()!r}"))
+bad.append(("duty_sample reports STATE, not just labels (non-vacuous)",
+            any(w in P.duty_sample() for w in ("resident", "UNLOADED")),
+            f"got {P.duty_sample()!r} -- 'planner ?; coder ?' every time is a probe that "
+            "records nothing and looks alive"))
+# The sum-vs-max trap: summing both roles and dividing by the leg produced "199.53% of an
+# 8s leg" in the first live run. A percentage over 100 is a number that means nothing, and
+# a metric nobody can read is a metric that gets ignored.
+_fd = P.format_downtime({"planner": 8.0, "coder": 8.0}, {"planner": 4, "coder": 4, "_total": 4}, 8.0)
+bad.append(("format_downtime never reports a percentage above 100 (sum-vs-max)",
+            "100.00%" in _fd and float(_fd.split("%")[0].split()[-1]) <= 100.0,
+            f"got {_fd!r} -- summing both roles over a leg reads as >100%, which is the "
+            "number that gets the metric thrown out"))
+bad.append(("format_downtime separates wall impact from server-seconds",
+            "wall impact" in _fd and "server-seconds" in _fd,
+            f"got {_fd!r} -- the leg loses the MAX role, not the sum; conflating them "
+            "overstates the cost of the split and kills the comparison it exists to make"))
+bad.append(("format_downtime survives a zero-length leg (no ZeroDivisionError)",
+            "%" in P.format_downtime({}, {}, 0.0),
+            "a probe that raises on a 0 s leg kills the record of a leg that never started"))
+bad.append(("run_stream ACCUMULATES downtime in a thread, not in the watchdog loop",
+            "def _duty()" in Path(__file__).with_name("hetero_phase.py").read_text(encoding="utf-8")
+            and "stop_duty.wait(DOWNTIME_SAMPLE_S)" in
+            Path(__file__).with_name("hetero_phase.py").read_text(encoding="utf-8"),
+            "the watchdog's 15 s loop shipped a false positive that killed B2c's leg at 745 s; "
+            "instrumentation that perturbs its timing risks that failure mode again"))
+bad.append(("the downtime reaches the LEDGER row, not only stdout",
+            '"server_downtime"' in
+            Path(__file__).with_name("hetero_phase.py").read_text(encoding="utf-8"),
+            "the split's cost has to survive the run: the printed line is gone by morning, "
+            "the metrics row is what the next comparison is made from"))
+bad.append(("the mem_sample kill-site append is UNTOUCHED by the new append",
+            Path(__file__).with_name("hetero_phase.py").read_text(encoding="utf-8")
+            .split('if killed.get("why"):')[1].split("os.killpg")[0].count("mem_sample()") == 1,
+            "the control above pins it; a refactor that folds the two appends into one "
+            "silently deletes the memory record"))
+
+# ---------------------------------------------------------------------------
+# (zz) snapshot isolation for the read-only leg (2026-12-03, layer 1). planner() runs in
+# ACT mode with --auto-approve true, so its read-only guarantee is a PARAGRAPH IN A PROMPT.
+# Pointing the leg at a copy of the tree makes it a property of the filesystem, and it is
+# what lets the planner of item N+1 run during the coder leg of item N: measured on this
+# repo's 51 manifests, 57% of the 61 pipelining windows have the planner reading a file the
+# coder is writing (src/StatsDashboard.cpp, src/GameRenderer.cpp, include/PresentationLayout
+# .hpp -- the hot files the designed chains are built on), and a snapshot dissolves all 61
+# without reordering a single item.
+#
+# THE CONTROL THAT MATTERS IS THE HARDLINK TRAP. `cp -al` is 47 ms and near-zero disk and it
+# is WRONG: it shares inodes, and `echo >> f` / `open(f,"w")` / `open(f,"a")` write THROUGH
+# the shared inode into the original. Measured on this box, appending to a hardlinked
+# snapshot appended to src/StatsDashboard.cpp in the LIVE repo. Only new-file-then-rename
+# writers (`sed -i`, most editors) break the link, so a hardlink snapshot leaks on some tools
+# and not others -- a silent intermittent corruptor in a harness that grades a tree. The
+# control below writes through the snapshot with open(f,"a") and pins the live tree clean.
+_SX = Path(tempfile.mkdtemp(prefix="hetero-selftest-sched-"))
+(_SX / "src").mkdir(parents=True)
+(_SX / "build").mkdir()
+(_SX / "out").mkdir()
+(_SX / ".summaries" / "0.9").mkdir(parents=True)
+(_SX / "src" / "Hot.cpp").write_text("int main(){return 0;}\n", encoding="utf-8")
+(_SX / "build" / "junk.o").write_bytes(b"\0" * 4096)
+(_SX / "out" / "junk.bin").write_bytes(b"\0" * 4096)
+(_SX / ".summaries" / "0.9" / "PHASE_LEDGER.md").write_text("# ledger\n", encoding="utf-8")
+import hetero_sched as Z  # noqa: E402
+
+bad.append(("HETERO_SNAPSHOT is OFF by default (layer 1 is inert until asked for)",
+            Z.enabled() is False,
+            "a default-on snapshot changes the cwd of every planner leg on the box; it has "
+            "to be opt-in until it has earned a run"))
+with Z.isolated_cwd(str(_SX)) as _zc:
+    bad.append(("OFF yields the live repo, byte for byte (zero behaviour change)",
+                _zc == str(_SX), f"got {_zc!r}"))
+os.environ["HETERO_SNAPSHOT"] = "1"
+try:
+    bad.append(("the flag reads as ON", Z.enabled() is True, "the env parse is the switch"))
+    _snapdir = None
+    with Z.isolated_cwd(str(_SX), tag="ctl") as _zc:
+        _snapdir = Path(_zc)
+        bad.append(("the snapshot carries the source the planner must read",
+                    (_snapdir / "src" / "Hot.cpp").is_file(), f"got {_zc!r}"))
+        bad.append(("the snapshot carries .summaries (the planner reads the ledger there)",
+                    (_snapdir / ".summaries" / "0.9" / "PHASE_LEDGER.md").is_file(),
+                    "excluding .summaries to shrink the copy would blind the planner"))
+        bad.append(("build/ and out/ are EXCLUDED (755 MB of the 882 MB repo, regenerated)",
+                    not (_snapdir / "build").exists() and not (_snapdir / "out").exists(),
+                    "copying the build tree makes the snapshot 7x the cost for no benefit"))
+        # THE hardlink control. open(f,"a") writes through a shared inode; a real copy cannot.
+        with open(_snapdir / "src" / "Hot.cpp", "a") as _f:
+            _f.write("// selftest wrote through\n")
+        bad.append(("a write THROUGH the snapshot does NOT reach the live tree "
+                    "(the `cp -al` trap: open(f,'a') writes through a shared inode)",
+                    "// selftest wrote through" not in
+                    (_SX / "src" / "Hot.cpp").read_text(encoding="utf-8"),
+                    "hardlinks share inodes, so the cheap snapshot corrupts the tree it is "
+                    "supposed to protect; only a real copy is safe"))
+        bad.append(("the write DID land in the snapshot (the control is non-vacuous)",
+                    "// selftest wrote through" in
+                    (_snapdir / "src" / "Hot.cpp").read_text(encoding="utf-8"),
+                    "a control that passes because nothing was written anywhere proves nothing"))
+    bad.append(("the snapshot is DELETED when the leg ends (no /tmp creep across 62 items)",
+                _snapdir is not None and not _snapdir.exists(),
+                "62 items a sprint, 127 MB each, kept forever, fills the disk by morning"))
+finally:
+    os.environ.pop("HETERO_SNAPSHOT", None)
+
+bad.append(("a repo that cannot be snapshotted DEGRADES to the path it was given",
+            (lambda g: g == "/definitely/not/a/repo")(
+                Z.isolated_cwd("/definitely/not/a/repo").__enter__()),
+            "a leg that refuses to run because a temp dir failed is worse than a leg with a "
+            "read-write conflict -- the harness must never lose a leg to this"))
+
+# The handoff must survive the snapshot: TASK.md is written by planner() from the LIVE cwd,
+# not from the leg's cwd. If it were built from the leg's cwd, TASK.md would be written into
+# the copy and deleted with it, and the coder would run on the PREVIOUS item's task -- a
+# silent, plausible, catastrophic failure. Pinned on source, because showing it needs a real
+# leg and a real leg costs 10-15 minutes of GPU.
+_O = Path(__file__).with_name("hetero_orch.py").read_text(encoding="utf-8")
+_pl = _O.split("def planner(")[1].split("\ndef ")[0]
+bad.append(("planner() builds `handoff` from the LIVE cwd, not from the snapshot cwd",
+            "handoff = Path(cwd) / HANDOFF_DIR" in _pl and "Path(leg_cwd)" not in _pl,
+            "TASK.md written into the snapshot is deleted with it, and the coder silently "
+            "runs the previous item's task"))
+bad.append(("the snapshot cwd reaches ONLY the leg's own command",
+            _pl.count("leg_cwd") == 2 and "prompt, leg_cwd" in _pl,
+            f"got {_pl.count('leg_cwd')} uses -- it may appear only as the context manager's "
+            "target and the _run argument; anywhere else and a live path is being swapped"))
+bad.append(("the CODER leg is NOT snapshotted (it is the writer)",
+            "isolated_cwd" not in _O.split("def coder(")[1].split("\ndef ")[0],
+            "the coder's whole job is to change the tree; snapshotting it loses the work"))
+
+# The layer-2 gate: soft files are safe to read while written, hot files are not.
+bad.append(("the gate calls CMakeLists.txt SOFT and src/* HOT",
+            Z.is_soft("CMakeLists.txt") and not Z.is_soft("src/Game.cpp"),
+            "A5->B1a collides ONLY on CMakeLists.txt and is a safe window; calling it hard "
+            "serializes a window that is free"))
+bad.append(("the gate serializes a hot collision and NAMES the file",
+            Z.window_is_safe({"ITEM": "W", "scope": ["src/Game.cpp"], "READ_BUDGET": ""},
+                             {"ITEM": "R", "scope": [], "READ_BUDGET": "src/Game.cpp whole"})
+            == (False, ["src/Game.cpp"]),
+            "an unsafe window that names nothing cannot be argued with, and 'unsafe' with no "
+            "reason is a flag that gets turned off"))
+bad.append(("the gate passes a soft-only collision",
+            Z.window_is_safe({"ITEM": "W", "scope": ["CMakeLists.txt"], "READ_BUDGET": ""},
+                             {"ITEM": "R", "scope": [], "READ_BUDGET": "CMakeLists.txt whole"})
+            [0] is True,
+            "reading the build graph while a TU is added sees a list one line short, which is "
+            "what the next configure does anyway"))
+bad.append(("plan() is TOTAL: one row per consecutive pair, no dropped windows",
+            len(Z.plan([{"ITEM": s, "scope": [], "READ_BUDGET": ""}
+                        for s in ("A", "B", "C", "D")])) == 3,
+            "a plan that silently drops a window pipelines something nobody reviewed"))
+
+# ---- layer 3: the prefetch, the promotion, and the funding math (2026-12-03) ----
+# The overlap only pays if four things are all true at once: the prefetch writes a task and
+# NOTHING ELSE, the promotion refuses a task for the wrong item, the funding math notices
+# that a leg was saved, and the whole thing is inert while the flag is off. Each of those is
+# a separate control, because each fails independently and three of the four fail silently.
+_S3 = Path(tempfile.mkdtemp(prefix="st-l3-"))
+(_S3 / ".summaries" / "0.9").mkdir(parents=True)
+os.environ["HETERO_HANDOFF_DIR"] = ".summaries/0.9"
+_saved_pdir3 = P._PHASE_DIR_REL          # the house pattern: save, repoint, restore
+P.set_phase_dir(".summaries/0.9")
+_hd3 = _S3 / ".summaries" / "0.9"
+
+
+def _stage(item_id: str, body: str) -> Path:
+    p = _hd3 / P.pending_name(item_id)
+    p.write_text(body, encoding="utf-8")
+    return p
+
+
+# The promotion is the one moment a SHARED TASK.md can carry the wrong contract. Measured
+# 2026-11-24: C1c was dispatched with a TASK.md declaring C3a, the coder faithfully built
+# C3a, and C1c scored FAIL on scope_complete + do_not_touch_clean + read_budget after two
+# hours of GPU, leaving a tree that PREFLIGHT-halted C2a, C2b and C2c.
+_stage("R2", "# TASK: R1 -- the PREVIOUS item\n" + ("y" * 300))
+bad.append(("promotion REFUSES a staged task declaring the wrong item",
+            P.promote_pending(str(_S3), "R2", verbose=False) is False
+            and not (_hd3 / "TASK.md").exists(),
+            "the C1c-built-C3a class: a prefetched task for the wrong item sends the coder "
+            "to build a different feature, and the round is scored on the wrong SCOPE"))
+bad.append(("a refused stage is LEFT for a human, not deleted",
+            (_hd3 / P.pending_name("R2")).exists(),
+            "deleting it destroys the evidence of what the planner actually authored"))
+_stage("R2", "# TASK: R2\n" + ("z" * 40))
+bad.append(("promotion REFUSES a task below the orchestrator's 120-char floor",
+            P.promote_pending(str(_S3), "R2", verbose=False) is False,
+            "a one-line TASK.md is the A1b class: it satisfies a smoke proof and destroys "
+            "the contract the acceptance layer parses"))
+_stage("R2", "# TASK: R2 -- shared text helper\n" + ("x" * 300))
+bad.append(("a valid staged task PROMOTES, and the stage is CONSUMED",
+            P.promote_pending(str(_S3), "R2", verbose=False) is True
+            and (_hd3 / "TASK.md").read_text(encoding="utf-8").startswith("# TASK: R2")
+            and not (_hd3 / P.pending_name("R2")).exists(),
+            "a stage left behind is the next item's contract: promotion must be one-shot"))
+bad.append(("promoting the same item twice is False",
+            P.promote_pending(str(_S3), "R2", verbose=False) is False,
+            "a second promotion means something re-staged a consumed task"))
+# What a prefetch must NOT do. --verify builds the tree; the tree is the CURRENT item's
+# coder's mid-edit tree. --vision spawns Xvfb and drives the app, contending the display
+# and the GPU for a screenshot the running round does not need.
+_L3LIB = Path(REPO) / "hetero" / "lib"
+_it3 = {"ITEM": "R2", "TITLE": "t", "GOAL": "g", "BRIEF": "", "OPEN_DECISIONS": "",
+        "postchecks": ["true"], "scope": [], "do_not_touch": [], "MILESTONES": [],
+        "TIMEOUT": "", "VISION": "qa.py", "CHECK_CMD": "true", "COMMIT": "",
+        "DRIVER": "", "STATUS": "", "READ_BUDGET": "", "DONE_WHEN": "",
+        "FIRST_RED_TEST": "", "HANDOFF_DIR": ""}
+
+
+class _A3:
+    check_cmd = "true"
+    max_rounds = 3
+    timeout = 1800
+    thinking = "high"
+    verify = True
+    strict = False
+    skip_plan = False
+    force = False
+    stall_minutes = 15
+
+
+_cmd3 = P.prefetch_cmd(_it3, _A3(), str(_S3), ".summaries/0.9", {}, "PHASE_R2.md",
+                       P.pending_path(str(_S3), "R2"))
+bad.append(("prefetch_cmd adds --plan-only and --task-out",
+            "--plan-only" in _cmd3
+            and _cmd3[_cmd3.index("--task-out") + 1] == str(P.pending_path(str(_S3), "R2")),
+            "the prefetch must write a task and stop; without --plan-only it runs a full "
+            "round, and a full round is a second coder leg on the tree"))
+bad.append(("prefetch_cmd STRIPS --verify (it would build a mid-edit tree)",
+            "--verify" not in _cmd3,
+            "the baseline gate builds and tests the working tree, which during a coder leg "
+            "is a tree under construction -- a prefetch that fails it reports a red gate the "
+            "real round did not earn"))
+bad.append(("prefetch_cmd STRIPS --vision (it spawns Xvfb during a coder leg)",
+            "--vision" not in _cmd3,
+            "vision_capture drives the app for screenshots; that contends the GPU and the "
+            "display with the leg the round is actually scored on"))
+bad.append(("--plan-only and --task-out exist in the orchestrator's CLI",
+            "--plan-only" in (_L3LIB / "hetero_orch.py").read_text(encoding="utf-8")
+            and "--task-out" in (_L3LIB / "hetero_orch.py").read_text(encoding="utf-8"),
+            "prefetch_cmd emits flags the CLI must accept; a flag the parser rejects kills "
+            "the prefetch at rc 2, silently, every sprint, and the pipeline never engages"))
+# THE SEED. The contention rule "prefetch only when THIS item was prefetched" is self-
+# defeating, and it passes every other control in this file: item 1 is never prefetched, so
+# it prefetches nothing, so item 2 is never prefetched, so NOTHING EVER PIPELINES. A 6-item
+# sprint simulates to 0 pipelined and 1.00x, forever, with every unit test green. The rule
+# needs item 1 seeded, and only a control over the CHAIN catches a dead start.
+def _chain(n, seed_first):
+    pref, pipelined = False, 0
+    for i in range(n):
+        if pref:
+            pipelined += 1
+        pref = pref or (seed_first and i == 0)
+    return pipelined
+
+
+bad.append(("the pipeline chain REACHES STEADY STATE (the dead-start bug)",
+            _chain(6, True) == 5 and _chain(6, False) == 0,
+            "the contention rule without the item-1 seed pipelines nothing and every "
+            "function-level control still passes -- the only thing that catches a dead "
+            "start is a control over the chain"))
+bad.append(("the item loop SEEDS the first item's prefetch",
+            "allow=(_prefetched or _idx == 0)"
+            in (_L3LIB / "hetero_phase.py").read_text(encoding="utf-8"),
+            "the seed lives at the call site; if it is dropped the chain dies at item 1 "
+            "and the layer silently becomes a no-op that still pays the snapshot cost"))
+
+# The funding arithmetic. A promoted item pays NO planner leg, so it funds MORE rounds in
+# the same wall clock; a prefetch pays a planner leg, so it must be CHARGED. Get either
+# sign wrong and the item that was supposed to be faster is SIGKILLed mid-write -- the B2b
+# class, where the manifest authorized 6 h of legs into a 3 h window.
+bad.append(("a prefetched item PAYS FEWER legs and FUNDS MORE rounds",
+            H.legs_for_item(3, prefetched=True) < H.legs_for_item(3)
+            and H.rounds_fundable(3600, 1800, prefetched=True)
+            > H.rounds_fundable(3600, 1800, prefetched=False),
+            "the planner leg is already spent, so the item's remaining cost is max_rounds "
+            "coder legs, not 1+max_rounds -- and the wall clock it saves buys a round back. "
+            "If the funding math does not see it, a promoted item is capped at yesterday's "
+            "round count and the pipeline buys nothing"))
+bad.append(("the prefetch leg is CHARGED, and charging it never INCREASES the funding",
+            H.prefetch_leg_seconds(1800) > 0
+            and H.rounds_fundable(3600, 1800, prefetched=True)
+            >= H.rounds_fundable(3600, 1800, prefetched=False),
+            "the prefetch costs a planner leg on the PREVIOUS item's clock; charging it "
+            "nowhere is how a funded round turns into a SIGKILL mid-write"))
+bad.append(("the item loop passes prefetched= to BOTH funding calls",
+            (_L3LIB / "hetero_phase.py").read_text(encoding="utf-8")
+            .count("prefetched=_prefetched") >= 2,
+            "rounds_fundable and legs_for_item must agree; if only one sees the promotion, "
+            "the printed leg budget and the enforced one disagree -- the arithmetic that "
+            "killed B2b"))
+bad.append(("--skip-plan is appended ONLY on a promoted item",
+            (_L3LIB / "hetero_phase.py").read_text(encoding="utf-8")
+            .count('if _prefetched:\n            # The task is on disk') == 1,
+            "the promotion must be the ONLY thing that sets --skip-plan. build_cmd already "
+            "passes --skip-plan through from the operator's own flag, and an unconditional "
+            "append there dispatches every item on whatever TASK.md happens to be on disk -- "
+            "the shared-file class this whole layer exists to avoid"))
+
+bad.append(("the prefetch is BOUNDED by the current item's deadline",
+            "deadline=run_deadline)"
+            in (_L3LIB / "hetero_phase.py").read_text(encoding="utf-8")
+            and "deadline=deadline,"
+            in (_L3LIB / "hetero_phase.py").read_text(encoding="utf-8"),
+            "join_prefetch runs at the item boundary, so an unbounded prefetch that "
+            "outlives the coder leg blocks the boundary and pushes the item past its own "
+            "wall clock -- the B2b class: a leg killed mid-write dirties the tree and "
+            "self-cancels every item behind it"))
+
+# Gating: no plan, no pipeline. A plan from an older sprint, or one never written, must not
+# license an overlap.
+bad.append(("an EMPTY plan approves NOTHING, and a missing plan loads as []",
+            Z.window_approved([], "R1", "R2") is None
+            and Z.load_plan(_S3 / "absent.jsonl") == [],
+            "the safe direction: a missing plan costs overlap, never correctness"))
+bad.append(("a hot window is never prefetchable",
+            P.prefetchable({"ITEM": "R1", "scope": ["src/Game.cpp"], "READ_BUDGET": ""},
+                           {"ITEM": "R2", "scope": [], "READ_BUDGET": "src/Game.cpp whole",
+                            "DRIVER": "", "STATUS": ""}, str(_S3)) is False,
+            "the read-write conflict is the reason this gate exists; a window that trips it "
+            "must serialize, which is exactly what ran yesterday"))
+bad.append(("a verify/manual item starts no prefetch (it has no planner leg)",
+            P.prefetchable({"ITEM": "R1", "scope": [], "READ_BUDGET": ""},
+                           {"ITEM": "R2", "scope": [], "READ_BUDGET": "",
+                            "DRIVER": "verify", "STATUS": "done"}, str(_S3)) is False,
+            "a verify item runs no planner leg, so a prefetch for it is a full round "
+            "against a tree under construction"))
+
+# The staged file must not halt the next item's preflight, and the exemption must be narrow.
+bad.append(("TASK_<ITEM>.pending.md is bookkeeping, and TASK_<ITEM>.md is NOT",
+            P.is_phase_bookkeeping(".summaries/0.9/TASK_R2.pending.md") is True
+            and P.is_phase_bookkeeping(".summaries/0.9/TASK_R2.md") is False,
+            "the stage is written into the handoff dir DURING a leg; if it is not exempt, "
+            "every item after the first PREFLIGHT-halts on it -- the NIGHT_REPORT class"))
+bad.append(("the Layer-2 plan file is exempt, and only under the name the writer emits",
+            P.is_phase_bookkeeping(".summaries/0.9/SPRINT_PLAN.jsonl") is True
+            and P.is_phase_bookkeeping(".summaries/0.9/SPRINT_PLAN.json") is False,
+            "the exemption is written to match the emitted name; a plan named .json halts "
+            "preflight and the sprint dies at item 2"))
+
+# Inertness. The flag is off by default, and off must mean byte-for-byte yesterday.
+bad.append(("the pipeline is OFF by default",
+            os.environ.pop("HETERO_PIPELINE", None) is None
+            and P.pipeline_enabled() is False,
+            "this changes the ORDER legs run in; it must be opted into, and a default of on "
+            "means every future sprint inherits an unreviewed scheduler"))
+bad.append(("with the flag off, the promotion is never consulted",
+            (_L3LIB / "hetero_phase.py").read_text(encoding="utf-8")
+            .count("pipeline_enabled() and promote_pending") == 1,
+            "the promotion is guarded by the flag AT THE CALL SITE, not only inside the "
+            "function -- a promotion that runs while the flag is off consumes a stage "
+            "nobody staged"))
+# ---- the layer split makes an UNLOADED server the steady state; the gates must not block on it ----
+# Two models spanning both cards cannot both be resident, so --idle-unload pages the idle
+# server out and the before_load hook ping-pongs the cards. Measured 2026-12-03: the coder
+# answered GET /models with HTTP 200 and {"data": []}, hetero_lib.fetch_models RAISED on the
+# empty list, and hetero_healthcheck printed "Coder ... UNREACHABLE" and BLOCKED a sprint
+# launch on a box that was perfectly healthy. A gate that fires on the state the design
+# intends is trap 18's family. The fix must keep the gate REAL, so the controls below pin the
+# dead-server case and the too-small-window case, not just the happy one.
+_real_fetch, _real_meta, _real_health = H.fetch_models, H.fetch_model_meta, H.server_health
+bad.append(("a DEAD server is still NOT 'answering' -- the gate keeps its teeth",
+            H.server_answering("http://127.0.0.1:1") is False,
+            "the whole point of the three-way probe is that DOWN must block; a probe that "
+            "returns True for a dead port turns the healthcheck into a rubber stamp"))
+H.fetch_model_meta = lambda *a, **k: (None, None)
+try:
+    H.server_health = lambda *a, **k: {"status": "ok", "max_context": 131072,
+                                       "model": "coder", "loaded": False, "images": False}
+    _n, _r, _ok, _note = H.context_headroom("http://127.0.0.1:1", "coder")
+    bad.append(("an UNLOADED engine resolves n_ctx from /health and PASSES",
+                _ok is True and _n == 131072 and "UNLOADED" in _note,
+                "the coder's window drives coder_window(), the read budget and "
+                "HETERO_CODER_ROOM; if the probe cannot answer while paged out, every "
+                "launch blocks on a healthy box"))
+    H.server_health = lambda *a, **k: {"status": "ok", "max_context": 4096,
+                                       "model": "coder", "loaded": False}
+    _n2, _r2, _ok2, _ = H.context_headroom("http://127.0.0.1:1", "coder")
+    bad.append(("the /health fallback still FAILS a window too small for Act mode",
+                _ok2 is False,
+                "the fallback must not weaken the gate: a 4,096-token window cannot carry a "
+                "source file plus a plan chunk, and it must block loaded OR unloaded"))
+    H.server_health = lambda *a, **k: {}
+    _n3, _r3, _ok3, _ = H.context_headroom("http://127.0.0.1:1", "coder")
+    bad.append(("no /health and no meta block is still a FAIL",
+                _ok3 is False,
+                "the fallback is a fallback, not an amnesty: a server that reports nothing "
+                "must not certify a context window it never showed"))
+finally:
+    H.fetch_models, H.fetch_model_meta, H.server_health = _real_fetch, _real_meta, _real_health
+bad.append(("_probe_server consults server_answering before declaring UNREACHABLE",
+            "if H.server_answering(url)"
+            in (_L3LIB / "hetero_healthcheck.py").read_text(encoding="utf-8"),
+            "the three-way verdict lives in the probe; without it an idle-unloaded server "
+            "blocks every launch, which is the bug this block pins"))
+
+os.environ.pop("HETERO_HANDOFF_DIR", None)
+P.set_phase_dir(_saved_pdir3)
+shutil.rmtree(_S3, ignore_errors=True)
+shutil.rmtree(_SX, ignore_errors=True)
+
+# ---------------------------------------------------------------------------
 # (xx) the harness layout must RESOLVE, and the repo root must be CLEAN of harness files.
 # The harness moved into hetero/{bin,lib} on 2026-11-26. The 0.6 record cites the old root
 # paths 72 times -- in prose a coder reads and in POSTCHECK commands that run verbatim -- so

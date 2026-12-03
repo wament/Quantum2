@@ -63,6 +63,7 @@ from pathlib import Path
 
 import hetero_lib as H
 import hetero_metrics as M
+import hetero_sched as S
 
 # Resolve the cline binary once, and put ~/.local/bin on PATH so a non-login shell works too.
 _CLINE_BIN = H.bootstrap_path()
@@ -449,12 +450,18 @@ def _est_tokens(text: str) -> int:
 
 
 def planner(role_config: str, task: str, provider: str, model: str, cwd: str,
-            brief: str, evidence: list[str], thinking: str, timeout: int) -> tuple[str, dict]:
+            brief: str, evidence: list[str], thinking: str, timeout: int,
+            task_out: str | None = None) -> tuple[str, dict]:
     """Reasoning model on GPU0: read the ledger + screenshots, emit the TASK.md body.
 
     Runs in ACT mode on purpose. Plan mode refuses read_file in a non-TTY session, which is
     exactly the failure the previous version hit; the read-only guarantee is carried by the
     prompt, and the orchestrator -- not the model -- writes TASK.md.
+
+    `task_out` redirects WHERE that write lands. Default None keeps the live handoff
+    TASK.md. A prefetch leg must pass a staging path: TASK.md is one shared file, and
+    authoring item N+1's task straight into it would yank the contract out from under the
+    coder of item N that is reading it at that moment.
     """
     handoff = Path(cwd) / HANDOFF_DIR
     handoff.mkdir(parents=True, exist_ok=True)
@@ -489,8 +496,24 @@ def planner(role_config: str, task: str, provider: str, model: str, cwd: str,
               + ev_block
               + f"\n\nOPERATOR TASK: {task}\n")
     t_leg = time.time()
-    out = _run(role_config, model, provider, prompt, cwd, plan=False,
-               thinking=thinking, timeout=timeout)
+    # LAYER 1: snapshot isolation. The planner leg reads the tree and writes nothing that
+    # the harness keeps -- TASK.md is written by THIS function from the leg's stdout, into
+    # `handoff`, which is built from the LIVE cwd below. So the leg can run in a copy of the
+    # tree, and with HETERO_SNAPSHOT=1 it does: the reads come from a consistent snapshot,
+    # any write the model makes against the prompt's instruction lands in the copy and is
+    # thrown away, and the tree the coder is editing is untouchable from here.
+    #
+    # That last sentence is the real reason to want this. planner() runs in ACT mode on
+    # purpose (see the docstring: plan mode refuses read_file in a non-TTY), with
+    # --auto-approve true, so today the read-only guarantee is a PARAGRAPH IN A PROMPT. A
+    # snapshot makes it a property of the filesystem.
+    #
+    # OFF by default. The context manager degrades to the live cwd when the copy cannot be
+    # made, so a leg is never lost to a temp-dir problem. The coder leg is NOT snapshotted:
+    # it is the writer, and its whole job is to change the tree.
+    with S.isolated_cwd(cwd, tag="planner") as leg_cwd:
+        out = _run(role_config, model, provider, prompt, leg_cwd, plan=False,
+                   thinking=thinking, timeout=timeout)
     secs = round(time.time() - t_leg, 1)
 
     text = parse_run_result(out.stdout) or ""
@@ -505,7 +528,8 @@ def planner(role_config: str, task: str, provider: str, model: str, cwd: str,
     if preamble:
         print(f"[planner] stripped {preamble} chars of narration ahead of the first heading "
               f"(the model recaps before it answers; only the markdown is the handoff)")
-    task_path = handoff / TASK_FILE
+    task_path = Path(task_out) if task_out else handoff / TASK_FILE
+    task_path.parent.mkdir(parents=True, exist_ok=True)
     task_path.write_text(body + "\n", encoding="utf-8")
     est = _est_tokens(body)
     print(f"[planner] wrote {task_path} ({len(body)} chars, ~{est} tokens, "
@@ -729,6 +753,21 @@ def main() -> int:
                          ">1 needs '## Chunk N' headings in TASK.md")
     ap.add_argument("--skip-plan", action="store_true",
                     help="dispatch the TASK.md already on disk (edit it by hand, then resume)")
+    # LAYER 3 (pipelining). --plan-only is the mirror of --skip-plan: --skip-plan runs the
+    # coder and trusts the task on disk, --plan-only authors the task and stops. Together
+    # they let the driver author item N+1's task DURING item N's coder leg and then dispatch
+    # it with --skip-plan, with no change to the baseline, the gate, the verify loop, the
+    # scope parser or the metrics row -- by the time the real leg runs, TASK.md is the
+    # normal single file and nothing knows pipelining happened.
+    ap.add_argument("--plan-only", dest="plan_only", action="store_true",
+                    help="author TASK.md and stop: no baseline, no coder leg, no gate, no "
+                         "metrics row. This is a prefetch leg for a LATER item.")
+    ap.add_argument("--task-out", dest="task_out", default=None, metavar="PATH",
+                    help="where to write the authored task (default: the handoff TASK.md). "
+                         "A prefetch MUST use this: TASK.md is one shared path, and writing "
+                         "it directly overwrites the file the CURRENT item's coder is "
+                         "reading. Stage to TASK_<ITEM>.pending.md and let the driver "
+                         "promote it at the item boundary.")
     ap.add_argument("--force", action="store_true", help="dispatch even if TASK.md looks unusable")
     ap.add_argument("--verify", action="store_true", help="run the gate and loop-fix failures")
     ap.add_argument("--check-cmd",
@@ -802,7 +841,7 @@ def main() -> int:
     else:
         plan, planner_meta = planner(args.planner_config, args.task, args.provider,
                                      args.model, str(repo), args.brief, evidence,
-                                     args.thinking, args.timeout)
+                                     args.thinking, args.timeout, args.task_out)
 
     # The guard below demands a heading, and the planner narrates before it emits one. Cut
     # the narration first: this is what made four good rounds abort with "planner produced no
@@ -854,6 +893,22 @@ def main() -> int:
             r"^\s*#\s*TASK[:\s]+[A-Z]\d*[a-z]?", plan.strip()):
         print("[orchestrator] NOTE: TASK.md has no `# TASK: <id>` heading, so its item "
               "identity cannot be checked.")
+
+    # 2c. --plan-only: the task is authored and IDENTITY-CHECKED, and that is the whole job.
+    #     Returning HERE is what makes a prefetch safe: the baseline, the gate, the coder
+    #     leg, the verify loop and the metrics append all belong to the item that OWNS this
+    #     task, and running them for the prefetch would double-count the item and dirty the
+    #     tree the coder of the current item is working in.
+    #
+    #     Note that the identity guard above runs BEFORE this return. That is not incidental:
+    #     it is the C1c-built-C3a guard, and it is what stops a prefetched task for R2 from
+    #     being promoted if it actually declares R1 -- the exact failure a shared TASK.md
+    #     produces, caught at authoring time rather than two hours of GPU later.
+    if args.plan_only:
+        print(f"[orchestrator] --plan-only: task authored ({len(plan)} chars), identity "
+              "checked; no baseline, no coder leg, no gate, no metrics row")
+        ledger(repo, "plan-only leg: a task was authored for a later item")
+        return 0
 
     # 3. Baseline. Snapshot the tree BEFORE the coder touches it: every acceptance number
     #    below is a delta against this, which is what turns "one file changed" from a claim

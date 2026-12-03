@@ -200,24 +200,56 @@ def jobs_note() -> str:
 GATE_RESERVE_SECONDS = int(os.environ.get("HETERO_GATE_RESERVE", "900"))
 
 
-def legs_for_item(max_rounds: int) -> int:
+def legs_for_item(max_rounds: int, prefetched: bool = False) -> int:
     """Agent legs one item issues: 1 planner leg to author TASK.md, then 1 coder leg per
     verify round (hetero_orch.verify_loop runs the gate, then hands the coder a leg, up to
-    --max-rounds times)."""
-    return 1 + max_rounds
+    --max-rounds times).
+
+    `prefetched=True` means THIS item's planner leg already ran -- it was authored during
+    the PREVIOUS item's coder leg (pipelining, layer 3). The leg is spent, so the item's
+    remaining cost is `max_rounds` coder legs, not 1 + max_rounds. Default False keeps the
+    serial arithmetic byte-for-byte: an item whose task was authored in the same item pays
+    for the planner leg.
+    """
+    return max_rounds if prefetched else 1 + max_rounds
+
+
+def prefetch_leg_seconds(leg_timeout: int) -> int:
+    """What a PREFETCHED planner leg costs: one leg timeout.
+
+    The prefetch runs during the previous item's coder leg, so it is free in wall clock
+    ONLY when the coder leg is longer than the planner leg. Measured on 178 items: the
+    planner leg is 600-900 s and the coder leg is 879-1,179 s, so a depth-1 prefetch fits
+    with room to spare. When it does not fit, the prefetch spills into the item's own
+    wall clock and the funding math has to see it -- which is why this is a function and
+    not a comment.
+    """
+    return int(leg_timeout)
 
 
 def rounds_fundable(remaining: float, leg_timeout: int,
-                    gate_reserve: int = GATE_RESERVE_SECONDS) -> int:
+                    gate_reserve: int = GATE_RESERVE_SECONDS,
+                    prefetched: bool = False) -> int:
     """The largest --max-rounds whose legs fit inside `remaining` seconds.
 
     0 means not even a planner leg plus one coder leg fits, so the item MUST NOT start:
     a leg killed mid-write leaves the tree dirty, and a dirty tree self-cancels every
     item behind it.
+
+    `prefetched` drops the planner leg from the bill (see legs_for_item). Default False
+    reproduces the serial formula exactly.
+
+    The result is CLAMPED at 0. The docstring promises "0 means the item MUST NOT start",
+    and floor division on a small `remaining` returns a NEGATIVE, which is not 0 and not a
+    round count. hetero_phase.py's caller wraps this in max(0, ...) and never noticed;
+    hetero_overnight.py:876 calls `min(args.max_rounds, rounds_fundable(wall, leg))` with
+    NO clamp, so a negative went straight toward `--max-rounds -1`. Fixing the function
+    rather than the caller is the point: the contract is the function's.
     """
     if remaining <= 0 or leg_timeout <= 0:
         return 0
-    return int((remaining - gate_reserve - leg_timeout) // leg_timeout)
+    planner_legs = 0 if prefetched else 1
+    return max(0, int((remaining - gate_reserve - planner_legs * leg_timeout) // leg_timeout))
 
 
 
@@ -314,6 +346,35 @@ def cline_version(cline_path: str | None) -> str | None:
         return f"error: {exc}"
 
 
+def server_answering(base_url: str, timeout: float = 5.0) -> bool:
+    """True when the HTTP server replies, whatever it has loaded.
+
+    WHY THIS IS SEPARATE FROM fetch_models. fetch_models raises when the id list is EMPTY,
+    which conflates two states that need opposite verdicts: a server that is DOWN, and a
+    server that is UP with its engine UNLOADED. The layer split makes the second state the
+    DESIGNED steady state -- two models spanning both cards cannot both be resident, so
+    --idle-unload gives the idle server's VRAM back and the before_load hook ping-pongs the
+    cards at each handover. Measured 2026-12-03: with --idle-unload 300 set, the coder
+    answers GET /models with HTTP 200 and {"data": []}, and hetero_healthcheck read that as
+    "UNREACHABLE" and BLOCKED the launch of a sprint that was perfectly healthy. A gate that
+    fires on the state the design intends is trap 18's family: a control that cannot act on
+    the record it is reading.
+
+    This answers the narrow question -- is the process serving HTTP? -- and nothing else.
+    It does not assert a model is loaded, and callers must not read it as that.
+    """
+    base = base_url.rstrip("/")
+    for path in ("/v1/models", "/models", "/health", "/status"):
+        try:
+            req = urllib.request.Request(base + path, headers={"Accept": "application/json"})
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                if 200 <= int(resp.status) < 300:
+                    return True
+        except Exception:  # noqa: BLE001 - try the next path
+            continue
+    return False
+
+
 def fetch_models(base_url: str, timeout: float = 5.0) -> tuple[str, list[str]]:
     """Return (url_used, [ids]) from a server's /models listing (/v1/models then /models)."""
     base = base_url.rstrip("/")
@@ -370,6 +431,28 @@ def fetch_model_meta(base_url: str, model_id: str, timeout: float = 5.0):
     return None, None
 
 
+def server_health(base_url: str, timeout: float = 5.0) -> dict:
+    """GET /health as a dict, or {} when the server does not answer it.
+
+    Strata's /health answers WITH THE ENGINE UNLOADED and carries the configured
+    `max_context`, the served `model`, and a `loaded` flag -- measured 2026-12-03 on the
+    coder: {"status":"ok","max_context":131072,"model":"qwen3.8-flash-next-coder-iq1_m",
+    "loaded":false,"service":"strata"}. That is what makes the context probe answerable
+    while the layer split keeps the model paged out, WITHOUT the healthcheck having to know
+    where the Strata config lives: the server is the source of truth for its own window,
+    which is the rule this harness already follows (a prompt that hard-codes the window is
+    how the old 65,536 became a lie).
+    """
+    base = base_url.rstrip("/")
+    try:
+        req = urllib.request.Request(base + "/health", headers={"Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
 def context_headroom(base_url: str, model_id: str, baseline: int = CLINE_BASELINE_TOKENS):
     """Return (n_ctx, room, ok, note): how much task context a role can actually carry.
 
@@ -378,6 +461,23 @@ def context_headroom(base_url: str, model_id: str, baseline: int = CLINE_BASELIN
     """
     n_ctx, modalities = fetch_model_meta(base_url, model_id)
     if not n_ctx:
+        # The engine may be UNLOADED, which is the designed steady state under the layer
+        # split -- not a dead server. /health carries the configured window, so the probe
+        # stays answerable and the gate stays real: the number checked is the number the
+        # server will load with, and a window that is too small still fails here.
+        h = server_health(base_url)
+        if h.get("max_context"):
+            n_ctx = int(h["max_context"])
+            state = "loaded" if h.get("loaded") else "engine UNLOADED"
+            modalities = h.get("input_modalities") or (["text"] if not h.get("images") else ["text", "image"])
+            room = int(n_ctx) - int(baseline)
+            if room < 2048:
+                return n_ctx, room, False, (
+                    f"only {room} tokens of task headroom after Cline's ~{baseline}-token "
+                    f"system prompt; raise --max-context on this server"
+                )
+            return n_ctx, room, True, (f"{room} tokens of task headroom; modalities={modalities}; "
+                                       f"n_ctx from /health ({state}, model={h.get('model')})")
         return None, None, False, "n_ctx unknown (server down or no meta block)"
     room = int(n_ctx) - int(baseline)
     if room < 2048:

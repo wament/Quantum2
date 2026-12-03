@@ -176,3 +176,9 @@ reasoning that does not fit a manifest go here, appended, never edited.
 - 2026-12-03 11:27Z R2 VERIFY: 3/5 postchecks green in 49.4s -- REGRESSION in work already committed; a human must look
 - 2026-12-03 11:28Z R3 VERIFY: 3/5 postchecks green in 52.1s -- REGRESSION in work already committed; a human must look
 - 2026-12-03 11:29Z R3 VERIFY: 3/5 postchecks green in 49.6s -- REGRESSION in work already committed; a human must look
+- 2026-12-03 12:51Z R1 FAIL: tests 860->860, gate True, commit -, 4085.1s -- orchestrator exit 1; acceptance FAIL: scope_respected,scope_complete,read_budget,coder_finished_clean; postcheck failed: bash -c 'grep -q "^LINES-REMOVED:" RESULT.md && echo "the n
+- 2026-12-03 12:53Z R1 PRE-AUDIT: PARTIAL 3/6 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
+- 2026-12-03 12:54Z R2 PRE-AUDIT: PARTIAL 3/5 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
+- 2026-12-03 12:55Z R2 PRE-AUDIT: PARTIAL 3/5 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
+- 2026-12-03 12:56Z R3 PRE-AUDIT: PARTIAL 3/5 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
+- 2026-12-03 12:56Z R3 PRE-AUDIT: PARTIAL 3/5 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
