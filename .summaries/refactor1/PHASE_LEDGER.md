@@ -182,3 +182,34 @@ reasoning that does not fit a manifest go here, appended, never edited.
 - 2026-12-03 12:55Z R2 PRE-AUDIT: PARTIAL 3/5 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
 - 2026-12-03 12:56Z R3 PRE-AUDIT: PARTIAL 3/5 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
 - 2026-12-03 12:56Z R3 PRE-AUDIT: PARTIAL 3/5 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
+
+- [2026-12-03] **PIPELINING IS ON FOR THIS SPRINT, AND THE SPLIT MUST BE RE-APPLIED AT
+  LAUNCH.** Two facts needed before pressing go. (1) `HETERO_SNAPSHOT='1'` and
+  `HETERO_PIPELINE='1'` are now set in `hetero/.hetero.env`, and can ONLY be set there: both
+  launchers run `set -a; source hetero/.hetero.env; set +a`, so a command-line prefix is
+  overwritten by the file (verified: `HETERO_SNAPSHOT=1 ./hetero/bin/hetero_launch_refactor1.sh`
+  ends the run with the flag at 0). (2) The 09:13 start went through `setup.sh`, which reset
+  both configs to one card each (`gpu: [0]` / `gpu: [1]`, no `layer_split`) — the layer split
+  is NOT live now. `launch-both.sh` re-applies it on every start (`--layout split` is the
+  default), so the servers must be restarted through the launcher, not through setup.sh.
+- [2026-12-03] **THE SPRINT POSITION IS R1, NOT R2.** R1 ran a real 4,085 s round at 12:51Z and
+  FAILED acceptance (scope_respected, scope_complete, read_budget, coder_finished_clean). Its
+  work was discarded and `git status` shows no `src/` or `include/` dirt, so nothing landed.
+  R2/R3 reached PRE-AUDIT only (no leg dispatched). R4-R6 untouched. Phase A = R1 R2 R3 is the
+  resume. R5 stays parked behind DECISIONS.md Q5 (default NO) — use `--go A`, not `--go ALL`.
+- [2026-12-03] **R1's SCOPE BUDGET FLAG IS CLEARED.** The ledger flagged R1's scope at ~105.2k
+  tok against a ~93.5k coder window. The coder window is now 131,072 (`coder_window()` ->
+  (131072, 126241) usable), so 105.2k fits. The window is readable while the engine is UNLOADED
+  because `context_headroom` now falls back to `/health`, which publishes `max_context`
+  (coder 131072, planner 262144) without loading the model.
+- [2026-12-03] **THE HEALTHCHECK BLOCKED A HEALTHY BOX.** With `--idle-unload` live, the idle
+  coder answers `GET /models` with HTTP 200 and `{"data": []}`; `fetch_models` raises on an
+  empty list, so gate 2 printed "Coder ... UNREACHABLE" and refused the launch. Fixed with a
+  three-way probe: DOWN blocks, UP-BUT-UNLOADED passes, and a 4,096-token window still fails.
+  Gate 2 is now ALL GREEN from the launcher.
+- [2026-12-03] **`--stop` STOPPED NOTHING.** `server_pids()` grepped `strata --serve`, which
+  matches the engine CHILD but not the `python serve/server.py --engine strata --config ...`
+  processes the launcher starts. `--stop` signalled the child, the two servers owning
+  :8080/:8787 survived, and the next start refused with ":8080 is ALREADY ANSWERING". Fixed in
+  the launcher (Strata commit 1102c921).
+
