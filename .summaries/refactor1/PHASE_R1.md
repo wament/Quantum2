@@ -58,7 +58,7 @@ DO_NOT_TOUCH:
   - any public signature / enum (Tab, AppMode, MenuOption) / serialization shape
   - ~/.local/share/blackjack/saves/
 TIMEOUT: 5400   # the biggest mechanical pass; 5 files, ~117 sites
-READ_BUDGET: include/FontManager.hpp whole (~250 tok). src/StatsDashboard.cpp RANGE:
+READ_BUDGET: include/FontManager.hpp whole (~84 tok). src/StatsDashboard.cpp RANGE:
   :40-95 (worldDrawSize + centeredTitle), :1855-2010 (drawLabel/drawLine/drawSwatch +
   graph furniture), :1620-1650 + :2315-2410 (centeredTitle call sites).
   src/StrategyTrainer.cpp RANGE: :18-55 (centeredText + call sites), :480-540.
