@@ -117,6 +117,22 @@ reasoning that does not fit a manifest go here, appended, never edited.
   fresh-context brief `HANDOFF_COMMENT_AUDIT.md`. Launcher: R6 = phase D; vision = opt-in.
 
 - [2026-12-03] **GATE TIMING measured (the operator asked).** Launcher gates 0-5
+- [2026-12-03] **RUN LOGGING + COMMIT.** The operator asked for a permanent per-launch
+  log (which legs fail, actual vs projected run time) and to commit + clean-slate.
+  FINDING: the harness ALREADY logs this permanently — `.summaries/refactor1/
+  PHASE_METRICS.jsonl` (per-leg verdict/secs/reasons/commit) and `NIGHT_REPORT.md`
+  (per-leg verdict + reasons + full-log pointer), both derived from the manifest dir;
+  `--status` gives the live mid-run view. GAPS fixed (launcher-only, no harness change
+  → no selftest risk): (1) the live log moved from /tmp (cleared on reboot) to a
+  durable `hetero/logs/` (git-ignored); (2) a projected-vs-actual summary is appended
+  at run end (projected = slate leg TIMEOUTs × passes; a watchdog computes actual wall
+  clock). Fixed a digit-concat bug in the projected math (`tr -dc` grabbed the comment
+  numbers; now `sed` takes only the first). Restored systemd-inhibit (anti-suspend) and
+  the .gitignore halted/recovered guard that an edit had clobbered. Verified: launcher
+  syntax OK, projected math correct (A=24000s, ALL=56400s), watchdog parse OK, full
+  `--check A` CHECK_RC=0 all gates green. Committed d1029d8 (harness fixes) + a8648f8
+  (refactor1 docs/R6/launcher/logging). Tree clean, healthcheck ALL GREEN — clean slate.
+
   total ~112s (~1.9 min): healthcheck 0.6s; replay 0.5 = 92.8s; replay 0.6 = 4.6s;
   replay 0.7 = 14.2s; gates 0/1/4/5 ~1s each. The 0.5 replay dominates, and inside
   it the cost is ONE test: B4b's postcheck `ctest -R "^Simulator:" -E "Bench"` runs
