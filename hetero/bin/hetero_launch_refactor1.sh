@@ -1,0 +1,243 @@
+#!/bin/bash
+# hetero_launch_refactor1.sh -- the refactor1 queue: gates first, then the launch.
+#
+# refactor1 is a REVIEW sprint, not a feature sprint: 5 passes (R1..R5) that collapse
+# the 0.5/0.6/0.7 boilerplate and split mega-functions, preserving 100% of external
+# behavior. The manifests are PHASE_R*.md. This launcher mirrors hetero_launch07.sh:
+# same gates, same clock model, same --cascade/--retry-passes launch. The slate glob
+# is PHASE_R*.md; R5 is OPT-IN (see the C slice note) and gated on DECISIONS.md Q5.
+#
+# Usage (from the repo root):
+#   hetero/bin/hetero_launch_refactor1.sh --check        # gates + dry-run, launch nothing
+#   hetero/bin/hetero_launch_refactor1.sh --check A      # gates + dry-run of R1..R3
+#   hetero/bin/hetero_launch_refactor1.sh --go A         # gates, then launch R1 R2 R3
+#   hetero/bin/hetero_launch_refactor1.sh --go B         # gates, then launch R4
+#   hetero/bin/hetero_launch_refactor1.sh --go C         # gates, then launch R5 (ONLY if Q5=yes)
+#   hetero/bin/hetero_launch_refactor1.sh --go ALL       # one night, all 5
+# It works from any cwd: the script resolves the repo root from its own location.
+# ---------------------------------------------------------------------------
+# sh -> bash re-exec guard. MUST stay the first executable statement.
+if [ -z "${BASH_VERSION:-}" ]; then
+  if [ ! -f "$0" ]; then
+    echo "hetero_launch_refactor1.sh: needs bash and cannot find its own file to re-exec (invoked through a pipe?). Run it as ./hetero_launch_refactor1.sh, or bash hetero_launch_refactor1.sh" >&2
+    exit 2
+  fi
+  command -v bash >/dev/null 2>&1 || { echo "hetero_launch_refactor1.sh: needs bash, which is not on PATH" >&2; exit 2; }
+  exec bash "$0" "$@"
+fi
+
+set -uo pipefail
+# REPO ANCHOR: this script lives in hetero/bin, so `cd "$(dirname "$0")"` is not the
+# repo root. Every path below is resolved from REPO, so the launcher works from any cwd.
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="$(cd "$SELF_DIR/../.." && pwd)"
+LIB="$REPO/hetero/lib"
+export HETERO_LIB="$LIB"
+cd "$REPO" || { echo "[launch-r1] HALT: cannot cd to repo root $REPO"; exit 1; }
+export PATH="$HOME/.local/bin:$PATH"
+set -a; source "$REPO/hetero/.hetero.env"; set +a
+
+# THE CLOCK AND THE BUDGET. The refactor1 slate is 6 legs, TIMEOUTs 3,000-5,400
+# (R1 5400, R2 3600, R3 3000, R4 5400, R5 5400, R6 5400). Sum of the legs = 28,200 s
+# = 7.8 h; 2 passes = 15.7 h. The 0.7-proven ITEM_TIMEOUT=13500 / TOTAL_BUDGET=288000
+# are slack-clean for this slate with wide margin (the harness's own funding_warnings()
+# model, validated on the 0.7 slate). Do NOT shorten a leg to buy slack -- a short leg
+# is a worse round, not a cheaper one (trap 26).
+ITEM_TIMEOUT="${ITEM_TIMEOUT:-13500}"
+TOTAL_BUDGET="${TOTAL_BUDGET:-288000}"
+MODE="${1:---check}"
+PHASE="${2:-ALL}"
+# VISION-QA is a sprint-end SOFT gate (the 8080 vision model looks at the running app).
+# By the operator's call (DECISIONS.md Q6, 2026-12-03) it is OMITTED by default -- it is
+# the 300-600s cost, and it is only useful for cosmetic / gameplay-action / visual-state
+# verification. Activate it deliberately with the third argument:  ... --go A vision
+VISION="${3:-}"
+
+# THE SLATE. 6 items, ORDER 1..6. Phase A = R1 R2 R3 (the safe wins), phase B = R4
+# (the mega-function split, depends on R1), phase C = R5 (key dispatch, APPROVED Q5=a,
+# run after R1-R4 green), phase D = R6 (the comment-audit sweep, LAST -- it re-authors
+# comments over the code the other passes just amended). The slice is by FILENAME; the
+# harness re-sorts by ORDER (hetero_phase.py), so the run order inside each night is right.
+ALL_SLATE=()
+for f in .summaries/refactor1/PHASE_R*.md; do
+  [ -e "$f" ] && ALL_SLATE+=("$f")
+done
+if [ ${#ALL_SLATE[@]} -eq 0 ]; then
+  echo "[launch-r1] NO refactor1 manifests found (.summaries/refactor1/PHASE_R*.md) -- refusing."
+  exit 1
+fi
+case "$PHASE" in
+  A)     SLATE=("${ALL_SLATE[@]:0:3}") ;;   # R1 R2 R3
+  B)     SLATE=("${ALL_SLATE[@]:3:1}") ;;   # R4
+  C)     SLATE=("${ALL_SLATE[@]:4:1}") ;;   # R5 (key dispatch, approved Q5=a)
+  D)     SLATE=("${ALL_SLATE[@]:5:1}") ;;   # R6 (comment audit, LAST)
+  ALL)   SLATE=("${ALL_SLATE[@]}") ;;
+  *) echo "[launch-r1] HALT: phase must be A, B, C, D or ALL (got '$PHASE')"; exit 1 ;;
+esac
+if [ ${#SLATE[@]} -eq 0 ]; then
+  echo "[launch-r1] HALT: phase '$PHASE' selected no manifests (slate has ${#ALL_SLATE[@]} files)"; exit 1
+fi
+MANIFESTS=()
+for f in "${SLATE[@]}"; do MANIFESTS+=(--manifest "$f"); done
+echo "[launch-r1] slate: phase $PHASE, ${#SLATE[@]} items: ${SLATE[*]}"
+
+echo "[launch-r1] gate 0/6  the orchestrator brief resolves (THE 26-SECOND-ITEM KILLER)"
+BRIEF_DIR=$(dirname "${SLATE[0]}")
+if [ ! -e "$BRIEF_DIR/handoff_prompt.md" ]; then
+  echo "[launch-r1] HALT: $BRIEF_DIR/handoff_prompt.md does not resolve."
+  echo "           Fix: ln -s ../0.5/handoff_prompt.md $BRIEF_DIR/handoff_prompt.md"
+  exit 1
+fi
+if [ ! -s "$(readlink -f "$BRIEF_DIR/handoff_prompt.md")" ]; then
+  echo "[launch-r1] HALT: $BRIEF_DIR/handoff_prompt.md resolves but is EMPTY"; exit 1
+fi
+echo "           $(readlink -f "$BRIEF_DIR/handoff_prompt.md") ($(wc -c < "$(readlink -f "$BRIEF_DIR/handoff_prompt.md")") B)"
+
+echo "[launch-r1] gate 1/6  re-measure every READ_BUDGET claim from the tree (trap 40)"
+python3 "$LIB/hetero_requote.py" "${SLATE[@]}" > /tmp/launch_r1_requote.txt 2>&1
+if [ $? -ne 0 ]; then echo "[launch-r1] HALT: READ_BUDGET claims could not be re-measured"; tail -20 /tmp/launch_r1_requote.txt; exit 1; fi
+grep -q 're-measured from the tree' /tmp/launch_r1_requote.txt \
+  && echo "           claims re-measured (see /tmp/launch_r1_requote.txt)" \
+  || echo "           all claims already matched the tree"
+
+echo "[launch-r1] gate 1b/6  close-out: mark prior-sprint LANDED items verify (ends the read-budget rot)"
+# An item that landed OUTSIDE the harness's commit path (a manual completion, e.g. 0.7 D8a/D8b)
+# never gets mark_verify, so it stays LIVE and its READ_BUDGET claim goes stale as the sprint
+# grows the files it quotes -- which BLOCKS the healthcheck (gate 2). Mark every LANDED
+# non-verify item in 0.5/0.6/0.7 as DRIVER: verify so its claim leaves the live set. This is the
+# "close out the run" step; it is idempotent, and it only marks items whose postchecks are ALL
+# green (a red item is left LIVE so it is not closed out early). Commit the manifest edits after.
+python3 "$LIB/hetero_replay.py" --part-b --mark --yes > /tmp/launch_r1_mark05.txt 2>&1
+M06c=(); for f in .summaries/0.6/PHASE_C*.md; do M06c+=(--manifest "$f"); done
+python3 "$LIB/hetero_replay.py" "${M06c[@]}" --mark --yes > /tmp/launch_r1_mark06.txt 2>&1
+M07c=(); for f in .summaries/0.7/PHASE_D*.md; do M07c+=(--manifest "$f"); done
+python3 "$LIB/hetero_replay.py" "${M07c[@]}" --mark --yes > /tmp/launch_r1_mark07.txt 2>&1
+if grep -h 'MARKED' /tmp/launch_r1_mark05.txt /tmp/launch_r1_mark06.txt /tmp/launch_r1_mark07.txt | sed 's/^/           /'; then
+  echo "           (commit these manifest edits: every later run costs 0.1s per item, not ~1h)"
+else
+  echo "           nothing new to mark -- the tree is already closed out"
+fi
+
+
+echo "[launch-r1] gate 2/6  healthcheck"
+python3 "$LIB/hetero_healthcheck.py" > /tmp/launch_r1_health.txt 2>&1
+if [ $? -ne 0 ]; then echo "[launch-r1] HALT: healthcheck not ALL GREEN"; tail -20 /tmp/launch_r1_health.txt; exit 1; fi
+echo "           ALL GREEN"
+
+
+echo "[launch-r1] gate 3/6  the 0.5/0.6/0.7 slates are still landed (a refactor must not un-land them)"
+# refactor1 edits the SAME files the 0.5/0.6/0.7 items landed. A refactor pass that
+# breaks a prior sprint's postcheck is a regression, and this gate is the only thing
+# that catches it before the night.
+python3 "$LIB/hetero_replay.py" --part-b --verify-rows --expect landed > /tmp/launch_r1_replay05.txt 2>&1
+if [ $? -ne 0 ]; then echo "[launch-r1] HALT: a 0.5 verify row is red -- fix the state, never the gate"; tail -20 /tmp/launch_r1_replay05.txt; exit 1; fi
+echo "           0.5 Part B rows green"
+M06=()
+for f in .summaries/0.6/PHASE_C*.md; do [ -e "$f" ] && M06+=(--manifest "$f"); done
+python3 "$LIB/hetero_replay.py" "${M06[@]}" --verify-rows --expect landed > /tmp/launch_r1_replay06.txt 2>&1
+if [ $? -ne 0 ]; then echo "[launch-r1] HALT: a 0.6 verify row is red -- fix the state, never the gate"; tail -20 /tmp/launch_r1_replay06.txt; exit 1; fi
+echo "           0.6 verify rows green"
+M07=()
+for f in .summaries/0.7/PHASE_D*.md; do [ -e "$f" ] && M07+=(--manifest "$f"); done
+python3 "$LIB/hetero_replay.py" "${M07[@]}" --verify-rows --expect landed > /tmp/launch_r1_replay07.txt 2>&1
+if [ $? -ne 0 ]; then echo "[launch-r1] HALT: a 0.7 verify row is red -- fix the state, never the gate"; tail -20 /tmp/launch_r1_replay07.txt; exit 1; fi
+echo "           0.7 verify rows green"
+
+echo "[launch-r1] gate 4/6  rule-0 honesty control (the audit names the UNBUILT pass)"
+UNBUILT=$(python3 - "${MANIFESTS[@]}" <<'PY'
+import re, subprocess, sys, os
+argv = sys.argv[1:]
+if not argv:
+    argv = ["--part-b"]
+out = subprocess.run([sys.executable, os.environ["HETERO_LIB"] + "/hetero_replay.py",
+                      *argv, "--audit"],
+                     capture_output=True, text=True).stdout
+ids = re.findall(r"^\s*([A-Z]\d*[a-z]?)\s+UNBUILT", out, re.M)
+print(ids[0] if ids else "")
+PY
+)
+if [ -n "$UNBUILT" ]; then
+  python3 "$LIB/hetero_replay.py" "${MANIFESTS[@]}" --item "$UNBUILT" --expect unlanded > /tmp/launch_r1_ctl.txt 2>&1
+  if [ $? -ne 0 ]; then echo "[launch-r1] HALT: $UNBUILT reads GREEN -- an unbuilt pass whose checks pass is rule 0 broken"; tail -12 /tmp/launch_r1_ctl.txt; exit 1; fi
+  echo "           $UNBUILT (derived from this slate, not hard-coded) reads red as it must"
+else
+  echo "           no UNBUILT item in the slate -- the control has nothing to control with"
+fi
+
+echo "[launch-r1] gate 5/6  funding slack (read this, do not skip it)"
+python3 "$LIB/hetero_overnight.py" "${MANIFESTS[@]}" --cascade --retry-passes 1 \
+    --item-timeout "$ITEM_TIMEOUT" --total-budget "$TOTAL_BUDGET" \
+    --dry-run > /tmp/launch_r1_dry.txt 2>&1
+grep -E 'WILL RUN WITH NO GATE SLACK|SLACK|WILL NOT RUN' /tmp/launch_r1_dry.txt || echo "           no slack warning"
+grep -E '^  [A-Z]' /tmp/launch_r1_dry.txt | head -30
+if grep -q 'WILL RUN WITH NO GATE SLACK' /tmp/launch_r1_dry.txt; then
+  echo "[launch-r1] HALT: an item is funded with ZERO gate slack. Raise ITEM_TIMEOUT;"
+  echo "           never shorten the leg -- a short leg is a worse round, not a cheaper one."
+  exit 1
+fi
+
+if [ "$MODE" != "--go" ]; then
+  echo "[launch-r1] --check: gates green, plan above, NOTHING LAUNCHED."
+  exit 0
+fi
+
+echo "[launch-r1] LAUNCHING phase $PHASE under systemd-inhibit (this box suspends on idle AC)"
+# VISION-QA is OFF by default (operator Q6). It is a sprint-end soft gate that costs
+# ~300-600s; activate it deliberately with the third argument `vision`.
+VISION_FLAG=()
+if [ "$VISION" = "vision" ]; then
+  VISION_FLAG=(--qa-vision)
+  echo "[launch-r1] VISION-QA ENABLED (deliberate) -- adds ~300-600s at sprint end"
+else
+  echo "[launch-r1] VISION-QA OFF (default; pass 'vision' as the 3rd arg to enable)"
+fi
+# PERMANENT RUN LOGS. /tmp/overnight.out is the live tail, but /tmp is cleared on reboot.
+# Every launch also writes a durable log under hetero/logs/ (git-ignored) and, at the end,
+# a projected-vs-actual line: projected = sum of the slate's leg TIMEOUTs x passes
+# (retry-passes + 1); actual = the wall clock the run really took. The authoritative
+# per-leg record (verdict, secs, reasons, full-log pointer) is the harness's
+# .summaries/refactor1/NIGHT_REPORT.md + PHASE_METRICS.jsonl, written beside the manifests.
+LOGDIR="$REPO/hetero/logs"
+mkdir -p "$LOGDIR"
+PASSES=$(( ${RETRY_PASSES:-1} + 1 ))
+PROJECTED=0
+for f in "${SLATE[@]}"; do
+  t=$(sed -n 's/^TIMEOUT:[[:space:]]*\([0-9]\{1,\}\).*/\1/p' "$f" | head -1)
+  [ -n "$t" ] && PROJECTED=$(( PROJECTED + t ))
+done
+PROJECTED=$(( PROJECTED * PASSES ))
+STAMP=$(date -u +%Y%m%d-%H%M%SZ)
+LOG="$LOGDIR/refactor1_${PHASE}_${STAMP}.out"
+ln -sf "$LOG" /tmp/overnight.out
+echo "[launch-r1] projected run time: ${PROJECTED}s (~$(( PROJECTED / 3600 ))h${((PROJECTED%3600)/60)}m) = slate TIMEOUTs x $PASSES pass(es)"
+echo "[launch-r1] permanent log: $LOG  (live tail: /tmp/overnight.out)"
+setsid nohup bash -c '
+  echo "[run] phase '"$PHASE"' start '"$(date -u +%FT%TZ)"'  projected '"$PROJECTED"'s"
+  systemd-inhibit --what=idle:sleep --who=hetero-overnight --why="refactor1 rounds" \
+    python3 "'"$LIB"'/hetero_overnight.py" '"${MANIFESTS[*]}"' \
+      --cascade --retry-passes '"${RETRY_PASSES:-1}"' \
+      --xvfb --item-timeout '"$ITEM_TIMEOUT"' --total-budget '"$TOTAL_BUDGET"' --yes '"${VISION_FLAG[*]}"'
+  echo "[run] harness exit $?"
+' > "$LOG" 2>&1 < /dev/null &
+RUNPID=$!
+disown
+# The watchdog: when the run's process tree ends, append the projected-vs-actual summary.
+setsid nohup bash -c '
+  while kill -0 '"$RUNPID"' 2>/dev/null; do sleep 30; done
+  start=$(sed -n "s/^\[run\] phase .* start \([^ ]*\) .*/\1/p" "'"$LOG"'" | head -1)
+  end=$(date -u +%FT%TZ)
+  s=$(date -u -d "$start" +%s 2>/dev/null); e=$(date -u +%s)
+  act=$(( e - ${s:-e} ))
+  { echo "[summary] phase '"$PHASE"' start $start  end $end  ACTUAL ${act}s  PROJECTED '"$PROJECTED"'s"
+    echo "[summary] per-leg verdicts + reasons: '"$REPO"'/.summaries/refactor1/NIGHT_REPORT*.md"
+    echo "[summary] per-leg secs (machine): '"$REPO"'/.summaries/refactor1/PHASE_METRICS.jsonl"
+  } >> "'"$LOG"'"
+' >/dev/null 2>&1 < /dev/null &
+disown
+sleep 3
+echo "[launch-r1] launched phase $PHASE. Permanent log: $LOG  (live tail: /tmp/overnight.out)"
+echo "[launch-r1] watch:  tail -f $LOG"
+echo "[launch-r1]        python3 $LIB/hetero_overnight.py --status"
+echo "[launch-r1] after:  cat $LOGDIR/refactor1_${PHASE}_*.out | grep -E '\[run\]|\[summary\]'"
+echo "[launch-r1]        cat .summaries/refactor1/NIGHT_REPORT*.md   (which legs failed + why)"
+echo "[launch-r1] stop:  $REPO/hetero/bin/hetero_stop.sh"

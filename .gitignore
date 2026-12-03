@@ -27,3 +27,8 @@ __pycache__/
 # a stale path can never be committed again -- b21757c committed 348K of it once.
 .summaries/0.5/halted/
 .summaries/0.5/recovered/
+
+# Permanent per-launch run logs (projected-vs-actual + harness stdout). Durable across
+# reboots (unlike /tmp) but not version-controlled -- they are runtime artifacts.
+hetero/logs/
+

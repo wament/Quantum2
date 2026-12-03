@@ -1,0 +1,135 @@
+# PHASE LEDGER — refactor1 — append-only PROSE. Not a manifest.
+
+`hetero_healthcheck.py` knows this name (`PHASE_LEDGER_FILE`) and skips it as a
+manifest, so nothing here is parsed as a step0 block. Operator decisions and the
+reasoning that does not fit a manifest go here, appended, never edited.
+
+- [2026-12-03] **SPRINT OPENED — refactor1.** The operator asked for a redundancy /
+  line-count review of the 0.5/0.6/0.7 additions, preserving 100% of external
+  behavior, with a plan approved BEFORE any edit. This sprint has NO new features.
+  Boundaries measured: 0.5 base `df2959d` (2026-11-18), 0.6/0.7 base `c815905`
+  (2026-11-27), HEAD `c0b1d9a` (2026-12-02). The 3-sprint diff is 18,383 insertions
+  across 68 files (`git diff --stat df2959d..HEAD -- src include`).
+- [2026-12-03] **THE SCAN RESULT IS A CLEAN BILL OF HEALTH, NOT A ROT REPORT.**
+  Expected dead code: found 1 function (`guardRectsOverlap`). Expected stale
+  abstractions: found none (StrategyTrainer/ReplayView draw no charts, so `chart::`
+  has nothing to absorb). Expected duplicated abstractions: the world-size basis,
+  the overlap predicates, the ASCII guard, and the chart primitives are ALL already
+  centralized. The one real duplication is the text-drawing block (F1) and the
+  per-file re-invention of a centered-text helper. This reframes the sprint: it is
+  "collapse boilerplate + split mega-functions", not "rip out rot". The passes are
+  ordered by value ÷ risk (R1 text helper first). See FINDINGS.md.
+- [2026-12-03] **THE SUITE FLOOR MOVED.** 0.7's floor was 686 (at `c815905`).
+  Re-measured at HEAD `c0b1d9a`: `ctest --test-dir build -N` → 860 tests. Every
+  refactor1 manifest uses 860. Re-measure at launch; it grows as features land.
+- [2026-12-03] **R5 IS PARKED BEHIND AN EXPLICIT YES.** Key handling is the most
+  behavior-sensitive surface. R5 (InputHandler:1928 key table) does not run unless
+  R1–R4 are landed green AND the operator answers DECISIONS.md Q5 = yes. Default is
+  NO. This mirrors 0.7 parking D9a behind an operator call.
+- [2026-12-03] **THE GATE ON THE WHOLE SPRINT IS OPERATOR APPROVAL** (critiques.md
+  rule 5). The documents in this dir are the plan; nothing is applied to source
+  until the operator signs off. The launcher (`hetero/bin/hetero_launch_refactor1.sh`)
+- [2026-12-03] **PREREQUISITE FOUND AT `--check` TIME — the global healthcheck is
+  BLOCKED by stale 0.7 claims, and it will block a refactor1 launch too.** Running
+  `hetero_launch_refactor1.sh --check A` passed gates 0–1 (the refactor1 READ_BUDGET
+  claims are accurate: "all claims already matched the tree") and HALTED at gate 2
+  (healthcheck). The blocker is NOT a refactor1 manifest: it is two 0.7 manifests,
+  `PHASE_D8a.md` (quotes `src/StatsDashboard.cpp` 28,055 → actual 33,122 tok) and
+  `PHASE_D8b.md` (quotes `include/SimLabSurface.hpp` 2,829 → actual 3,389 tok). Both
+  files grew after those manifests were written (the D6/D7/D8c items landed). D8a and
+  D8b are the ONLY 0.7 manifests with no `DRIVER:` line — every other (D0a..D7c) is
+  `DRIVER: verify`. They LANDED (commit `f5175ce`, "feat(0.7 D8a+D8b)").
+  **THE CURE (0.7's own, per NEXT_STEPS_07.md and commit `04ec159` for D0b):** mark
+  D8a and D8b `DRIVER: verify`. A verify row's READ_BUDGET is report-only ("no leg
+  reads a verify row's READ_BUDGET"), so the healthcheck goes ALL GREEN. This is 0.7
+  bookkeeping, NOT a refactor1 code edit, and it is a PREREQUISITE to launching
+  refactor1. It needs operator approval (critiques.md rule 5) before applying.
+  Two one-line edits: append `DRIVER: verify` to `.summaries/0.7/PHASE_D8a.md` and
+- [2026-12-03] **DIAGNOSIS: the recurring "DRIVER: verify + read_budget" symptom at
+  run end.** Root cause CONFIRMED (operator's hypothesis): an item that lands
+  OUTSIDE the harness's commit path never gets `mark_verify`, so it stays LIVE; a
+  LIVE manifest's READ_BUDGET claims go stale as the sprint grows the files they
+  quote, and the healthcheck BLOCKS. The two harness landing paths DO write the
+  marker — rescue (`hetero_overnight.commit_rescue`) and clean-PASS
+  (`hetero_phase.commit_item`, added in commit `b3e279f`). The gap is the MANUAL
+  path: an item completed by hand (D8a/D8b, "COMPLETE 2026-12-02 (manual)") never
+  calls `mark_verify`. Current rot = exactly D8a + D8b.
+  BULK CURE (exists, just not run at sprint end):
+  `python3 hetero/lib/hetero_replay.py --part-b --mark --yes` (per-slate: pass the
+  manifests) — `do_mark` (hetero_replay.py:155-173) writes `DRIVER: verify` into
+  every LANDED non-verify row. RECOMMENDED FIX: add a "close out the sprint" step
+  (a launcher gate + a sprint-end checklist line) that runs `--mark --yes` over the
+  sprint's manifests after the last item lands, manual or harness. That is literally
+  "finishing off the run by closing out the current task".
+- [2026-12-03] **THIRD drift class found: STALE POSTCHECKS in verify rows (not
+  regressions).** Two verify rows read RED at replay, both because the postcheck
+  encodes point-in-time state the sprint's own progress invalidated:
+  - B5a (0.5): asserts main-menu row 5 world-Y = 420.00; it is now 450.00 (a later
+    sprint shifted menu spacing; the label "StrategyTrainer" and row identity are
+    intact). Repro: `./build/Blackjack2 --print-layout=1600x900 | grep -P '^main\t5\t'`.
+  - D0b (0.7): asserts "no consumer wired into the ValueControl foundation"
+    (`! grep -rq ValueControl src/InputHandler.cpp src/Game.cpp src/StrategyTrainer.cpp`);
+    later items D5b/D6b/D8c legitimately wired ValueControl into InputHandler +
+    StrategyTrainer. The postcheck froze a build-phase invariant ("foundation only,
+    no consumers YET") that later items correctly broke.
+  Cure: update each postcheck to the new truth (row 5 = 450.00; drop the "no
+  consumer" assertion, which was never a permanent property). Same class as the
+  read-budget rot: a manifest is a snapshot the sprint outgrew.
+- [2026-12-03] **FIXES APPLIED (operator approved).** Four changes, all verified:
+  1. **Harness `--mark` bug fixed** (hetero_replay.py). `audit_rows` stored only the
+     manifest BASENAME and `do_mark` was pinned to the 0.5 handoff dir, so `--mark`
+     could only ever mark 0.5 items and CRASHED (FileNotFoundError) on 0.6/0.7.
+     Fixed: store the full manifest path (`str(mf)`) and resolve against the real
+     repo root. This is why the close-out cure never worked for 0.6/0.7.
+  2. **D8a/D8b marked `DRIVER: verify`** via the now-working `--mark --yes`. The
+     healthcheck went from BLOCKED to **ALL GREEN** (their stale READ_BUDGET claims
+     moved to the report-only verify set).
+  3. **Two stale postchecks fixed** (they were RED, not regressions):
+     - B5a (0.5): dropped the pinned `main 5 StrategyTrainer 420.00` Y-snapshot; the
+       check now asserts row-5 IDENTITY (key + label), any Y. B5a 6/6 green.
+     - D0b (0.7): retired the "no consumer wired into ValueControl" guard (a
+       build-order invariant that D5b/D6b/D8c legitimately broke). D0b 4/4 green.
+  4. **Simulator convergence test moved to a `[Slow]` tier.** The 100k-hand
+     convergence case (~96s) is a real capability test, now tagged `[Slow]` with
+     "(Slow, not gate)" in its name. The suite gate excludes it: `-E "Bench"` ->
+     `-E "Bench|Slow"` (hetero_phase.py DEFAULT_CHECK_CMD + B4b's postcheck + a new
+     selftest control). Run it on demand: `ctest --test-dir build -R "Slow"`.
+  5. **Launcher close-out gate (gate 1b)** added to hetero_launch_refactor1.sh:
+     runs `--mark --yes` over 0.5/0.6/0.7 before the healthcheck, so a launch
+     auto-closes-out landed items (ends the nightly rot at the source).
+  VERIFIED: launcher `--check A` = all gates green, CHECK_RC=0. Replay 0.5/0.6/0.7
+  all green (replay05 92.8s->10.7s). Gate suite `-E "Bench|Slow"` = 100% pass, 858
+  tests, 46s. Gate Simulator run 96s->9.6s.
+
+- [2026-12-03] **DECISIONS RESOLVED + R6 ADDED.** The operator answered DECISIONS.md:
+  Q0=a (approve R1–R4), Q1=a, Q2=a, Q3=b (split all 6 mega-functions), Q4=a, Q5=a
+  (R5 approved, runs last). Each answer is written back into its manifest as
+  `OPERATOR DECISION`. Q6: the proposed verification bar is ACCEPTED, and the operator
+  clarified the 300–600s they saw is the VISION segment, not the tests. Vision is
+  OFF by default, opt-in only (3rd launcher arg `vision`); no tests are cut. Launcher
+  gates 0–5 measured ~37s after the prior fixes.
+  **NEW PHASE R6 — comment-audit sweep** (operator request): the final phase, runs
+  LAST after R1–R5 amend the code, re-authoring comments across the touched files to
+  be fresh, accurate to the current code, and non-repeating, using full git history
+  (`git log`/`git blame`/`git show`). Comment-only: the diff must be comment lines
+  only; build + suite green; net comment lines reduced. It preserves the `# RED TODAY`
+  manifest comments and any postcheck-grepped token. Manifest `PHASE_R6.md` (ORDER 6);
+  fresh-context brief `HANDOFF_COMMENT_AUDIT.md`. Launcher: R6 = phase D; vision = opt-in.
+
+- [2026-12-03] **GATE TIMING measured (the operator asked).** Launcher gates 0-5
+  total ~112s (~1.9 min): healthcheck 0.6s; replay 0.5 = 92.8s; replay 0.6 = 4.6s;
+  replay 0.7 = 14.2s; gates 0/1/4/5 ~1s each. The 0.5 replay dominates, and inside
+  it the cost is ONE test: B4b's postcheck `ctest -R "^Simulator:" -E "Bench"` runs
+  the Simulator convergence case #697 = **96s**. Suite facts: 860 tests, sum of test
+  CPU = 56s (parallelized) — the COUNT is not the cost; the WALL is Monte Carlo.
+  The 1M-hand bench #700 is ~27 min and is EXCLUDED from every gate by
+  `-E "Bench"` (hetero_phase.py:90, "load-bearing, not cosmetic"); a plain full
+  `ctest` (no -E) pays it, which is why an unguarded suite run looks ~27 min. The
+  floor gate is `ctest -N` (count) = instant. Vision QA is a sprint-end SOFT gate
+  (`--qa-vision`), NOT in launcher gates 0-5; per-call wall 600s, crop fix cut
+  prefill 308s->~35s, 2 sizes/screen. The refactor1 launcher does NOT pass
+  `--qa-vision`, so refactor1 skips it by default.
+
+  `.summaries/0.7/PHASE_D8b.md`.
+
+  runs gates + a dry-run and launches NOTHING in `--check` mode.
