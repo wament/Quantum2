@@ -83,5 +83,4 @@ DONE_WHEN: The 3 (up to 6) targeted functions are split into single-job helpers 
   line count not increased; SPLITS recorded. Write `.summaries/refactor1/RESULT_R4.md`;
   do NOT rewrite root RESULT.md.
 COMMIT: refactor(R4): split mega-functions into single-job helpers (data-shape vs draw)
-DRIVER: verify
 ```

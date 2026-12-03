@@ -105,7 +105,6 @@ DONE_WHEN: TextDraw.hpp exists with the two anchor conventions as distinct funct
   RESULT_R1.md` — the harness folds it into root RESULT.md before the postchecks. Do
   NOT rewrite root RESULT.md (shared file; a rewrite erases predecessors).
 COMMIT: refactor(R1): shared textdraw helper — collapse 117 sf::Text blocks + 5 local helpers
-DRIVER: verify
 ```
 
   check RUNS them. The floor is the harness's, never a number the coder writes.

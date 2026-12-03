@@ -66,5 +66,4 @@ DONE_WHEN: guardRectsOverlap is gone; every removed include leaves the build gre
   the full suite is green (≥860); net line delta recorded. Write
   `.summaries/refactor1/RESULT_R2.md`; do NOT rewrite root RESULT.md.
 COMMIT: refactor(R2): remove dead guardRectsOverlap + prune unused includes
-DRIVER: verify
 ```

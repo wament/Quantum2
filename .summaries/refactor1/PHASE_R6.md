@@ -89,7 +89,6 @@ DONE_WHEN: Every touched file's diff is comment-only; the RED TODAY comments and
   comment lines reduced and recorded; the canonical homes for each deduplicated rule
   are named. Write `.summaries/refactor1/RESULT_R6.md`; do NOT rewrite root RESULT.md.
 COMMIT: refactor(R6): comment-audit sweep — fresh, accurate, non-repeating comments
-DRIVER: verify
 ```
 
   stay — state each ONCE at its canonical home and point the copies there.

@@ -159,3 +159,20 @@ reasoning that does not fit a manifest go here, appended, never edited.
   Opt-in for the heavy tiers: `ctest --test-dir build -R "Bench|Slow"`. Launcher usage
   header updated (phases A-D + the `vision` arg).
 
+- 2026-12-03 11:24Z R1 VERIFY: 3/6 postchecks green in 61.6s -- REGRESSION in work already committed; a human must look
+- 2026-12-03 [ROOT CAUSE of the 6-min all-FAIL run] The R1-R6 manifests were authored
+  with `DRIVER: verify` (copied from the 0.7 landed-item pattern). The driver treats
+  `DRIVER: verify` as "MEASURED, no round dispatched, 0 agent legs" (hetero_phase.py:1553)
+  -- it runs the postchecks, sees the feature checks RED (TextDraw.hpp absent), reports
+  FAIL, and NEVER dispatches the coder. So all 6 rounds failed in ~58s with
+  coder_input/output=None. FIX: removed `DRIVER: verify` from R1-R6 (they are UNBUILT
+  work). Verified via dry-run: R1 now dispatches the coder (planner authors TASK.md).
+  0.7 D8a/D8b keep their verify (legitimately landed). SECONDARY FLAG: R1 scope is
+  ~105.2k tok vs the coder's ~93.5k window (OVER BUDGET, advisory) -- watch for scope
+  truncation; split R1 if it thrashes.
+
+- 2026-12-03 11:25Z R1 VERIFY: 3/6 postchecks green in 58.1s -- REGRESSION in work already committed; a human must look
+- 2026-12-03 11:26Z R2 VERIFY: 3/5 postchecks green in 61.1s -- REGRESSION in work already committed; a human must look
+- 2026-12-03 11:27Z R2 VERIFY: 3/5 postchecks green in 49.4s -- REGRESSION in work already committed; a human must look
+- 2026-12-03 11:28Z R3 VERIFY: 3/5 postchecks green in 52.1s -- REGRESSION in work already committed; a human must look
+- 2026-12-03 11:29Z R3 VERIFY: 3/5 postchecks green in 49.6s -- REGRESSION in work already committed; a human must look
