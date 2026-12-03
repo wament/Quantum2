@@ -47,7 +47,10 @@ testing with `ctest -R "Slow"` / `-R "Bench"`).
 
 ## VERIFICATION PER PASS (the short form; full POSTCHECK in each manifest)
 1. `cmake --build build -j2` — compiles clean.
-2. `ctest --test-dir build --output-on-failure` — full suite green (≥860).
+2. `ctest --test-dir build -E "Bench|Slow" --output-on-failure` — suite green (≥860).
+   The `[Bench]` (1M-hand, ~27 min) and `[Slow]` (100k-hand convergence, ~90 s) tiers
+   are EXCLUDED from every gate. Run them only on demand (opt-in):
+   `ctest --test-dir build -R "Bench|Slow"`.
 3. The touched module's tagged group: `ctest --test-dir build -R "<tag>"` → 100% pass.
 4. `wc -l` before/after — net reduction recorded.
 5. R1/R4: the visual checks under `tools/visual_check/` for the touched screen

@@ -56,7 +56,7 @@ OPEN_DECISIONS: RESOLVED by the operator (DECISIONS.md Q5=a, 2026-12-03).
   Record in RESULT_R5.md the exact key subset tabled. The guarded (nested-if)
   branches stay as code; only the pure (key -> single action) subset is tabled.
 POSTCHECK:
-  - bash -c 'ctest --test-dir build --output-on-failure 2>&1 | tail -4 | grep -q "100% tests passed" && echo "full suite green"'
+  - bash -c 'ctest --test-dir build -E "Bench|Slow" --output-on-failure 2>&1 | tail -4 | grep -q "100% tests passed" && echo "full suite green"'
   - bash -c 'ctest --test-dir build -R "Input:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "input cases green"'
   - bash -c 'ctest --test-dir build -R "Menu:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "menu-nav cases green"'
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); test "$n" -ge 860 && echo "floor ok"'

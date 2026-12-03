@@ -66,6 +66,8 @@ same idea stated once, no drift, no duplicated essays.
 1. `cmake --build build -j2` — green. (A comment edit that breaks the build means you
    hit a string/macro/verbatim region — revert that edit.)
 2. `ctest --test-dir build -E "Bench|Slow" --output-on-failure` — 100% pass, ≥860.
+   (The `[Bench]`/`[Slow]` tiers are excluded from the gate; run them on demand with
+   `ctest --test-dir build -R "Bench|Slow"`.)
 3. The diff is comment-only:
    `git diff --unified=0 -- src include | grep -E "^[+-]" | grep -vE "^(\+\+\+|---)"
    | grep -vE "^[+-]\s*(//|/\*|\*|#include)" | grep -vE "^[+-]\s*$" | wc -l` → must be 0.

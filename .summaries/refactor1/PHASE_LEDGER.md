@@ -149,3 +149,13 @@ reasoning that does not fit a manifest go here, appended, never edited.
   `.summaries/0.7/PHASE_D8b.md`.
 
   runs gates + a dry-run and launches NOTHING in `--check` mode.
+- 2026-12-03 11:09Z R1 VERIFY: 3/6 postchecks green in 1034.7s -- REGRESSION in work already committed; a human must look
+- 2026-12-03 [HARNESS NOTE, operator-directed] The R1 pass-0 FAIL above was a NO-OP
+  round (coder did bookkeeping only, never created TextDraw.hpp) -> harness preserved
+  "NO SOURCE WORK" and auto-retried with fresh context. NOT a regression of committed
+  work. FIX: R1-R5 postchecks ran the FULL suite (`ctest --output-on-failure`), so each
+  round paid the ~27-min [Bench] + ~90s [Slow] tiers. All R1-R6 postchecks + NEXT_STEPS
+  + HANDOFF now use `-E "Bench|Slow"` (matching the harness gate DEFAULT_CHECK_CMD).
+  Opt-in for the heavy tiers: `ctest --test-dir build -R "Bench|Slow"`. Launcher usage
+  header updated (phases A-D + the `vision` arg).
+

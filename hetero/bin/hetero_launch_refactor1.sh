@@ -12,8 +12,10 @@
 #   hetero/bin/hetero_launch_refactor1.sh --check A      # gates + dry-run of R1..R3
 #   hetero/bin/hetero_launch_refactor1.sh --go A         # gates, then launch R1 R2 R3
 #   hetero/bin/hetero_launch_refactor1.sh --go B         # gates, then launch R4
-#   hetero/bin/hetero_launch_refactor1.sh --go C         # gates, then launch R5 (ONLY if Q5=yes)
-#   hetero/bin/hetero_launch_refactor1.sh --go ALL       # one night, all 5
+#   hetero/bin/hetero_launch_refactor1.sh --go C         # gates, then launch R5 (key dispatch, approved Q5=a)
+#   hetero/bin/hetero_launch_refactor1.sh --go D         # gates, then launch R6 (comment sweep, LAST)
+#   hetero/bin/hetero_launch_refactor1.sh --go ALL       # one night, all six
+#   ... --go A vision                                    # 3rd arg `vision` enables vision-QA (off by default)
 # It works from any cwd: the script resolves the repo root from its own location.
 # ---------------------------------------------------------------------------
 # sh -> bash re-exec guard. MUST stay the first executable statement.

@@ -59,7 +59,7 @@ POSTCHECK:
   # the build is the include verifier
   - bash -c 'cmake --build build -j2 2>&1 | tail -3 | grep -qiE "Built target|ninja: no work|Consolidate" && echo "build green after include sweep"'
   # the suite is the contract
-  - bash -c 'ctest --test-dir build --output-on-failure 2>&1 | tail -4 | grep -q "100% tests passed" && echo "full suite green"'
+  - bash -c 'ctest --test-dir build -E "Bench|Slow" --output-on-failure 2>&1 | tail -4 | grep -q "100% tests passed" && echo "full suite green"'
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 860)"; test "$n" -ge 860'
   - bash -c 'grep -q "^LINES-REMOVED:" RESULT.md && echo "the net line delta is on the record"'
 DONE_WHEN: guardRectsOverlap is gone; every removed include leaves the build green;
