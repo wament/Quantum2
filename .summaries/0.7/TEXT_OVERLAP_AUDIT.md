@@ -69,6 +69,26 @@ not collisions. Gate, run 3 (every fix in): **FAIL, critical=3 minor=1**.
 
 THE GATE IS NOISY, AND THAT IS A FINDING. The same tree scored critical=1 and critical=3 on
 two runs minutes apart. Read the findings, not the number:
+- **Run 4 (the 9-screen gate after every D8c fix): critical=0, minor=5 -- every CRITICAL gone.**
+  The soft gate's rule is "CRITICAL findings block sprint-complete; MINOR are advisory", so
+  this is the number that matters for sprint-complete. Three of the five MINORs were ONE
+  defect (the tab underline through the labels, scored once per tab the model looked at) and
+  is fixed above; one is the tournament screen's EXCLUDED section; one is the achievement
+  list's 10 pt description, named as a follow-up.
+- **Run 4b (the three Statistics screens, after the tab fix): critical=0, minor=2.** The three
+  strikethrough MINORs are GONE -- `statistics_leaks` and `statistics_profits` score 0/0 at
+  BOTH sizes. The two left are on `statistics_progress` at 900x560 only: one is the small-body-
+  text legibility class (same family as the achievement 10 pt item), and one is the Hands tab's
+  empty-state sentence read as "broken/placeholder phrasing" -- already recorded as NOT a
+  defect, it is the tab's honest sentence, pinned by tests/test_stats_batching.cpp:515/:526.
+  Verified by eye on the crop, not only by the model: `qa_statistics_leaks_1600x900_crop.png`
+  shows every underline below its label, the active tab's yellow bar below "Leaks", and
+  "STATISTICS DASHBOARD" stacked clear of "LEAK REPORT".
+  The soft gate's rule is "CRITICAL findings block sprint-complete; MINOR are advisory", so
+  this is the number that matters for sprint-complete. Three of the five MINORs were ONE
+  defect (the tab underline through the labels, scored once per tab the model looked at) and
+  is fixed above; one is the tournament screen's EXCLUDED section; one is the achievement
+  list's 10 pt description, named as a follow-up.
 - The counting drill flips between "clean" (run 2, both sizes) and TWO CRITICALs (run 3:
   "Text overlapping 8 of Spades card", "Scan box overlapping cards"). The crops settle it:
   the overlap is real and severe in both runs' shots. The model's rubric ("report ONLY real
