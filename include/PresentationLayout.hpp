@@ -395,20 +395,25 @@ inline constexpr float kRulesMarkerWidth = 12.5f;
 inline constexpr float kRulesLabelValueGap = 18.7f;
 
 // The widest shipped label is "Double After Split" (18 glyphs) at 24 pt.
+// D8c: the literal was 198.5, a hand measurement that went stale -- the shipped noto font's
+// advance sum for that string at 24 pt is 200, so the widest label overflowed its own column
+// by 1.5 units at every world size. The value is now the measured advance plus a 0.5 margin;
+// the guard's width case (tests/test_text_overlap_guard.cpp, [Layout][overlap][width]) is what
+// measures it, so the number cannot silently drift again.
 inline float rulesLabelColumnWidth(int rowCount)
 {
     (rowCount);
-    return 198.5f;
+    return 200.5f;
 }
 
 // The widest value the panel can EVER draw is the flipped form "Dealer stands on soft 17" (26 glyphs) at 24
-// pt = 273.6 world units; the unflipped "Dealer hits soft 17 (H17)" is narrower at 270.3, so the honest
-// column width is the flipped one -- centring on the narrower value would leave the block visibly off-centre
-// when the rule is toggled.
+// pt; the unflipped "Dealer hits soft 17 (H17)" is narrower, so the honest column width is the flipped one --
+// centring on the narrower value would leave the block visibly off-centre when the rule is toggled.
+// D8c: 273.6 was the same stale hand measurement (the advance sum is 277); measured plus margin.
 inline float rulesValueColumnWidth(int rowCount)
 {
     (rowCount);
-    return 273.6f;
+    return 277.5f;
 }
 
 // One row's full width: marker + label column + gap + value column (503.3 world units for the shipped table).

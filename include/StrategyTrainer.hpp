@@ -286,10 +286,71 @@ class StrategyTrainer
     // --print-layout table both ask this, so the screen and the harness cannot drift apart (rule 7).
     static float countingLineYAt(int index, float h);
 
+    // D8c: the card rects the Counting screen draws -- the dealer's exposed card and each seat's
+    // fan bounding box. The overlap guard reads THIS, the same source draw() renders from, so the
+    // screen and the guard cannot disagree about where a card sits (rule 7). Before this the
+    // guard modelled only the screen's TEXT, so a card drawn on top of four text lines scored
+    // clean -- the D8c blind spot.
+    std::vector<sf::Rect<float>> countingCardRects(float w, float h) const;
     // The seat bands the table draws into, given the size passed in -- the same size-parameterised
     // shape as buttonRects/chooserRowRects: world units derived from w/h, never window pixels read
     // off a comment, and asserted at 1280x720 and 1024x640.
     std::vector<sf::Rect<float>> countingSeatRects(float w, float h) const;
+
+    // D8c: the Counting screen's ONE vertical stack. The branch owns a whole screen -- a text
+    // panel, a dealer card, three seat bands, a count box, a prompt-ask line, five prompt tiles
+    // and an authored switch -- and before this each band was authored as its own fraction of the
+    // world, so they landed on each other: the panel emits NINE lines mid-shoe while the seat
+    // band's top assumed SEVEN, the dealer card was pinned above the seats (i.e. inside the
+    // panel), and the count box sat inside the seat band, on top of the cards. The vision pass
+    // scored exactly that, and the guard could not see it because it modelled only the text lines.
+    //
+    // So the stack is solved ONCE, from the world height and the panel's OWN line count (which
+    // is data: 3 lines at the shoe's end, 9 mid-shoe, more with the deck/seed line), top-anchored,
+    // every band scaled by h/kDesignWorldHeight so the ratios hold at 1600x900 and 900x560.
+    // countingLineYAt / countingBoxYAt / countingSeatRects / promptBoxes and the draw site all
+    // read from here -- no band gets its own fraction again.
+    struct CountingStack
+    {
+        float scale = 1.f;         // h / WINDOW_HEIGHT
+        float titleY = 0.f;        // the 24 pt heading's centre
+        float bodyTop = 0.f;       // the centre of panel line index 1
+        float linePitch = 0.f;     // the 15 pt body line's pitch
+        float panelBottom = 0.f;   // the bottom of the panel's LAST line box
+        float dealerTop = 0.f;     // the top of the dealer's card
+        float dealerLabelY = 0.f;  // the "Dealer shows - N" centre
+        float seatTop = 0.f;       // the top of the seat bands
+        float seatHeight = 0.f;    // a seat band's height (cards + its name line)
+        float seatNameY = 0.f;     // the "Alice - 20" centre
+        float boxTop = 0.f;        // the count box's first row centre
+        float boxPitch = 0.f;
+        float boxBottom = 0.f;     // the bottom of the box's frame
+        // D8c: the frame's top/bottom sit a pad beyond the first/last row's box, so the
+        // "Count box: type the RUNNING count..." row is not drawn ON the border line.
+        float boxFrameTop = 0.f;
+        float boxFrameBottom = 0.f;
+        float askY = 0.f;          // the prompt-ask line's centre
+        float tileTop = 0.f;       // the top of the five prompt tiles
+        float tileHeight = 0.f;
+        float cardEdge = 0.f;      // the drill's card edge (smaller than the table's)
+        // D8c: the DRAWN SIZES. The screen drew every string at a fixed pt literal (24/15/16/14)
+        // while its bands were fractions of the world, so at 1024x640 and 900x560 the bands
+        // shrank and the text boxes did not -- the pitch collapsed under the line box and the
+        // count box's frame climbed over the seat names. The stack now owns the sizes, and every
+        // gap is derived from the two boxes it has to clear. Floored so a squashed world stays
+        // readable; the panel clips before the floor is ever exceeded.
+        float headingPt = 0.f;
+        float bodyPt = 0.f;
+        float labelPt = 0.f;       // the dealer's "Dealer shows - N"
+        float seatNamePt = 0.f;
+        float boxPt = 0.f;         // the count box's three rows
+        float askPt = 0.f;
+        // The panel's line count is data, and the pitch compresses to the line box floor.
+        // Below that floor the screen is over-subscribed, so the panel CLIPS to this many lines
+        // -- an omitted line is a line the screen says it omitted, never a line that overlaps.
+        int visibleLines = 0;
+    };
+    static CountingStack countingStack(float w, float h);
 
     // so the hit-test and what draw() renders agree exactly.
     std::vector<sf::Rect<float>> chooserRowRects(float w, float h) const;

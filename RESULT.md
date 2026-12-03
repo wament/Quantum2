@@ -5615,3 +5615,48 @@ Fixed vs left: every registered graph now declares a title, both axis labels wit
 Suite: the Graphs:rubric: cases went red first (the TU did not compile at HEAD -- no graphRubricTitle / plotRubricEntry / chartRubric existed), printed the per-graph scorecard, and are green. Full suite **859/859 passed, 0 failed** (851 -> 859: the 4 `Layout:overlap:` and 4 `Graphs:rubric:` cases this round adds).
 
 
+# RESULT: D8c -- counting-drill screen layout redesign (full audit: .summaries/0.7/RESULT_D8c.md)
+
+COUNTING-STACK: the ONE source the Counting screen's bands come from is
+`StrategyTrainer::CountingStack` (include/StrategyTrainer.hpp, src/StrategyTrainer.cpp), which
+solves the screen once from the world height: panel -> dealer -> seats -> count box -> ask ->
+prompt tiles, top-anchored, every band AND every drawn font size scaled by
+`h / Constants::WINDOW_HEIGHT`. The five accessors the screen and the harness read --
+`countingLineYAt`, `countingBoxYAt`, `countingSeatRects`, `promptBoxes`/`buttonRects` and the
+dealer card's y -- are all views INTO that one stack; none authors a fraction of its own any
+more. The panel's line count is DATA (`countingScreenLines().size()`: 3 at the shoe's end, 9
+mid-shoe, more with the D6e deck/seed line) and the screen CLIPS to `visibleLines`, so a line
+that does not fit is a line the panel does not draw -- not a line that runs off the world.
+`--print-layout` emits the same stack, so the ASCII guard, the harness and the screen cannot
+drift (rule 7).
+
+WHY THE GUARD MISSED IT (the round's real finding): the screen drew at FIXED 24/15/16/14 pt
+while its bands SCALED with the world, so at 1024x640 and 900x560 the bands shrank and the
+measured boxes did not -- a guard measuring 15 pt against a shrunken pitch scores GREEN on a
+screen where the text is sitting on top of the cards. Two more blind spots on the same screen:
+`count_box` and `prompt_box_N` were registered DECORATIVE, so no text was checked against
+them, and `quizActive()` is false headlessly, which made the count box invisible to the guard
+while the vision pass kept scoring it. All three are closed: the guard measures the SCALED
+sizes the stack authors, and the box/tile frames are registered UNCONDITIONALLY. `tool_title`
+and `branch_name` were added too -- they are drawn by the chooser-level code ABOVE the branch,
+which is why the guard had never seen "PRACTICE TOOL" collide with the panel at 900x560.
+
+RED-THEN-GREEN: narrowing the seat band printed
+`COLLISION section=counting key=seat_name_0 key=count_box kind=text kind=frame ... overlap=11.75 units / UNRESOLVED`
+for all three seats -- and the SAME narrowing scored GREEN before the blind spots were closed.
+That is the direct evidence the closure matters, not a claim.
+
+ALSO CLOSED IN D8c: the last two named follow-ups. `simlab:history_header` (a 22 pt UNSCALED
+literal over SCALED rows, 1.2 units at 1024x640) is drawn scaled now (src/GameRenderer.cpp:2314).
+`rules:Double After Split` / `rules:widest_value` were stale hand measurements (198.5 against a
+200 advance; 273.6 against 277) and are now measured advances plus a margin
+(include/PresentationLayout.hpp:398-416), measured by the guard's width case so they cannot
+drift. `overlapGuardFollowUps()` is now EMPTY -- an unnamed collision is UNRESOLVED, so green
+means clean, not quiet.
+
+ACCEPTANCE (the vision crops, as required, not the guard): the counting drill scores PASS
+critical=0 minor=0 at 1600x900 AND 900x560 (critical=2 before the round). Read the crops:
+tools/visual_check/shots/qa_counting_drill_1600x900_crop.png and ..._900x560_crop.png.
+Suite 860/860 green.
+
+

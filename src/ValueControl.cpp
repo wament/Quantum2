@@ -235,10 +235,17 @@ const std::vector<Spec>& authoredControls()
              Scope::Drill,
              "On",
              "Off",
-             0.70f,
-             0.90f,
+             // D8c: the switch's rect was x 0.80..0.86 by y 0.70..0.90, which put it ON TOP of
+             // the fifth prompt tile (the tiles ran 744..793 at 900, the switch 630..810). The
+             // Counting stack fills the world from the top down and at 900x560 it fills it to
+             // 0.99 -- no band is left under the tiles at the readability floor. So the switch
+             // moves to the TOP-RIGHT corner, which the centred panel and the centred title
+             // never reach: the panel is 0.44*w wide centred on cx (right edge 0.72*w), so
+             // x 0.80..0.86 at y 0.10..0.135 is clear at every asserted size.
              0.80f,
              0.86f,
+             0.100f,
+             0.135f,
              14.f},
     };
     return controls;

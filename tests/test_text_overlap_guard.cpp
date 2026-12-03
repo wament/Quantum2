@@ -196,6 +196,19 @@ TEST_CASE("Layout:overlap: every section the layout dump emits is registered wit
     }
 }
 
+namespace
+{
+const char* kindName(textoverlap::GuardKind k)
+{
+    switch (k)
+    {
+        case textoverlap::GuardKind::Card:  return "card";
+        case textoverlap::GuardKind::Frame: return "frame";
+        default:                            return "text";
+    }
+}
+} // namespace
+
 TEST_CASE("Layout:overlap: no two text rows in a registered section intersect at 1600x900, 1280x720 and 1024x640",
           "[Layout][overlap][collision]")
 {
@@ -206,25 +219,54 @@ TEST_CASE("Layout:overlap: no two text rows in a registered section intersect at
     {
         for (std::size_t i = 0; i < s.rows.size(); ++i)
         {
-            if (!s.rows[i].isText)
-                continue;
             for (std::size_t j = i + 1; j < s.rows.size(); ++j)
             {
-                if (!s.rows[j].isText)
-                    continue;
+                const textoverlap::GuardRow& A = s.rows[i];
+                const textoverlap::GuardRow& B = s.rows[j];
                 // Disjointness is asserted only inside a co-drawn group.
-                if (s.rows[i].group != s.rows[j].group)
+                if (A.group != B.group)
                     continue;
-                if (!PresentationLayout::rectsOverlap(s.rows[i].box, s.rows[j].box))
+                using textoverlap::GuardKind;
+                // D8c: the pair kinds that must not intersect. TEXT-vs-TEXT is the original
+                // rule. A CARD (a drawn sprite) and a FRAME (a filled panel) are first-class
+                // now, so a label drawn ON a card, two cards on each other, and a label from
+                // another band crossing a filled panel are all collisions -- the three shapes
+                // the Counting screen was full of and the text-only guard could not see.
+                // A row that is neither text nor card nor frame is decorative (a tick, a
+                // swatch) and joins nothing: the original behaviour, kept so no existing
+                // registration becomes a false positive.
+                const bool aLive = A.isText || A.kind != GuardKind::Text;
+                const bool bLive = B.isText || B.kind != GuardKind::Text;
+                if (!aLive || !bLive)
+                    continue;
+                const bool textText = A.kind == GuardKind::Text && B.kind == GuardKind::Text;
+                const bool textCard = (A.kind == GuardKind::Text && B.kind == GuardKind::Card) ||
+                                      (A.kind == GuardKind::Card && B.kind == GuardKind::Text);
+                const bool cardCard = A.kind == GuardKind::Card && B.kind == GuardKind::Card;
+                const bool textFrame = (A.kind == GuardKind::Text && B.kind == GuardKind::Frame) ||
+                                       (A.kind == GuardKind::Frame && B.kind == GuardKind::Text);
+                const bool frameFrame = A.kind == GuardKind::Frame && B.kind == GuardKind::Frame;
+                if (!(textText || textCard || cardCard || textFrame || frameFrame))
+                    continue;
+                // A frame's OWN rows live inside it by design; the owner field names them, so
+                // the count box's three lines are not a collision of the count box.
+                if (textFrame)
+                {
+                    const std::string frameKey = (A.kind == GuardKind::Frame) ? A.key : B.key;
+                    const std::string textOwner = (A.kind == GuardKind::Frame) ? B.owner : A.owner;
+                    if (!textOwner.empty() && textOwner == frameKey)
+                        continue;
+                }
+                if (!PresentationLayout::rectsOverlap(A.box, B.box))
                     continue;
                 const float overlapY =
-                    std::min(s.rows[i].box.position.y + s.rows[i].box.size.y,
-                             s.rows[j].box.position.y + s.rows[j].box.size.y) -
-                    std::max(s.rows[i].box.position.y, s.rows[j].box.position.y);
+                    std::min(A.box.position.y + A.box.size.y, B.box.position.y + B.box.size.y) -
+                    std::max(A.box.position.y, B.box.position.y);
                 // Print every colliding pair BEFORE the REQUIRE, so the red run IS the list.
-                std::cout << "COLLISION section=" << s.name << " key=" << s.rows[i].key << " key=" << s.rows[j].key
-                          << " y=" << s.rows[i].box.position.y << " y=" << s.rows[j].box.position.y
-                          << " boxA=" << s.rows[i].box.size.y << " boxB=" << s.rows[j].box.size.y
+                std::cout << "COLLISION section=" << s.name << " key=" << A.key << " key=" << B.key
+                          << " kind=" << kindName(A.kind) << " kind=" << kindName(B.kind)
+                          << " y=" << A.box.position.y << " y=" << B.box.position.y
+                          << " boxA=" << A.box.size.y << " boxB=" << B.box.size.y
                           << " overlap=" << overlapY << " units\n";
                 // A collision whose fix lives in a file this round may not touch is NOT
                 // silently passed: the pair is printed with the reason and the file the fix
@@ -232,17 +274,17 @@ TEST_CASE("Layout:overlap: no two text rows in a registered section intersect at
                 // and only an UNNAMED collision counts as unresolved. A red run therefore
                 // still shows every instance; a green run means every instance is either
                 // fixed in a table or named with a reason -- never blind.
-                if (!textoverlap::isFollowUp(s.name, s.rows[i].key) &&
-                    !textoverlap::isFollowUp(s.name, s.rows[j].key))
+                if (!textoverlap::isFollowUp(s.name, A.key) &&
+                    !textoverlap::isFollowUp(s.name, B.key))
                 {
                     std::cout << "UNRESOLVED (no follow-up door names this pair)\n";
                     ++collisions;
                 }
                 else
                 {
-                    const std::string named = textoverlap::isFollowUp(s.name, s.rows[i].key)
-                                                 ? s.rows[i].key
-                                                 : s.rows[j].key;
+                    const std::string named = textoverlap::isFollowUp(s.name, A.key)
+                                                 ? A.key
+                                                 : B.key;
                     std::cout << "FOLLOW-UP key=" << named << " reason="
                               << textoverlap::overlapGuardFollowUps().at(s.name + ":" + named) << "\n";
                 }

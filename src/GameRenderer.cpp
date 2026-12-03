@@ -2307,9 +2307,13 @@ void GameRenderer::drawSimulationLab(Game& game)
         const simlab::history::HistoryAggregate agg =
             simlab::history::aggregateOf(retained);
 
+        // D8c: the header's size SCALES with the world, like every row below it. It was a 22 pt
+        // UNSCALED literal while the aggregate rows are kResultRowFontPt SCALED, so its 29.97-unit
+        // box reached the first aggregate row at every squashed size (1.2 units of overlap at
+        // 1024x640). Same defect class as the Setup rows the round already fixed.
         centerAt(simlab::slotXAt("history_header", world.x),
-                 "SIMULATION LAB - RUN HISTORY", 22u, sf::Color(255, 215, 0),
-                 simlab::slotYAt("history_header", world.y));
+                 "SIMULATION LAB - RUN HISTORY", static_cast<unsigned>(22u * scale),
+                 sf::Color(255, 215, 0), simlab::slotYAt("history_header", world.y));
 
         for (const simlab::Row& row : simlab::aggregateRows(agg))
         {

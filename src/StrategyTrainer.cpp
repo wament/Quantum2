@@ -473,11 +473,11 @@ void StrategyTrainer::draw(sf::RenderWindow& window, const sf::Texture& cardText
     // D6a: the ONE card renderer, hoisted so both the Counting branch's table and the Basic
     // Strategy branch's question draw through it (Graphics::makeCardSprite, the shared tilemap
     // passed in -- draw() never mutates any game state). There is no second card renderer.
-    auto drawCardAt = [&](const Card& card, float px, float py) {
+    auto drawCardAt = [&](const Card& card, float px, float py, float scale = 2.f) {
         sf::Sprite sprite(Graphics::makeCardSprite(card, cardTexture));
         const auto r = sprite.getTextureRect();
         sprite.setOrigin(sf::Vector2f(r.size.x / 2.f, r.size.y / 2.f));
-        sprite.setScale(sf::Vector2f(2.f, 2.f));
+        sprite.setScale(sf::Vector2f(scale, scale));
         sprite.setPosition(sf::Vector2f(px, py));
         window.draw(sprite);
     };
@@ -525,11 +525,19 @@ void StrategyTrainer::draw(sf::RenderWindow& window, const sf::Texture& cardText
     // here grows a second layout, a second renderer or a second seat type.
     if (branch == Branch::Counting)
     {
+        // D8c: every band on this screen is solved from the ONE stack -- the panel, the dealer,
+        // the seats, the count box, the ask line and the tiles. Nothing below authors its own
+        // fraction of the world again.
+        const CountingStack L = countingStack(w, h);
         const std::vector<std::string> lines = countingScreenLines();
-        for (std::size_t i = 0; i < lines.size(); ++i)
+        // D8c: the panel draws at most L.visibleLines. The pitch compresses to the 15 pt line
+        // box floor as the panel grows; past that the stack clips rather than overlapping, so a
+        // long end-of-shoe summary can never push the dealer, the seats or the tiles down.
+        const std::size_t drawnLines = std::min(lines.size(), static_cast<std::size_t>(std::max(1, L.visibleLines)));
+        for (std::size_t i = 0; i < drawnLines; ++i)
         {
             const bool heading = (i == 0);
-            centeredText(window, lines[i], heading ? 24 : 15,
+            centeredText(window, lines[i], static_cast<unsigned>(heading ? L.headingPt : L.bodyPt),
                          heading ? sf::Color(255, 215, 0) : sf::Color(225, 225, 225),
                          // D6b: the y comes from the ONE line-geometry source the --print-layout
                          // table asks too, so the screen and the harness cannot drift apart (rule 7).
@@ -540,15 +548,20 @@ void StrategyTrainer::draw(sf::RenderWindow& window, const sf::Texture& cardText
         // each seat's name + total.
         const std::vector<sf::Rect<float>> bands = countingSeatRects(w, h);
         const std::vector<drill::SeatView> seats = countingSeats();
-        const float cardEdge = static_cast<float>(Constants::CARD_WIDTH) * 2.f;
-        const float fanStep = static_cast<float>(Constants::CARD_X_PADDING) * 2.f;
+        // D8c: the drill's card is 1.25x the table's 64, scaled with the world -- not the fixed
+        // 2x (128) it drew, which is what made the table too tall for the screen.
+        const float cardEdge = L.cardEdge;
+        const float cardScale = cardEdge / static_cast<float>(Constants::CARD_WIDTH);
+        const float fanStep = static_cast<float>(Constants::CARD_X_PADDING) * 2.f * L.scale;
         const std::size_t seatCount = std::min(seats.size(), bands.size());
         for (std::size_t s = 0; s < seatCount; ++s)
         {
             const sf::Rect<float>& band = bands[s];
             const drill::SeatView& seat = seats[s];
             const float seatCx = band.position.x + band.size.x / 2.f;
-            const float cardsY = band.position.y + band.size.y * 0.45f;
+            // D8c: the cards start at the band's TOP (the stack sized the band to cards + name),
+            // not 45% into a band that was 198 tall.
+            const float cardsY = band.position.y;
             for (std::size_t hIdx = 0; hIdx < seat.hands.size(); ++hIdx)
             {
                 const Hand& hand = seat.hands[hIdx];
@@ -563,23 +576,25 @@ void StrategyTrainer::draw(sf::RenderWindow& window, const sf::Texture& cardText
                 if (fanW > band.size.x)
                     step = band.size.x / static_cast<float>(nCards);
                 const float fanLeft = seatCx - (static_cast<float>(nCards) * step) / 2.f;
-                const float handY = cardsY + static_cast<float>(hIdx) * 16.f;
+                const float handY = cardsY + static_cast<float>(hIdx) * 16.f * L.scale;
                 for (int c = 0; c < nCards; ++c)
-                    drawCardAt(hand.getCard(c), fanLeft + static_cast<float>(c) * step + step / 2.f, handY);
+                    drawCardAt(hand.getCard(c), fanLeft + static_cast<float>(c) * step + step / 2.f,
+                               handY + cardEdge / 2.f, cardScale);
                 centeredText(window, seat.name + " - " + std::to_string(hand.getValue()),
-                             14, sf::Color(180, 255, 180), seatCx, cardsY + cardEdge / 2.f + 24.f + static_cast<float>(hIdx) * 16.f);
+                             static_cast<unsigned>(L.seatNamePt), sf::Color(180, 255, 180), seatCx,
+                             L.seatNameY + static_cast<float>(hIdx) * 16.f * L.scale);
             }
         }
 
-        // The dealer's exposed card, above the seats -- the same cards the seats' actions were
-        // graded against.
+        // The dealer's exposed card, in its own band below the panel -- the same cards the seats'
+        // actions were graded against. D8c: it was pinned ABOVE the seats, which put it inside
+        // the text panel; the stack gives it a band of its own.
         const std::vector<Card> dealer = drill::liveDrill().dealerCards();
         if (!dealer.empty())
         {
-            const float dealerY = bands.empty() ? h * 0.24f : bands[0].position.y - cardEdge * 0.75f;
-            drawCardAt(dealer[0], cx, dealerY);
+            drawCardAt(dealer[0], cx, L.dealerTop + cardEdge / 2.f, cardScale);
             centeredText(window, "Dealer shows - " + dealer[0].getBlackjackValueToString(),
-                         16, sf::Color(255, 215, 0), cx, dealerY + cardEdge / 2.f + 22.f);
+                         static_cast<unsigned>(L.labelPt), sf::Color(255, 215, 0), cx, L.dealerLabelY);
         }
 
         // D6c: the count box, drawn from the ONE box-geometry source (world units from the h
@@ -594,8 +609,11 @@ void StrategyTrainer::draw(sf::RenderWindow& window, const sf::Texture& cardText
             const sf::Color border = stage == QuizStage::Wrong   ? sf::Color(235, 70, 70)
                                      : stage == QuizStage::Green ? sf::Color(90, 220, 110)
                                                                 : sf::Color(225, 215, 0);
-            const float boxTop = countingBoxYAt(0, h);
-            const float boxBottom = countingBoxYAt(2, h) + 26.f;
+            const float boxTop = L.boxFrameTop;
+            // D8c: the frame's bottom comes from the stack. It was countingBoxYAt(2,h) + 26,
+            // which put the whole box INSIDE the seat band -- the "Scan box overlapping cards"
+            // the vision pass scored.
+            const float boxBottom = L.boxFrameBottom;
             const float boxLeft = cx - w * 0.22f;
             const float boxRight = cx + w * 0.22f;
             const sf::Rect<float> frame{{boxLeft, boxTop}, {boxRight - boxLeft, boxBottom - boxTop}};
@@ -607,7 +625,8 @@ void StrategyTrainer::draw(sf::RenderWindow& window, const sf::Texture& cardText
             window.draw(shape);
             const std::vector<std::string> boxLines = quizLines();
             for (std::size_t i = 0; i < boxLines.size(); ++i)
-                centeredText(window, boxLines[i], 15, border, cx, countingBoxYAt(static_cast<int>(i), h));
+                centeredText(window, boxLines[i], static_cast<unsigned>(L.boxPt), border, cx,
+                             countingBoxYAt(static_cast<int>(i), h));
         }
         // D6d: the five targets, drawn from the ONE geometry the hit-test and the --print-layout
         // rows ask too, filled by the light each box shows (red on a wrong click, green on the
@@ -629,9 +648,11 @@ void StrategyTrainer::draw(sf::RenderWindow& window, const sf::Texture& cardText
                              boxes[static_cast<std::size_t>(i)].position.x + boxes[static_cast<std::size_t>(i)].size.x / 2.f,
                              boxes[static_cast<std::size_t>(i)].position.y + boxes[static_cast<std::size_t>(i)].size.y / 2.f);
         }
-        // The ask itself, above the boxes, from the same accessor the panel appends.
+        // The ask itself, from the same accessor the panel appends. D8c: the stack's ask band,
+        // which sits a full ask-box below the count box -- boxes[0].position.y - 26 landed it
+        // inside the box's frame.
         for (const auto& line : promptLines())
-            centeredText(window, line, 15, sf::Color(255, 215, 0), cx, boxes.empty() ? h * 0.9f : boxes[0].position.y - 26.f);
+            centeredText(window, line, static_cast<unsigned>(L.askPt), sf::Color(255, 215, 0), cx, L.askY);
 
         // D6d: the drill's own HUD switch, drawn from the authored Spec -- the rect, the label and
         // the value string all come from the ONE table, so the screen and the dump cannot drift.
@@ -1105,12 +1126,155 @@ std::vector<std::string> StrategyTrainer::quizLines()
     return lines;
 }
 
+// D8c: the ONE stack the Counting screen is solved from. Top-anchored, every band scaled by
+// h/WINDOW_HEIGHT so the ratios hold at 1600x900 and 900x560, and driven by the panel's OWN
+// line count -- which is data (3 lines at the shoe's end, 9 mid-shoe, more with the deck/seed
+// line), read from the same accessor the screen draws from. The design units below are the
+// 900-tall numbers; the whole stack fits in 707 of them, so at 900x560 it is 440 of 560.
+StrategyTrainer::CountingStack StrategyTrainer::countingStack(float /*w*/, float h)
+{
+    const float s = h / static_cast<float>(Constants::WINDOW_HEIGHT);
+    CountingStack L;
+    L.scale = s;
+
+    // The shipped noto font's line box is 1.362 * pt (ascent + descent) -- the same box the
+    // overlap guard measures from the real face. Every gap below is DERIVED from the two boxes it
+    // has to clear, so no band is a bare magic number. This is the fix for the screen's root
+    // defect: the strings were drawn at fixed pt literals (24/15/16/14) while every band was a
+    // fraction of the world, so at 1024x640 and 900x560 the bands shrank and the text boxes did
+    // not -- the pitch collapsed under the line box and the count box's frame climbed over the
+    // seat names.
+    constexpr float kLineBox = 1.362f;
+
+    L.cardEdge = 80.f * s;   // the drill's card: 1.25x the table's 64, not the 2x it drew
+    // D8c: the floors are READABILITY floors, not arithmetic ones. The first cut floored at
+    // 9 pt and the vision pass scored the 900x560 screen "Text is extremely small and
+    // unreadable" -- a layout that fits by making the words illegible has not fit, it has
+    // cheated. 11 pt is the floor; when the stack cannot fit at the floor the panel CLIPS
+    // (visibleLines) rather than shrinking the type further.
+    L.headingPt = std::max(15.f, 24.f * s);
+    L.bodyPt = std::max(11.f, 15.f * s);
+    L.labelPt = std::max(13.f, 16.f * s);
+    L.seatNamePt = std::max(11.f, 14.f * s);
+    L.boxPt = std::max(11.f, 15.f * s);
+    L.askPt = std::max(11.f, 15.f * s);
+
+    const float headBox = kLineBox * L.headingPt;
+    const float bodyBox = kLineBox * L.bodyPt;
+    const float labelBox = kLineBox * L.labelPt;
+    const float nameBox = kLineBox * L.seatNamePt;
+    const float boxBox = kLineBox * L.boxPt;
+    const float askBox = kLineBox * L.askPt;
+
+    // The branch's own title block sits above the panel: "PRACTICE TOOL" at 0.09*h in 34 pt and
+    // the 18 pt branch name at 0.09*h + 40 (src/StrategyTrainer.cpp:488-492). The panel's heading
+    // starts below BOTH. The first cut put the panel at 54 design units and the vision pass
+    // scored the title colliding with the panel's lines at 900x560.
+    const float titleBlockBottom = h * 0.09f + 40.f + kLineBox * 18.f / 2.f;
+    L.titleY = std::max(198.f * s, titleBlockBottom + headBox / 2.f + 8.f);
+
+    L.linePitch = std::max(bodyBox + 3.f, 24.f * s);
+    L.bodyTop = L.titleY + headBox / 2.f + bodyBox / 2.f + 6.f;
+
+    // The panel's line count is DATA, read from the ONE accessor the screen draws from.
+    const int n = std::max(2, static_cast<int>(countingScreenLines().size()));
+    L.panelBottom = L.bodyTop + static_cast<float>(n - 2) * L.linePitch + bodyBox / 2.f;
+
+    L.dealerTop = L.panelBottom + 6.f;
+    L.dealerLabelY = L.dealerTop + L.cardEdge + labelBox / 2.f + 4.f;
+
+    L.seatTop = L.dealerLabelY + labelBox / 2.f + 6.f;
+    L.seatNameY = L.seatTop + L.cardEdge + nameBox / 2.f + 4.f;
+    L.seatHeight = L.seatNameY + nameBox / 2.f - L.seatTop;
+
+    // D8c: the 16 is the seat-name box's half, the box row's half, the frame's 6-unit pad and
+    // 5 units of real clearance. The frame's top is derived from boxTop, so a pad added to the
+    // frame comes OUT of this gap -- the first cut kept the old 5 and the frame's pad ate it,
+    // putting the frame 1.0 units over all three seat names (the guard caught it at 1600x900).
+    L.boxTop = L.seatNameY + nameBox / 2.f + boxBox / 2.f + 16.f;
+    L.boxPitch = std::max(boxBox + 3.f, 24.f * s);
+    L.boxBottom = L.boxTop + 2.f * L.boxPitch + boxBox / 2.f + 6.f;
+    L.boxFrameTop = L.boxTop - boxBox / 2.f - 6.f;
+    L.boxFrameBottom = L.boxBottom + 6.f;
+
+    // The ask sits below the count box's FRAME, not below boxBottom -- the frame extends 6
+    // units past it, and the ask's own box reaches askBox/2 above its centre. 10 = the 6-unit
+    // frame pad plus 4 units of real clearance.
+    L.askY = L.boxFrameBottom + askBox / 2.f + 4.f;
+    L.tileTop = L.askY + askBox / 2.f + 4.f;
+    L.tileHeight = 44.f * s;
+
+    // The panel CLIPS when the stack would run past the world. The pitch is already at its floor,
+    // so the only honest answer left is to draw fewer lines -- an omitted line is a line the
+    // screen says it omitted, never a line that overlaps its neighbour.
+    L.visibleLines = n;
+    const float stackBottom = L.tileTop + L.tileHeight;
+    if (stackBottom > h)
+    {
+        const float belowPanel = stackBottom - L.panelBottom;   // everything under the panel
+        const float room = h - belowPanel - (L.bodyTop + bodyBox / 2.f);
+        L.visibleLines = std::max(2, static_cast<int>(room / L.linePitch) + 2);
+    }
+    return L;
+}
+
+// D8c: the card rects the screen draws, computed with the SAME fan math draw() uses -- the
+// dealer's exposed card and every seat hand's fan bounding box. The guard reads this so a card
+// landing on a text line is a collision it can see.
+std::vector<sf::Rect<float>> StrategyTrainer::countingCardRects(float w, float h) const
+{
+    const CountingStack L = countingStack(w, h);
+    const float cx = w / 2.f;
+    std::vector<sf::Rect<float>> rects;
+
+    const std::vector<Card> dealer = drill::liveDrill().dealerCards();
+    if (!dealer.empty())
+        rects.push_back(sf::Rect<float>(sf::Vector2f(cx - L.cardEdge / 2.f, L.dealerTop),
+                                        sf::Vector2f(L.cardEdge, L.cardEdge)));
+
+    const std::vector<sf::Rect<float>> bands = countingSeatRects(w, h);
+    const std::vector<drill::SeatView> seats = countingSeats();
+    const float fanStep = static_cast<float>(Constants::CARD_X_PADDING) * 2.f * L.scale;
+    const std::size_t seatCount = std::min(seats.size(), bands.size());
+    for (std::size_t s = 0; s < seatCount; ++s)
+    {
+        const sf::Rect<float>& band = bands[s];
+        const drill::SeatView& seat = seats[s];
+        const float seatCx = band.position.x + band.size.x / 2.f;
+        const float cardsY = band.position.y;
+        for (std::size_t hIdx = 0; hIdx < seat.hands.size(); ++hIdx)
+        {
+            const Hand& hand = seat.hands[hIdx];
+            const int nCards = static_cast<int>(hand.size());
+            if (nCards == 0)
+                continue;
+            float step = L.cardEdge + fanStep;
+            const float fanW = static_cast<float>(nCards) * L.cardEdge +
+                               static_cast<float>(nCards - 1) * fanStep;
+            if (fanW > band.size.x)
+                step = band.size.x / static_cast<float>(nCards);
+            const float fanLeft = seatCx - (static_cast<float>(nCards) * step) / 2.f;
+            const float handY = cardsY + static_cast<float>(hIdx) * 16.f * L.scale;
+            // Each card is centred on fanLeft + c*step + step/2 and spans cardEdge/2 either
+            // side, so the fan's box runs from the leftmost card's left edge to the rightmost
+            // card's right edge.
+            const float x0 = fanLeft + (step - L.cardEdge) / 2.f;
+            const float width = static_cast<float>(nCards - 1) * step + L.cardEdge;
+            rects.push_back(sf::Rect<float>(sf::Vector2f(x0, handY),
+                                            sf::Vector2f(width, L.cardEdge)));
+        }
+    }
+    return rects;
+}
+
 // D6c: the ONE box-geometry source, the same idiom as the line source below -- world units
 // from the height passed in, never window pixels. The box sits below the panel's rows, and the
 // prompt row (index 0) is below the count row, as the by-name layout case asserts.
+// D8c: it reads the stack, so the box can never land inside the seat band again.
 float StrategyTrainer::countingBoxYAt(int index, float h)
 {
-    return h * 0.30f + 34.f * 9.f + static_cast<float>(index) * 26.f;
+    const CountingStack L = countingStack(0.f, h);
+    return L.boxTop + static_cast<float>(index) * L.boxPitch;
 }
 
 // D6d: the prompt's own modifier and its doors, on the same module-scope footing as the visibility
@@ -1294,29 +1458,14 @@ std::vector<sf::Rect<float>> StrategyTrainer::promptBoxes(float w, float h) cons
     if (boxW < 1.f)
         return boxes;
 
-    const float boxH = h * 0.055f;
+    // D8c: the tile row comes from the stack, so it sits a full ask-box below the count box and
+    // never needs the old "does it fit under the seats, else shove it above them" fallback --
+    // that fallback is what put the tiles on top of the cards when the band ran out of room.
+    const CountingStack L = countingStack(w, h);
+    const float boxH = L.tileHeight;
+    const float rowTop = L.tileTop;
     if (boxH < 1.f)
         return boxes;
-
-    // The seat bands the table draws into, so the prompt row cannot sit on top of the cards.
-    float bandTop = h;
-    float bandBottom = 0.f;
-    for (const sf::Rect<float>& band : countingSeatRects(w, h))
-    {
-        bandTop = std::min(bandTop, band.position.y);
-        bandBottom = std::max(bandBottom, band.position.y + band.size.y);
-    }
-
-    const float margin = h * 0.02f;
-    float rowTop = bandBottom + margin;
-    if (rowTop + boxH > h)
-        rowTop = bandTop - margin - boxH;
-    if (rowTop < 0.f)
-        rowTop = h - boxH - margin;
-    if (rowTop + boxH > h)
-        rowTop = h - boxH;
-    if (rowTop < 0.f)
-        rowTop = 0.f;
 
     for (int i = 0; i < 5; ++i)
         boxes.emplace_back(sf::Rect<float>(sf::Vector2f(startX + static_cast<float>(i) * (boxW + gap), rowTop),
@@ -1418,7 +1567,13 @@ void StrategyTrainer::cycleDrillSpeed(int direction)
 // screen and the harness cannot drift apart (rule 7). World units from the height passed in.
 float StrategyTrainer::countingLineYAt(int index, float h)
 {
-    return h * 0.30f + static_cast<float>(index) * 34.f;
+    // D8c: from the stack. The 24 pt heading (index 0) gets a taller band than the 15 pt body,
+    // so the body starts below the heading's box -- one uniform pitch put the heading's descender
+    // on line 1.
+    const CountingStack L = countingStack(0.f, h);
+    if (index <= 0)
+        return L.titleY;
+    return L.bodyTop + static_cast<float>(index - 1) * L.linePitch;
 }
 
 // D6c: the hold's length, read through the same named door the cadence is read through -- the
@@ -1479,20 +1634,19 @@ std::vector<sf::Rect<float>> StrategyTrainer::countingSeatRects(float w, float h
     if (bandW < 1.f)
         return bands;
 
-    // The seat row: the game's own PLAYER_Y (include/Constants.hpp:264), scaled with the window,
-    // kept below the text panel the branch draws at h*0.30 and inside [0,h] -- world units from the
-    // parameters only, never window pixels read off a comment.
-    const float belowText = h * 0.30f + 34.f * 7.f + 20.f; // the panel's own line step and line count
-    float top = Constants::PLAYER_Y * (h / refH);
-    if (top < belowText)
-        top = belowText;
-    float bandH = h * 0.22f;
+    // D8c: the seat row comes from the stack, not from a 7-line guess. The old form was
+    // max(PLAYER_Y, h*0.30 + 34*7 + 20) -- SEVEN lines -- while the mid-shoe panel emits NINE,
+    // so the panel's last lines landed below the seat top and the dealer card, pinned above the
+    // seats, sat on top of them.
+    const CountingStack L = countingStack(w, h);
+    const float top = L.seatTop;
+    float bandH = L.seatHeight;
     if (top + bandH > h)
         bandH = h - top;
     if (bandH < 1.f)
         return bands;
     if (top < 0.f)
-        top = 0.f;
+        return bands;
 
     for (int seat = 0; seat < seats; ++seat)
     {

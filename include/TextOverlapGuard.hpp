@@ -69,12 +69,32 @@ inline const std::map<std::string, std::string>& overlapGuardExclusions()
 // ---------------------------------------------------------------------------
 // One row as the guard sees it: its dump key, the box it owns in WORLD units, whether that box
 // carries text at all, and which co-drawn group it belongs to.
+// D8c: a row is TEXT (a drawn string), a CARD (a sprite text must not land on), or a FRAME (a
+// filled panel -- the count box, a switch tile, a prompt tile -- whose own rows live inside it).
+// The guard compared TEXT against TEXT only, which is exactly why the Counting screen was blind:
+// the dealer card sat on four panel lines and the count box sat on the seat cards, and BOTH are
+// text-over-card. Cards and frames are first-class now, so a label drawn on a card is a
+// COLLISION the case prints.
+enum class GuardKind
+{
+    Text,
+    Card,
+    Frame
+};
+
 struct GuardRow
 {
     std::string key;
     sf::Rect<float> box{};
     bool isText = true;
     int group = 0;
+    // A row with isText == false and kind == Text is decorative (a tick, a swatch) and
+    // participates in NOTHING -- the original behaviour, kept so no existing registration turns
+    // into a false positive.
+    GuardKind kind = GuardKind::Text;
+    // A text row drawn INSIDE a frame names that frame, so the frame's own rows are not a
+    // collision of the frame. Any other text row must stay clear of it.
+    std::string owner;
 };
 
 struct GuardSection
@@ -169,23 +189,13 @@ inline const std::map<std::string, std::string>& overlapGuardFollowUps()
         // against a 34-unit SCALED pitch (src/SimLabSurface.cpp:setupRowYAt), so the drawn box
         // clears the pitch at every world size. The collision case proves it (they are no longer
         // named here, so an unnamed collision would be UNRESOLVED).
-        {"simlab:history_header",
-         "the History screen's header is a 22 pt UNSCALED literal (src/GameRenderer.cpp:2305) while the "
-         "rows below it are kResultRowFontPt SCALED (src/GameRenderer.cpp:2313-2359), and the slot "
-         "fractions live in src/SimLabSurface.cpp:rowGeometry() -- the header's box (29.97 units) "
-         "reaches the first aggregate row at every squashed size; fix needs src/SimLabSurface.cpp"},
-        {"simlab:history_aggregate",
-         "the row below simlab:history_header -- see that entry's reason; fix needs "
-         "src/SimLabSurface.cpp (the slot fractions)"},
-        {"rules:Double After Split",
-         "the label column's budget is a hand-measured literal (include/PresentationLayout.hpp:398-402, "
-         "rulesLabelColumnWidth returns 198.5) but the shipped noto font's ADVANCE sum for \"Double After Split\" "
-         "at the drawn 24 pt is 200 units, so the literal is stale by 1.5 units and the widest label overflows "
-         "its own column at every world size; fix needs include/PresentationLayout.hpp (dropped from this round's scope)"},
-        {"rules:widest_value",
-         "same class as rules:Double After Split -- include/PresentationLayout.hpp:408-412 pins the value column "
-         "at 273.6 from a hand measurement, while the advance sum for \"Dealer stands on soft 17\" at 24 pt is 277; "
-         "the block's centring (rulesBlockWidth, :415-421) drifts with it; fix needs include/PresentationLayout.hpp"},
+        // simlab:history_header / history_aggregate and rules:Double After Split /
+        // rules:widest_value were FIX-NOW, not follow-ups, and landed in D8c:
+        //  - the History header is drawn SCALED now (src/GameRenderer.cpp:2314), matching the
+        //    rows below it, and the guard measures the scaled size (include/TextOverlapGuard.hpp);
+        //  - the rules' two column widths are the measured noto advances plus a margin
+        //    (include/PresentationLayout.hpp:398-416), not the stale hand measurements.
+        // They are no longer named here, so an unnamed collision would be UNRESOLVED.
     };
     return followUps;
 }
@@ -355,8 +365,12 @@ inline std::vector<GuardSection> guardSections(float worldW, float worldH,
             unsigned pt = static_cast<unsigned>(simlab::kResultRowFontPt * labScale);
             if (key == "header")
                 pt = 30u;
-            else if (key == "seed" || key == "history_header")
+            // D8c: history_header is now drawn SCALED (src/GameRenderer.cpp:2309), so the guard
+            // measures the scaled size -- the pair is no longer a follow-up.
+            else if (key == "seed")
                 pt = 22u;
+            else if (key == "history_header")
+                pt = static_cast<unsigned>(22u * labScale);
             const float w = PresentationLayout::simLabRowTextWidth(std::string(40u, 'x'), worldH);
             s.rows.push_back({key, centredBox(x, y, w, lineBox(pt)), true, group});
         }
@@ -564,39 +578,113 @@ inline std::vector<GuardSection> guardSections(float worldW, float worldH,
     // ---- counting: the drill's lines (24 pt heading, 15 pt body -- src/StrategyTrainer.cpp:532) ----
     {
         GuardSection s{"counting", {}};
+        const StrategyTrainer trainer;
+        const StrategyTrainer::CountingStack L = StrategyTrainer::countingStack(worldW, worldH);
         const std::vector<std::string> lines = StrategyTrainer::countingScreenLines();
-        if (lines.size() >= 2u)
+        // D8c: the guard measures the SCALED sizes the stack authors, not the old pt literals.
+        // The screen drew at fixed 24/15/16/14 while its bands scaled with the world, so at
+        // 1024x640 and 900x560 the bands shrank and the measured boxes did not -- every collision
+        // the vision pass scored at the squashed sizes was invisible to a guard measuring 15 pt
+        // against a shrunken pitch.
+        const unsigned bodyPt = static_cast<unsigned>(L.bodyPt);
+        const unsigned boxPt = static_cast<unsigned>(L.boxPt);
+        const unsigned labelPt = static_cast<unsigned>(L.labelPt);
+        const unsigned namePt = static_cast<unsigned>(L.seatNamePt);
+        const unsigned askPt = static_cast<unsigned>(L.askPt);
+        // D8c: the screen CLIPS the panel to L.visibleLines, so the guard models the lines the
+        // screen ACTUALLY draws. Registering a clipped line would assert a row that is not on
+        // the screen; ignoring the clip is what let the panel run off the world before.
+        const int drawn = std::max(1, L.visibleLines);
+        if (lines.size() >= 2u && drawn >= 2)
         {
             const int countIndex = 1;
-            const int revealIndex = static_cast<int>(lines.size()) - 1;
+            const int revealIndex = std::min(static_cast<int>(lines.size()) - 1, drawn - 1);
             s.rows.push_back({"count", centredBox(cx, StrategyTrainer::countingLineYAt(countIndex, worldH),
-                              centredWidth(lines[countIndex], 15u), lineBox(15u)), true, 0});
+                              centredWidth(lines[countIndex], bodyPt), lineBox(bodyPt)), true, 0});
             s.rows.push_back({"reveal", centredBox(cx, StrategyTrainer::countingLineYAt(revealIndex, worldH),
-                              centredWidth(lines[revealIndex], 15u), lineBox(15u)), true, 0});
+                              centredWidth(lines[revealIndex], bodyPt), lineBox(bodyPt)), true, 0});
         }
-        if (StrategyTrainer::quizActive() && lines.size() >= 4u)
+        // D8c: the box's rows come from quizLines() -- the accessor the DRAW SITE renders -- and
+        // are registered UNCONDITIONALLY. They were read from countingScreenLines() at
+        // size-4/-3/-2 (the panel's lines, not the box's) and gated on quizActive(), which is
+        // FALSE in a headless test: the count box, the very "input box" the vision pass flagged,
+        // was never in the guard at all. The geometry is state-independent, so the box and its
+        // frame are modelled on every run.
+        const std::vector<std::string> boxRows = StrategyTrainer::quizLines();
+        for (std::size_t i = 0; i < boxRows.size() && i < 3u; ++i)
         {
-            const int promptIndex = static_cast<int>(lines.size()) - 4u;
-            const int typedIndex = static_cast<int>(lines.size()) - 3u;
-            const int borderIndex = static_cast<int>(lines.size()) - 2u;
-            s.rows.push_back({"prompt", centredBox(cx, StrategyTrainer::countingBoxYAt(0, worldH),
-                              centredWidth(lines[promptIndex], 15u), lineBox(15u)), true, 0});
-            s.rows.push_back({"box", centredBox(cx, StrategyTrainer::countingBoxYAt(1, worldH),
-                              centredWidth(lines[typedIndex], 15u), lineBox(15u)), true, 0});
-            s.rows.push_back({"border", centredBox(cx, StrategyTrainer::countingBoxYAt(2, worldH),
-                              centredWidth(lines[borderIndex], 15u), lineBox(15u)), true, 0});
+            const std::string key = (i == 0u) ? "prompt" : (i == 1u) ? "box" : "border";
+            s.rows.push_back({key, centredBox(cx, StrategyTrainer::countingBoxYAt(static_cast<int>(i), worldH),
+                              centredWidth(boxRows[i], boxPt), lineBox(boxPt)), true, 0,
+                              GuardKind::Text, "count_box"});
         }
-        const StrategyTrainer trainer;
+        // D8c: the branch's own TITLE BLOCK, drawn by the chooser-level code above the counting
+        // branch (src/StrategyTrainer.cpp:488-492), not by the branch itself -- so the guard
+        // could not see it, and the vision pass scored "PRACTICE TOOL" colliding with the
+        // panel's lines at 900x560. Registered now, so the panel can never climb into it again.
+        s.rows.push_back({"tool_title", centredBox(cx, worldH * 0.09f,
+                          centredWidth("PRACTICE TOOL", 34u), lineBox(34u)),
+                          true, 0, GuardKind::Text, ""});
+        s.rows.push_back({"branch_name", centredBox(cx, worldH * 0.09f + 40.f,
+                           centredWidth("Counting", 18u), lineBox(18u)),
+                           true, 0, GuardKind::Text, ""});
+
         const std::vector<sf::Rect<float>> targets = trainer.promptBoxes(worldW, worldH);
         for (std::size_t i = 0; i < targets.size(); ++i)
         {
+            // D8c: the tiles are FRAMES, not decorative rects -- a label from another band
+            // crossing one is the defect the vision pass scored on this screen.
             const std::string key = "prompt_box_" + std::to_string(i);
-            s.rows.push_back({key, targets[i], !isNonText(s.name, key), 0});
+            s.rows.push_back({key, targets[i], false, 0, GuardKind::Frame, ""});
         }
         if (!targets.empty())
         {
-            const float y = targets[0].position.y - 26.f;
-            s.rows.push_back({"prompt_ask", centredBox(cx, y, centredWidth(std::string(40u, 'x'), 15u), lineBox(15u)), true, 0});
+            s.rows.push_back({"prompt_ask", centredBox(cx, L.askY, centredWidth(std::string(40u, 'x'), askPt),
+                              lineBox(askPt)), true, 0, GuardKind::Text, ""});
+        }
+
+        // D8c: the CARDS, registered as first-class rows. This section modelled only TEXT
+        // before, so the dealer card drawn on top of four panel lines and the count box drawn on
+        // top of the seat cards both scored clean -- the blind spot the vision pass caught and
+        // this round exists to close. The rects come from countingCardRects(), the same fan math
+        // draw() renders with (rule 7).
+        const std::vector<sf::Rect<float>> cards = trainer.countingCardRects(worldW, worldH);
+        for (std::size_t i = 0; i < cards.size(); ++i)
+            s.rows.push_back({"card_" + std::to_string(i), cards[i], false, 0, GuardKind::Card, ""});
+
+        // The two labels the crop showed sitting on the panel's lines and on the cards.
+        s.rows.push_back({"dealer_label", centredBox(cx, L.dealerLabelY,
+                          centredWidth("Dealer shows - 10", labelPt), lineBox(labelPt)),
+                          true, 0, GuardKind::Text, ""});
+        const std::vector<sf::Rect<float>> bands = trainer.countingSeatRects(worldW, worldH);
+        for (std::size_t b = 0; b < bands.size(); ++b)
+        {
+            const float seatCx = bands[b].position.x + bands[b].size.x / 2.f;
+            s.rows.push_back({"seat_name_" + std::to_string(b),
+                              centredBox(seatCx, L.seatNameY, centredWidth("Alice - 21", namePt), lineBox(namePt)),
+                              true, 0, GuardKind::Text, ""});
+        }
+
+        // The count box's filled panel and the drill's authored switch are FRAMES: their own rows
+        // live inside (the owner field names them), every other text row must stay clear of them.
+        // D8c: registered UNCONDITIONALLY -- quizActive() is false headlessly, which is what made
+        // the box invisible to the guard while the vision pass kept scoring it.
+        {
+            const float frameTop = L.boxFrameTop;
+            s.rows.push_back({"count_box",
+                              sf::Rect<float>(sf::Vector2f(cx - worldW * 0.22f, frameTop),
+                                              sf::Vector2f(worldW * 0.44f, L.boxFrameBottom - frameTop)),
+                              false, 0, GuardKind::Frame, ""});
+        }
+        for (const valuecontrol::Spec& spec : valuecontrol::authoredControls())
+        {
+            if (spec.name != "drill_npc_prompt")
+                continue;
+            const sf::FloatRect slot = valuecontrol::rect(spec, sf::Vector2f(worldW, worldH));
+            s.rows.push_back({"npc_switch",
+                              sf::Rect<float>(sf::Vector2f(slot.position.x, slot.position.y),
+                                              sf::Vector2f(slot.size.x, slot.size.y)),
+                              false, 0, GuardKind::Frame, ""});
         }
         out.push_back(s);
     }
