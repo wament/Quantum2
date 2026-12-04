@@ -922,7 +922,7 @@ def main() -> int:
     # difference cannot do that for a target that was already dirty when the round started --
     # a further edit to a pre-dirty file never enters the touched set, so the round would be
     # scored as having skipped a file it really did write.
-    scope_lit, _scope_glob = M.scope_required(str(repo), plan)
+    scope_lit, _scope_glob, _scope_nd = M.scope_required(str(repo), plan)
     # Baseline the contract from the FILE, not from the string planner() returned: acceptance
     # re-reads the file, and any difference between what was written and what is returned
     # (the appended newline, a preamble strip) would read as the coder rewriting its own work

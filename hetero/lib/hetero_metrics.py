@@ -615,8 +615,53 @@ def scope_check(touched: list[str], allowed: list[str]) -> list[str]:
             and not is_handoff_medium(p)]
 
 
-def scope_required(repo: str, task_md: str) -> tuple[list[str], list[str]]:
-    """Declared in-scope patterns split into (literal files, open-ended entries).
+# Declared scope entries that NO round may be asked to DELIVER. Root RESULT.md is the
+# harness's own append target (the task prompt tells the coder, in words, not to rewrite it);
+# *.patch / *.diff and .cache/** are halted-attempt artifacts handed to the planner to READ.
+# See scope_required for the R1 measurement that turned this into a control.
+NON_DELIVERABLE_ROOT = {"RESULT.md", "EVIDENCE.md", "LEDGER.md"}
+NON_DELIVERABLE_PREFIX = (".cache/", "hetero/.cache/")
+NON_DELIVERABLE_SUFFIX = (".patch", ".diff")
+
+
+def appends_report(task_md: str) -> bool:
+    """Does this TASK.md declare a phase-dir `RESULT_<ITEM>.md` report?
+
+    When it does, the harness folds that file into root RESULT.md AFTER the leg and before
+    the postchecks, so root RESULT.md is harness-owned and no coder may be graded on it.
+    When it does not, root RESULT.md is the round's OWN target and must be demanded.
+    """
+    return bool(re.search(r"RESULT_[A-Za-z0-9_]+\.md", task_md or ""))
+
+
+def is_non_deliverable(pat: str, appends_report: bool = False) -> bool:
+    """Is a declared scope entry structurally undeliverable, so it must not be demanded?
+
+    The root-name test is deliberately exact on two axes. `RESULT.md` at the repo root is
+    harness-owned ONLY when the round declares a `RESULT_<ITEM>.md` report for the harness to
+    fold in; `.summaries/<phase>/RESULT_<ITEM>.md` is the round's OWN report and IS a
+    delivery obligation. Matching on the basename alone would exempt the thing this sprint
+    exists to produce.
+
+    And the root rule is NOT unconditional. Measured, C4b (2026-11-25) declares
+    `RESULT.md` (repo root) on purpose -- "POSTCHECK 4 greps RESULT.md at the repo root, so
+    the STAGE-GATE: line must be in the root file" -- and delivers it. Exempting root
+    RESULT.md always and everywhere would blind the gate to a real obligation and break the
+    measured C4b control in hetero_selftest.py. The patch/cache rules ARE unconditional:
+    nobody ever writes a halted-attempt artifact.
+    """
+    p = (pat or "").strip().strip("`").lstrip("./")
+    if not p:
+        return False
+    if p.startswith(NON_DELIVERABLE_PREFIX):
+        return True
+    if p.endswith(NON_DELIVERABLE_SUFFIX):
+        return True
+    return "/" not in p and p in NON_DELIVERABLE_ROOT and appends_report
+
+
+def scope_required(repo: str, task_md: str) -> tuple[list[str], list[str], list[str]]:
+    """Declared in-scope patterns split into (literal files, open-ended entries, exempt).
 
     `scope_from_task` answers "what MAY this round touch?". It never answers the question the
     last round needed answered: "what MUST it have touched?". `scope_check` only ever inspects
@@ -627,15 +672,31 @@ def scope_required(repo: str, task_md: str) -> tuple[list[str], list[str]]:
 
     A literal path is a promise that must be kept. An open-ended entry (a glob, or a directory
     naming a set of files) is satisfied by ANY matching edit, so it is never demanded by name.
+
+    THE THIRD LIST IS THE POINT. A declared path that no round is ALLOWED to write makes the
+    item unwinnable by construction, and grading it as a skip blames the coder for the
+    planner's copy-paste. Measured 2026-12-04, refactor1 R1: `scope_complete` scored 6/8 with
+    `SKIPPED: ['RESULT.md', 'work.patch']`. Root RESULT.md is appended by THE HARNESS after
+    the leg and before the postchecks, and the prompt forbids the coder rewriting it because
+    it is one shared file and a round that rewrites it destroys its predecessors (C4a did
+    exactly that to C2a and C3b). `work.patch` is a halted-attempt artifact under
+    .cache/hetero_phase/, named in the prompt as a thing to read first. Both are read-only
+    inputs by contract. They are exempt from the delivery demand and NAMED in the acceptance
+    line, so the exemption is visible: a gate that quietly drops rows from its own denominator
+    certifies nothing.
     """
     literal: list[str] = []
     open_ended: list[str] = []
+    exempt: list[str] = []
+    _appends = appends_report(task_md)
     for pat in scope_from_task(task_md):
-        if "*" in pat or (Path(repo) / pat).is_dir():
+        if is_non_deliverable(pat, _appends):
+            exempt.append(pat)
+        elif "*" in pat or (Path(repo) / pat).is_dir():
             open_ended.append(pat)
         else:
             literal.append(pat)
-    return sorted(literal), sorted(open_ended)
+    return sorted(literal), sorted(open_ended), sorted(exempt)
 
 
 def delivered_check(repo: str, paths: list[str], base_watch: dict | None = None) -> list[dict]:
@@ -1041,7 +1102,7 @@ def acceptance(repo: str, base: dict, task_md: str, build_dir: str,
     repaired = sorted(set(base["porcelain"]) - set(after["porcelain"]))
     allowed = scope_from_task(task_md)
     violations = scope_check(touched, allowed)
-    scope_lit, scope_glob = scope_required(repo, task_md)
+    scope_lit, scope_glob, scope_nd = scope_required(repo, task_md)
     delivered = delivered_check(repo, scope_lit, base.get("watch"))
     undelivered = [d["path"] for d in delivered if not d["delivered"]]
     hard_dnt, partial_dnt = not_touch_from_task(task_md)
@@ -1108,6 +1169,10 @@ def acceptance(repo: str, base: dict, task_md: str, build_dir: str,
     add("scope_complete", not undelivered,
         f"{len(delivered) - len(undelivered)}/{len(delivered)} declared in-scope file(s) "
         f"delivered" + (f"; SKIPPED: {undelivered}" if undelivered else "")
+        + (f"; {len(scope_nd)} declared entry(ies) are NON-DELIVERABLE by contract and are "
+           f"NOT demanded: {scope_nd} (root RESULT.md is appended by the harness after the "
+           f"leg; a .patch under .cache/ is a halted-attempt artifact the round is told to "
+           f"READ, not write)" if scope_nd else "")
         + (f"; {len(scope_glob)} glob/dir scope entry(ies) satisfied by any matching edit"
            if scope_glob else ""))
     add("do_not_touch_clean", not changed_dnt,
@@ -1261,6 +1326,7 @@ def acceptance(repo: str, base: dict, task_md: str, build_dir: str,
             "baseline": base, "after": after, "touched": touched, "repaired": repaired,
             "scope_allowed": allowed, "scope_violations": violations,
             "scope_required": scope_lit, "scope_delivered": delivered,
+            "scope_non_deliverable": scope_nd,
             "scope_undelivered": undelivered,
             "do_not_touch_hard": clean, "do_not_touch_partial": partial_dnt,
             "checks": checks}

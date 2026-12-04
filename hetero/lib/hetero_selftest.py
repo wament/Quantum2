@@ -2471,8 +2471,8 @@ bad.append(("a real recursive glob `src/**` and a single-star `tests/*` SURVIVE 
             "fails a good round -- the exact class C1a died in"))
 _c4b_task = Path.home() / ".cache/hetero_phase/20261125-020528/C4b.TASK.md"
 if _c4b_task.is_file():
-    _c4b_lit, _c4b_glob = M.scope_required(str(Path(__file__).resolve().parent),
-                                          _c4b_task.read_text(encoding="utf-8"))
+    _c4b_lit, _c4b_glob, _c4b_nd = M.scope_required(str(Path(__file__).resolve().parent),
+                                              _c4b_task.read_text(encoding="utf-8"))
     bad.append(("C4b's REAL TASK.md parses to the 7 files it declared, not 12",
                 len(_c4b_lit) == 7 and "include/Tournament.hpp" not in _c4b_lit
                 and "CMakeLists.txt" not in _c4b_lit
@@ -3896,6 +3896,65 @@ bad.append(("a verify/manual item starts no prefetch (it has no planner leg)",
                             "DRIVER": "verify", "STATUS": "done"}, str(_S3)) is False,
             "a verify item runs no planner leg, so a prefetch for it is a full round "
             "against a tree under construction"))
+
+# 2026-12-04, the sprint that pipelined NOTHING. The plan printed "2 window(s), 2 safe
+# (100%)", layer 3 declined every window, no `prefetch STARTED` line existed in any log, and
+# the run could not say which gate closed. These controls pin the DIAGNOSIS, not just the
+# outcome: a gate that cannot name the gate it failed is not debuggable, and a plan that
+# reports one of two conditions is a plan that lies.
+bad.append(("prefetch_why NAMES the driver gate (a silent bool cannot be debugged)",
+            "verify" in P.prefetch_why(
+                {"ITEM": "R1", "scope": [], "READ_BUDGET": ""},
+                {"ITEM": "R2", "scope": [], "READ_BUDGET": "",
+                 "DRIVER": "verify", "STATUS": "done"}, str(_S3)),
+            "refactor1 phase A is ALL `DRIVER: verify` (R1/R2/R3 each declare it), so phase A "
+            "cannot pipeline at all; the plan claimed 100% safe and the sprint delivered no "
+            "speedup and no reason. Phase B (R4-R6, no DRIVER) is where overlap is available"))
+_vrow = Z.plan([{"ITEM": "R1", "scope": [], "READ_BUDGET": ""},
+                {"ITEM": "R2", "scope": [], "READ_BUDGET": "", "DRIVER": "verify",
+                 "STATUS": "done"}])[0]
+bad.append(("plan() marks a verify-driven window UNSAFE and names the reason",
+            _vrow["safe"] is False and _vrow["conflict_free"] is True
+            and "verify" in _vrow["reason"],
+            "conflict-freedom is ONE of two conditions. The old plan reported only it, so it "
+            "printed a 100% green light for a slate with nothing to overlap -- and the launch "
+            "gate prints that plan to the operator"))
+bad.append(("an APPROVED, conflict-free round->round window is allowed, by the empty string",
+            (lambda _p: (_p.parent.mkdir(parents=True, exist_ok=True),
+                         Z.write_plan(_p, [{"pair": "R1->R2", "safe": True, "hard": []}]),
+                         P.prefetch_why(
+                             {"ITEM": "R1", "scope": ["src/a.cpp"], "READ_BUDGET": ""},
+                             {"ITEM": "R2", "scope": ["src/b.cpp"], "READ_BUDGET": "src/c.cpp",
+                              "DRIVER": "", "STATUS": ""}, str(_S3)) == "")[-1])(
+                P.sprint_plan_path(str(_S3))),
+            "the allowed case must be allowed, and by \"\" -- not by absence, not by None"))
+
+# The scope trap that made R1 unwinnable: 6/8 delivered, SKIPPED ['RESULT.md','work.patch'].
+bad.append(("root RESULT.md is exempt ONLY when a RESULT_<ITEM>.md report is folded in",
+            M.is_non_deliverable("RESULT.md", True) is True
+            and M.is_non_deliverable("RESULT.md", False) is False
+            and M.is_non_deliverable("work.patch", False) is True
+            and M.is_non_deliverable(".cache/hetero_phase/x/work.patch", False) is True,
+            "R1 scored scope_complete 6/8 SKIPPED ['RESULT.md','work.patch'] -- refactor1 "
+            "declares RESULT_R1.md, so root RESULT.md is harness-appended and the prompt "
+            "forbids the coder rewriting it. C4b declares NO report and DOES owe root "
+            "RESULT.md to a POSTCHECK, so the rule must be conditional or it blinds the gate"))
+bad.append(("the exemption does NOT reach a phase-dir RESULT_<ITEM>.md (the sprint's product)",
+            not M.is_non_deliverable(".summaries/refactor1/RESULT_R3.md")
+            and not M.is_non_deliverable("RESULT_R3.md")
+            and not M.is_non_deliverable("src/StatsDashboard.cpp"),
+            "the round's OWN report IS a delivery obligation. A basename match would exempt "
+            "the very file this sprint exists to write, and the gate would certify nothing"))
+_nd_lit, _nd_glob, _nd_ex = M.scope_required(
+    str(_S3), "## Files in scope\n- `src/a.cpp` — real work\n- `RESULT.md` — harness-owned\n"
+              "- `work.patch` — halted artifact\n\nWrite `.summaries/0.9/RESULT_R1.md` — the "
+              "harness folds it into root RESULT.md after the leg\n")
+bad.append(("scope_required splits the undeliverable OUT of the demand, and REPORTS it",
+            _nd_lit == ["src/a.cpp"] and sorted(_nd_ex) == ["RESULT.md", "work.patch"]
+            and M.appends_report("Write `.summaries/0.9/RESULT_R1.md`") is True
+            and M.appends_report("write root RESULT.md only") is False,
+            "the denominator must shrink AND the exemption must be named in the acceptance "
+            "line: a gate that quietly drops rows from its own denominator certifies nothing"))
 
 # The staged file must not halt the next item's preflight, and the exemption must be narrow.
 bad.append(("TASK_<ITEM>.pending.md is bookkeeping, and TASK_<ITEM>.md is NOT",

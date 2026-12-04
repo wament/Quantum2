@@ -959,25 +959,46 @@ def load_sprint_plan(repo: str) -> list:
     return Z.load_plan(sprint_plan_path(repo))
 
 
-def prefetchable(prev: dict, nxt: dict, repo: str) -> bool:
-    """May `nxt`'s planner leg run during `prev`'s coder leg?
+def prefetch_why(prev: dict, nxt: dict, repo: str) -> str:
+    """The FIRST reason this window must serialize; "" when the prefetch may run.
 
     Three gates, all of them a reason to serialize:
-      * the layer-2 plan must APPROVE the window. An unlisted pair is not approved --
-        a plan from an older sprint, or one that never got written, must not license an
-        overlap.
       * `nxt` must be a real round. A verify/manual item runs no planner leg, so there is
         nothing to prefetch.
       * the window must be conflict-free by the manifest's own SCOPE/READ_BUDGET.
+      * the layer-2 plan must APPROVE the window. An unlisted pair is not approved --
+        a plan from an older sprint, or one that never got written, must not license an
+        overlap.
+
+    RETURNING A REASON, NOT A BOOL, IS THE POINT. The layer-3 gate decided silently for a
+    whole sprint: the 2026-12-04 run's plan approved 2/2 windows, no `prefetch STARTED` line
+    existed in ANY log, the item timings showed no speedup (R2 1,676s / R3 1,608s against a
+    1,779s serial median), and nothing could say which gate closed. A gate that cannot name
+    the gate it failed is not debuggable, and a silent decline is indistinguishable from a
+    feature that was never enabled.
     """
     import hetero_sched as Z
-    if driver_of(nxt) in ("verify", "manual"):
-        return False
-    ok, _hard = Z.window_is_safe(prev, nxt)
+    drv = driver_of(nxt)
+    if drv in ("verify", "manual"):
+        return (f"{nxt['ITEM']} is a {drv} item: it runs no planner leg, so there is "
+                "nothing to prefetch")
+    ok, hard = Z.window_is_safe(prev, nxt)
     if not ok:
-        return False
+        return (f"{prev['ITEM']}->{nxt['ITEM']} is a read/write conflict: {nxt['ITEM']}'s "
+                f"planner reads what {prev['ITEM']}'s coder writes: {sorted(hard)[:4]}")
     rows = load_sprint_plan(repo)
-    return Z.window_approved(rows, prev["ITEM"], nxt["ITEM"]) is True
+    verdict = Z.window_approved(rows, prev["ITEM"], nxt["ITEM"])
+    if verdict is None:
+        return (f"the sprint plan says nothing about {prev['ITEM']}->{nxt['ITEM']} "
+                f"(plan: {sprint_plan_path(repo)}); an unlisted pair is never approved")
+    if verdict is not True:
+        return f"the sprint plan marks {prev['ITEM']}->{nxt['ITEM']} SERIALIZE"
+    return ""
+
+
+def prefetchable(prev: dict, nxt: dict, repo: str) -> bool:
+    """May `nxt`'s planner leg run during `prev`'s coder leg? See prefetch_why for the why."""
+    return prefetch_why(prev, nxt, repo) == ""
 
 
 def start_prefetch(idx: int, items: list, args, repo: str, handoff: str, cache: dict,
@@ -1010,13 +1031,22 @@ def start_prefetch(idx: int, items: list, args, repo: str, handoff: str, cache: 
     window is killed, promotion finds no staged file, and the next item runs a normal
     planner leg: the overlap is skipped, never paid for in overrun.
     """
-    if not (allow and pipeline_enabled()):
-        return None
-    if idx + 1 >= len(items):
-        return None
     nxt, prev = items[idx + 1], items[idx]
     nid = nxt["ITEM"]
-    if not prefetchable(prev, nxt, repo):
+    # OFF is silent by design: printing every item of a serial sprint would train the reader
+    # to skip the line, and the line is the whole point when the feature IS on.
+    if not pipeline_enabled():
+        return None
+    if not allow:
+        print(f"[phase] prefetch HELD for {nid}: {prev['ITEM']} is running its own planner "
+              f"leg, and two planner legs on one server is contention -- the seed pays this "
+              f"once, item 1 never pipelines")
+        return None
+    if idx + 1 >= len(items):
+        return None                      # the last item has no next: normal, not a decline
+    _why = prefetch_why(prev, nxt, repo)
+    if _why:
+        print(f"[phase] prefetch DECLINED for {nid}: {_why}")
         return None
     pending = pending_path(repo, nid)
     if pending.exists():

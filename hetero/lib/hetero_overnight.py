@@ -294,6 +294,29 @@ def run_item(item: str, xvfb: bool, timeout: int, max_rounds: int = 3,
     rec["queue_exit"] = rc
     rec["queue_secs"] = dur
     rec["queue_stdout_tail"] = [l for l in out.splitlines() if l.startswith("[postcheck]")][:12]
+    # THE DRIVER'S FULL STDOUT, ON DISK. `capture_output=True` above means the driver's own
+    # prints NEVER reach the queue log: the 2026-12-04 run's queue log held 212 `[phase]`
+    # lines and every single one was "unparsed step0" noise, so the item-boundary prints --
+    # the funding arithmetic, the prefetch decision, the downtime report -- existed in no log
+    # at all, and the run could not say why layer 3 never fired. The tail kept in the record
+    # is [postcheck] lines only; that is a receipt, not a record of the round.
+    _out_tail = [l for l in out.splitlines()
+                 if l.startswith(("[phase] prefetch", "[phase] PROMOTED",
+                                  "[phase] per-agent leg timeout", "[phase] wall clock left",
+                                  "[phase] server downtime", "[phase] snapshot"))][:16]
+    rec["queue_stdout_markers"] = _out_tail
+    _lg = rec.get("log")
+    if _lg:
+        try:
+            _dl = Path(str(_lg) + ".driver.txt")
+            _dl.write_text(
+                f"# driver stdout+stderr for {item} (queue exit {rc}, {dur}s)\n"
+                + "".join(f"[out] {l}\n" for l in out.splitlines())
+                + "".join(f"[err] {l}\n" for l in err.splitlines()),
+                encoding="utf-8")
+            rec["driver_log"] = str(_dl)
+        except OSError:
+            pass                         # a log must never be the reason a round fails
     if rc == 124:
         # A killed round appends NOTHING to METRICS.jsonl (the driver appends only after a
         # round completes), so `newest_record` returns {} and the queue used to report the
@@ -1072,7 +1095,8 @@ def main() -> int:
             print(f"[queue]   plan written to {_pp}")
         for r in _plan:
             if not r["safe"]:
-                print(f"[queue]   SERIALIZE {r['pair']}: {', '.join(r['hard'][:4])}")
+                print(f"[queue]   SERIALIZE {r['pair']}: "
+                      f"{r.get('reason') or ', '.join(r['hard'][:4])}")
     except Exception as e:  # noqa: BLE001 - a report must never stop a queue
         print(f"[queue] note: the pipelining plan could not be computed ({e}); layer 3 will "
               "serialize every window")

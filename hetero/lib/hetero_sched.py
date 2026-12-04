@@ -203,11 +203,34 @@ def window_is_safe(prev: dict, nxt: dict) -> tuple[bool, list]:
 
 
 def plan(items: list) -> list:
-    """Per consecutive pair: {"pair", "safe", "hard"}. A plan is advisory, never enforced."""
+    """Per consecutive pair: {"pair", "safe", "hard", "conflict_free", "next_driver",
+    "reason"}. A plan is advisory, never enforced.
+
+    A window is `safe` only when BOTH hold: no read/write conflict, AND the next item has a
+    planner leg to prefetch at all. Measured 2026-12-04: the plan reported "2 window(s), 2
+    safe (100%)" for refactor1 phase A, layer 3 then declined EVERY window because R1, R2 and
+    R3 all carry `DRIVER: verify` and run no planner leg, and the sprint delivered no
+    speedup while the plan had claimed a 100% green light. A plan that approves windows the
+    executor can never use is not advisory, it is misleading -- and the operator reads the
+    plan, and the launch gate prints it. Conflict-freedom is one of two conditions, so it is
+    kept separately (`conflict_free`) and the blocking one is named in `reason`.
+    """
+    import hetero_phase as P
     rows = []
     for a, b in zip(items, items[1:]):
         ok, hard = window_is_safe(a, b)
-        rows.append({"pair": f"{a['ITEM']}->{b['ITEM']}", "safe": ok, "hard": hard})
+        drv = P.driver_of(b)
+        has_leg = drv not in ("verify", "manual")
+        if not ok:
+            reason = f"read/write conflict: {sorted(hard)[:4]}"
+        elif not has_leg:
+            reason = (f"{b['ITEM']} is DRIVER: {drv} -- it runs no planner leg, so there is "
+                      "nothing to overlap")
+        else:
+            reason = ""
+        rows.append({"pair": f"{a['ITEM']}->{b['ITEM']}", "safe": bool(ok and has_leg),
+                     "hard": hard, "conflict_free": bool(ok), "next_driver": drv,
+                     "reason": reason})
     return rows
 
 
@@ -295,7 +318,8 @@ def _main(argv: list) -> int:
           f"safe: {safe} ({100*safe/max(len(rows),1):.0f}%)")
     for r in rows:
         mark = "PIPELINE" if r["safe"] else "SERIALIZE"
-        print(f"  {mark:<10} {r['pair']:<16} " + (", ".join(r["hard"][:4]) if r["hard"] else ""))
+        print(f"  {mark:<10} {r['pair']:<16} "
+              + (r.get("reason") or ", ".join(r["hard"][:4])))
     return 0
 
 
