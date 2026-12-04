@@ -179,6 +179,24 @@ def test_jobs() -> int:
     return _jobs_for(MB_PER_TEST_JOB, "HETERO_TEST_JOBS")
 
 
+# A postcheck's ceiling, in seconds. The manifests write `ctest -R "Simulator:"` with NO -j,
+# so that subset runs the whole group SERIALLY: measured 2026-12-04 it sat 7.5 min inside the
+# launch gate, and run_postchecks passed no `timeout=` at all, so nothing bounded it. A gate
+# that can hang forever is not a gate. This is the backstop, deliberately far above any real
+# check -- a leg's own TIMEOUT is the binding limit, and a check that hits this one is a
+# check to fix, not a check to tune this number down toward. Override: HETERO_POSTCHECK_S.
+POSTCHECK_TIMEOUT_S = 1800
+
+
+def postcheck_timeout_s() -> int:
+    """One postcheck's ceiling. Generous by design; see POSTCHECK_TIMEOUT_S."""
+    try:
+        n = int(os.environ.get("HETERO_POSTCHECK_S", POSTCHECK_TIMEOUT_S))
+    except (TypeError, ValueError):
+        return POSTCHECK_TIMEOUT_S
+    return n if n > 0 else POSTCHECK_TIMEOUT_S
+
+
 def jobs_note() -> str:
     """One line, printed at gate time, so nobody has to guess where a `-j` came from."""
     phys = physical_cores()

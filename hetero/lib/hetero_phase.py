@@ -1471,17 +1471,113 @@ def run_stream(cmd: list[str], cwd: str, log_path: Path,
     return proc.returncode, None
 
 
+# Postcheck memoization. The launch gate's audit (gate 4) replays EVERY item's postchecks
+# over ONE unchanged tree, and the manifests share commands: measured on the refactor1
+# slate, 32 invocations for 26 unique commands, and the full suite
+# `ctest -E "Bench|Slow"` ran FIVE times -- five identical multi-minute runs of a suite
+# whose answer cannot change, because nothing wrote a file between them. That is most of
+# the gate's wall time.
+#
+# Memoizing is legal because of the contract hetero_replay.py already states: "Read-only by
+# convention: postchecks are assert-style commands by contract". A postcheck that writes is
+# outside the contract, and the tree signature below is what makes the reuse safe anyway:
+# a result is only reused while HEAD and the working-tree dirt are byte-identical, so a real
+# round that changes the tree NEVER inherits a stale verdict.
+_PC_CACHE: dict[tuple[str, str], dict] = {}
+
+
+def tree_sig(repo: str) -> str:
+    """HEAD + the CONTENT of the working-tree diff + the untracked path set, as one cheap
+    string. The cache key's validity half: identical while nothing has been written,
+    changed the moment anything is.
+
+    The content hash is not optional and is the reason this function is three git calls
+    and not one. Found while testing 2026-12-04: `git status --porcelain` reports PATHS AND
+    FLAGS, never content, so editing a tracked file in place leaves the status string
+    byte-identical -- ` M src/GameRenderer.cpp` before the edit and after it. A key built
+    from porcelain alone therefore serves a round the PREVIOUS round's green verdict, which
+    is the exact silent-stale-verdict failure the memo is supposed to be immune to. The
+    first version of this function had that bug and a control caught it.
+
+    Measured cost on this repo: `git diff HEAD` is 0.00 s (build/ is gitignored, so the
+    diff is source-only), against a suite run of 76.9 s. Three git calls per item is noise.
+
+    Known gap, stated rather than hidden: an UNTRACKED file's CONTENT changing at the same
+    path is not detected -- porcelain lists the path, and `git diff` does not cover
+    untracked files. A postcheck that reads an untracked generated artifact can therefore
+    reuse a verdict across a change to that artifact. Tracked sources, which is what the
+    gate gates on, are fully covered.
+    """
+    try:
+        h = subprocess.run(["git", "-C", repo, "rev-parse", "HEAD"],
+                           capture_output=True, text=True, timeout=20)
+        d = subprocess.run(["git", "-C", repo, "status", "--porcelain", "-uall"],
+                           capture_output=True, text=True, timeout=20)
+        # `git diff` alone is not enough: a staged change shows in `git status` and in
+        # `git diff HEAD` but NOT in a plain `git diff`. HEAD..worktree is the whole tree.
+        g = subprocess.run(["git", "-C", repo, "diff", "--no-color", "HEAD"],
+                           capture_output=True, text=True, timeout=60)
+        # subprocess.run does NOT raise on a non-zero exit, and an empty stdout is not an
+        # exception either. Checked for the first time on 2026-12-04: pointed at a directory
+        # that is not a repo, both calls "succeeded" with EMPTY output, and the key came out
+        # as the sha1 of nothing -- a CONSTANT, shared by every non-repo path on the box.
+        # That is the exact silent-stale-verdict failure this function exists to prevent, so
+        # the git answers are validated, not trusted: a real HEAD, and calls that ran.
+        head = h.stdout.strip()
+        if h.returncode != 0 or d.returncode != 0 or g.returncode != 0:
+            raise RuntimeError("a git call failed")
+        if not head or len(head) < 7:
+            raise RuntimeError("git gave no usable HEAD")
+    except Exception:
+        # No git, no usable HEAD, a timeout: the key must be UNREUSABLE, never a constant.
+        # A constant would silently serve cached verdicts across a real tree change.
+        return f"untracked-{id(repo)}-{time.time()}"
+    diff_sha = hashlib.sha1(g.stdout.encode("utf-8", "replace")).hexdigest()
+    dirt_sha = hashlib.sha1(d.stdout.encode("utf-8", "replace")).hexdigest()
+    return f"{head}|{dirt_sha}|{diff_sha}"
+
+
 def run_postchecks(item: dict, repo: str) -> list[dict]:
     """The item's own done-when, as commands. A green gate over an unmet done-when is not done."""
     out: list[dict] = []
+    sig = tree_sig(repo)
     for cmd in item["postchecks"]:
-        proc = subprocess.run(cmd, shell=True, cwd=repo, text=True, capture_output=True)
+        hit = _PC_CACHE.get((cmd, sig))
+        if hit is not None:
+            # Echo the line so the gate log still shows every check the item declares --
+            # a silent skip would make the manifest look like it had fewer postchecks.
+            print(f"[postcheck] {'ok  ' if hit['ok'] else 'FAIL'} $ {cmd}")
+            print(f"            (cached: same command, same tree -- {hit['why_cached']})")
+            out.append(dict(hit, cached=True))
+            continue
+        # A postcheck with no ceiling is a gate that can hang forever: measured 2026-12-04,
+        # a serial `ctest -R "Simulator:"` (the manifests write no -j) sat 7.5 min inside
+        # gate 4 with nothing to bound it. The ceiling is generous -- a leg's own timeout
+        # is the real bound -- this is the backstop that turns a hang into a red row.
+        try:
+            proc = subprocess.run(cmd, shell=True, cwd=repo, text=True, capture_output=True,
+                                  timeout=H.postcheck_timeout_s())
+        except subprocess.TimeoutExpired as exc:
+            _lim = H.postcheck_timeout_s()
+            tail = (f"POSTCHECK-TIMEOUT: no exit inside {_lim}s -- recorded RED, not skipped",
+                    f"partial: {str((exc.stdout or '') + (exc.stderr or ''))[-400:]}")
+            print(f"[postcheck] FAIL $ {cmd}")
+            for line in tail:
+                print(f"            {line}")
+            rec = {"cmd": cmd, "ok": False, "exit": 124, "tail": list(tail),
+                   "why_cached": f"timed out at {_lim}s"}
+            _PC_CACHE[(cmd, sig)] = rec
+            out.append(dict(rec, cached=False))
+            continue
         tail = (proc.stdout + "\n" + proc.stderr).strip().splitlines()[-6:]
         ok = proc.returncode == 0
         print(f"[postcheck] {'ok  ' if ok else 'FAIL'} $ {cmd}")
         for line in tail:
             print(f"            {line}")
-        out.append({"cmd": cmd, "ok": ok, "exit": proc.returncode, "tail": tail})
+        rec = {"cmd": cmd, "ok": ok, "exit": proc.returncode, "tail": tail,
+               "why_cached": "first run in this tree"}
+        _PC_CACHE[(cmd, sig)] = rec
+        out.append(dict(rec, cached=False))
     return out
 
 

@@ -39,6 +39,31 @@ cd "$REPO" || { echo "[launch-r1] HALT: cannot cd to repo root $REPO"; exit 1; }
 export PATH="$HOME/.local/bin:$PATH"
 set -a; source "$REPO/hetero/.hetero.env"; set +a
 
+# CTEST_PARALLEL_LEVEL, RECOMPUTED FROM THE BOX, not from the file. The manifests write
+# `ctest --test-dir build -E "Bench|Slow"` and `-R "Simulator:"` with NO -j, and ctest with no
+# -j runs the cases ONE AT A TIME: measured 23.64 s serial vs 8.15 s parallel on a 32-case group
+# (2.9x), and the suite command is 860 cases run the same way inside every gate round. `man
+# ctest` says -j defaults to this variable, so setting it parallelizes every ctest the harness
+# AND the planner-authored postchecks run, without rewriting 44 manifests.
+#
+# It is recomputed rather than trusted from the file because hetero_lib.test_jobs() sizes on
+# cores AND free RAM, whichever is smaller, and on this box RAM is what binds: the two resident
+# models own ~84 GB of 94 GB. A hard-coded 22 is right with the servers idle and wrong with
+# them loaded. The file's value is the floor for manual runs that skip this launcher.
+_TJ=$(python3 -c 'import sys,os; sys.path.insert(0, os.environ["HETERO_LIB"]);
+import hetero_lib as H; print(H.test_jobs())' 2>/dev/null)
+if [ -n "${_TJ:-}" ] && [ "$_TJ" -gt 0 ] 2>/dev/null; then
+  # Honour an explicit pin BELOW the computed value: an operator who lowered it lowered it for
+  # a reason (usually RAM), and the computed value is an upper bound, not an override.
+  if [ -n "${CTEST_PARALLEL_LEVEL:-}" ] && [ "$CTEST_PARALLEL_LEVEL" -lt "$_TJ" ] 2>/dev/null; then
+    echo "[launch-r1] ctest parallelism: computed -j$_TJ, honouring the lower pin CTEST_PARALLEL_LEVEL=$CTEST_PARALLEL_LEVEL"
+  else
+    export CTEST_PARALLEL_LEVEL="$_TJ"
+    echo "[launch-r1] ctest parallelism: CTEST_PARALLEL_LEVEL=$_TJ (hetero_lib.test_jobs(): cores AND free RAM, whichever is smaller)"
+  fi
+fi
+
+
 # THE CLOCK AND THE BUDGET. The refactor1 slate is 6 legs, TIMEOUTs 3,000-5,400
 # (R1 5400, R2 3600, R3 3000, R4 5400, R5 5400, R6 5400). Sum of the legs = 28,200 s
 # = 7.8 h; 2 passes = 15.7 h. The 0.7-proven ITEM_TIMEOUT=13500 / TOTAL_BUDGET=288000

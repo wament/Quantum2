@@ -3988,6 +3988,87 @@ bad.append(("start_prefetch on the LAST item of a multi-item slate returns None 
                              {}, Path(_S3), allow=True) is None,
             "the same guard, the case the unit tests would have imagined on their own"))
 
+# --------------------------------------------------------------------------- postcheck memo
+# The launch gate's audit replays EVERY item's postchecks over ONE unchanged tree, and the
+# manifests share commands: on the refactor1 slate, 32 invocations for 26 unique commands,
+# and the full suite `ctest -E "Bench|Slow"` ran FIVE times (76.9 s each, measured). The memo
+# collapses that, and its whole safety case is the tree signature -- so the controls below are
+# about the signature, not about the speed. Two real bugs were caught here while writing it:
+# git that "succeeds" with EMPTY output yields the sha1 of nothing (a CONSTANT key), and
+# `git status --porcelain` reports PATHS, never CONTENT, so an in-place edit of a tracked file
+# leaves the key unchanged and serves the previous round's green verdict.
+_memo_repo = Path(tempfile.mkdtemp(prefix="hetero_memo_"))
+for _a in (["git", "init", "-q"], ["git", "config", "user.email", "t@t"], ["git", "config", "user.name", "t"]):
+    subprocess.run(_a, cwd=str(_memo_repo), check=False)
+_memo_tracked = _memo_repo / "a.txt"
+_memo_tracked.write_text("x\n", encoding="utf-8")
+(_memo_repo / ".gitignore").write_text("build/\n", encoding="utf-8")
+subprocess.run(["git", "add", "-A"], cwd=str(_memo_repo), check=False)
+subprocess.run(["git", "commit", "-qm", "base"], cwd=str(_memo_repo), check=False)
+_memo_cnt = Path(tempfile.gettempdir()) / "hetero_memo_count.txt"
+_memo_cnt.write_text("0", encoding="utf-8")
+_memo_cmd = f"bash -c 'echo $(( $(cat {_memo_cnt}) + 1 )) > {_memo_cnt}; true'"
+_memo_item = {"postchecks": [_memo_cmd]}
+
+
+def _memo_runs() -> int:
+    return int(_memo_cnt.read_text(encoding="utf-8"))
+
+
+def _memo_baseline(tag: str) -> None:
+    """A tracked CONTENT edit makes the next call a guaranteed miss, so the counter reads 1.
+    Counting from a reset counter WITHOUT changing the tree would score a legitimate cache
+    hit as a failure -- the arithmetic bug in the first two drafts of this control."""
+    _memo_tracked.write_text(f"# phase {tag}\n", encoding="utf-8")
+    _memo_cnt.write_text("0", encoding="utf-8")
+    P.run_postchecks(_memo_item, str(_memo_repo))
+
+
+_memo_baseline("A")
+P.run_postchecks(_memo_item, str(_memo_repo))
+bad.append(("postcheck memo: same command + same tree runs ONCE, later rows are cache hits",
+            _memo_runs() == 1 and P.run_postchecks(_memo_item, str(_memo_repo))[0]["cached"],
+            f"runs={_memo_runs()}"))
+_memo_baseline("B")
+(_memo_repo / "build").mkdir(exist_ok=True)
+(_memo_repo / "build" / "x.o").write_text("o", encoding="utf-8")
+P.run_postchecks(_memo_item, str(_memo_repo))
+bad.append(("gitignored build output does NOT invalidate the memo (ctest writes there every run)",
+            _memo_runs() == 1, f"runs={_memo_runs()} -- >1 means the gate re-pays the suite"))
+_memo_baseline("C")
+_memo_tracked.write_text("# phase C\n# an in-place edit, same path, same porcelain flag\n",
+                         encoding="utf-8")
+P.run_postchecks(_memo_item, str(_memo_repo))
+bad.append(("an IN-PLACE edit of a tracked file invalidates the memo -- porcelain alone does not",
+            _memo_runs() == 2,
+            f"runs={_memo_runs()} -- porcelain reports ` M a.txt` before AND after this edit; "
+            "a key built from it serves the previous round's green verdict (the real bug)"))
+_memo_baseline("D")
+bad.append(("tree_sig on a NON-repo is UNREUSABLE, never the sha1 of nothing",
+            P.tree_sig("/no/such/repo/xyzzy").startswith("untracked-")
+            and P.tree_sig("/no/such/repo/xyzzy") != P.tree_sig("/no/such/repo/xyzzy"),
+            "git exits non-zero with EMPTY stdout and subprocess.run does not raise; a "
+            "constant key would share verdicts across every non-repo path on the box"))
+bad.append(("tree_sig on a real repo carries a real HEAD",
+            len(P.tree_sig(str(_memo_repo)).split("|")[0]) >= 7,
+            "the key must be anchored to a commit, not to a guess"))
+_os_pc = os.environ.get("HETERO_POSTCHECK_S")
+os.environ["HETERO_POSTCHECK_S"] = "2"
+_pc_hang = P.run_postchecks({"postchecks": ["bash -c 'sleep 30'"]}, str(_memo_repo))
+bad.append(("a HANGING postcheck is recorded RED inside the ceiling, not left to hang",
+            _pc_hang[0]["ok"] is False and _pc_hang[0]["exit"] == 124,
+            f"exit={_pc_hang[0]['exit']} -- the manifests write `ctest -R \"Simulator:\"` with "
+            "NO -j; measured 2026-12-04 it sat 7.5 min in the gate with nothing bounding it"))
+if _os_pc is None:
+    os.environ.pop("HETERO_POSTCHECK_S", None)
+else:
+    os.environ["HETERO_POSTCHECK_S"] = _os_pc
+_pc_f1 = P.run_postchecks({"postchecks": ["bash -c 'false'"]}, str(_memo_repo))
+_pc_f2 = P.run_postchecks({"postchecks": ["bash -c 'false'"]}, str(_memo_repo))
+bad.append(("a FAILING postcheck is cached and stays RED on reuse",
+            _pc_f1[0]["ok"] is False and _pc_f2[0]["ok"] is False and _pc_f2[0]["cached"],
+            "memoizing only the green answers would make a red check re-run every item"))
+
 # The staged file must not halt the next item's preflight, and the exemption must be narrow.
 bad.append(("TASK_<ITEM>.pending.md is bookkeeping, and TASK_<ITEM>.md is NOT",
             P.is_phase_bookkeeping(".summaries/0.9/TASK_R2.pending.md") is True
