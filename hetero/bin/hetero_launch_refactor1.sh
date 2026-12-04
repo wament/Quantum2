@@ -161,40 +161,27 @@ echo "[launch-r1] gate 3/6  the 0.5/0.6/0.7 slates are still landed (a refactor 
 # breaks a prior sprint's postcheck is a regression, and this gate is the only thing
 # that catches it before the night.
 #
-# The three slates are verified CONCURRENTLY. They are independent READ-ONLY replays over
-# the same tree (the `--mark` calls above are the writers, and they stay sequential), and
-# measured serially they cost 19 + 9 + 39 = 67 s of pure waiting. Concurrency is capped,
-# not free: CTEST_PARALLEL_LEVEL is split across the three so the TOTAL test-runner
-# count stays at hetero_lib.test_jobs(). Launching three at the full level would put
-# 3x12 = 36 runners on a box with ~4 GB free, and RAM, not cores, is what binds here --
-# that is how a gate optimization causes the OOM-kill it was meant to avoid.
+# KEPT SEQUENTIAL, and the measurement is why. Running the three slates concurrently was
+# tried on 2026-12-04 and LOST: 67 s serial became ~90 s, twice, on two independent runs.
+# The reason is arithmetic, not scheduling: the three processes must SHARE the runner
+# budget (CTEST_PARALLEL_LEVEL is split three ways so the total stays at
+# hetero_lib.test_jobs(), because RAM, not cores, binds this box), so concurrency buys no
+# extra throughput and pays process-startup and cache-cold costs instead. Concurrency only
+# wins if the total runner count is preserved, and on 4 GB free it cannot be. The disk
+# memo is what actually helps gate 3: the second and later --check runs reuse the verdicts.
+python3 "$LIB/hetero_replay.py" --part-b --verify-rows --expect landed > /tmp/launch_r1_replay05.txt 2>&1
+if [ $? -ne 0 ]; then echo "[launch-r1] HALT: a 0.5 verify row is red -- fix the state, never the gate"; tail -20 /tmp/launch_r1_replay05.txt; exit 1; fi
+echo "           0.5 Part B rows green"
 M06=()
 for f in .summaries/0.6/PHASE_C*.md; do [ -e "$f" ] && M06+=(--manifest "$f"); done
+python3 "$LIB/hetero_replay.py" "${M06[@]}" --verify-rows --expect landed > /tmp/launch_r1_replay06.txt 2>&1
+if [ $? -ne 0 ]; then echo "[launch-r1] HALT: a 0.6 verify row is red -- fix the state, never the gate"; tail -20 /tmp/launch_r1_replay06.txt; exit 1; fi
+echo "           0.6 verify rows green"
 M07=()
 for f in .summaries/0.7/PHASE_D*.md; do [ -e "$f" ] && M07+=(--manifest "$f"); done
-_SLACK_J=$(( ${CTEST_PARALLEL_LEVEL:-12} / 3 )); [ "$_SLACK_J" -lt 1 ] && _SLACK_J=1
-echo "           0.5 / 0.6 / 0.7 in parallel, each at -j$_SLACK_J (total stays $(( _SLACK_J * 3 )))"
-CTEST_PARALLEL_LEVEL=$_SLACK_J python3 "$LIB/hetero_replay.py" --part-b --verify-rows --expect landed > /tmp/launch_r1_replay05.txt 2>&1 &
-_P05=$!
-CTEST_PARALLEL_LEVEL=$_SLACK_J python3 "$LIB/hetero_replay.py" "${M06[@]}" --verify-rows --expect landed > /tmp/launch_r1_replay06.txt 2>&1 &
-_P06=$!
-CTEST_PARALLEL_LEVEL=$_SLACK_J python3 "$LIB/hetero_replay.py" "${M07[@]}" --verify-rows --expect landed > /tmp/launch_r1_replay07.txt 2>&1 &
-_P07=$!
-# Every child is waited for, even after a red one: a gate that exits on the first failure
-# leaves the other two writing into /tmp and the operator reads a truncated file.
-_R05=0; wait $_P05 || _R05=$?
-_R06=0; wait $_P06 || _R06=$?
-_R07=0; wait $_P07 || _R07=$?
-[ $_R05 -eq 0 ] && echo "           0.5 Part B rows green"
-[ $_R06 -eq 0 ] && echo "           0.6 verify rows green"
-[ $_R07 -eq 0 ] && echo "           0.7 verify rows green"
-if [ $_R05 -ne 0 ] || [ $_R06 -ne 0 ] || [ $_R07 -ne 0 ]; then
-  for _s in 05 06 07; do
-    eval "_rc=\$_R${_s}"
-    [ "$_rc" -ne 0 ] && { echo "[launch-r1] HALT: a ${_s} verify row is red (exit $_rc) -- fix the state, never the gate"; tail -20 /tmp/launch_r1_replay${_s}.txt; }
-  done
-  exit 1
-fi
+python3 "$LIB/hetero_replay.py" "${M07[@]}" --verify-rows --expect landed > /tmp/launch_r1_replay07.txt 2>&1
+if [ $? -ne 0 ]; then echo "[launch-r1] HALT: a 0.7 verify row is red -- fix the state, never the gate"; tail -20 /tmp/launch_r1_replay07.txt; exit 1; fi
+echo "           0.7 verify rows green"
 
 
 echo "[launch-r1] gate 4/6  rule-0 honesty control (the audit names the UNBUILT pass)"
