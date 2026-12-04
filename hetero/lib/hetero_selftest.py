@@ -3956,6 +3956,38 @@ bad.append(("scope_required splits the undeliverable OUT of the demand, and REPO
             "the denominator must shrink AND the exemption must be named in the acceptance "
             "line: a gate that quietly drops rows from its own denominator certifies nothing"))
 
+# 2026-12-04, the run I BROKE. The queue dispatches `hetero_phase.py --only <ITEM>`, so the
+# driver's slate is ONE item. `items[idx + 1]` in start_prefetch therefore raised IndexError
+# on EVERY real round: R4, R5 and R6 each died twice (pass0 + retry pass1) in ~1s and never
+# ran. R1-R3 survived only because `DRIVER: verify` returns before the prefetch is reached.
+# The bounds check must precede the indexing, and the control must cover the SINGLE-item
+# slate the queue ACTUALLY builds -- not only the multi-item slate the unit tests imagine.
+_one_item_slate = [{"ITEM": "R1", "scope": [], "READ_BUDGET": "", "DRIVER": "",
+                    "STATUS": "", "TIMEOUT": "", "GOAL": "", "title": "",
+                    "manifest": "PHASE_R1.md"}]
+_saved_pipe = os.environ.get("HETERO_PIPELINE")
+os.environ["HETERO_PIPELINE"] = "1"          # exercise the bounds gate, not the off gate
+try:
+    _sp_last = P.start_prefetch(0, _one_item_slate, None, str(_S3), str(_S3), {},
+                                Path(_S3), allow=True)
+    _sp_raised = False
+except IndexError:
+    _sp_last, _sp_raised = None, True
+finally:
+    if _saved_pipe is None:
+        os.environ.pop("HETERO_PIPELINE", None)
+    else:
+        os.environ["HETERO_PIPELINE"] = _saved_pipe
+bad.append(("start_prefetch on a SINGLE-item slate returns None -- it does not raise",
+            _sp_last is None and _sp_raised is False,
+            "len(items)==1 is the NORMAL case, not an edge case: the queue dispatches one "
+            "item per driver. A print that needs items[idx+1] must sit behind the guard, and "
+            "the crash cost R4, R5 and R6 a full pass each (6 driver deaths, 2026-12-04)"))
+bad.append(("start_prefetch on the LAST item of a multi-item slate returns None too",
+            P.start_prefetch(1, [{"ITEM": "R1"}, {"ITEM": "R2"}], None, str(_S3), str(_S3),
+                             {}, Path(_S3), allow=True) is None,
+            "the same guard, the case the unit tests would have imagined on their own"))
+
 # The staged file must not halt the next item's preflight, and the exemption must be narrow.
 bad.append(("TASK_<ITEM>.pending.md is bookkeeping, and TASK_<ITEM>.md is NOT",
             P.is_phase_bookkeeping(".summaries/0.9/TASK_R2.pending.md") is True

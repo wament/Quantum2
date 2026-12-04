@@ -1,2 +1,5 @@
-{"from_manifest": "PHASE_R1.md", "hard": [], "pair": "R1->R2", "safe": true, "to_manifest": "PHASE_R2.md"}
-{"from_manifest": "PHASE_R2.md", "hard": [], "pair": "R2->R3", "safe": true, "to_manifest": "PHASE_R3.md"}
+{"conflict_free": true, "from_manifest": "PHASE_R1.md", "hard": [], "next_driver": "verify", "pair": "R1->R2", "reason": "R2 is DRIVER: verify -- it runs no planner leg, so there is nothing to overlap", "safe": false, "to_manifest": "PHASE_R2.md"}
+{"conflict_free": true, "from_manifest": "PHASE_R2.md", "hard": [], "next_driver": "verify", "pair": "R2->R3", "reason": "R3 is DRIVER: verify -- it runs no planner leg, so there is nothing to overlap", "safe": false, "to_manifest": "PHASE_R3.md"}
+{"conflict_free": true, "from_manifest": "PHASE_R3.md", "hard": [], "next_driver": "", "pair": "R3->R4", "reason": "", "safe": true, "to_manifest": "PHASE_R4.md"}
+{"conflict_free": true, "from_manifest": "PHASE_R4.md", "hard": [], "next_driver": "", "pair": "R4->R5", "reason": "", "safe": true, "to_manifest": "PHASE_R5.md"}
+{"conflict_free": true, "from_manifest": "PHASE_R5.md", "hard": [], "next_driver": "", "pair": "R5->R6", "reason": "", "safe": true, "to_manifest": "PHASE_R6.md"}

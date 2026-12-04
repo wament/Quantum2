@@ -9,8 +9,10 @@ Started 2026-12-04T10:39:37Z   manifests: PHASE_R1.md, PHASE_R2.md, PHASE_R3.md,
 | 0 | R3 | DONE | 5/5 | - | True | None | 43.9 |
 | 0 | R4 | CRASH | 0/0 | None | None | None | None |
 | 0 | R5 | CRASH | 0/0 | None | None | None | None |
+| 0 | R6 | CRASH | 0/0 | None | None | None | None |
 | 1 | R4 | CRASH | 0/0 | None | None | None | None |
 | 1 | R5 | CRASH | 0/0 | None | None | None | None |
+| 1 | R6 | CRASH | 0/0 | None | None | None | None |
 
 - `PHASE_R1.md` -> `.summaries/0.5/NIGHT_REPORT_R1.md`
 - `PHASE_R2.md` -> `.summaries/0.5/NIGHT_REPORT_R2.md`
@@ -21,7 +23,7 @@ Started 2026-12-04T10:39:37Z   manifests: PHASE_R1.md, PHASE_R2.md, PHASE_R3.md,
 
 ## NOT FINISHED
 
-**4 of 7 rows are neither DONE nor committed.**
+**6 of 9 rows are neither DONE nor committed.**
 
 | item | pass | verdict | commit | why |
 |---|---|---|---|---|
@@ -29,5 +31,7 @@ Started 2026-12-04T10:39:37Z   manifests: PHASE_R1.md, PHASE_R2.md, PHASE_R3.md,
 | R4 | 1 | CRASH | PRESERVED | the driver died with a Python traceback: nxt, prev = items[idx + 1], items[idx] | ~~~~~^^^^^^^^^ | IndexError: |
 | R5 | 0 | CRASH | PRESERVED | the driver died with a Python traceback: nxt, prev = items[idx + 1], items[idx] | ~~~~~^^^^^^^^^ | IndexError: |
 | R5 | 1 | CRASH | PRESERVED | the driver died with a Python traceback: nxt, prev = items[idx + 1], items[idx] | ~~~~~^^^^^^^^^ | IndexError: |
+| R6 | 0 | CRASH | PRESERVED | the driver died with a Python traceback: nxt, prev = items[idx + 1], items[idx] | ~~~~~^^^^^^^^^ | IndexError: |
+| R6 | 1 | CRASH | PRESERVED | the driver died with a Python traceback: nxt, prev = items[idx + 1], items[idx] | ~~~~~^^^^^^^^^ | IndexError: |
 
 Resume: `python3 hetero/lib/hetero_overnight.py --manifest <the manifests that did not finish> --cascade --retry-passes 1 --yes`

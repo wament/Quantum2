@@ -1031,19 +1031,22 @@ def start_prefetch(idx: int, items: list, args, repo: str, handoff: str, cache: 
     window is killed, promotion finds no staged file, and the next item runs a normal
     planner leg: the overlap is skipped, never paid for in overrun.
     """
-    nxt, prev = items[idx + 1], items[idx]
-    nid = nxt["ITEM"]
-    # OFF is silent by design: printing every item of a serial sprint would train the reader
-    # to skip the line, and the line is the whole point when the feature IS on.
+    # THE BOUNDS CHECK MUST PRECEDE THE INDEXING. Moving the `items[idx + 1]` read above the
+    # guard -- so the decline messages could name the next item -- crashed the driver on the
+    # LAST item of every slate: R5 and R6 each died in ~1s with `IndexError`, twice per item
+    # across the retry pass, and never ran. A print that needs a value must not move the
+    # value's guard.
     if not pipeline_enabled():
         return None
+    if idx + 1 >= len(items):
+        return None                      # the last item has no next: normal, not a decline
+    nxt, prev = items[idx + 1], items[idx]
+    nid = nxt["ITEM"]
     if not allow:
         print(f"[phase] prefetch HELD for {nid}: {prev['ITEM']} is running its own planner "
               f"leg, and two planner legs on one server is contention -- the seed pays this "
               f"once, item 1 never pipelines")
         return None
-    if idx + 1 >= len(items):
-        return None                      # the last item has no next: normal, not a decline
     _why = prefetch_why(prev, nxt, repo)
     if _why:
         print(f"[phase] prefetch DECLINED for {nid}: {_why}")
