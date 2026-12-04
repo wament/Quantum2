@@ -73,6 +73,10 @@ fi
 ITEM_TIMEOUT="${ITEM_TIMEOUT:-13500}"
 TOTAL_BUDGET="${TOTAL_BUDGET:-288000}"
 MODE="${1:---check}"
+# The launch arm (see the ARM TOKEN block below) must be settable ONLY by this script's own
+# --go path. Unset it here so an inherited HETERO_ARMED=1 in the operator's shell, in
+# .hetero.env, or in a harness env file can never arm a sprint by accident.
+unset HETERO_ARMED
 PHASE="${2:-ALL}"
 # VISION-QA is a sprint-end SOFT gate (the 8080 vision model looks at the running app).
 # By the operator's call (DECISIONS.md Q6, 2026-12-03) it is OMITTED by default -- it is
@@ -208,6 +212,25 @@ if [ "$MODE" != "--go" ]; then
   exit 0
 fi
 
+# THE ARM TOKEN. Reaching this line is what arms the launch, and the launch block below
+# refuses to run without it. That is a defence against a hazard that fired for real on
+# 2026-12-04: this launcher was EDITED while a `--check` run of it was in flight, bash
+# tracks its position in a script by BYTE OFFSET, the edit inserted 24 lines above the
+# read position, and the running shell resumed mid-token. It then parsed fragments of the
+# script as commands (`s: command not found`, `SLACK: command not found`, `WILL: command
+# not found`), the `--check` guard above was never evaluated, and a 15.7 h sprint LAUNCHED
+# from a command line that said --check. A guard that lives only in the text ahead of the
+# launch is not a guard: a corrupted parse skips it. The arm is a variable, set by the
+# path that passed the guard and checked by the path that launches, so a parse that jumps
+# straight into the launch block finds it empty and halts.
+HETERO_ARMED=1
+
+if [ "${HETERO_ARMED:-}" != "1" ]; then
+  echo "[launch-r1] HALT: not armed -- HETERO_ARMED is unset, so the --check guard was not"
+  echo "           evaluated. A 15.7 h sprint must not launch from a mangled parse."
+  exit 1
+fi
+
 echo "[launch-r1] LAUNCHING phase $PHASE under systemd-inhibit (this box suspends on idle AC)"
 # VISION-QA is OFF by default (operator Q6). It is a sprint-end soft gate that costs
 # ~300-600s; activate it deliberately with the third argument `vision`.
@@ -236,7 +259,9 @@ PROJECTED=$(( PROJECTED * PASSES ))
 STAMP=$(date -u +%Y%m%d-%H%M%SZ)
 LOG="$LOGDIR/refactor1_${PHASE}_${STAMP}.out"
 ln -sf "$LOG" /tmp/overnight.out
-echo "[launch-r1] projected run time: ${PROJECTED}s (~$(( PROJECTED / 3600 ))h${((PROJECTED%3600)/60)}m) = slate TIMEOUTs x $PASSES pass(es)"
+# `${((...))}` is not bash: this line raised "bad substitution" on every launch (found
+# 2026-12-04 while reading the wreckage of a mangled parse). `$((...))` is the arithmetic.
+echo "[launch-r1] projected run time: ${PROJECTED}s (~$(( PROJECTED / 3600 ))h$(( (PROJECTED % 3600) / 60 ))m) = slate TIMEOUTs x $PASSES pass(es)"
 echo "[launch-r1] permanent log: $LOG  (live tail: /tmp/overnight.out)"
 setsid nohup bash -c '
   echo "[run] phase '"$PHASE"' start '"$(date -u +%FT%TZ)"'  projected '"$PROJECTED"'s"
