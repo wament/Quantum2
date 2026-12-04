@@ -1,110 +1,75 @@
-# TASK: R1 — restore the halted TextDraw work, finish ReplayView/HUD, collapse the sf::Text blocks, and put LINES-REMOVED on the record
+# TASK: R2 — delete the dead `guardRectsOverlap` wrapper from include/TextOverlapGuard.hpp, prove the build and suite stay green, record the net line delta
 ## Files in scope
-- `include/TextDraw.hpp` — new header-only shared helper (namespace `textdraw`), restored from the halted cache
-- `src/StatsDashboard.cpp` — restored from the halted `work.patch`
-- `src/GameRenderer.cpp` — restored from the halted `work.patch`, then extended this round
-- `src/StrategyTrainer.cpp` — restored from the halted `work.patch`
-- `src/ReplayView.cpp` — collapsed to `textdraw` calls THIS round (the prior attempt never touched it)
-- `src/HUD.cpp` — collapsed to `textdraw` calls THIS round (the prior attempt never touched it)
-- `include/TextOverlapGuard.hpp` — discovered: the comment at `:514` cites the deleted `centeredTitle`; comment text only
-- `.summaries/refactor1/RESULT_R1.md` — this round's report; write it HERE (the harness folds it into root `RESULT.md`)
+- `include/TextOverlapGuard.hpp` — the only source file this round edits (delete lines 759-764, nothing else)
+- `.summaries/refactor1/RESULT_R2.md` — this round's report; the harness folds it into root `RESULT.md` after the leg
+Everything else in the repo is off-limits: this round writes exactly those two files.
+
 **DROPPED from the manifest's SCOPE**
-- (none — every manifest SCOPE bullet is a file this round writes)
+- `src/StatsDashboard.cpp` — the unused-include sweep has NO gate in this item's POSTCHECK set; the only RED check is the dead-symbol grep, and the operator's directive is "make exactly these 1 RED checks green, and nothing else". Declaring it as a literal scope file would make `scope_complete` demand an edit that a compiler-proven-unused sweep may not find.
+- `src/StrategyTrainer.cpp` — same reason: no gate, no proven-unused include, and R1 already collapsed its 51 text calls; a tidy there is churn the green build gates cannot justify.
+- `src/InputHandler.cpp` — same reason; 20 includes, all build-proven live at HEAD `88439af`.
+- `src/GameRenderer.cpp` — same reason; R1 touched it, its postcheck is green, do not re-tidy what satisfies a green gate.
+- `src/Game.cpp` — same reason; declaring it demands a diff the sweep is not required to produce.
+- `src/SimLabSurface.cpp` — same reason.
+- `src/Simulator.cpp` — same reason.
+- `src/Challenge.cpp` — same reason.
+- `src/ChartPrimitives.hpp`-side note: `src/ChartPrimitives.cpp` — same reason, and A7 says `ChartPrimitives` has no live consumer: do not touch, do not delete.
+- `src/DrillScorer.cpp` — same reason.
+- `src/DecisionFork.cpp` — same reason.
+- `src/ReplayView.cpp` — same reason; R1's report lists its remaining sites as deliberate, so a sweep here re-opens settled work.
+- (the manifest's SCOPE bullet "the 3-sprint .cpp files that grew most (...)" is dropped as a unit: its bare tokens parse to the junk literal `.cpp`, which `delivered_check` scores as a missing file — see Carry over for the manifest reword.)
 ## Read first
-Read ONLY the items below, by the exact command/range given. `src/GameRenderer.cpp`, `src/StatsDashboard.cpp`, `src/StrategyTrainer.cpp`, `src/ReplayView.cpp`, `src/HUD.cpp` are **BY RANGE ONLY — NEVER open whole** (126 KB / 132 KB / 81 KB / 35 KB / 48 KB; a whole read of one of them is the exact shape that killed the last leg at 110,023 tok). Never open `include/nlohmann/json.hpp`, `RESULT.md`, `.summaries/0.4/CONTEXT.md`, `.summaries/0.4/IDEAS.md`, `LEDGER.md`, `METRICS.jsonl`, `PHASE_R1.md`, `build/`, `hetero/`.
-- `.summaries/refactor1/TASK.md` whole (~12,000 ch) — this work order, first
-- `/home/william-ament/.cache/hetero_phase/halted/R1-20261203-125156/MANIFEST.txt` whole (1,929 ch) — the prior verdict and the restore commands
-- `/home/william-ament/.cache/hetero_phase/halted/R1-20261203-125156/work.patch` — **apply it, never read it** (63,451 ch; the `git apply` line bills it, so it is the round's biggest read; do not `cat`/`sed` it again)
-- `include/TextDraw.hpp` whole (3,188 ch) — the three functions and the two anchors you are calling
-- `src/ReplayView.cpp` — `grep -n -B2 -A6 'sf::Text ' src/ReplayView.cpp` (9,549 ch) — all 21 sites with bodies
-- `src/HUD.cpp` — `grep -n -B2 -A6 'sf::Text ' src/HUD.cpp` (2,591 ch) — all 5 sites with bodies
-- `src/GameRenderer.cpp` — `grep -n -B1 -A5 'sf::Text ' src/GameRenderer.cpp` (20,071 ch) — the sites the restored patch left
-- `src/GameRenderer.cpp` — `grep -n 'setOrigin' src/GameRenderer.cpp` (2,586 ch) — the anchor inventory: which sites are Top, which Center, which are exotic
-- `src/StatsDashboard.cpp` — `grep -n 'centeredTitle\|drawLabel\|drawLine\|drawSwatch' src/StatsDashboard.cpp` (~700 ch; must print NOTHING after the restore)
-- `.summaries/refactor1/RESULT_R1.md` — you write it, then update it once at the end
-Estimated read ≈ 118,000 ch ≈ **29,500 tok** (63,451 of it is the unavoidable `git apply`); every byte is re-sent on every iteration, so add no read beyond this list.
+- `include/TextOverlapGuard.hpp` lines 1-40 — the file's contract, its include block, and the registry comment at 38-40 that must NOT be edited
+- `include/TextOverlapGuard.hpp` lines 740-765 — the dead wrapper (759-764) and the `} // namespace textoverlap` at 765 that must survive
+- `include/PresentationLayout.hpp` lines 498-512 — the live predicate `rectsOverlap` at 505 that the wrapper merely forwarded; proof the deletion loses no behaviour
+- `tests/test_text_overlap_guard.cpp` lines 240-275 — the guard's call site at 260 uses `PresentationLayout::rectsOverlap` directly: 0 test refs to the wrapper, so deletion is contract-safe
+- `/home/william-ament/.cache/hetero_phase/halted/R2-20261203-125435/MANIFEST.txt` — the prior attempt's record; read it, then do NOT run its restore commands (see step 1)
+Read NOTHING outside this list. Total ranged reading ≈ 8,000 chars (~2k tokens), far under the 25,000-token project rule. Do not open `.summaries/0.4/CONTEXT.md` (it exceeds your window and dies HTTP 400), `NEXT_STEPS.md`, `IDEAS.md`, `LEDGER.md`, `PHASE_LEDGER.md`, `RESULT.md`, or anything under `build/`.
 ## Do exactly
-1. **Prove the RED state and name it: test id `R1-red-duplication`.** Run both probes, record both outputs in `.summaries/refactor1/RESULT_R1.md` BEFORE any code. Both are RED today (the tree was reverted; the prior attempt lives only in the cache):
-   - `bash -c 'test -f include/TextDraw.hpp && grep -q "namespace textdraw" include/TextDraw.hpp && echo "the shared text helper exists"'` → exit 1, no such file.
-   - `bash -c '! grep -q "centeredTitle" src/StatsDashboard.cpp && ! grep -q "void centeredText" src/StrategyTrainer.cpp && echo "the re-invented helpers are collapsed"'` → exit 1, both helpers present (5 hits / 1 hit).
-   Record the baselines you measure: `wc -l src/*.cpp include/*.hpp | tail -1` → **37,236** at HEAD `3697dbb`; `n=$(ctest --test-dir build -N | grep -c "Test *#")` → **860** (the floor is the harness's number, never one you write). No new feature test: Rule 0 as adapted for refactors — the red state IS the duplication.
-2. **Milestone 1 — restore the halted attempt (do not re-derive it).** From the repo root:
-   - `git apply --include=include/TextOverlapGuard.hpp --include=src/GameRenderer.cpp --include=src/StatsDashboard.cpp --include=src/StrategyTrainer.cpp /home/william-ament/.cache/hetero_phase/halted/R1-20261203-125156/work.patch` (verified to apply clean at `3697dbb`; the `--include` filters are mandatory — the patch also carries a `hetero/.hetero.env` hunk that is OUTSIDE this round's scope and must not land).
-   - `cp -a /home/william-ament/.cache/hetero_phase/halted/R1-20261203-125156/untracked/include/TextDraw.hpp include/TextDraw.hpp`
-   - Restore NOTHING else from that cache (its `LEDGER.md`, `METRICS.jsonl`, `TASK.md` are the prior round's; overwriting them is forbidden).
-   - `cmake --build build -j2` (if `build/` is absent: `cmake -B build -S .` first). `include/TextDraw.hpp` is header-only: no new TU, no `CMakeLists.txt` edit.
-3. **Write `.summaries/refactor1/RESULT_R1.md` NOW** with the step-1 probe outputs, the 37,236 baseline, and a provisional `LINES-REMOVED:` line at column 0, so the file exists even if this leg is cut short. Update the number in step 6.
-4. **Milestone 2 — collapse the sites the restore left, ONE `textdraw` call per site, each call kept on a SINGLE line** (the files already carry 120+ char lines; wrapping arguments is what made the prior attempt's `src/StrategyTrainer.cpp` grow +18). Rules, in this order:
-   - `src/ReplayView.cpp` (15 sites): plain create→[`setString`]→[`setFillColor`]→`setPosition`→`draw` → `textdraw::drawText(window, <str>, <px>, <pos>, <color>);`. Where the string is built after construction (`:266`, `:567`), build it first, then one call. The two `setOrigin({x/2, 0.f})` sites (`:532`, `:554`) → `textdraw::centeredText(..., textdraw::Anchor::Top)`. `textdraw` draws with `FontManager::get()`; `src/Game.cpp:134` constructs `Replay(window, cardTexture, FontManager::get())`, so the view's `font` member IS that font — verified equivalent.
-   - `src/HUD.cpp` (1 site, `:442`): plain block → `textdraw::drawText(...)`.
-   - `src/GameRenderer.cpp` (the ~31 plain sites the patch left, e.g. `:248`, `:273`, `:278`, `:283`, `:321`, `:326`, `:331`, `:339`, `:351`, `:363`, `:368`, `:427`, `:768`, `:851`, `:1002`, `:1142`, `:1149`, `:1159`, `:1323`, `:1354`, `:1571`, `:1943`, `:1978`, `:2050`, `:2055`, `:2113`, `:2122`, `:2129`, `:2137`, `:2472`, `:2479`, `:2516`): → `textdraw::drawText(...)`, passing `true` for `bold` where the site calls `setStyle(sf::Text::Bold)`. Then the `setOrigin(x/2, 0)` sites (`:248`, `:394`, `:1563`, `:1578`, `:1622`, `:1630`, `:1638`, `:1664`, `:1678`, `:1837`, `:1964`, `:1987`, `:2018`, `:2035`) → `centeredText(..., Anchor::Top)`, and `setOrigin(x/2, y/2)` sites → `Anchor::Center`.
-   - **Leave alone** (a partial substitution that changes an anchor by one axis moves a glyph and goes red): top-right `setOrigin(x, 0)` (`GameRenderer.cpp:81`, `:88`; `HUD.cpp:435`), right-center `setOrigin(x, y/2)` (`GameRenderer.cpp:1387`, `:2486`; `HUD.cpp:527`), bottom-center `setOrigin(x/2, y)` (`GameRenderer.cpp:2449`; `HUD.cpp:566`, `:695`), every site that measures the text to size a backing plate / pill / chevron (`GameRenderer.cpp:707`, `:753`, `:1370`, `:377`, `:733`, `:956`; `StatsDashboard.cpp:2125`, `:2246`; `ReplayView.cpp:106`, `:610`), and every site that mutates the string after construction (`ReplayView.cpp:674`).
-   - Add `#include "TextDraw.hpp"` to `src/ReplayView.cpp` and `src/HUD.cpp`; remove no other include (R2 owns the include sweep).
-5. **Milestone 3 — build + suite.** `cmake --build build -j2`, then `ctest --test-dir build -E "Bench|Slow" --output-on-failure` (never a bare `ctest` — `[Bench]` is ~27 min), then the pixel contract: `ctest --test-dir build -R "Layout:"`, `-R "HUD"`, `-R "Progress"`, `-R "Leak"`, `-R "StatsDashboard"`, `-R "Counting"`, `-R "Replay"`. All 100% green, no test edited. If a Layout/HUD case goes red, a glyph moved: revert THAT substitution and leave the site as it was.
-6. **Milestone 4 — measure the win.** `wc -l src/*.cpp include/*.hpp | tail -1` after, subtract from 37,236, and rewrite the line in `.summaries/refactor1/RESULT_R1.md` so it starts at column 0: `LINES-REMOVED: <n>` (the harness folds that file into root `RESULT.md` before the postchecks, so the root grep sees it — never edit root `RESULT.md` yourself).
-7. **Milestone 5 — publish the contract** in the same file, one line at column 0: `TEXTDRAW-CONTRACT:` naming `drawText`, `centeredText`, `Anchor::Top`, `Anchor::Center`, `drawSwatch` and the anchor rule, so R4's extracted draw helpers call it.
-8. Finish `RESULT_R1.md`: the two red-probe outputs, before/after `wc -l`, the suite count, per-file remaining `sf::Text` counts, and the list of sites deliberately left uncollapsed with the reason.
+1. **FIRST RED TEST — id `R2-red-dead-symbol` (a probe, not a Catch2 test: the manifest's rule 0 says NO new test, and a new TU would force a `CMakeLists.txt` edit that is out of scope).** Run it and confirm it is RED, and paste the verbatim output into the report:
+   `bash -c '! grep -rn "guardRectsOverlap" include/TextOverlapGuard.hpp && echo "the dead symbol is gone"'`
+   Expected today: exit 1, printing `include/TextOverlapGuard.hpp:760:inline bool guardRectsOverlap(const sf::Rect<float>& a, const sf::Rect<float>& b)`. That single hit is the whole defect: `grep -rn guardRectsOverlap include src tests main.cpp` returns exactly that one line (verified at HEAD `88439af`), so there is no call site to update.
+   Then read the cache MANIFEST.txt and record this measured fact: the preserved prior attempt has an EMPTY tracked list (no `work.patch`) and one untracked file, `.summaries/refactor1/NIGHT_REPORT_R1.md`, which already exists in the tree. The halt was PREFLIGHT on a dirty tree, not a code attempt. Therefore there is nothing to restore, and running its `git apply` / `cp -a` / `rm -rf` lines would re-dirty the tree and delete the harness's own record — do NOT run them.
+2. **Measure the baseline before touching code** and put the numbers in the report: `wc -l src/*.cpp include/*.hpp | tail -1` (expect `37011 total`) and `ctest --test-dir build -N | tail -1` (expect `Total Tests: 860`).
+3. **Milestone 1 — the minimal change.** In `include/TextOverlapGuard.hpp`, delete exactly lines 759-764: the comment `// The shared predicates the guard MUST use (include/PresentationLayout.hpp:500-517).`, the four-line `inline bool guardRectsOverlap(...) { return PresentationLayout::rectsOverlap(a, b); }`, and the trailing blank line. Leave line 758's blank line and line 765 `} // namespace textoverlap` in place. Nothing else in the file changes: no reformat, no clang-format sweep, no edit to the 38-40 registry comment (it names `overlapGuardSections`, not the deleted symbol), no include removals in this header (`LayoutDump.hpp` at line 33 is load-bearing for every table the guard reads).
+4. **Confirm milestone 1's grep is empty:** `grep -rn "guardRectsOverlap" include src tests main.cpp` prints nothing, and re-run the step-1 probe — it must now print `the dead symbol is gone` (exit 0).
+5. **Milestone 2 — the build is the include verifier.** `cmake --build build -j2` must exit 0. This round removes no `#include`, so there is nothing to restore; if the build goes red, the deletion is the only suspect — fix it by restoring the wrapper and reporting, never by touching a test.
+6. **Milestone 3 — the suite is the contract.** `ctest --test-dir build -E "Bench|Slow" --output-on-failure` → `100% tests passed`, and `n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n"` → `n >= 860`. Do not run Bench/Slow, do not reconfigure, do not delete `build/`.
+7. **Milestone 4 — the record.** Write `.summaries/refactor1/RESULT_R2.md` (create it; it does not exist yet) with: the red-probe output from step 1 and the green re-run; the before/after `wc -l` and test counts; the exact lines deleted; the statement `guardRectsOverlap: 0 test refs, deleted` and `PresentationLayout::rectsOverlap (include/PresentationLayout.hpp:505): live, kept`; the line `include sweep: NOT DONE this round — no gate, 12 .cpp files dropped from scope, see TASK.md`; and one line that begins at column 0 with the token `LINES-REMOVED:` followed by the measured number (deleting 759-764 = `LINES-REMOVED: 6`, verified against the step-2 `wc -l` delta). No leading spaces, no `- ` bullet, no markdown bold on that line — the postcheck greps root `RESULT.md` for `^LINES-REMOVED:` after the harness folds your fragment in.
+8. **Stop.** Do not start any other Part A / Part B item, do not touch the include sweep, do not commit (the driver commits), leave the tree containing only your two in-scope files plus the pre-existing `LEDGER.md` / `PHASE_LEDGER.md` dirt.
 ## Acceptance
-- `include/TextDraw.hpp` exists, contains `namespace textdraw`, compiles header-only, and publishes `drawText`, `centeredText` with `Anchor ∈ {Top, Center}` as **two distinct functions**, and `drawSwatch` (operator DECISIONS.md Q1=a, Q2=a).
-- The 5 local helpers are gone: `grep -q "centeredTitle" src/StatsDashboard.cpp` finds nothing and `grep -q "void centeredText" src/StrategyTrainer.cpp` finds nothing; `drawLabel` / `drawLine` / `drawSwatch` no longer exist as local lambdas; every former call site calls `textdraw::`.
-- `cmake --build build -j2` clean; `ctest --test-dir build -E "Bench|Slow" --output-on-failure` → 100% tests passed; `ctest --test-dir build -R "Layout:"` → 100% passed (no glyph moved); HUD / Progress / Leak / StatsDashboard / Counting / Replay groups green.
-- `n=$(ctest --test-dir build -N | grep -c "Test *#")` ≥ **860**.
-- Net line count is BELOW the 37,236 baseline, and `.summaries/refactor1/RESULT_R1.md` carries a line beginning `LINES-REMOVED:` (column 0).
-- `.summaries/refactor1/RESULT_R1.md` carries a line beginning `TEXTDRAW-CONTRACT:`.
-- No test file, no public signature, no enum, no serialization shape changed; `hetero/` untouched; tree clean apart from the declared scope.
+- `guardRectsOverlap` is gone: `! grep -rn "guardRectsOverlap" include/TextOverlapGuard.hpp` exits 0 (the one RED check this round exists to turn green).
+- `cmake --build build -j2` green after the sweep (tail -3 matches `Built target|ninja: no work|Consolidate`).
+- `ctest --test-dir build -E "Bench|Slow" --output-on-failure` → `100% tests passed`.
+- `n=$(ctest --test-dir build -N | grep -c "Test *#")` → `n >= 860` (floor 860; measured 860 at baseline, so the count must not move).
+- `grep -q "^LINES-REMOVED:" RESULT.md` → the net line delta is on the record (root `RESULT.md` already carries R1's `LINES-REMOVED: 225`; your fragment adds this round's line, it does not replace it).
+- `.summaries/refactor1/RESULT_R2.md` exists and contains the red-first evidence for probe `R2-red-dead-symbol`.
+- `scope_respected`: 2 touched files, 0 outside scope. `scope_complete`: 2/2 declared files delivered. `do_not_touch_clean`: every declared path unchanged.
 ## Guardrails
-- **Behavior is the contract.** Reproduce the EXACT origin / position / color / size math of the block you replace. Changing the anchor convention, the argument order, the draw order, or a captured `cx` moves a glyph and is a defect. When in doubt about a site, LEAVE IT — a partial collapse that moves a pixel costs more than the lines it saves.
-- **Draw order is observable.** Where a site draws a backing plate between text construction and `window.draw(text)`, the plate must stay before the text; such sites cannot be collapsed (they need the local `sf::Text`).
-- **Do NOT change any public signature, enum, data shape, or serialization. Do NOT edit any test's assertions.** `Tab`, `AppMode`, `MenuOption` untouched.
-- **ASCII only** into `sf::Text` (U13). This round adds no new string, so it must introduce no non-ASCII byte.
-- **Never touch `~/.local/share/blackjack/saves/`.** No per-test `$HOME` guard.
-- **APPEND, do not reformat.** No reflow, no whitespace churn, no comment rewrite beyond the one `TextOverlapGuard.hpp` citation — R6 is the comment sweep.
-- **One line per new call.** Multi-line argument wrapping undoes the line reduction (the prior attempt grew `src/StrategyTrainer.cpp` +18 that way).
-- **No new test file, no `CMakeLists.txt` edit.** The suite is an explicit source list; a header-only helper needs neither, and `CMakeLists.txt` is on the do-not-touch list.
-- **Read budget is a project rule, not a fraction of the window.** Stay inside the list above; the last leg died after reading 110,023 tok of whole files.
-- **`worldDrawSize` (`src/StatsDashboard.cpp:57`, `src/ReplayView.cpp:24`) and `GameRenderer::worldSizeOf` (`src/GameRenderer.cpp:60`) are R3's target — do not touch, do not re-base any coordinate system.**
-- Do not run the `[Bench]` / `[Slow]` tiers in any gate; every suite command carries `-E "Bench|Slow"`.
-- One item only: no R2/R3/R4 work, no "while I'm here" changes.
+- Rule 0 (adapted): RED = the dead symbol present; DONE = it is gone + the suite green. **No new test, no new test TU, no `CMakeLists.txt` edit** — the suite is one Catch2 binary with an explicit source list, and a registered test you did not need is scope creep.
+- The build IS the include verifier: an include that is needed breaks compilation the instant it is removed. This round removes none, so the rule reduces to "keep the build green".
+- Do NOT remove a symbol referenced by a test, even if unreferenced in src — tests are the contract. Verified: the wrapper has 0 test refs; the tests call `PresentationLayout::rectsOverlap` directly, so the live predicate at `include/PresentationLayout.hpp:505` stays untouched.
+- Do NOT touch public signatures, enums, data shapes, serialization. Do NOT touch `AppMode` / `ShoeMode` / `MenuOption` / `Tab`.
+- Suite floor ≥ 860; never finish with a lower count than you started.
+- Write only the two in-scope files. Root `RESULT.md` is ONE shared file: never open it, never rewrite it — the harness appends your fragment.
+- Do not run the halted cache's restore commands; do not delete the cache directory.
+- No formatting churn, no comment rewording, no "while I'm here" tidy of files a green postcheck already covers.
+- Do not touch the developer's real profile (`~/.local/share/blackjack/saves/player_profile.json`); the suite runs under `test_support::IsolatedHome` — do not add a per-test HOME guard.
+- Do not commit; the driver owns the commit policy, and a mid-round commit blinds the porcelain-based scope check.
+- Do not edit this item's manifest block: `PHASE_R2.md` is not in scope, so editing it scores as an out-of-scope write.
 ## Do NOT touch
-- `include/nlohmann/json.hpp`
-- `.summaries/0.4/CONTEXT.md`
-- any `tests/*.cpp` assertions
-- any public signature / enum (`Tab`, `AppMode`, `MenuOption`) / serialization shape
-- `~/.local/share/blackjack/saves/`
-- `tests/test_layout_dump.cpp`
-- `tests/test_hud_layout.cpp`
-- `tests/test_presentation_layout.cpp`
-- `tests/test_progress_tab.cpp`
-- `tests/test_leak_report.cpp`
-- `CMakeLists.txt`
-- `RESULT.md` (repo root — ONE shared file; the harness folds your `RESULT_R1.md` into it. A round that rewrites it erases its predecessors: on the 0.6 slate C4a destroyed C2a's and C3b's reports, and C3b's red-first evidence is gone for good.)
-- `.summaries/refactor1/PHASE_R1.md`
-- `.summaries/refactor1/LEDGER.md`
-- `.summaries/refactor1/METRICS.jsonl`
-- `.summaries/0.4/IDEAS.md`
-- `main.cpp`
-- `src/Game.cpp`
-- `src/Replay.cpp`
-- `src/InputHandler.cpp`
-- `src/SimLabSurface.cpp`
-- `src/Simulator.cpp`
-- `src/ValueControl.cpp`
-- `include/ChartPrimitives.hpp`
-- `include/PresentationLayout.hpp`
-- `include/ReplayLayout.hpp`
-- `include/HUD.hpp`
-- `include/ReplayView.hpp`
-- `include/GameRenderer.hpp`
-- `include/StatsDashboard.hpp`
-- `include/StrategyTrainer.hpp`
-- `include/FontManager.hpp`
-- `tools/visual_check/harness.py`
-- `build/`
-- `hetero/`
+- include/nlohmann/json.hpp
+- any tests/*.cpp assertions
+- any public signature / enum / serialization shape
+- `include/PresentationLayout.hpp` (the live `rectsOverlap` at 505), `tests/test_text_overlap_guard.cpp`, `CMakeLists.txt`
+- `RESULT.md` (repo root) — the harness appends your fragment; rewriting it destroys predecessor reports
+- `src/StatsDashboard.cpp`, `src/StrategyTrainer.cpp`, `src/InputHandler.cpp`, `src/GameRenderer.cpp`, `src/Game.cpp`, `src/SimLabSurface.cpp`, `src/Simulator.cpp`, `src/Challenge.cpp`, `src/ChartPrimitives.cpp`, `src/DrillScorer.cpp`, `src/DecisionFork.cpp`, `src/ReplayView.cpp` (dropped from scope this round)
+- `.summaries/refactor1/LEDGER.md`, `.summaries/refactor1/PHASE_LEDGER.md` (pre-dirty at baseline; the orchestrator appends them, never an agent)
 ## Carry over
-- The prior attempt is NOT in the tree — it is only in `/home/william-ament/.cache/hetero_phase/halted/R1-20261203-125156` (gate green, 860→860, 5/6 postchecks green; it FAILED on `scope_respected` because its TASK.md's `include/TextDraw.hpp` bullet contained the words "no new TU", which the scope parser's NEGATIVE filter drops, on `scope_complete` because `src/HUD.cpp` / `src/ReplayView.cpp` / `RESULT_R1.md` were never written, on `read_budget` (110,023 tok of whole files), and the leg DIED mid-round).
-- Its `work.patch` also carries a `hetero/.hetero.env` hunk (+49) — excluded by the `--include` filters above; that env change is the harness's, not this round's.
-- R4's split draw helpers must call `textdraw::drawText` / `centeredText` — the contract is the `TEXTDRAW-CONTRACT:` line in `.summaries/refactor1/RESULT_R1.md`.
-- The uncollapsed families (top-right, right-center, bottom-center, measured-plate sites) are the R1 follow-up list: each needs its own `Anchor` value and its own round, never a merge.
-- `include/TextOverlapGuard.hpp:514` now cites `textdraw::centeredText(..., Anchor::Top)`; R6 keeps citations naming a function, not a line.
-- `src/StatsDashboard.cpp` and `src/GameRenderer.cpp` moved most; R2's unused-include sweep re-measures them after R1.
+- The unused-include sweep is NOT done: it has no POSTCHECK, and the 12 3-sprint `.cpp` files were dropped from scope so `scope_complete` stays honest. If a later round wants it, declare the `.cpp` files one at a time with a build-green gate per file.
+- Manifest reword for the next manifest edit (I could not make it — `PHASE_R2.md` is out of scope): the SCOPE bullet "the 3-sprint .cpp files that grew most (...)" parses to the junk literal `.cpp` under `hetero_metrics._norm_path`, which `delivered_check` scores as a missing file; spell the files out as `src/X.cpp` bullets.
+- Repaired this round: the single RED gate (dead symbol) by deleting lines 759-764; nothing else was rebuilt, rewritten or tidied — 4 of 5 postchecks were already green at dispatch.
+- The halted cache `/home/william-ament/.cache/hetero_phase/halted/R2-20261203-125435` contains NO `work.patch` (empty tracked list) and only `NIGHT_REPORT_R1.md`; the halt was PREFLIGHT on a dirty tree. Nothing to restore; the operator may `rm -rf` it after the round.
+- `include/TextOverlapGuard.hpp:38-40`'s comment says "the definition below" — after this deletion it refers only to `overlapGuardSections`; left as-is deliberately, and it is the place to add a follow-up wrapper if a future round ever needs one.
+- Baselines for the next item: HEAD `88439af`, `wc -l src/*.cpp include/*.hpp | tail -1` = 37011 → 37005 after this round, suite 860, root `RESULT.md` `LINES-REMOVED: 225` (R1) plus this round's line.
+- `ChartPrimitives` still has no live consumer (A7): do not touch, do not delete.

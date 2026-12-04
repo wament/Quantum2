@@ -756,10 +756,4 @@ inline std::vector<GuardSection> guardSections(float worldW, float worldH,
     return measured;
 }
 
-// The shared predicates the guard MUST use (include/PresentationLayout.hpp:500-517).
-inline bool guardRectsOverlap(const sf::Rect<float>& a, const sf::Rect<float>& b)
-{
-    return PresentationLayout::rectsOverlap(a, b);
-}
-
 } // namespace textoverlap
