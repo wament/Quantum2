@@ -224,3 +224,4 @@ reasoning that does not fit a manifest go here, appended, never edited.
 - 2026-12-04 10:43Z R3 VERIFY: 5/5 postchecks green in 43.9s -- the shipped work holds, no round dispatched
 - 2026-12-04 14:45Z R1 VERIFY: 6/6 postchecks green in 30.8s -- the shipped work holds, no round dispatched
 - 2026-12-04 14:46Z R2 VERIFY: 5/5 postchecks green in 29.8s -- the shipped work holds, no round dispatched
+- 2026-12-04 14:46Z R3 VERIFY: 5/5 postchecks green in 29.9s -- the shipped work holds, no round dispatched
