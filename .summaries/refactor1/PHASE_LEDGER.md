@@ -213,3 +213,5 @@ reasoning that does not fit a manifest go here, appended, never edited.
   :8080/:8787 survived, and the next start refused with ":8080 is ALREADY ANSWERING". Fixed in
   the launcher (Strata commit 1102c921).
 
+- 2026-12-04 03:33Z R1 PRE-AUDIT: PARTIAL 3/6 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
+- 2026-12-04 04:56Z R1 FAIL: tests 860->860, gate True, commit -, 4972.4s, server downtime 0s (planner 0s / coder 0s) -- orchestrator exit 1; acceptance FAIL: scope_respected,scope_complete,read_budget,forbidden_whole_reads

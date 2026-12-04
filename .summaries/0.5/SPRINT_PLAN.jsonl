@@ -1,0 +1,2 @@
+{"from_manifest": "PHASE_R1.md", "hard": [], "pair": "R1->R2", "safe": true, "to_manifest": "PHASE_R2.md"}
+{"from_manifest": "PHASE_R2.md", "hard": [], "pair": "R2->R3", "safe": true, "to_manifest": "PHASE_R3.md"}

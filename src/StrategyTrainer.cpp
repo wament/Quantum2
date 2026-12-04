@@ -5,6 +5,8 @@
 #include "FontManager.hpp"
 #include "Graphics.hpp"   // Graphics::makeCardSprite renders the real cards on screen (shared tilemap from game.cardTexture).
 
+#include "TextDraw.hpp"   // R1: the ONE text-drawing layer -- this file no longer re-invents centeredText
+
 // D6e: the deck count is D0b's authored control, consumed as published -- the range, the step,
 // the clamp, the label and the value string all come from the one authored table (no hand-rolled
 // rect, no second stepper, no widened Spec). Pure-logic header, no include cycle.
@@ -17,17 +19,9 @@
 // to whole chips, so <cmath> is needed here.
 #include <cmath>
 
-// Draw a string centred horizontally at (cx, y) using the shared font. Centralises the origin/position boilerplate
-// label in draw() lines up consistently and draw() stays readable.
-void centeredText(sf::RenderWindow& window, const std::string& text, unsigned size, sf::Color color, float cx, float y)
-{
-    sf::Text t(FontManager::get(), text, size);
-    t.setFillColor(color);
-    const auto b = t.getLocalBounds();
-    t.setOrigin(sf::Vector2f(b.size.x / 2.0f, b.size.y / 2.0f));
-    t.setPosition(sf::Vector2f(cx, y));
-    window.draw(t);
-}
+// (R1) the file-local centeredText is gone: textdraw::centeredText(..., Anchor::Center) is
+// the same origin math (centre of the text), and the argument order is (cx, y) before the
+// colour -- every call site below was repointed.
 
 using namespace BasicStrategy;
 
@@ -485,13 +479,16 @@ void StrategyTrainer::draw(sf::RenderWindow& window, const sf::Texture& cardText
     // B5a: the row is named for what the tool already is, so the screen says the same thing as the menu.
     // Every string here comes from the pure module (PracticeChooser.hpp) -- the labels the headless ASCII
     // test asserts and the ones drawn are the same strings, so they cannot drift.
-    centeredText(window, practice::inToolTitle(), 34, sf::Color(255, 215, 0), cx, h * 0.09f);
+    textdraw::centeredText(window, practice::inToolTitle(), 34, cx, h * 0.09f,
+                           sf::Color(255, 215, 0), textdraw::Anchor::Center);
     // The chosen branch is named under the title so the screen always says which half is running.
     const std::string branchName = practice::branchLabel(branch);
     if (!branchName.empty())
-        centeredText(window, branchName, 18, sf::Color(255, 215, 0), cx, h * 0.09f + 40.f);
+        textdraw::centeredText(window, branchName, 18, cx, h * 0.09f + 40.f,
+                               sf::Color(255, 215, 0), textdraw::Anchor::Center);
     else
-        centeredText(window, practice::notCareerPlayLine(), 15, sf::Color(200, 200, 200), cx, h * 0.09f + 40.f);
+        textdraw::centeredText(window, practice::notCareerPlayLine(), 15, cx, h * 0.09f + 40.f,
+                               sf::Color(200, 200, 200), textdraw::Anchor::Center);
 
     // B5a: the chooser -- two rows, drawn from the same geometry the hit-test uses, both derived from the
     // size passed in (world units, never window pixels read off a comment). Nothing is dealt here.
@@ -503,13 +500,16 @@ void StrategyTrainer::draw(sf::RenderWindow& window, const sf::Texture& cardText
             const float rowCx = rows[i].position.x + rows[i].size.x / 2.f;
             const float rowTop = rows[i].position.y;
             const bool selected = (i == chooserRow);
-            centeredText(window, practice::branchLabel(practice::chooserRows()[static_cast<std::size_t>(i)]),
-                         selected ? 26 : 22,
-                         selected ? sf::Color(255, 215, 0) : sf::Color(200, 200, 200),
-                         rowCx, rowTop + 12.f);
-            centeredText(window, practice::rowSubtext(i), 13, sf::Color(170, 170, 170), rowCx, rowTop + 40.f);
+            textdraw::centeredText(window, practice::branchLabel(practice::chooserRows()[static_cast<std::size_t>(i)]),
+                                   selected ? 26 : 22,
+                                   rowCx, rowTop + 12.f,
+                                   selected ? sf::Color(255, 215, 0) : sf::Color(200, 200, 200),
+                                   textdraw::Anchor::Center);
+            textdraw::centeredText(window, practice::rowSubtext(i), 13, rowCx, rowTop + 40.f,
+                                   sf::Color(170, 170, 170), textdraw::Anchor::Center);
         }
-        centeredText(window, practice::chooserHintLine(), 14, sf::Color(150, 150, 150), cx, h * 0.86f);
+        textdraw::centeredText(window, practice::chooserHintLine(), 14, cx, h * 0.86f,
+                               sf::Color(150, 150, 150), textdraw::Anchor::Center);
         return;
     }
 
@@ -537,11 +537,12 @@ void StrategyTrainer::draw(sf::RenderWindow& window, const sf::Texture& cardText
         for (std::size_t i = 0; i < drawnLines; ++i)
         {
             const bool heading = (i == 0);
-            centeredText(window, lines[i], static_cast<unsigned>(heading ? L.headingPt : L.bodyPt),
-                         heading ? sf::Color(255, 215, 0) : sf::Color(225, 225, 225),
-                         // D6b: the y comes from the ONE line-geometry source the --print-layout
-                         // table asks too, so the screen and the harness cannot drift apart (rule 7).
-                         cx, countingLineYAt(static_cast<int>(i), h));
+            textdraw::centeredText(window, lines[i], static_cast<unsigned>(heading ? L.headingPt : L.bodyPt),
+                                   // D6b: the y comes from the ONE line-geometry source the --print-layout
+                                   // table asks too, so the screen and the harness cannot drift apart (rule 7).
+                                   cx, countingLineYAt(static_cast<int>(i), h),
+                                   heading ? sf::Color(255, 215, 0) : sf::Color(225, 225, 225),
+                                   textdraw::Anchor::Center);
         }
 
         // The table itself, under the text panel: the seats' hands, the dealer's exposed card, and
@@ -580,9 +581,10 @@ void StrategyTrainer::draw(sf::RenderWindow& window, const sf::Texture& cardText
                 for (int c = 0; c < nCards; ++c)
                     drawCardAt(hand.getCard(c), fanLeft + static_cast<float>(c) * step + step / 2.f,
                                handY + cardEdge / 2.f, cardScale);
-                centeredText(window, seat.name + " - " + std::to_string(hand.getValue()),
-                             static_cast<unsigned>(L.seatNamePt), sf::Color(180, 255, 180), seatCx,
-                             L.seatNameY + static_cast<float>(hIdx) * 16.f * L.scale);
+                textdraw::centeredText(window, seat.name + " - " + std::to_string(hand.getValue()),
+                                       static_cast<unsigned>(L.seatNamePt), seatCx,
+                                       L.seatNameY + static_cast<float>(hIdx) * 16.f * L.scale,
+                                       sf::Color(180, 255, 180), textdraw::Anchor::Center);
             }
         }
 
@@ -593,8 +595,9 @@ void StrategyTrainer::draw(sf::RenderWindow& window, const sf::Texture& cardText
         if (!dealer.empty())
         {
             drawCardAt(dealer[0], cx, L.dealerTop + cardEdge / 2.f, cardScale);
-            centeredText(window, "Dealer shows - " + dealer[0].getBlackjackValueToString(),
-                         static_cast<unsigned>(L.labelPt), sf::Color(255, 215, 0), cx, L.dealerLabelY);
+            textdraw::centeredText(window, "Dealer shows - " + dealer[0].getBlackjackValueToString(),
+                                   static_cast<unsigned>(L.labelPt), cx, L.dealerLabelY,
+                                   sf::Color(255, 215, 0), textdraw::Anchor::Center);
         }
 
         // D6c: the count box, drawn from the ONE box-geometry source (world units from the h
@@ -625,8 +628,9 @@ void StrategyTrainer::draw(sf::RenderWindow& window, const sf::Texture& cardText
             window.draw(shape);
             const std::vector<std::string> boxLines = quizLines();
             for (std::size_t i = 0; i < boxLines.size(); ++i)
-                centeredText(window, boxLines[i], static_cast<unsigned>(L.boxPt), border, cx,
-                             countingBoxYAt(static_cast<int>(i), h));
+                textdraw::centeredText(window, boxLines[i], static_cast<unsigned>(L.boxPt),
+                                       cx, countingBoxYAt(static_cast<int>(i), h), border,
+                                       textdraw::Anchor::Center);
         }
         // D6d: the five targets, drawn from the ONE geometry the hit-test and the --print-layout
         // rows ask too, filled by the light each box shows (red on a wrong click, green on the
@@ -643,16 +647,18 @@ void StrategyTrainer::draw(sf::RenderWindow& window, const sf::Texture& cardText
                                                          : sf::Color(60, 60, 70, 200));
             window.draw(tile);
             if (i < static_cast<int>(actions.size()))
-                centeredText(window, std::string(1, static_cast<char>(actions[static_cast<std::size_t>(i)])),
-                             18, sf::Color(235, 235, 235),
-                             boxes[static_cast<std::size_t>(i)].position.x + boxes[static_cast<std::size_t>(i)].size.x / 2.f,
-                             boxes[static_cast<std::size_t>(i)].position.y + boxes[static_cast<std::size_t>(i)].size.y / 2.f);
+                textdraw::centeredText(window, std::string(1, static_cast<char>(actions[static_cast<std::size_t>(i)])),
+                                       18,
+                                       boxes[static_cast<std::size_t>(i)].position.x + boxes[static_cast<std::size_t>(i)].size.x / 2.f,
+                                       boxes[static_cast<std::size_t>(i)].position.y + boxes[static_cast<std::size_t>(i)].size.y / 2.f,
+                                       sf::Color(235, 235, 235), textdraw::Anchor::Center);
         }
         // The ask itself, from the same accessor the panel appends. D8c: the stack's ask band,
         // which sits a full ask-box below the count box -- boxes[0].position.y - 26 landed it
         // inside the box's frame.
         for (const auto& line : promptLines())
-            centeredText(window, line, static_cast<unsigned>(L.askPt), sf::Color(255, 215, 0), cx, L.askY);
+            textdraw::centeredText(window, line, static_cast<unsigned>(L.askPt), cx, L.askY,
+                                   sf::Color(255, 215, 0), textdraw::Anchor::Center);
 
         // D6d: the drill's own HUD switch, drawn from the authored Spec -- the rect, the label and
         // the value string all come from the ONE table, so the screen and the dump cannot drift.
@@ -666,9 +672,10 @@ void StrategyTrainer::draw(sf::RenderWindow& window, const sf::Texture& cardText
             tile.setFillColor(sf::Color(40, 40, 50, 200));
             window.draw(tile);
             const double value = promptOn_ ? 1.0 : 0.0;
-            centeredText(window, s.label + ": " + valuecontrol::valueString(s, value),
-                         static_cast<unsigned>(s.fontPx), sf::Color(200, 200, 200),
-                         slot.position.x + slot.size.x / 2.f, valuecontrol::slotYAt(s.name, h));
+            textdraw::centeredText(window, s.label + ": " + valuecontrol::valueString(s, value),
+                                   static_cast<unsigned>(s.fontPx),
+                                   slot.position.x + slot.size.x / 2.f, valuecontrol::slotYAt(s.name, h),
+                                   sf::Color(200, 200, 200), textdraw::Anchor::Center);
             break;
         }
 
@@ -678,13 +685,16 @@ void StrategyTrainer::draw(sf::RenderWindow& window, const sf::Texture& cardText
     }
 
     // Basic Strategy is today's trainer, unchanged.
-    centeredText(window, "Call the play basic strategy prescribes.", 15, sf::Color(200, 200, 200), cx, h * 0.09f + 74.f);
+    textdraw::centeredText(window, "Call the play basic strategy prescribes.", 15, cx,
+                           h * 0.09f + 74.f, sf::Color(200, 200, 200), textdraw::Anchor::Center);
 
     if (!active)
     {
         std::string prompt = lastVerdict.empty() ? "Press Enter to start." : lastVerdict;
-        centeredText(window, prompt, 20, sf::Color(235, 235, 235), cx, h * 0.46f);
-        centeredText(window, "Enter: start / restart    Esc: back to menu", 14, sf::Color(150, 150, 150), cx, h * 0.46f + 38.f);
+        textdraw::centeredText(window, prompt, 20, cx, h * 0.46f,
+                               sf::Color(235, 235, 235), textdraw::Anchor::Center);
+        textdraw::centeredText(window, "Enter: start / restart    Esc: back to menu", 14, cx,
+                               h * 0.46f + 38.f, sf::Color(150, 150, 150), textdraw::Anchor::Center);
         return;
     }
 
@@ -705,23 +715,28 @@ void StrategyTrainer::draw(sf::RenderWindow& window, const sf::Texture& cardText
     if (questionDealer.size() > 0)
         drawCardAt(questionDealer.getCard(0), dealerCx, cardsMidY);
 
-    centeredText(window, "Your hand - " + std::to_string(questionHand.getValue()),
-                 18, sf::Color(230, 230, 230), playerCx, cardsMidY + cardEdge / 2.f + 30.f);
+    textdraw::centeredText(window, "Your hand - " + std::to_string(questionHand.getValue()),
+                           18, playerCx, cardsMidY + cardEdge / 2.f + 30.f,
+                           sf::Color(230, 230, 230), textdraw::Anchor::Center);
     if (questionDealer.size() > 0)
-        centeredText(window, "Dealer shows - " + questionDealer.getCard(0).getBlackjackValueToString(),
-                     18, sf::Color(255, 215, 0), dealerCx, cardsMidY + cardEdge / 2.f + 30.f);
+        textdraw::centeredText(window, "Dealer shows - " + questionDealer.getCard(0).getBlackjackValueToString(),
+                               18, dealerCx, cardsMidY + cardEdge / 2.f + 30.f,
+                               sf::Color(255, 215, 0), textdraw::Anchor::Center);
 
     std::string statsText = "Accuracy " + std::to_string(static_cast<int>(stats.accuracyPercent() + 0.5f)) + "%" +
                             "   Correct " + std::to_string(stats.correctAnswers) + "/" +
                             std::to_string(stats.totalQuestions) + "   Streak " + std::to_string(stats.currentStreak);
-    centeredText(window, statsText, 16, sf::Color(220, 220, 220), cx, h * 0.565f);
+    textdraw::centeredText(window, statsText, 16, cx, h * 0.565f,
+                           sf::Color(220, 220, 220), textdraw::Anchor::Center);
 
     if (complete)
     {
         std::string summary = "Session over - Accuracy " + std::to_string(static_cast<int>(stats.accuracyPercent() + 0.5f)) + "%" +
                               "   Best streak " + std::to_string(stats.bestStreak);
-        centeredText(window, summary, 24, sf::Color(255, 215, 0), cx, h * 0.50f);
-        centeredText(window, "Press Enter for a new session", 15, sf::Color(150, 150, 150), cx, h * 0.50f + 40.f);
+        textdraw::centeredText(window, summary, 24, cx, h * 0.50f,
+                               sf::Color(255, 215, 0), textdraw::Anchor::Center);
+        textdraw::centeredText(window, "Press Enter for a new session", 15, cx,
+                               h * 0.50f + 40.f, sf::Color(150, 150, 150), textdraw::Anchor::Center);
         return;
     }
 
@@ -752,20 +767,23 @@ void StrategyTrainer::draw(sf::RenderWindow& window, const sf::Texture& cardText
             frame.setFillColor(sf::Color(255, 215, 0));
             window.draw(frame);
         }
-        centeredText(window, actionName(static_cast<char>(actions[i])),
-                     20, sf::Color(255, 255, 255), rect.position.x + rect.size.x / 2.f, rect.position.y + rect.size.y / 2.f);
+        textdraw::centeredText(window, actionName(static_cast<char>(actions[i])),
+                               20, rect.position.x + rect.size.x / 2.f,
+                               rect.position.y + rect.size.y / 2.f,
+                               sf::Color(255, 255, 255), textdraw::Anchor::Center);
     }
 
     const float keyHintY = buttonY + 46.f;
-    centeredText(window, "Keyboard:   H=Hit   D=Double Down   S=Stand   P=Split   Y or R=Surrender",
-                 13, sf::Color(150, 150, 150), cx, keyHintY);
+    textdraw::centeredText(window, "Keyboard:   H=Hit   D=Double Down   S=Stand   P=Split   Y or R=Surrender",
+                           13, cx, keyHintY, sf::Color(150, 150, 150), textdraw::Anchor::Center);
 
     if (!lastVerdict.empty())
-        centeredText(window, lastVerdict, 18, sf::Color(255, 235, 130), cx, keyHintY + 28.f);
+        textdraw::centeredText(window, lastVerdict, 18, cx, keyHintY + 28.f,
+                               sf::Color(255, 235, 130), textdraw::Anchor::Center);
 
     if (!timed)
-        centeredText(window, "Cards left: " + std::to_string(remainingCardsForTest()),
-                     12, sf::Color(120, 120, 120), cx, h - 24.f);
+        textdraw::centeredText(window, "Cards left: " + std::to_string(remainingCardsForTest()),
+                               12, cx, h - 24.f, sf::Color(120, 120, 120), textdraw::Anchor::Center);
 }
 
 std::vector<StrategyTrainer::Action> StrategyTrainer::buttonActions()

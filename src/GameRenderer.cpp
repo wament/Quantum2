@@ -16,6 +16,7 @@
 // it already fully-includes Replay/StrategyTrainer/Tournament above.
 #include "StatsDashboard.hpp"
 #include "FontManager.hpp"
+#include "TextDraw.hpp"   // R1: the ONE text-drawing layer (drawText / centeredText / drawSwatch)
 // B2c (the Decision Fork strip): the Replay screens' world-units geometry (the same
 // ReplayLayout the Replay pane draws into -- the A3 rule) and the pure marker/label layer
 // both draw sites read. Rule 7: the strings and the marker walk live in the pure layer so a
@@ -245,12 +246,7 @@ void GameRenderer::drawAchievementList(Game& game)
 
     // The title names the section the screen is showing -- the same label the switcher
     // logs and the tests read, so the on-screen check can prove the switch happened.
-    sf::Text title(FontManager::get(), achievementsSectionLabel(section), 34);
-    title.setFillColor(sf::Color(255, 215, 0));
-    const auto tb = title.getLocalBounds();
-    title.setOrigin(sf::Vector2f(tb.size.x / 2.0f, 0));
-    title.setPosition(sf::Vector2f(cx, L.titleY));
-    game.window.draw(title);
+    textdraw::centeredText(game.window, achievementsSectionLabel(section), 34, cx, L.titleY, sf::Color(255, 215, 0), textdraw::Anchor::Top);
 
     // Type scales with the row pitch so a compressed list stays readable rather than colliding.
     const float rowH = L.rowHeight;
@@ -270,20 +266,11 @@ void GameRenderer::drawAchievementList(Game& game)
             if (drawn >= L.visibleRows)
                 break;  // the rest would collide with the footer
 
-            sf::Text state(FontManager::get(), def.unlocked ? "[X]" : "[ ]", stateFont);
-            state.setFillColor(def.unlocked ? sf::Color(103, 255, 103) : sf::Color(160, 160, 160));
-            state.setPosition(sf::Vector2f(L.leftX, y));
-            game.window.draw(state);
+            textdraw::drawText(game.window, def.unlocked ? "[X]" : "[ ]", stateFont, sf::Vector2f(L.leftX, y), def.unlocked ? sf::Color(103, 255, 103) : sf::Color(160, 160, 160));
 
-            sf::Text name(FontManager::get(), def.name, nameFont);
-            name.setFillColor(def.unlocked ? sf::Color::White : sf::Color(190, 190, 190));
-            name.setPosition(sf::Vector2f(L.nameX, y));
-            game.window.draw(name);
+            textdraw::drawText(game.window, def.name, nameFont, sf::Vector2f(L.nameX, y), def.unlocked ? sf::Color::White : sf::Color(190, 190, 190));
 
-            sf::Text desc(FontManager::get(), def.description, descFont);
-            desc.setFillColor(sf::Color(160, 160, 160));
-            desc.setPosition(sf::Vector2f(L.nameX, y + rowH * 0.43f));
-            game.window.draw(desc);
+            textdraw::drawText(game.window, def.description, descFont, sf::Vector2f(L.nameX, y + rowH * 0.43f), sf::Color(160, 160, 160));
 
             y += rowH;
             ++drawn;
@@ -318,28 +305,16 @@ void GameRenderer::drawAchievementList(Game& game)
 
             // The armed marker is '>' on the armed id; '[X]' marks a challenge already met.
             const std::string marker = met ? std::string("[X]") : (armed ? std::string(">  ") : std::string("[ ]"));
-            sf::Text chState(FontManager::get(), marker, headFont);
-            chState.setFillColor(armed ? sf::Color(255, 215, 0) : (met ? sf::Color(103, 255, 103) : sf::Color(160, 160, 160)));
-            chState.setPosition(sf::Vector2f(L.leftX, cy));
-            game.window.draw(chState);
+            textdraw::drawText(game.window, marker, headFont, sf::Vector2f(L.leftX, cy), armed ? sf::Color(255, 215, 0) : (met ? sf::Color(103, 255, 103) : sf::Color(160, 160, 160)));
 
-            sf::Text chName(FontManager::get(), def.name, nameFont);
-            chName.setFillColor(armed ? sf::Color(255, 215, 0) : sf::Color(190, 190, 190));
-            chName.setPosition(sf::Vector2f(L.nameX, cy));
-            game.window.draw(chName);
+            textdraw::drawText(game.window, def.name, nameFont, sf::Vector2f(L.nameX, cy), armed ? sf::Color(255, 215, 0) : sf::Color(190, 190, 190));
 
-            sf::Text chDesc(FontManager::get(), def.description, descFont);
-            chDesc.setFillColor(sf::Color(160, 160, 160));
-            chDesc.setPosition(sf::Vector2f(L.nameX, cy + lineH * 0.43f));
-            game.window.draw(chDesc);
+            textdraw::drawText(game.window, def.description, descFont, sf::Vector2f(L.nameX, cy + lineH * 0.43f), sf::Color(160, 160, 160));
 
             // The streak readout is the manager's own -- never a second counter.
             const std::string streak = std::string("streak ") + std::to_string(game.challengeManager_.currentStreak(id)) +
                                        std::string(" / best ") + std::to_string(game.challengeManager_.bestStreak(id));
-            sf::Text chStreak(FontManager::get(), streak, descFont);
-            chStreak.setFillColor(sf::Color(160, 160, 160));
-            chStreak.setPosition(sf::Vector2f(L.nameX, cy + lineH * 0.70f));
-            game.window.draw(chStreak);
+            textdraw::drawText(game.window, streak, descFont, sf::Vector2f(L.nameX, cy + lineH * 0.70f), sf::Color(160, 160, 160));
             cy += lineH;
             ++chDrawn;
         }
@@ -348,10 +323,7 @@ void GameRenderer::drawAchievementList(Game& game)
         // above the footer gap.
         if (cy + lineH <= L.bandBottom)
         {
-            sf::Text chNote(FontManager::get(), "A constrained shoe is tagged in its career history.", descFont);
-            chNote.setFillColor(sf::Color(140, 140, 140));
-            chNote.setPosition(sf::Vector2f(L.leftX, cy));
-            game.window.draw(chNote);
+            textdraw::drawText(game.window, "A constrained shoe is tagged in its career history.", descFont, sf::Vector2f(L.leftX, cy), sf::Color(140, 140, 140));
         }
     }
 
@@ -360,15 +332,9 @@ void GameRenderer::drawAchievementList(Game& game)
     // on-screen gold-pixel probe both find it. Drawn at world x 40.f on the
     // footer line, left-aligned, so it never collides with the centred "Esc:
     // back" hint that stays exactly where it is.
-    sf::Text dailyRule(FontManager::get(), "Challenges never run inside the Daily", 14);
-    dailyRule.setFillColor(sf::Color(255, 215, 0));
-    dailyRule.setPosition(sf::Vector2f(40.f, L.footerY));
-    game.window.draw(dailyRule);
+    textdraw::drawText(game.window, "Challenges never run inside the Daily", 14, sf::Vector2f(40.f, L.footerY), sf::Color(255, 215, 0));
 
-    sf::Text hint(FontManager::get(), "Esc: back", 14);
-    hint.setFillColor(sf::Color(140, 140, 140));
-    hint.setPosition(sf::Vector2f(cx, L.footerY));
-    game.window.draw(hint);
+    textdraw::drawText(game.window, "Esc: back", 14, sf::Vector2f(cx, L.footerY), sf::Color(140, 140, 140));
 
     // C2b -- the switcher has to be findable on screen: the hint names the keys
     // the switcher actually answers (Left/Right, Tab also accepted), sits on the
@@ -391,12 +357,7 @@ void GameRenderer::drawPendingAchievement(Game& game)
         return;
 
     const float w = static_cast<float>(game.window.getSize().x);
-    sf::Text banner(FontManager::get(), std::string("NEW! ") + game.hudState.pendingAchievementName, 18);
-    banner.setFillColor(sf::Color(255, 215, 0));
-    const auto bb = banner.getLocalBounds();
-    banner.setOrigin(sf::Vector2f(bb.size.x / 2.0f, 0));
-    banner.setPosition(sf::Vector2f(w / 2.0f, 452.f));
-    game.window.draw(banner);
+    textdraw::centeredText(game.window, std::string("NEW! ") + game.hudState.pendingAchievementName, 18, w / 2.0f, 452.f, sf::Color(255, 215, 0), textdraw::Anchor::Top);
 }
 
 // Shared table-draw for Playing and Paused states (dealer + players + chips).
@@ -424,16 +385,9 @@ void GameRenderer::drawSoundStatus(Game& game) const
     const SoundManager::Settings s = game.sound_.settings();
     std::string label = s.muted ? "Sound: Muted" : "Sound: On";
 
-    sf::Text text(FontManager::get());
-    text.setString(label);
-    text.setCharacterSize(14);
-    text.setFillColor(sf::Color::White);
-
     const float x = static_cast<float>(Constants::WINDOW_WIDTH) - 96.f;
     const float y = static_cast<float>(Constants::WINDOW_HEIGHT) - 26.f;
-    text.setPosition(sf::Vector2f{x, y});
-
-    game.window.draw(text);
+    textdraw::drawText(game.window, label, 14, sf::Vector2f{x, y}, sf::Color::White);
 }
 
 // Split hands fan up-and-to-the-right from each seat's betting circle; the vertical step keeps them from piling on
@@ -750,10 +704,7 @@ void GameRenderer::drawPlayers(Game& game, const std::vector<PlayerHandLayout>& 
 
         // Draw player name and bankroll above their hand
         std::string playerLabel = p.getName() + "  $" + std::to_string(p.getBankroll());
-        sf::Text bankrollText(FontManager::get(), playerLabel, 16.f);
-        bankrollText.setFillColor(sf::Color(180, 255, 180));
-        bankrollText.setPosition(sf::Vector2f(Constants::PLAYER_X + xOffset - 20, Constants::PLAYER_Y + yOffset + 160.f));
-        game.window.draw(bankrollText);
+        textdraw::drawText(game.window, playerLabel, 16.f, sf::Vector2f(Constants::PLAYER_X + xOffset - 20, Constants::PLAYER_Y + yOffset + 160.f), sf::Color(180, 255, 180));
 
         if (playerIndex == game.activePlayerIndex && game.roundState == RoundState::PlayerTurn)
         {
@@ -765,10 +716,7 @@ void GameRenderer::drawPlayers(Game& game, const std::vector<PlayerHandLayout>& 
             highlight.setPosition(sf::Vector2f(lane.cx - (lane.cw) * 0.5f, Constants::PLAYER_Y + yOffset - 40.f));
             game.window.draw(highlight);
 
-            sf::Text turnLabel(FontManager::get(), "YOUR TURN", 14.f);
-            turnLabel.setFillColor(sf::Color(255, 255, 0));
-            turnLabel.setPosition(sf::Vector2f(lane.cx, Constants::PLAYER_Y + yOffset + 180.f));
-            game.window.draw(turnLabel);
+            textdraw::drawText(game.window, "YOUR TURN", 14.f, sf::Vector2f(lane.cx, Constants::PLAYER_Y + yOffset + 180.f), sf::Color(255, 255, 0));
         }
 
         for (std::size_t handIndex = 0; handIndex < p.hands.size(); handIndex++)
@@ -848,11 +796,7 @@ void GameRenderer::drawPlayers(Game& game, const std::vector<PlayerHandLayout>& 
             // Draw BUSTED label on top of busted hands
             if (hand.isBust())
             {
-                sf::Text bustedText(FontManager::get(), "BUSTED", 18.f);
-                bustedText.setFillColor(sf::Color(255, 0, 0));
-                bustedText.setStyle(sf::Text::Bold);
-                bustedText.setPosition(sf::Vector2f(fanLeftX, handY + 5.f));
-                game.window.draw(bustedText);
+                textdraw::drawText(game.window, "BUSTED", 18.f, sf::Vector2f(fanLeftX, handY + 5.f), sf::Color(255, 0, 0), true);
             }
 
             // Draw BLACKJACK! callout centered over a blackjack hand (green).
@@ -953,12 +897,7 @@ void GameRenderer::drawChips(Game& game, const std::vector<PlayerHandLayout>& la
             {
                 textColor = sf::Color::Black;
             }
-            sf::Text text(FontManager::get(), "$" + std::to_string(totalBet), 16.f);
-            text.setFillColor(textColor);
-            sf::FloatRect bounds = text.getLocalBounds();
-            text.setOrigin(sf::Vector2f(bounds.size.x / 2.f, bounds.size.y / 2.f));
-            text.setPosition(sf::Vector2f(chipX, chipY - stack.size() * 3.f));
-            game.window.draw(text);
+            textdraw::centeredText(game.window, "$" + std::to_string(totalBet), 16.f, chipX, chipY - stack.size() * 3.f, textColor, textdraw::Anchor::Center);
 
             if (hand.isDoubledDown())
             {
@@ -999,18 +938,8 @@ void GameRenderer::drawDeck(Game& game)
 void GameRenderer::drawInsurance(Game& game)
 {
     auto& p = game.players[game.activePlayerIndex];
-    sf::Text text(FontManager::get(),
-                  "Dealer shows an Ace\n\n"
-                  "Insurance Bet: $" +
-                      std::to_string(p.hands[p.currentHand].getInsuranceBet()) +
-                      "\n\n"
-                      "Up/Down : Change\n"
-                      "Enter : Confirm\n"
-                      "Esc : Decline",
-                  12.f);
-    text.setFillColor(sf::Color::White);
-    text.setPosition(sf::Vector2f(400.f, 500.f));
-    game.window.draw(text);
+    const std::string insurancePrompt = "Dealer shows an Ace\n\n" "Insurance Bet: $" + std::to_string(p.hands[p.currentHand].getInsuranceBet()) + "\n\n" "Up/Down : Change\n" "Enter : Confirm\n" "Esc : Decline";
+    textdraw::drawText(game.window, insurancePrompt, 12.f, sf::Vector2f(400.f, 500.f), sf::Color::White);
 }
 
 static std::string sideBetKindName(SideBetKind kind)
@@ -1139,27 +1068,18 @@ void GameRenderer::drawPlaySession(Game& g)
         constexpr float controlsY = static_cast<float>(Constants::WINDOW_HEIGHT) - Constants::Hud::BOTTOM_HEIGHT - 24.f; // row of the main controls strip
         const float hintX = Constants::HANDS_LEFT_MARGIN;                                                              // just inside the play band, past the left-panel charts
 
-        sf::Text hint(FontManager::get(), g.bettingControlsHint(), 13.f);
-        hint.setFillColor(sf::Color(180, 180, 180));
-        hint.setPosition(sf::Vector2f(hintX, controlsY - 30.f));
-        g.window.draw(hint);
+        textdraw::drawText(g.window, g.bettingControlsHint(), 13.f, sf::Vector2f(hintX, controlsY - 30.f), sf::Color(180, 180, 180));
 
         if (g.canPlaceBets())
         {
-            sf::Text sideHint(FontManager::get(), g.sideBetControlsHint(), 13.f);
-            sideHint.setFillColor(sf::Color(255, 215, 0));
-            sideHint.setPosition(sf::Vector2f(hintX, controlsY - 14.f));
-            g.window.draw(sideHint);
+            textdraw::drawText(g.window, g.sideBetControlsHint(), 13.f, sf::Vector2f(hintX, controlsY - 14.f), sf::Color(255, 215, 0));
 
             // Show the active side bet's paytable so a player can read the odds before confirming (U9). Single source of truth:
             // SideBetEvaluator::paytableText(); rendered only when a non-None kind has been selected.
             std::string paytable = SideBetEvaluator::paytableText(g.activeSideBetKind());
             if (!paytable.empty())
             {
-                sf::Text pay(FontManager::get(), paytable, 12.f);
-                pay.setFillColor(sf::Color(230, 230, 230));
-                pay.setPosition(sf::Vector2f(hintX, controlsY - 46.f));
-                g.window.draw(pay);
+                textdraw::drawText(g.window, paytable, 12.f, sf::Vector2f(hintX, controlsY - 46.f), sf::Color(230, 230, 230));
             }
         }
     }
@@ -1177,12 +1097,8 @@ void GameRenderer::drawTournamentBanner(Game& g)
     const float cx = worldSizeOf(g).x / 2.0f;
     auto center = [&](const std::string& label, int size, sf::Color color, float y)
     {
-        sf::Text t(FontManager::get(), label, static_cast<unsigned int>(size));
-        t.setFillColor(color);
-        sf::FloatRect b = t.getLocalBounds();
-        t.setOrigin(sf::Vector2f(b.size.x / 2.0f, b.size.y / 2.0f));
-        t.setPosition(sf::Vector2f(cx, y));
-        g.window.draw(t);
+        textdraw::centeredText(g.window, label, static_cast<unsigned int>(size), cx, y, color,
+                               textdraw::Anchor::Center);
     };
 
     // The drawn strings come from Game's pure accessor -- the same source the tests
@@ -1226,12 +1142,8 @@ void GameRenderer::drawDailyBanner(Game& g)
     const float cx = g.window.getSize().x / 2.0f;
     auto center = [&](const std::string& label, int size, sf::Color color, float y)
     {
-        sf::Text t(FontManager::get(), label, static_cast<unsigned int>(size));
-        t.setFillColor(color);
-        sf::FloatRect b = t.getLocalBounds();
-        t.setOrigin(sf::Vector2f(b.size.x / 2.0f, b.size.y / 2.0f));
-        t.setPosition(sf::Vector2f(cx, y));
-        g.window.draw(t);
+        textdraw::centeredText(g.window, label, static_cast<unsigned int>(size), cx, y, color,
+                               textdraw::Anchor::Center);
     };
 
     const int streak = g.players.empty() ? 0 : g.players[0].dailyStreak();
@@ -1264,12 +1176,8 @@ void GameRenderer::drawTournamentLeaderboard(Game& g)
     const float cx = g.window.getSize().x / 2.0f;
     auto center = [&](const std::string& label, int size, sf::Color color, float y)
     {
-        sf::Text t(FontManager::get(), label, static_cast<unsigned int>(size));
-        t.setFillColor(color);
-        sf::FloatRect b = t.getLocalBounds();
-        t.setOrigin(sf::Vector2f(b.size.x / 2.0f, b.size.y / 2.0f));
-        t.setPosition(sf::Vector2f(cx, y));
-        g.window.draw(t);
+        textdraw::centeredText(g.window, label, static_cast<unsigned int>(size), cx, y, color,
+                               textdraw::Anchor::Center);
     };
 
     std::vector<std::string> names;
@@ -1320,10 +1228,7 @@ void GameRenderer::drawSideBet(Game& game)
         label += sidebet::resultLabel(game.hudState.sideBetWager, game.hudState.sideBetPayout);
     }
 
-    sf::Text text(FontManager::get(), label, 12.f);
-    text.setFillColor(sf::Color(255, 215, 0));
-    text.setPosition(sf::Vector2f(x, y));
-    game.window.draw(text);
+    textdraw::drawText(game.window, label, 12.f, sf::Vector2f(x, y), sf::Color(255, 215, 0));
 }
 
 void GameRenderer::drawSummaryOverlay(Game& game)
@@ -1351,10 +1256,7 @@ void GameRenderer::drawSummaryOverlay(Game& game)
         float summaryX = Constants::PLAYER_X + pos.x + handWidth / 2.f - 50.f;
         float summaryY = Constants::PLAYER_Y + pos.y + Constants::CARD_HEIGHT + 120.f;
 
-        sf::Text text(FontManager::get(), game.hudState.playerSummaries[i], 14.f);
-        text.setFillColor(textColor);
-        text.setPosition(sf::Vector2f(summaryX, summaryY));
-        game.window.draw(text);
+        textdraw::drawText(game.window, game.hudState.playerSummaries[i], 14.f, sf::Vector2f(summaryX, summaryY), textColor);
     }
 }
 
@@ -1560,27 +1462,14 @@ void GameRenderer::drawNameEntry(Game& game)
     game.window.clear(sf::Color(20, 20, 30));
     const float cx = static_cast<float>(game.window.getSize().x) / 2.0f;
 
-    sf::Text prompt(FontManager::get(), "Enter your name", 36);
-    prompt.setFillColor(sf::Color(255, 215, 0));
-    sf::FloatRect pb = prompt.getLocalBounds();
-    prompt.setOrigin(sf::Vector2f(pb.size.x / 2.0f, 0));
-    prompt.setPosition(sf::Vector2f(cx, 180.0f));
-    game.window.draw(prompt);
+    textdraw::centeredText(game.window, "Enter your name", 36, cx, 180.0f, sf::Color(255, 215, 0), textdraw::Anchor::Top);
 
     const std::string current = game.nameEntryText();
-    sf::Text nameFont(FontManager::get(), current.empty() ? "_" : current + "_", 30);
-    nameFont.setFillColor(sf::Color(240, 240, 240));
-    nameFont.setPosition(sf::Vector2f(cx, 260.0f));
-    game.window.draw(nameFont);
+    textdraw::drawText(game.window, current.empty() ? "_" : current + "_", 30, sf::Vector2f(cx, 260.0f), sf::Color(240, 240, 240));
 
     const unsigned remaining = Constants::MAX_PLAYER_NAME_LENGTH - static_cast<unsigned>(current.size());
     // ASCII-only: sf::String decodes std::string as ANSI, so the previous U+2022 bullets arrived as mojibake.
-    sf::Text hint(FontManager::get(), nameEntryHintText(remaining), 20);
-    hint.setFillColor(sf::Color(180, 180, 180));
-    sf::FloatRect hb = hint.getLocalBounds();
-    hint.setOrigin(sf::Vector2f(hb.size.x / 2.0f, 0));
-    hint.setPosition(sf::Vector2f(cx, 340.0f));
-    game.window.draw(hint);
+    textdraw::centeredText(game.window, nameEntryHintText(remaining), 20, cx, 340.0f, sf::Color(180, 180, 180), textdraw::Anchor::Top);
 }
 
 // Greedy word wrap in ASCII, for the rejection reason on the shoe-code screen. The reason strings come
@@ -1619,31 +1508,13 @@ void GameRenderer::drawShoeCodeEntry(Game& game)
     game.window.clear(sf::Color(20, 20, 30));
     const float cx = static_cast<float>(game.window.getSize().x) / 2.0f;
 
-    sf::Text prompt(FontManager::get(), "Load a shoe code", 36);
-    prompt.setFillColor(sf::Color(255, 215, 0));
-    sf::FloatRect pb = prompt.getLocalBounds();
-    prompt.setOrigin(sf::Vector2f(pb.size.x / 2.0f, 0));
-    prompt.setPosition(sf::Vector2f(cx, 150.0f));
-    game.window.draw(prompt);
+    textdraw::centeredText(game.window, "Load a shoe code", 36, cx, 150.0f, sf::Color(255, 215, 0), textdraw::Anchor::Top);
 
     const std::string current = game.shoeCodeEntryText();
-    sf::Text codeFont(FontManager::get(), current.empty() ? "_" : current + "_", 28);
-    codeFont.setFillColor(sf::Color(240, 240, 240));
-    sf::FloatRect cb = codeFont.getLocalBounds();
-    codeFont.setOrigin(sf::Vector2f(cb.size.x / 2.0f, 0));
-    codeFont.setPosition(sf::Vector2f(cx, 240.0f));
-    game.window.draw(codeFont);
+    textdraw::centeredText(game.window, current.empty() ? "_" : current + "_", 28, cx, 240.0f, sf::Color(240, 240, 240), textdraw::Anchor::Top);
 
     const unsigned remaining = Constants::MAX_SHOE_CODE_INPUT - static_cast<unsigned>(current.size());
-    sf::Text hint(FontManager::get(),
-                  "Ctrl+V pastes   type to correct   Backspace edits   Enter loads   Esc cancels   " +
-                      std::to_string(remaining) + " characters left",
-                  18);
-    hint.setFillColor(sf::Color(180, 180, 180));
-    sf::FloatRect hb = hint.getLocalBounds();
-    hint.setOrigin(sf::Vector2f(hb.size.x / 2.0f, 0));
-    hint.setPosition(sf::Vector2f(cx, 310.0f));
-    game.window.draw(hint);
+    textdraw::centeredText(game.window, "Ctrl+V pastes   type to correct   Backspace edits   Enter loads   Esc cancels   " + std::to_string(remaining) + " characters left", 18, cx, 310.0f, sf::Color(180, 180, 180), textdraw::Anchor::Top);
 
     // C3a: the paste BUTTON. The label and the box come from shoeshare, so the click
     // site in InputHandler hits exactly what is drawn here -- and this screen keeps
@@ -1661,12 +1532,7 @@ void GameRenderer::drawShoeCodeEntry(Game& game)
         box.setOutlineThickness(1.0f);
         game.window.draw(box);
 
-        sf::Text label(FontManager::get(), shoeshare::kPasteButtonLabel, 18);
-        label.setFillColor(sf::Color(220, 220, 160));
-        sf::FloatRect lb = label.getLocalBounds();
-        label.setOrigin(sf::Vector2f(lb.size.x / 2.0f, 0.0f));
-        label.setPosition(sf::Vector2f(button.x + button.w / 2.0f, button.y + button.h * 0.15f));
-        game.window.draw(label);
+        textdraw::centeredText(game.window, shoeshare::kPasteButtonLabel, 18, button.x + button.w / 2.0f, button.y + button.h * 0.15f, sf::Color(220, 220, 160), textdraw::Anchor::Top);
     }
 
     const std::string& status = game.shoeCodeEntryStatus();
@@ -1675,12 +1541,7 @@ void GameRenderer::drawShoeCodeEntry(Game& game)
     float y = 380.0f;
     for (const std::string& line : wrap_status_lines(status, 52))
     {
-        sf::Text statusText(FontManager::get(), line, 20);
-        statusText.setFillColor(sf::Color(255, 120, 120));
-        sf::FloatRect sb = statusText.getLocalBounds();
-        statusText.setOrigin(sf::Vector2f(sb.size.x / 2.0f, 0));
-        statusText.setPosition(sf::Vector2f(cx, y));
-        game.window.draw(statusText);
+        textdraw::centeredText(game.window, line, 20, cx, y, sf::Color(255, 120, 120), textdraw::Anchor::Top);
         y += 28.0f;
     }
 }
@@ -1738,12 +1599,8 @@ void GameRenderer::drawDailySummary(Game& game)
     const float cx = world.x / 2.0f;
     auto center = [&](const std::string& label, unsigned int size, sf::Color color, float yWorld)
     {
-        sf::Text t(FontManager::get(), label, size);
-        t.setFillColor(color);
-        sf::FloatRect b = t.getLocalBounds();
-        t.setOrigin(sf::Vector2f(b.size.x / 2.0f, b.size.y / 2.0f));
-        t.setPosition(sf::Vector2f(cx, yWorld));
-        game.window.draw(t);
+        textdraw::centeredText(game.window, label, size, cx, yWorld, color,
+                               textdraw::Anchor::Center);
     };
 
     const Daily::SummaryData d = game.dailySummaryData();
@@ -1786,12 +1643,8 @@ void GameRenderer::drawDailyHistory(Game& game)
     const float cx = world.x / 2.0f;
     auto center = [&](const std::string& label, unsigned int size, sf::Color color, float yWorld)
     {
-        sf::Text t(FontManager::get(), label, size);
-        t.setFillColor(color);
-        sf::FloatRect b = t.getLocalBounds();
-        t.setOrigin(sf::Vector2f(b.size.x / 2.0f, b.size.y / 2.0f));
-        t.setPosition(sf::Vector2f(cx, yWorld));
-        game.window.draw(t);
+        textdraw::centeredText(game.window, label, size, cx, yWorld, color,
+                               textdraw::Anchor::Center);
     };
 
     center("PAST DAILY CHALLENGES", 36, sf::Color(255, 215, 0), 0.16f * world.y);
@@ -1834,12 +1687,7 @@ void GameRenderer::drawMainMenu(Game& game)
 
     // U10b: render from the single canonical window-title brand string instead of a hardcoded uppercase literal, so the in-app
     // banner and the OS window title can never drift apart (both read Constants::WINDOW_TITLE).
-    sf::Text title(FontManager::get(), Constants::WINDOW_TITLE, 36);
-    title.setFillColor(sf::Color(255, 215, 0));
-    sf::FloatRect tb = title.getLocalBounds();
-    title.setOrigin(sf::Vector2f(tb.size.x / 2.0f, 0));
-    title.setPosition(sf::Vector2f(cx, 150.0f * scale));
-    game.window.draw(title);
+    textdraw::centeredText(game.window, Constants::WINDOW_TITLE, 36, cx, 150.0f * scale, sf::Color(255, 215, 0), textdraw::Anchor::Top);
 
     int hoveredIndex = getHoveredMenuItemIndex(game);
 
@@ -1940,10 +1788,7 @@ void GameRenderer::drawMainMenu(Game& game)
 
     // Controls hint sits below every menu row, derived from the last row's position (it previously sat at a fixed
     // y=470, directly on top of the Achievements row). Kept centred horizontally like the title above.
-    sf::Text instr(FontManager::get(), "Up/Down: navigate  Enter: select  Esc: quit", 14);
-    instr.setFillColor(sf::Color(140, 140, 140));
-    instr.setPosition(sf::Vector2f(cx, mainMenuHintYAt(world.y)));
-    game.window.draw(instr);
+    textdraw::drawText(game.window, "Up/Down: navigate  Enter: select  Esc: quit", 14, sf::Vector2f(cx, mainMenuHintYAt(world.y)), sf::Color(140, 140, 140));
 }
 
 // render the in-game rules-config panel. Each editable rule is one row: label on the left,
@@ -1961,37 +1806,20 @@ void GameRenderer::drawGameRules(Game& game)
     const auto& rows = gameRuleRows();
     const ListLayout L = gameRulesLayout(world.x, world.y, static_cast<int>(rows.size()));
 
-    sf::Text title(FontManager::get(), "Custom Game Rules", 36);
-    title.setFillColor(sf::Color(255, 215, 0));
-    {
-        sf::FloatRect tb = title.getLocalBounds();
-        title.setOrigin(sf::Vector2f(tb.size.x / 2.0f, 0));
-    }
-    title.setPosition(sf::Vector2f(cx, L.titleY));
-    game.window.draw(title);
+    textdraw::centeredText(game.window, "Custom Game Rules", 36, cx, L.titleY, sf::Color(255, 215, 0), textdraw::Anchor::Top);
 
     const int visible = std::min(static_cast<int>(rows.size()), L.visibleRows);
     for (int i = 0; i < visible; ++i)
     {
         bool selected = (i == game.gameRulesSelectedRow);
         std::string lineText = std::string(selected ? "> " : "  ") + rows[i].label + "   " + gameRuleDescription(game.gameRules_, rows[i].id);
-        sf::Text line(FontManager::get(), lineText, 24);
-        line.setFillColor(selected ? sf::Color(255, 255, 255) : sf::Color(200, 200, 200));
         // C2c: the row's text keeps its default (0,0) origin, so its LEFT edge is the position -- one shared
         // x for every row (left-aligned), derived from the widest row. The old defect drew at cx, which put
         // the text's left edge on the world centre and read the whole panel off to the right.
-        line.setPosition(sf::Vector2f(L.leftX, L.startRowY + static_cast<float>(i) * L.rowHeight));
-        game.window.draw(line);
+        textdraw::drawText(game.window, lineText, 24, sf::Vector2f(L.leftX, L.startRowY + static_cast<float>(i) * L.rowHeight), selected ? sf::Color(255, 255, 255) : sf::Color(200, 200, 200));
     }
 
-    sf::Text instr(FontManager::get(), "Up/Down: select   Left/Right: change   Esc: done", 14);
-    instr.setFillColor(sf::Color(140, 140, 140));
-    {
-        sf::FloatRect ib = instr.getLocalBounds();
-        instr.setOrigin(sf::Vector2f(ib.size.x / 2.0f, 0));
-    }
-    instr.setPosition(sf::Vector2f(cx, L.footerY));
-    game.window.draw(instr);
+    textdraw::centeredText(game.window, "Up/Down: select   Left/Right: change   Esc: done", 14, cx, L.footerY, sf::Color(140, 140, 140), textdraw::Anchor::Top);
 }
 
 
@@ -2015,12 +1843,7 @@ void GameRenderer::drawPauseMenu(Game& game)
     panel.setOutlineThickness(2.f);
     game.window.draw(panel);
 
-    sf::Text title(FontManager::get(), "PAUSED", 36);
-    title.setFillColor(sf::Color(255, 215, 0));
-    sf::FloatRect tb = title.getLocalBounds();
-    title.setOrigin(sf::Vector2f(tb.size.x / 2.0f, 0));
-    title.setPosition(sf::Vector2f(cx, L.titleY));
-    game.window.draw(title);
+    textdraw::centeredText(game.window, "PAUSED", 36, cx, L.titleY, sf::Color(255, 215, 0), textdraw::Anchor::Top);
 
     int hoveredIndex = getHoveredPauseMenuItemIndex(game);
     for (int i = 0; i < static_cast<int>(pauseMenuItems().size()); ++i)
@@ -2032,12 +1855,7 @@ void GameRenderer::drawPauseMenu(Game& game)
         drawMenuItem(game, item.label, selected, pauseRowY(game, i), hovered);
     }
 
-    sf::Text instr(FontManager::get(), "Up/Down: navigate  Enter: select  Esc: resume", 14);
-    instr.setFillColor(sf::Color(140, 140, 140));
-    sf::FloatRect ib = instr.getLocalBounds();
-    instr.setOrigin(sf::Vector2f(ib.size.x / 2.0f, 0));
-    instr.setPosition(sf::Vector2f(cx, L.instrY));
-    game.window.draw(instr);
+    textdraw::centeredText(game.window, "Up/Down: navigate  Enter: select  Esc: resume", 14, cx, L.instrY, sf::Color(140, 140, 140), textdraw::Anchor::Top);
 
     // IDEAS.md #4: the shoe's code, shown while paused -- the one screen where the player has the time
     // to read it and copy it. Drawn in WORLD units at the overlay's top-left, clear of the centred
@@ -2047,19 +1865,9 @@ void GameRenderer::drawPauseMenu(Game& game)
     const std::string code = game.importedActive() ? game.importedCode() : game.currentShoeCode();
     if (!code.empty())
     {
-        sf::Text codeText(FontManager::get(), "Shoe code   " + code, 22);
-        codeText.setFillColor(sf::Color(255, 215, 0));
-        codeText.setPosition(sf::Vector2f(40.f, 40.f));
-        game.window.draw(codeText);
+        textdraw::drawText(game.window, "Shoe code   " + code, 22, sf::Vector2f(40.f, 40.f), sf::Color(255, 215, 0));
 
-        sf::Text codeHint(FontManager::get(),
-                          game.importedActive()
-                              ? "the code you loaded   C copies it to the clipboard"
-                              : "C copies it to the clipboard   a friend pastes it under Load Shoe Code",
-                          14);
-        codeHint.setFillColor(sf::Color(190, 190, 190));
-        codeHint.setPosition(sf::Vector2f(40.f, 70.f));
-        game.window.draw(codeHint);
+        textdraw::drawText(game.window, game.importedActive() ? "the code you loaded   C copies it to the clipboard" : "C copies it to the clipboard   a friend pastes it under Load Shoe Code", 14, sf::Vector2f(40.f, 70.f), sf::Color(190, 190, 190));
     }
 }
 
@@ -2110,34 +1918,22 @@ void GameRenderer::drawReplayFork(Game& game)
     // lens and must say so, unmissably (20pt red, the FIRST line of the strip). The string is
     // rows[0], which Game's own accessor put there -- it is never restated or reworded here;
     // the test pins ForkStrip::kStudyLabel against it byte-for-byte.
-    sf::Text label(FontManager::get(), rows[0], 20);
-    label.setFillColor(sf::Color(255, 60, 60));
-    label.setPosition({g.stripLeft, g.labelTop});
-    game.window.draw(label);
+    textdraw::drawText(game.window, rows[0], 20, {g.stripLeft, g.labelTop}, sf::Color(255, 60, 60));
 
     // drift caveat -- rule 8's honesty half: a different action consumes a different number of
     // cards, so from the next round on everyone gets different cards. Realistic, not a bug,
     // but it must be ON SCREEN or players read the second line as fate. A tooltip is not in
     // scope and does not count.
-    sf::Text caveat(FontManager::get(), rows[1], 14);
-    caveat.setFillColor(sf::Color(200, 200, 210));
-    caveat.setPosition({g.stripLeft, g.caveatTop});
-    game.window.draw(caveat);
+    textdraw::drawText(game.window, rows[1], 14, {g.stripLeft, g.caveatTop}, sf::Color(200, 200, 210));
 
     // Line 1 -- the played line, rows[2], whose divergence key is the fork's own
     // (round, hand): the two lines split at exactly this decision.
-    sf::Text taken(FontManager::get(), rows[2], 14);
-    taken.setFillColor(sf::Color(230, 230, 230));
-    taken.setPosition({g.stripLeft, g.stripTop + 2.f * g.stripLineH});
-    game.window.draw(taken);
+    textdraw::drawText(game.window, rows[2], 14, {g.stripLeft, g.stripTop + 2.f * g.stripLineH}, sf::Color(230, 230, 230));
 
     // Line 2 -- the forked line, rows[3], built from the module's verdict (DecisionFork::verdict
     // returns the literal "fork", so the text is built from result() + the markers, never from
     // prose). The ">>" opens it at the divergence point.
-    sf::Text whatIf(FontManager::get(), rows[3], 14);
-    whatIf.setFillColor(sf::Color(0, 220, 220)); // the fork line's colour, matching the ">>" markers
-    whatIf.setPosition({g.stripLeft, g.stripTop + 3.f * g.stripLineH});
-    game.window.draw(whatIf);
+    textdraw::drawText(game.window, rows[3], 14, {g.stripLeft, g.stripTop + 3.f * g.stripLineH}, sf::Color(0, 220, 220)); // the fork line's colour, matching the ">>" markers
 }
 
 // ---- B4c: the Simulation Lab (AppMode::Simulation) --------------------------
@@ -2198,12 +1994,8 @@ void GameRenderer::drawSimulationLab(Game& game)
     {
         if (yWorld < 0.f)
             return;
-        sf::Text t(FontManager::get(), text, size);
-        t.setFillColor(color);
-        sf::FloatRect b = t.getLocalBounds();
-        t.setOrigin(sf::Vector2f(b.size.x / 2.0f, b.size.y / 2.0f));
-        t.setPosition(sf::Vector2f(x, yWorld));
-        game.window.draw(t);
+        textdraw::centeredText(game.window, text, size, x, yWorld, color,
+                               textdraw::Anchor::Center);
     };
 
     auto center = [&](const std::string& text, unsigned int size, const sf::Color& color, float yWorld)
@@ -2469,17 +2261,11 @@ void GameRenderer::drawSimulationLab(Game& game)
     // the gutter it owns, the tree's convention.
     if (!labAxes.title.text.empty())
     {
-        sf::Text t(FontManager::get(), labAxes.title.text, static_cast<unsigned>(14u * scale + 0.5f));
-        t.setFillColor(sf::Color(220, 220, 220));
-        t.setPosition(sf::Vector2f(labAxes.title.box.left, labAxes.title.box.top));
-        game.window.draw(t);
+        textdraw::drawText(game.window, labAxes.title.text, static_cast<unsigned>(14u * scale + 0.5f), sf::Vector2f(labAxes.title.box.left, labAxes.title.box.top), sf::Color(220, 220, 220));
     }
     if (!labAxes.labels.x.text.empty())
     {
-        sf::Text t(FontManager::get(), labAxes.labels.x.text, 12u);
-        t.setFillColor(sf::Color(150, 150, 150));
-        t.setPosition(sf::Vector2f(labAxes.labels.x.box.left, labAxes.labels.x.box.top));
-        game.window.draw(t);
+        textdraw::drawText(game.window, labAxes.labels.x.text, 12u, sf::Vector2f(labAxes.labels.x.box.left, labAxes.labels.x.box.top), sf::Color(150, 150, 150));
     }
     if (!labAxes.labels.y.text.empty())
     {
@@ -2513,10 +2299,7 @@ void GameRenderer::drawSimulationLab(Game& game)
             // the box, the string comes from the surface's own labels.
             if (row < labLabels.series.size() && !labLabels.series[row].name.empty())
             {
-                sf::Text name(FontManager::get(), labLabels.series[row].name, 12u);
-                name.setFillColor(sf::Color(180, 180, 180));
-                name.setPosition(sf::Vector2f(lr.text.left, lr.text.top));
-                game.window.draw(name);
+                textdraw::drawText(game.window, labLabels.series[row].name, 12u, sf::Vector2f(lr.text.left, lr.text.top), sf::Color(180, 180, 180));
             }
             ++row;
         }

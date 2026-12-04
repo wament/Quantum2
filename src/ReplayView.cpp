@@ -9,6 +9,7 @@
 #include "BasicStrategy.hpp"
 #include "ReplayLayout.hpp"
 #include "ForkStrip.hpp" // B2c: the pure marker / two-line / label layer (rule 7)
+#include "TextDraw.hpp" // R1: the ONE text-drawing layer every renderer calls (header-only)
 #include <sstream>
 #include <iomanip>
 #include <string>
@@ -44,35 +45,23 @@ void ReplayView::drawHistoryList()
     // to see WHICH one a row came from. Labels are ASCII (U13: SFML decodes std::string as ANSI).
     const std::string sourceLabel = replay.historySourceLabel();
     const std::string titleText = "Review History - " + sourceLabel + " - Select a Shoe";
-    sf::Text title(font, titleText, 28);
-    title.setString(titleText);
-    title.setPosition({60.f, 30.f});
-    window.draw(title);
+    textdraw::drawText(window, titleText, 28, {60.f, 30.f}, sf::Color::White);
 
     const std::string instructionsText = "Up/Down navigate  *  Enter: replay  *  Tab: switch history  *  C: copy shoe  *  V: paste shoe  *  Esc: exit";
-    sf::Text instructions(font, instructionsText, 16);
-    instructions.setString(instructionsText);
-    instructions.setPosition({60.f, 70.f});
-    window.draw(instructions);
+    textdraw::drawText(window, instructionsText, 16, {60.f, 70.f}, sf::Color::White);
 
     // The last copy/paste outcome, on the line under the instructions. It is the visible half of the
     // share path: a 24 KB paste that is refused for one bad field must SAY why, or it reads as a
     // broken key. Cleared by the caller when it is shown once.
     if (!replay.statusMessage().empty())
     {
-        sf::Text status(font, replay.statusMessage(), 16);
-        status.setString(replay.statusMessage());
-        status.setPosition({60.f, 92.f});
-        window.draw(status);
+        textdraw::drawText(window, replay.statusMessage(), 16, {60.f, 92.f}, sf::Color::White);
     }
 
     if (replay.historyEntries.empty())
     {
         const std::string noneText = "No " + sourceLabel + " shoes recorded yet.";
-        sf::Text none(font, noneText, 20);
-        none.setString(noneText);
-        none.setPosition({60.f, 120.f});
-        window.draw(none);
+        textdraw::drawText(window, noneText, 20, {60.f, 120.f}, sf::Color::White);
         return;
     }
 
@@ -165,12 +154,8 @@ void ReplayView::drawReplayView()
     window.draw(table);
 
     // Title bar
-    sf::Text title(font, "", 20);
-    title.setString("Replay - Shoe #" + std::to_string(replay.currentShoeIndex + 1) +
-                    " | Round " + std::to_string(state.roundIndex + 1) +
-                    " of " + std::to_string(state.totalRounds));
-    title.setPosition({60.f, 15.f});
-    window.draw(title);
+    const std::string titleBar = "Replay - Shoe #" + std::to_string(replay.currentShoeIndex + 1) + " | Round " + std::to_string(state.roundIndex + 1) + " of " + std::to_string(state.totalRounds);
+    textdraw::drawText(window, titleBar, 20, {60.f, 15.f}, sf::Color::White);
 
     // Dealer cards (top center)
     drawTable(state);
@@ -233,12 +218,8 @@ void ReplayView::drawTable(const ReplayInternals::ReplayState &state)
     if (state.dealerHand.size() > 0)
     {
         int dealerValue = state.dealerHand.getValue();
-        sf::Text label(font, "", 16);
-        label.setString(state.dealerHoleCardVisible
-                            ? "Dealer: " + std::to_string(dealerValue)
-                            : "Dealer: ?");
-        label.setPosition({centerX + state.dealerHand.size() * 60.f + 10.f, dealerY + 20.f});
-        window.draw(label);
+        const std::string dealerReadout = state.dealerHoleCardVisible ? "Dealer: " + std::to_string(dealerValue) : "Dealer: ?";
+        textdraw::drawText(window, dealerReadout, 16, {centerX + state.dealerHand.size() * 60.f + 10.f, dealerY + 20.f}, sf::Color::White);
     }
 
     // --- Player hands ---
@@ -263,7 +244,6 @@ void ReplayView::drawTable(const ReplayInternals::ReplayState &state)
             window.draw(card);
         }
 
-        sf::Text label(font, "", 14);
         std::string statusStr = std::to_string(hand.getValue());
         if (hand.isBlackjack())
             statusStr += " BJ";
@@ -272,14 +252,9 @@ void ReplayView::drawTable(const ReplayInternals::ReplayState &state)
         else if (hand.isSurrendered)
             statusStr += " S";
 
-        label.setFillColor((h == static_cast<size_t>(state.currentHandIndex))
-
-                               ? sf::Color(255, 215, 0)
-                               : sf::Color(200, 200, 200));
         std::string seatName = hand.playerName.empty() ? "Player" : hand.playerName;
-        label.setString(seatName + ": " + statusStr + " | $" + std::to_string(hand.bet));
-        label.setPosition({handX, playerY - hand.cards.size() * 16.f - 20.f});
-        window.draw(label);
+        const sf::Color readoutColor = (h == static_cast<size_t>(state.currentHandIndex)) ? sf::Color(255, 215, 0) : sf::Color(200, 200, 200);
+        textdraw::drawText(window, seatName + ": " + statusStr + " | $" + std::to_string(hand.bet), 14, {handX, playerY - hand.cards.size() * 16.f - 20.f}, readoutColor);
     }
 }
 
@@ -460,12 +435,7 @@ void ReplayView::drawAnalysisOverlay(const ReplayInternals::ReplayState &state)
     for (std::size_t i = 0; i < drawn.size(); ++i)
     {
         // The size and the box come from the SAME table entry the stack stepped over.
-        sf::Text line(font, drawn[i].text, drawn[i].size);
-        line.setString(drawn[i].text);
-        line.setCharacterSize(drawn[i].size);
-        line.setFillColor(drawn[i].fill);
-        line.setPosition({panelX + ReplayLayout::kAnalysisInnerPadding, stack.boxes[i].top});
-        window.draw(line);
+        textdraw::drawText(window, drawn[i].text, drawn[i].size, {panelX + ReplayLayout::kAnalysisInnerPadding, stack.boxes[i].top}, drawn[i].fill);
     }
 }
 
@@ -529,12 +499,7 @@ void ReplayView::drawRoundSlider(const ReplayInternals::ReplayState &state)
 
         const float markerX = replay.sliderBounds.position.x +
                               static_cast<float>(r) * markerSpacing;
-        sf::Text forkMark(font, ForkStrip::kForkMarker, 14);
-        forkMark.setFillColor(sf::Color(0, 220, 220));
-        const sf::FloatRect fb = forkMark.getLocalBounds();
-        forkMark.setOrigin({fb.size.x / 2.f, 0.f});
-        forkMark.setPosition({markerX, g.sliderTop + 2.f});
-        window.draw(forkMark);
+        textdraw::centeredText(window, ForkStrip::kForkMarker, 14, markerX, g.sliderTop + 2.f, sf::Color(0, 220, 220), textdraw::Anchor::Top);
     }
 
     // Current position handle
@@ -551,27 +516,16 @@ void ReplayView::drawRoundSlider(const ReplayInternals::ReplayState &state)
     window.draw(handle);
 
     // Round label below slider
-    sf::Text roundLabel(font, "", 12);
-    roundLabel.setString("Round " + std::to_string(state.roundIndex + 1) + " of " +
-                         std::to_string(state.totalRounds));
-    sf::FloatRect lb = roundLabel.getLocalBounds();
-    roundLabel.setOrigin({lb.size.x / 2.f, 0.f});
-    roundLabel.setPosition({handleX, replay.sliderBounds.position.y + replay.sliderBounds.size.y + 4.f});
-    window.draw(roundLabel);
+    const std::string roundReadout = "Round " + std::to_string(state.roundIndex + 1) + " of " + std::to_string(state.totalRounds);
+    textdraw::centeredText(window, roundReadout, 12, handleX, replay.sliderBounds.position.y + replay.sliderBounds.size.y + 4.f, sf::Color::White, textdraw::Anchor::Top);
 
     // Hover info (if on a round marker)
     if (!replay.roundInfos.empty() && state.roundIndex >= 0 &&
         state.roundIndex < static_cast<int>(replay.roundInfos.size()))
     {
         const auto &info = replay.roundInfos[state.roundIndex];
-        sf::Text hoverInfo(font, "", 11);
-        hoverInfo.setString(std::string("Net: ") +
-                            (info.netProfit >= 0 ? "+" : "") +
-                            std::to_string(info.netProfit) +
-                            " | Hands: " + std::to_string(info.handCount) +
-                            " | Max TC: " + std::to_string(static_cast<int>(info.maxTrueCount)));
-        hoverInfo.setPosition({handleX, replay.sliderBounds.position.y + replay.sliderBounds.size.y + 20.f});
-        window.draw(hoverInfo);
+        const std::string hoverReadout = std::string("Net: ") + (info.netProfit >= 0 ? "+" : "") + std::to_string(info.netProfit) + " | Hands: " + std::to_string(info.handCount) + " | Max TC: " + std::to_string(static_cast<int>(info.maxTrueCount));
+        textdraw::drawText(window, hoverReadout, 11, {handleX, replay.sliderBounds.position.y + replay.sliderBounds.size.y + 20.f}, sf::Color::White);
     }
 }
 
@@ -591,17 +545,11 @@ void ReplayView::drawControls(const ReplayInternals::ReplayState &state)
     window.draw(bar);
 
     // Status: play/pause indicator
-    sf::Text statusText(font, replay.autoPlay ? "Playing" : "Paused", 16);
-    statusText.setString(replay.autoPlay ? "Playing" : "Paused");
-    statusText.setPosition({70.f, y - 15.f});
-    window.draw(statusText);
+    textdraw::drawText(window, replay.autoPlay ? "Playing" : "Paused", 16, {70.f, y - 15.f}, sf::Color::White);
 
     // Step info
-    sf::Text stepInfo(font, "", 12);
-    stepInfo.setString("Step " + std::to_string(state.currentStepIndex + 1) +
-                       " / " + std::to_string(state.totalSteps));
-    stepInfo.setPosition({70.f, y + 5.f});
-    window.draw(stepInfo);
+    const std::string stepReadout = "Step " + std::to_string(state.currentStepIndex + 1) + " / " + std::to_string(state.totalSteps);
+    textdraw::drawText(window, stepReadout, 12, {70.f, y + 5.f}, sf::Color::White);
 
     // Keyboard shortcuts legend (right side)
     // D7b: the legend is the on-screen contract for H/R, so it names what the keys NOW do --
@@ -703,19 +651,13 @@ void ReplayView::drawForkStrip(const ReplayInternals::ReplayState &state)
     // lens and must say so, unmissably (20pt red, the FIRST line of the strip). The string
     // is the shipped one (Game::replayForkStudyLabelForTest(), src/Game.cpp:155/:1177) pinned
     // against ForkStrip::kStudyLabel by the test -- rendered, never reworded here.
-    sf::Text label(font, ForkStrip::kStudyLabel, 20);
-    label.setFillColor(sf::Color(255, 60, 60));
-    label.setPosition({g.stripLeft, g.labelTop});
-    window.draw(label);
+    textdraw::drawText(window, ForkStrip::kStudyLabel, 20, {g.stripLeft, g.labelTop}, sf::Color(255, 60, 60));
 
     // drift caveat -- rule 8's honesty half: a different action consumes a different number of
     // cards, so from the next round on everyone gets different cards. That is realistic, not a
     // bug, but it must be ON SCREEN or players read the second line as fate. A tooltip is not
     // in scope and does not count.
-    sf::Text caveat(font, ForkStrip::kDriftCaveat, 14);
-    caveat.setFillColor(sf::Color(200, 200, 210));
-    caveat.setPosition({g.stripLeft, g.caveatTop});
-    window.draw(caveat);
+    textdraw::drawText(window, ForkStrip::kDriftCaveat, 14, {g.stripLeft, g.caveatTop}, sf::Color(200, 200, 210));
 
     // The two lines only make sense at a decision, so they are drawn from the step the
     // timeline is parked on -- the same step drawStepSummary reads.
@@ -732,10 +674,7 @@ void ReplayView::drawForkStrip(const ReplayInternals::ReplayState &state)
 
     // Line 1: the action the player actually took, with the 1-based (round N, hand M).
     const char taken = step.action.empty() ? '\0' : step.action[0];
-    sf::Text takenLine(font, ForkStrip::takenLine(step.roundIndex, step.handIndex, taken), 14);
-    takenLine.setFillColor(sf::Color(230, 230, 230));
-    takenLine.setPosition({g.stripLeft, g.stripTop + 2.f * g.stripLineH});
-    window.draw(takenLine);
+    textdraw::drawText(window, ForkStrip::takenLine(step.roundIndex, step.handIndex, taken), 14, {g.stripLeft, g.stripTop + 2.f * g.stripLineH}, sf::Color(230, 230, 230));
 
     // Line 2: the alternative. In this pane no fork has been resolved yet (the F seam that
     // enters AppMode::ReplayFork is next round's), so the verdict is empty and ForkStrip's
@@ -746,9 +685,6 @@ void ReplayView::drawForkStrip(const ReplayInternals::ReplayState &state)
     const char book = replay.getBasicStrategyAction(state);
     if (book != taken && book != '\0')
     {
-        sf::Text whatIf(font, ForkStrip::whatIfLine(book, std::string()), 14);
-        whatIf.setFillColor(sf::Color(0, 220, 220)); // the fork line's colour, matching the markers
-        whatIf.setPosition({g.stripLeft, g.stripTop + 3.f * g.stripLineH});
-        window.draw(whatIf);
+        textdraw::drawText(window, ForkStrip::whatIfLine(book, std::string()), 14, {g.stripLeft, g.stripTop + 3.f * g.stripLineH}, sf::Color(0, 220, 220)); // the fork line's colour, matching the markers
     }
 }

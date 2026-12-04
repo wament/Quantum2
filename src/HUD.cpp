@@ -8,6 +8,7 @@
 #include <cmath>
 #include <Constants.hpp>
 #include "FontManager.hpp"
+#include "TextDraw.hpp" // R1: the ONE text-drawing layer every renderer calls (header-only)
 
 HUD::HUD()
 {
@@ -439,10 +440,7 @@ namespace {
         value.setPosition(sf::Vector2f(rect.position.x + rect.size.x - 8.f, rect.position.y + 4.f));
         window.draw(value);
 
-        sf::Text name(FontManager::get(), title, kTitleFont);
-        name.setFillColor(sf::Color(220, 220, 220));
-        name.setPosition(sf::Vector2f(rect.position.x + 8.f, rect.position.y + 4.f));
-        window.draw(name);
+        textdraw::drawText(window, title, kTitleFont, sf::Vector2f(rect.position.x + 8.f, rect.position.y + 4.f), sf::Color(220, 220, 220));
     }
 
     // Compact axis label: 1200 -> "1.2k", 1000 -> "1k", 40 -> "40". The gutter is only CHART_GUTTER px wide

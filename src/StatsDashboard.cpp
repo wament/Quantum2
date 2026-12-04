@@ -13,6 +13,7 @@
 #include "ChartPrimitives.hpp"   // the Progress tab's geometry: pure, window-free, headless-testable
 #include "BasicStrategy.hpp"   // the Leaks tab's reader: the advisor's own recommendation, so the panel and the advisor cannot name two different correct plays
 #include "FontManager.hpp"
+#include "TextDraw.hpp"   // R1: the ONE text-drawing layer (drawText / centeredText / drawSwatch)
 // The Leaks tab's GEOMETRY: one band per string the panel owns, every y a fraction
 // of the world rect, a row pitch floored at the font's line box. Pure and window-
 // free, so the same helper a headless test asserts on is the one drawLeaksTab()
@@ -61,17 +62,6 @@ namespace
                    ? view
                    : sf::Vector2f(static_cast<float>(window.getSize().x),
                                   static_cast<float>(window.getSize().y));
-    }
-
-    // Centered title text with its origin at the top edge
-    sf::Text centeredTitle(sf::RenderWindow& window, const std::string& label, unsigned int size, float y, const sf::Color& color)
-    {
-        sf::Text t(FontManager::get(), label, size);
-        t.setFillColor(color);
-        const auto bounds = t.getLocalBounds();
-        t.setOrigin(sf::Vector2f(bounds.size.x / 2.0f, 0.f));
-        t.setPosition(sf::Vector2f(worldDrawSize(window).x / 2.0f, y));
-        return t;
     }
 
     // The recorded-shoe vector for one Progress-tab source. One function, so the chart, the populated
@@ -1623,10 +1613,11 @@ void StatsDashboard::draw(sf::RenderWindow& window) const
     // "LEAK REPORT" / "HAND EXTREMES" / "CAREER OVERVIEW" (91..132) -- the text-on-text
     // the operator saw. 22 pt is the largest size that clears the section title at the
     // smallest asserted world size (900x560), where the section title's top is 36.6.
-    window.draw(centeredTitle(window, "STATISTICS DASHBOARD",
-                              PresentationLayout::kStatsDashboardTitlePt,
-                              PresentationLayout::statsDashboardTitleY(h),
-                              sf::Color(255, 215, 0)));
+    textdraw::centeredText(window, "STATISTICS DASHBOARD",
+                           PresentationLayout::kStatsDashboardTitlePt,
+                           worldDrawSize(window).x / 2.0f,
+                           PresentationLayout::statsDashboardTitleY(h),
+                           sf::Color(255, 215, 0), textdraw::Anchor::Top);
 
     // Tab bar: equally-spaced labels with the active one highlighted (navigation lives in InputHandler).
     // The width is DERIVED from the tab count, not a fixed fraction: adding a tab to a hard-coded
@@ -1641,12 +1632,10 @@ void StatsDashboard::draw(sf::RenderWindow& window) const
     for (int i = 0; i < tabCount; ++i)
     {
         bool active = (tab_ == static_cast<Tab>(i));
-        sf::Text t(FontManager::get(), tabLabels[i], active ? 24u : 20u);
-        t.setFillColor(active ? sf::Color(255, 255, 255) : sf::Color(150, 160, 170));
-        const auto bounds = t.getLocalBounds();
-        t.setOrigin(sf::Vector2f(bounds.size.x / 2.0f, 0.f));
-        t.setPosition(sf::Vector2f(tabWidth * i + tabWidth / 2.0f, tabTop));
-        window.draw(t);
+        textdraw::centeredText(window, tabLabels[i], active ? 24u : 20u,
+                               tabWidth * i + tabWidth / 2.0f, tabTop,
+                               active ? sf::Color(255, 255, 255) : sf::Color(150, 160, 170),
+                               textdraw::Anchor::Top);
 
         sf::RectangleShape bar(sf::Vector2f(tabWidth - 12.f, 3.f));
         bar.setFillColor(active ? sf::Color(255, 215, 0) : sf::Color(70, 80, 90));
@@ -1715,14 +1704,8 @@ void StatsDashboard::draw(sf::RenderWindow& window) const
                                : (tab_ == Tab::Profits)
                                      ? profitsHintText()
                                      : "Left/Right: tab   Esc: back";
-    sf::Text hint(FontManager::get(), hintText, 14);
-    hint.setFillColor(sf::Color(140, 150, 160));
-    {
-        const auto bounds = hint.getLocalBounds();
-        hint.setOrigin(sf::Vector2f(bounds.size.x / 2.0f, 0.f));
-    }
-    hint.setPosition(sf::Vector2f(cx, h - 24.f));
-    window.draw(hint);
+    textdraw::centeredText(window, hintText, 14, cx, h - 24.f,
+                           sf::Color(140, 150, 160), textdraw::Anchor::Top);
 }
 
 // ---------------------------------------------------------------------------
@@ -1800,8 +1783,6 @@ void StatsDashboard::drawProfitsTab(sf::RenderWindow& window) const
         // data-independent -- only axisTicks() reads hasData, src/ChartPrimitives.cpp:495-520),
         // at the body size the Leaks tab's empty line uses, and names the source the graph
         // reads -- the Progress tab's shape.
-        sf::Text empty(FontManager::get(), profitsEmptyText(), 15u);
-        empty.setFillColor(sf::Color(150, 160, 170));
         // The position is profitsPlotRect -- the ONE rect the click and the curve read --
         // NOT the graph's axes: with no data profitsVisibleWindow() returns a DEFAULT
         // window whose plot is (0,0,0,0) (src/StatsDashboard.cpp:1584), so axesLayout's
@@ -1811,8 +1792,9 @@ void StatsDashboard::drawProfitsTab(sf::RenderWindow& window) const
         // exists to eliminate. profitsPlotRect is data-independent by construction
         // (fractions of the world only), so it is the honest band for the sentence.
         const sf::FloatRect band = profitsPlotRect(world.x, world.y);
-        empty.setPosition(sf::Vector2f(band.position.x, band.position.y));
-        window.draw(empty);
+        textdraw::drawText(window, profitsEmptyText(), 15u,
+                           sf::Vector2f(band.position.x, band.position.y),
+                           sf::Color(150, 160, 170));
         return;
     }
 
@@ -1861,25 +1843,25 @@ void StatsDashboard::drawProfitsTab(sf::RenderWindow& window) const
     // The title is bold on the variable face (D1a-3 = (b)): no second font asset.
     if (!g.axes.title.text.empty())
     {
-        sf::Text t(FontManager::get(), g.axes.title.text, 24u);
-        t.setStyle(sf::Text::Bold);
-        t.setFillColor(sf::Color(255, 215, 0));
-        t.setPosition(sf::Vector2f(g.axes.title.box.left, g.axes.title.box.top));
-        window.draw(t);
+        textdraw::drawText(window, g.axes.title.text, 24u,
+                           sf::Vector2f(g.axes.title.box.left, g.axes.title.box.top),
+                           sf::Color(255, 215, 0), true);
     }
 
     // The axis labels, drawn into the boxes the layout measured. The y label is
     // right-aligned to the gutter it owns; the x label starts the strip below.
-    auto drawLabel = [&window](const chart::LabelSlot& slot, unsigned int px, const sf::Color& color) {
-        if (slot.text.empty() || !(slot.box.right > slot.box.left) || !(slot.box.bottom > slot.box.top))
-            return;
-        sf::Text t(FontManager::get(), slot.text, px);
-        t.setFillColor(color);
-        t.setPosition(sf::Vector2f(slot.box.left, slot.box.top));
-        window.draw(t);
-    };
-    drawLabel(g.axes.labels.y, 14u, sf::Color(170, 180, 190));
-    drawLabel(g.axes.labels.x, 14u, sf::Color(170, 180, 190));
+    // (R1) the file-local drawLabel lambda is gone: its empty-text / degenerate-box guard
+    // stays at the call site, its body is textdraw::drawText.
+    if (!g.axes.labels.y.text.empty() && g.axes.labels.y.box.right > g.axes.labels.y.box.left &&
+        g.axes.labels.y.box.bottom > g.axes.labels.y.box.top)
+        textdraw::drawText(window, g.axes.labels.y.text, 14u,
+                           sf::Vector2f(g.axes.labels.y.box.left, g.axes.labels.y.box.top),
+                           sf::Color(170, 180, 190));
+    if (!g.axes.labels.x.text.empty() && g.axes.labels.x.box.right > g.axes.labels.x.box.left &&
+        g.axes.labels.x.box.bottom > g.axes.labels.x.box.top)
+        textdraw::drawText(window, g.axes.labels.x.text, 14u,
+                           sf::Vector2f(g.axes.labels.x.box.left, g.axes.labels.x.box.top),
+                           sf::Color(170, 180, 190));
 
     // The evenly spaced ticks and their values -- the axis the operator asked for.
     for (const chart::Tick& tick : g.axes.yTicks)
@@ -1889,11 +1871,10 @@ void StatsDashboard::drawProfitsTab(sf::RenderWindow& window) const
         mark.setPosition(sf::Vector2f(plot.left - 6.f, tick.pos));
         window.draw(mark);
         const std::string value = std::to_string(static_cast<long long>(tick.value));
-        sf::Text t(FontManager::get(), value, 13u);
-        t.setFillColor(sf::Color(170, 180, 190));
-        t.setPosition(sf::Vector2f(plot.left - 6.f - 4.f - static_cast<float>(value.size()) * 8.f,
-                                   tick.pos - 7.f));
-        window.draw(t);
+        textdraw::drawText(window, value, 13u,
+                           sf::Vector2f(plot.left - 6.f - 4.f - static_cast<float>(value.size()) * 8.f,
+                                        tick.pos - 7.f),
+                           sf::Color(170, 180, 190));
     }
     for (const chart::Tick& tick : g.axes.xTicks)
     {
@@ -1902,10 +1883,8 @@ void StatsDashboard::drawProfitsTab(sf::RenderWindow& window) const
         mark.setPosition(sf::Vector2f(tick.pos, plot.bottom));
         window.draw(mark);
         const std::string value = std::to_string(static_cast<long long>(tick.value));
-        sf::Text t(FontManager::get(), value, 13u);
-        t.setFillColor(sf::Color(170, 180, 190));
-        t.setPosition(sf::Vector2f(tick.pos, plot.bottom + 2.f));
-        window.draw(t);
+        textdraw::drawText(window, value, 13u, sf::Vector2f(tick.pos, plot.bottom + 2.f),
+                           sf::Color(170, 180, 190));
     }
 
     // The legend: the gutter swatch is the colour key, and the named text line
@@ -1917,23 +1896,17 @@ void StatsDashboard::drawProfitsTab(sf::RenderWindow& window) const
         const chart::LegendRow& row = g.axes.legend[i];
         if (!(row.swatch.right > row.swatch.left))
             continue; // no room in the gutter: the key is not drawn, and nothing overlaps
-        sf::RectangleShape swatch(sf::Vector2f(row.swatch.right - row.swatch.left,
-                                               row.swatch.bottom - row.swatch.top));
-        swatch.setFillColor(l.series[i].color);
-        swatch.setPosition(sf::Vector2f(row.swatch.left, row.swatch.top));
-        window.draw(swatch);
-        sf::Text name(FontManager::get(), l.series[i].name, 13u);
-        name.setFillColor(l.series[i].color);
-        name.setPosition(sf::Vector2f(row.text.left, row.text.top));
-        window.draw(name);
+        textdraw::drawSwatch(window, row.swatch.left, row.swatch.top,
+                             row.swatch.right - row.swatch.left,
+                             row.swatch.bottom - row.swatch.top, l.series[i].color);
+        textdraw::drawText(window, l.series[i].name, 13u,
+                           sf::Vector2f(row.text.left, row.text.top), l.series[i].color);
     }
 
     // The mode is named on the panel next to the curve (C1d's contract survives
     // the scroll: the toggle still works inside the window and says which it did).
-    sf::Text mode(FontManager::get(), smoothingLabel(), 14u);
-    mode.setFillColor(sf::Color(170, 180, 190));
-    mode.setPosition(sf::Vector2f(plot.left, plot.top - 18.f));
-    window.draw(mode);
+    textdraw::drawText(window, smoothingLabel(), 14u, sf::Vector2f(plot.left, plot.top - 18.f),
+                       sf::Color(170, 180, 190));
 }
 
 // ---------------------------------------------------------------------------
@@ -1968,15 +1941,8 @@ void StatsDashboard::drawProgressTab(sf::RenderWindow& window) const
     };
     // One text drawer, so every string on this tab is placed the same way and sized from
     // the band it belongs to.
-    auto drawLine = [this, &window](const std::string& text, unsigned int size, float x, float y,
-                                    const sf::Color& color) {
-        if (text.empty())
-            return;
-        sf::Text t(FontManager::get(), text, size);
-        t.setFillColor(color);
-        t.setPosition(sf::Vector2f(x, y));
-        window.draw(t);
-    };
+    // (R1) the file-local drawLine lambda is gone: its empty-text guard stays at each call
+    // site and its body is textdraw::drawText.
 
     // D1b -- the colour KEY. A legend line that only names an ink in words is
     // half a key: the reader still has to guess which of the panel's fills it
@@ -1992,14 +1958,8 @@ void StatsDashboard::drawProgressTab(sf::RenderWindow& window) const
                 return e.color;
         return sf::Color(0, 0, 0, 0);   // no entry: no key, and no ink claimed
     };
-    auto drawSwatch = [&window](float x, float y, const sf::Color& color) {
-        if (color.a == 0)
-            return;
-        sf::RectangleShape bar(sf::Vector2f(12.f, 8.f));
-        bar.setFillColor(color);
-        bar.setPosition(sf::Vector2f(x, y));
-        window.draw(bar);
-    };
+    // (R1) the file-local drawSwatch lambda is gone -- textdraw::drawSwatch carries the
+    // same 12x8 bar and the same color.a == 0 guard.
     // The band model reserves room for the lines the tab can draw at ANY selection --
     // the curve legend + the strokes legend on the top, the live legend + the empty-state
     // line on the bottom. Both panels ask for the same count so the two stacks agree.
@@ -2025,15 +1985,19 @@ void StatsDashboard::drawProgressTab(sf::RenderWindow& window) const
     // The title names the source: career longHistory is Regular-only, so a chart that
     // reads "the history" without saying which silently omits the other shoes.
     if (const ProgressChartSpec* s = findSpec("top-career-curve"))
-        drawLine(s->title, 17, top.textLeft, top.titleY, kProgressTitleText);
+        if (!s->title.empty())
+            textdraw::drawText(window, s->title, 17, sf::Vector2f(top.textLeft, top.titleY),
+                               kProgressTitleText);
 
     if (career.empty())
     {
         // "Nothing here" only counts as honest if it says where here is: the history it
         // looked for and the range it looked over, both in the element's own string.
         if (const ProgressChartSpec* s = findSpec("top-empty-line"))
-            drawLine(s->title, 16, w * 0.20f, (topFrame.top + topFrame.bottom) * 0.5f,
-                     kProgressEmptyText);
+            if (!s->title.empty())
+                textdraw::drawText(window, s->title, 16,
+                                   sf::Vector2f(w * 0.20f, (topFrame.top + topFrame.bottom) * 0.5f),
+                                   kProgressEmptyText);
     }
     else
     {
@@ -2118,8 +2082,9 @@ void StatsDashboard::drawProgressTab(sf::RenderWindow& window) const
         // the band are the tab's, not a new one.
         const chart::AxisLayout topAxes = progressTopAxes(w, h);
         if (!topAxes.labels.x.text.empty())
-            drawLine(topAxes.labels.x.text, 13, topAxes.labels.x.box.left,
-                     top.captionY, kProgressCaptionText);   // the tab's caption band
+            textdraw::drawText(window, topAxes.labels.x.text, 13,
+                               sf::Vector2f(topAxes.labels.x.box.left, top.captionY),
+                               kProgressCaptionText); // the tab's caption band
         if (!topAxes.labels.y.text.empty())
         {
             sf::Text yLabel(FontManager::get(), topAxes.labels.y.text, 13);
@@ -2165,38 +2130,50 @@ void StatsDashboard::drawProgressTab(sf::RenderWindow& window) const
         if (const ProgressChartSpec* s = findSpec("top-career-curve"))
         {
             if (const ProgressChartSpec* d = findSpec("top-drawdown-shading"))
-                drawSwatch(top.textLeft - 18.f, top.legendY + 6.f, keyColor(d->title));
-            drawLine(s->legend, 14, top.textLeft, top.legendY, kProgressLegendText);
+                textdraw::drawSwatch(window, top.textLeft - 18.f, top.legendY + 6.f, 12.f, 8.f,
+                                     keyColor(d->title));
+            if (!s->legend.empty())
+                textdraw::drawText(window, s->legend, 14, sf::Vector2f(top.textLeft, top.legendY),
+                                   kProgressLegendText);
         }
         if (const ProgressChartSpec* s = findSpec("top-gain-shading"))
         {
             if (s->plotsData)
             {
-                drawSwatch(top.textLeft - 18.f,
-                           top.legendY + PresentationLayout::kProgressLegendHeight + 6.f,
-                           keyColor(s->title));
-                drawLine(s->legend, 14, top.textLeft,
-                         top.legendY + PresentationLayout::kProgressLegendHeight, kProgressLegendText);
+                textdraw::drawSwatch(window, top.textLeft - 18.f,
+                                     top.legendY + PresentationLayout::kProgressLegendHeight + 6.f,
+                                     12.f, 8.f, keyColor(s->title));
+                if (!s->legend.empty())
+                    textdraw::drawText(window, s->legend, 14,
+                                       sf::Vector2f(top.textLeft,
+                                                    top.legendY + PresentationLayout::kProgressLegendHeight),
+                                       kProgressLegendText);
             }
         }
         if (const ProgressChartSpec* s = findSpec("top-loss-shading"))
         {
             if (s->plotsData)
             {
-                drawSwatch(top.textLeft - 18.f,
-                           top.legendY + 2 * PresentationLayout::kProgressLegendHeight + 6.f,
-                           keyColor(s->title));
-                drawLine(s->legend, 14, top.textLeft,
-                         top.legendY + 2 * PresentationLayout::kProgressLegendHeight, kProgressLegendText);
+                textdraw::drawSwatch(window, top.textLeft - 18.f,
+                                     top.legendY + 2 * PresentationLayout::kProgressLegendHeight + 6.f,
+                                     12.f, 8.f, keyColor(s->title));
+                if (!s->legend.empty())
+                    textdraw::drawText(window, s->legend, 14,
+                                       sf::Vector2f(top.textLeft,
+                                                    top.legendY + 2 * PresentationLayout::kProgressLegendHeight),
+                                       kProgressLegendText);
             }
         }
         if (const ProgressChartSpec* s = findSpec("top-maxmin-strokes"))
         {
-            drawSwatch(top.textLeft - 18.f,
-                       top.legendY + 3 * PresentationLayout::kProgressLegendHeight + 6.f,
-                       keyColor(s->title));
-            drawLine(s->legend, 14, top.textLeft,
-                     top.legendY + 3 * PresentationLayout::kProgressLegendHeight, kProgressLegendText);
+            textdraw::drawSwatch(window, top.textLeft - 18.f,
+                                 top.legendY + 3 * PresentationLayout::kProgressLegendHeight + 6.f,
+                                 12.f, 8.f, keyColor(s->title));
+            if (!s->legend.empty())
+                textdraw::drawText(window, s->legend, 14,
+                                   sf::Vector2f(top.textLeft,
+                                                top.legendY + 3 * PresentationLayout::kProgressLegendHeight),
+                                   kProgressLegendText);
         }
     }
 
@@ -2212,7 +2189,9 @@ void StatsDashboard::drawProgressTab(sf::RenderWindow& window) const
         // S control uses. The old string never said which window, so both states of the
         // control printed the same sentence.
         if (const ProgressChartSpec* s = findSpec("bottom-live-curve"))
-            drawLine(s->title, 17, bottom.textLeft, bottom.titleY, kProgressLiveTitleText);
+            if (!s->title.empty())
+                textdraw::drawText(window, s->title, 17, sf::Vector2f(bottom.textLeft, bottom.titleY),
+                                   kProgressLiveTitleText);
     }
 
     if (live.empty())
@@ -2220,8 +2199,10 @@ void StatsDashboard::drawProgressTab(sf::RenderWindow& window) const
         // The empty line names the window it looked over, so the two states of the S
         // control never print the same sentence.
         if (const ProgressChartSpec* s = findSpec("bottom-empty-line"))
-            drawLine(s->title, 16, w * 0.20f, (bottomFrame.top + bottomFrame.bottom) * 0.5f,
-                     kProgressEmptyText);
+            if (!s->title.empty())
+                textdraw::drawText(window, s->title, 16,
+                                   sf::Vector2f(w * 0.20f, (bottomFrame.top + bottomFrame.bottom) * 0.5f),
+                                   kProgressEmptyText);
     }
     else
     {
@@ -2239,8 +2220,9 @@ void StatsDashboard::drawProgressTab(sf::RenderWindow& window) const
         // tab's caption band.
         const chart::AxisLayout bottomAxes = progressBottomAxes(w, h);
         if (!bottomAxes.labels.x.text.empty())
-            drawLine(bottomAxes.labels.x.text, 13, bottomAxes.labels.x.box.left,
-                     bottom.captionY, kProgressCaptionText);
+            textdraw::drawText(window, bottomAxes.labels.x.text, 13,
+                               sf::Vector2f(bottomAxes.labels.x.box.left, bottom.captionY),
+                               kProgressCaptionText);
         if (!bottomAxes.labels.y.text.empty())
         {
             sf::Text yLabel(FontManager::get(), bottomAxes.labels.y.text, 13);
@@ -2272,17 +2254,22 @@ void StatsDashboard::drawProgressTab(sf::RenderWindow& window) const
         // The legend names the live curve and the window it is drawn over.
         if (const ProgressChartSpec* s = findSpec("bottom-live-curve"))
         {
-            drawSwatch(bottom.textLeft - 18.f, bottom.legendY + 6.f, keyColor(s->title));
-            drawLine(s->legend, 14, bottom.textLeft, bottom.legendY, kProgressLegendText);
+            textdraw::drawSwatch(window, bottom.textLeft - 18.f, bottom.legendY + 6.f, 12.f, 8.f,
+                                 keyColor(s->title));
+            if (!s->legend.empty())
+                textdraw::drawText(window, s->legend, 14, sf::Vector2f(bottom.textLeft, bottom.legendY),
+                                   kProgressLegendText);
         }
         if (const ProgressChartSpec* s = findSpec("bottom-empty-line"))
         {
-            drawSwatch(bottom.textLeft - 18.f,
-                       bottom.legendY + PresentationLayout::kProgressLegendHeight + 6.f,
-                       keyColor(s->title));
-            drawLine(s->legend, 14, bottom.textLeft,
-                     bottom.legendY + PresentationLayout::kProgressLegendHeight,
-                     kProgressLegendText);
+            textdraw::drawSwatch(window, bottom.textLeft - 18.f,
+                                 bottom.legendY + PresentationLayout::kProgressLegendHeight + 6.f,
+                                 12.f, 8.f, keyColor(s->title));
+            if (!s->legend.empty())
+                textdraw::drawText(window, s->legend, 14,
+                                   sf::Vector2f(bottom.textLeft,
+                                                bottom.legendY + PresentationLayout::kProgressLegendHeight),
+                                   kProgressLegendText);
         }
     }
 }
@@ -2318,19 +2305,16 @@ void StatsDashboard::drawLeaksTab(sf::RenderWindow& window) const
     const PresentationLayout::LeakPanelLayout L =
         PresentationLayout::leakLayout(w, h, static_cast<int>(rows.size()));
 
-    window.draw(centeredTitle(window, "LEAK REPORT", 30u, L.titleY, sf::Color(255, 150, 90)));
+    textdraw::centeredText(window, "LEAK REPORT", 30u, w / 2.0f, L.titleY,
+                           sf::Color(255, 150, 90), textdraw::Anchor::Top);
 
     // The mode line and the honesty label: bands of their own, below the tab bar.
     {
-        sf::Text mode(FontManager::get(), leakModeLabel(), 15);
-        mode.setFillColor(sf::Color(255, 215, 0));
-        mode.setPosition(sf::Vector2f(L.rowBandLeft, L.modeLineY));
-        window.draw(mode);
+        textdraw::drawText(window, leakModeLabel(), 15, sf::Vector2f(L.rowBandLeft, L.modeLineY),
+                           sf::Color(255, 215, 0));
 
-        sf::Text honest(FontManager::get(), leakHonestyLabel(), 15);
-        honest.setFillColor(sf::Color(170, 180, 190));
-        honest.setPosition(sf::Vector2f(L.rowBandLeft, L.honestyY));
-        window.draw(honest);
+        textdraw::drawText(window, leakHonestyLabel(), 15, sf::Vector2f(L.rowBandLeft, L.honestyY),
+                           sf::Color(170, 180, 190));
     }
 
     // The headline total, summed from the same ranked list.
@@ -2340,19 +2324,15 @@ void StatsDashboard::drawLeaksTab(sf::RenderWindow& window) const
         std::ostringstream os;
         os << "$" << std::fixed << std::setprecision(2) << total;
         headline += os.str();
-        sf::Text sumText(FontManager::get(), headline, 22);
-        sumText.setFillColor(sf::Color(255, 120, 120));
-        sumText.setPosition(sf::Vector2f(L.rowBandLeft, L.headlineY));
-        window.draw(sumText);
+        textdraw::drawText(window, headline, 22, sf::Vector2f(L.rowBandLeft, L.headlineY),
+                           sf::Color(255, 120, 120));
     }
 
     if (rows.empty())
     {
         // Mirrors drawProgressTab()'s "no data" line: an empty panel must say why it is empty.
-        sf::Text empty(FontManager::get(), "No leaks recorded yet.", 15);
-        empty.setFillColor(sf::Color(150, 160, 170));
-        empty.setPosition(sf::Vector2f(L.rowBandLeft, L.startRowY));
-        window.draw(empty);
+        textdraw::drawText(window, "No leaks recorded yet.", 15,
+                           sf::Vector2f(L.rowBandLeft, L.startRowY), sf::Color(150, 160, 170));
         return;
     }
 
@@ -2367,20 +2347,19 @@ void StatsDashboard::drawLeaksTab(sf::RenderWindow& window) const
         // Truncation, not overdraw: a row wider than its band is cut with the
         // visible marker rather than drawn over its neighbour.
         const std::string text = PresentationLayout::truncateLeakRow(rows[i], L.rowBandWidth);
-        sf::Text row(FontManager::get(), text, 15);
-        row.setFillColor(i == 0 ? sf::Color(255, 120, 120) : sf::Color(220, 200, 190));
-        row.setPosition(sf::Vector2f(L.rowBandLeft, L.startRowY + L.rowPitch * static_cast<float>(i)));
-        window.draw(row);
+        textdraw::drawText(window, text, 15,
+                           sf::Vector2f(L.rowBandLeft,
+                                        L.startRowY + L.rowPitch * static_cast<float>(i)),
+                           i == 0 ? sf::Color(255, 120, 120) : sf::Color(220, 200, 190));
     }
 
     if (rows.size() > shown)
     {
-        sf::Text more(FontManager::get(),
-                      std::string("+ ") + std::to_string(rows.size() - shown) +
-                          " smaller leaks not shown", 13);
-        more.setFillColor(sf::Color(140, 150, 160));
-        more.setPosition(sf::Vector2f(L.rowBandLeft, L.overflowY));
-        window.draw(more);
+        textdraw::drawText(window,
+                           std::string("+ ") + std::to_string(rows.size() - shown) +
+                               " smaller leaks not shown",
+                           13, sf::Vector2f(L.rowBandLeft, L.overflowY),
+                           sf::Color(140, 150, 160));
     }
 }
 
@@ -2401,24 +2380,21 @@ void StatsDashboard::drawOverviewTab(sf::RenderWindow& window) const
     const PresentationLayout::RowPanelLayout L =
         PresentationLayout::overviewLayout(w, h, static_cast<int>(rows.size()));
 
-    window.draw(centeredTitle(window, "CAREER OVERVIEW", 30u, L.titleY, sf::Color(255, 215, 0)));
+    textdraw::centeredText(window, "CAREER OVERVIEW", 30u, w / 2.0f, L.titleY,
+                           sf::Color(255, 215, 0), textdraw::Anchor::Top);
 
     // Rule 4: the panel names the history it read, in a band of its own above the
     // rows -- the same rule the Leaks tab's mode line follows.
     {
-        sf::Text mode(FontManager::get(), "Career totals: the saved profile's own record", 15);
-        mode.setFillColor(sf::Color(255, 215, 0));
-        mode.setPosition(sf::Vector2f(L.rowBandLeft, L.modeLineY));
-        window.draw(mode);
+        textdraw::drawText(window, "Career totals: the saved profile's own record", 15,
+                           sf::Vector2f(L.rowBandLeft, L.modeLineY), sf::Color(255, 215, 0));
     }
 
     if (rows.empty())
     {
         // An empty panel must say why it is empty (the drawLeaksTab rule).
-        sf::Text empty(FontManager::get(), "No career stats recorded yet.", 15);
-        empty.setFillColor(sf::Color(150, 160, 170));
-        empty.setPosition(sf::Vector2f(L.rowBandLeft, L.startRowY));
-        window.draw(empty);
+        textdraw::drawText(window, "No career stats recorded yet.", 15,
+                           sf::Vector2f(L.rowBandLeft, L.startRowY), sf::Color(150, 160, 170));
         return;
     }
 
@@ -2434,20 +2410,19 @@ void StatsDashboard::drawOverviewTab(sf::RenderWindow& window) const
         const std::string text = r.shown
                                    ? r.label + ":   " + r.value
                                    : r.label + ":   not shown -- " + r.reason;
-        sf::Text row(FontManager::get(), PresentationLayout::truncateLeakRow(text, L.rowBandWidth), 15);
-        row.setFillColor(r.shown ? sf::Color(220, 200, 190) : sf::Color(150, 160, 170));
-        row.setPosition(sf::Vector2f(L.rowBandLeft, L.startRowY + L.rowPitch * static_cast<float>(i)));
-        window.draw(row);
+        textdraw::drawText(window, PresentationLayout::truncateLeakRow(text, L.rowBandWidth), 15,
+                           sf::Vector2f(L.rowBandLeft,
+                                        L.startRowY + L.rowPitch * static_cast<float>(i)),
+                           r.shown ? sf::Color(220, 200, 190) : sf::Color(150, 160, 170));
     }
 
     if (rows.size() > shown)
     {
-        sf::Text more(FontManager::get(),
-                      std::string("+ ") + std::to_string(rows.size() - shown) +
-                          " rows not shown", 13);
-        more.setFillColor(sf::Color(140, 150, 160));
-        more.setPosition(sf::Vector2f(L.rowBandLeft, L.overflowY));
-        window.draw(more);
+        textdraw::drawText(window,
+                           std::string("+ ") + std::to_string(rows.size() - shown) +
+                               " rows not shown",
+                           13, sf::Vector2f(L.rowBandLeft, L.overflowY),
+                           sf::Color(140, 150, 160));
     }
 }
 
@@ -2475,22 +2450,19 @@ void StatsDashboard::drawHandsTab(sf::RenderWindow& window) const
     const PresentationLayout::RowPanelLayout L =
         PresentationLayout::handsLayout(w, h, static_cast<int>(lines));
 
-    window.draw(centeredTitle(window, "HAND EXTREMES", 30u, L.titleY, sf::Color(255, 150, 90)));
+    textdraw::centeredText(window, "HAND EXTREMES", 30u, w / 2.0f, L.titleY,
+                           sf::Color(255, 150, 90), textdraw::Anchor::Top);
 
     // Rule 4: the panel names the history it read, in a band of its own.
     {
-        sf::Text mode(FontManager::get(), "Career hands: Regular shoes only, human seat", 15);
-        mode.setFillColor(sf::Color(255, 215, 0));
-        mode.setPosition(sf::Vector2f(L.rowBandLeft, L.modeLineY));
-        window.draw(mode);
+        textdraw::drawText(window, "Career hands: Regular shoes only, human seat", 15,
+                           sf::Vector2f(L.rowBandLeft, L.modeLineY), sf::Color(255, 215, 0));
     }
 
     if (rows.empty())
     {
-        sf::Text empty(FontManager::get(), "No hands recorded yet.", 15);
-        empty.setFillColor(sf::Color(150, 160, 170));
-        empty.setPosition(sf::Vector2f(L.rowBandLeft, L.startRowY));
-        window.draw(empty);
+        textdraw::drawText(window, "No hands recorded yet.", 15,
+                           sf::Vector2f(L.rowBandLeft, L.startRowY), sf::Color(150, 160, 170));
         return;
     }
 
@@ -2507,11 +2479,12 @@ void StatsDashboard::drawHandsTab(sf::RenderWindow& window) const
                 break;
             // The heading is the group string itself, which already names the
             // history the row builder read -- one string, one source of truth.
-            sf::Text head(FontManager::get(),
-                          PresentationLayout::truncateLeakRow(rows[i].group, L.rowBandWidth), 15);
-            head.setFillColor(sf::Color(255, 215, 0));
-            head.setPosition(sf::Vector2f(L.rowBandLeft, L.startRowY + L.rowPitch * static_cast<float>(line - 1)));
-            window.draw(head);
+            textdraw::drawText(window,
+                               PresentationLayout::truncateLeakRow(rows[i].group, L.rowBandWidth),
+                               15,
+                               sf::Vector2f(L.rowBandLeft,
+                                            L.startRowY + L.rowPitch * static_cast<float>(line - 1)),
+                               sf::Color(255, 215, 0));
             drawnGroup = rows[i].group;
         }
 
@@ -2520,27 +2493,26 @@ void StatsDashboard::drawHandsTab(sf::RenderWindow& window) const
             break;
         const bool streak = (rows[i].group.find("STREAK") != std::string::npos);
         const std::string text = rows[i].label + "   " + rows[i].value;
-        sf::Text row(FontManager::get(),
-                     PresentationLayout::truncateLeakRow(text, L.rowBandWidth), 15);
         // The streak rows carry a bet SUM rather than a net, so they are drawn in
         // their own ink: the on-screen check can find that line's ink in its own
         // band and cannot be reading a winner row instead.
-        row.setFillColor(streak ? sf::Color(255, 240, 150)
-                                : (rows[i].value[0] == '-'
-                                       ? sf::Color(255, 120, 120)
-                                       : sf::Color(103, 255, 103)));
-        row.setPosition(sf::Vector2f(L.rowBandLeft, L.startRowY + L.rowPitch * static_cast<float>(line - 1)));
-        window.draw(row);
+        textdraw::drawText(window,
+                           PresentationLayout::truncateLeakRow(text, L.rowBandWidth), 15,
+                           sf::Vector2f(L.rowBandLeft,
+                                        L.startRowY + L.rowPitch * static_cast<float>(line - 1)),
+                           streak ? sf::Color(255, 240, 150)
+                                  : (rows[i].value[0] == '-'
+                                         ? sf::Color(255, 120, 120)
+                                         : sf::Color(103, 255, 103)));
     }
 
     if (lines > shown)
     {
-        sf::Text more(FontManager::get(),
-                      std::string("+ ") + std::to_string(lines - shown) +
-                          " rows not shown", 13);
-        more.setFillColor(sf::Color(140, 150, 160));
-        more.setPosition(sf::Vector2f(L.rowBandLeft, L.overflowY));
-        window.draw(more);
+        textdraw::drawText(window,
+                           std::string("+ ") + std::to_string(lines - shown) +
+                               " rows not shown",
+                           13, sf::Vector2f(L.rowBandLeft, L.overflowY),
+                           sf::Color(140, 150, 160));
     }
 }
 

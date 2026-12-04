@@ -511,8 +511,9 @@ inline std::vector<GuardSection> guardSections(float worldW, float worldH,
 
     // ---- statspanels: the Leaks / Hands / Overview row panels + the dashboard's own title ----
     // The collision the operator saw: "STATISTICS DASHBOARD" drawn on top of "LEAK REPORT" /
-    // "HAND EXTREMES" / "CAREER OVERVIEW". centeredTitle sets origin (w/2, 0) and positions at
-    // (cx, y) (src/StatsDashboard.cpp:67-75), so a centred title's box is TOP-anchored:
+    // "HAND EXTREMES" / "CAREER OVERVIEW". textdraw::centeredText(..., Anchor::Top) sets origin
+    // (w/2, 0) and positions at (cx, y) -- the TOP-anchored convention, named by the function
+    // and its anchor rule, not by a line range -- so a centred title's box is TOP-anchored:
     // [cx - w/2, cx + w/2] x [y, y + lineBox(pt)] -- NOT the centre-anchored box the menu rows
     // use, which set origin (w/2, h/2).
     {
