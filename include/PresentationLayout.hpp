@@ -40,6 +40,19 @@ namespace PresentationLayout
 inline constexpr float kDesignWorldHeight = 900.f;
 
 // ---------------------------------------------------------------------------
+// R3 -- the ONE "read the view size, guard >0, fall back" rule (FINDINGS.md F3).
+// The view's size IS the world rect; a view that has not been created yet
+// reports 0x0, and each caller names its OWN fallback -- StatsDashboard uses
+// the window size, GameRenderer uses Constants::WINDOW_WIDTH/HEIGHT. The
+// fallbacks stay distinct on purpose: unifying them changes behavior at the
+// not-yet-created-view edge.
+// ---------------------------------------------------------------------------
+inline sf::Vector2f worldSizeFrom(const sf::Vector2f viewSize, const sf::Vector2f fallback)
+{
+    return (viewSize.x > 0.f && viewSize.y > 0.f) ? viewSize : fallback;
+}
+
+// ---------------------------------------------------------------------------
 // U11 -- one unified row hit-test
 // ---------------------------------------------------------------------------
 

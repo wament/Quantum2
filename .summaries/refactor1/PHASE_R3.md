@@ -71,4 +71,5 @@ DONE_WHEN: worldSizeFrom exists; both helpers delegate to it with their own sour
   fallback; suite green (≥860) and Layout green; net delta recorded. Write
   `.summaries/refactor1/RESULT_R3.md`; do NOT rewrite root RESULT.md.
 COMMIT: refactor(R3): one shared world-size guard; worldDrawSize + worldSizeOf delegate
+DRIVER: verify
 ```

@@ -60,11 +60,9 @@ using namespace PresentationLayout;
 // its friend; every layout call site in this file must use this, never window.getSize().
 sf::Vector2f GameRenderer::worldSizeOf(const Game& game)
 {
-    const sf::Vector2f size = game.gameView.getSize();
-    return (size.x > 0.f && size.y > 0.f)
-               ? size
-               : sf::Vector2f(static_cast<float>(Constants::WINDOW_WIDTH),
-                              static_cast<float>(Constants::WINDOW_HEIGHT));
+    return worldSizeFrom(game.gameView.getSize(),
+                         sf::Vector2f(static_cast<float>(Constants::WINDOW_WIDTH),
+                                      static_cast<float>(Constants::WINDOW_HEIGHT)));
 }
 
 // C3a: the review screen's two COPY actions, named on screen. ReplayView's own

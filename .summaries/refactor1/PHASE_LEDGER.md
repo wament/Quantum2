@@ -217,3 +217,5 @@ reasoning that does not fit a manifest go here, appended, never edited.
 - 2026-12-04 04:56Z R1 FAIL: tests 860->860, gate True, commit -, 4972.4s, server downtime 0s (planner 0s / coder 0s) -- orchestrator exit 1; acceptance FAIL: scope_respected,scope_complete,read_budget,forbidden_whole_reads
 - 2026-12-04 04:57Z R2 PRE-AUDIT: PARTIAL 4/5 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
 - 2026-12-04 05:25Z R2 FAIL: tests 860->860, gate True, commit -, 1676.0s, server downtime 0s (planner 0s / coder 0s) -- orchestrator exit 1; acceptance FAIL: scope_complete
+- 2026-12-04 05:25Z R3 PRE-AUDIT: PARTIAL 3/5 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
+- 2026-12-04 05:52Z R3 FAIL: tests 860->860, gate True, commit -, 1607.7s, server downtime 0s (planner 0s / coder 0s) -- orchestrator exit 1; acceptance FAIL: scope_complete,read_budget

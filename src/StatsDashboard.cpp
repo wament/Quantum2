@@ -57,11 +57,9 @@ namespace
     // size is the layout basis; the guard mirrors worldSizeOf's for a not-yet-created view.
     sf::Vector2f worldDrawSize(const sf::RenderWindow& window)
     {
-        const sf::Vector2f view = window.getView().getSize();
-        return (view.x > 0.0f && view.y > 0.0f)
-                   ? view
-                   : sf::Vector2f(static_cast<float>(window.getSize().x),
-                                  static_cast<float>(window.getSize().y));
+        return PresentationLayout::worldSizeFrom(window.getView().getSize(),
+                                                 sf::Vector2f(static_cast<float>(window.getSize().x),
+                                                              static_cast<float>(window.getSize().y)));
     }
 
     // The recorded-shoe vector for one Progress-tab source. One function, so the chart, the populated
