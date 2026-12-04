@@ -160,19 +160,42 @@ echo "[launch-r1] gate 3/6  the 0.5/0.6/0.7 slates are still landed (a refactor 
 # refactor1 edits the SAME files the 0.5/0.6/0.7 items landed. A refactor pass that
 # breaks a prior sprint's postcheck is a regression, and this gate is the only thing
 # that catches it before the night.
-python3 "$LIB/hetero_replay.py" --part-b --verify-rows --expect landed > /tmp/launch_r1_replay05.txt 2>&1
-if [ $? -ne 0 ]; then echo "[launch-r1] HALT: a 0.5 verify row is red -- fix the state, never the gate"; tail -20 /tmp/launch_r1_replay05.txt; exit 1; fi
-echo "           0.5 Part B rows green"
+#
+# The three slates are verified CONCURRENTLY. They are independent READ-ONLY replays over
+# the same tree (the `--mark` calls above are the writers, and they stay sequential), and
+# measured serially they cost 19 + 9 + 39 = 67 s of pure waiting. Concurrency is capped,
+# not free: CTEST_PARALLEL_LEVEL is split across the three so the TOTAL test-runner
+# count stays at hetero_lib.test_jobs(). Launching three at the full level would put
+# 3x12 = 36 runners on a box with ~4 GB free, and RAM, not cores, is what binds here --
+# that is how a gate optimization causes the OOM-kill it was meant to avoid.
 M06=()
 for f in .summaries/0.6/PHASE_C*.md; do [ -e "$f" ] && M06+=(--manifest "$f"); done
-python3 "$LIB/hetero_replay.py" "${M06[@]}" --verify-rows --expect landed > /tmp/launch_r1_replay06.txt 2>&1
-if [ $? -ne 0 ]; then echo "[launch-r1] HALT: a 0.6 verify row is red -- fix the state, never the gate"; tail -20 /tmp/launch_r1_replay06.txt; exit 1; fi
-echo "           0.6 verify rows green"
 M07=()
 for f in .summaries/0.7/PHASE_D*.md; do [ -e "$f" ] && M07+=(--manifest "$f"); done
-python3 "$LIB/hetero_replay.py" "${M07[@]}" --verify-rows --expect landed > /tmp/launch_r1_replay07.txt 2>&1
-if [ $? -ne 0 ]; then echo "[launch-r1] HALT: a 0.7 verify row is red -- fix the state, never the gate"; tail -20 /tmp/launch_r1_replay07.txt; exit 1; fi
-echo "           0.7 verify rows green"
+_SLACK_J=$(( ${CTEST_PARALLEL_LEVEL:-12} / 3 )); [ "$_SLACK_J" -lt 1 ] && _SLACK_J=1
+echo "           0.5 / 0.6 / 0.7 in parallel, each at -j$_SLACK_J (total stays $(( _SLACK_J * 3 )))"
+CTEST_PARALLEL_LEVEL=$_SLACK_J python3 "$LIB/hetero_replay.py" --part-b --verify-rows --expect landed > /tmp/launch_r1_replay05.txt 2>&1 &
+_P05=$!
+CTEST_PARALLEL_LEVEL=$_SLACK_J python3 "$LIB/hetero_replay.py" "${M06[@]}" --verify-rows --expect landed > /tmp/launch_r1_replay06.txt 2>&1 &
+_P06=$!
+CTEST_PARALLEL_LEVEL=$_SLACK_J python3 "$LIB/hetero_replay.py" "${M07[@]}" --verify-rows --expect landed > /tmp/launch_r1_replay07.txt 2>&1 &
+_P07=$!
+# Every child is waited for, even after a red one: a gate that exits on the first failure
+# leaves the other two writing into /tmp and the operator reads a truncated file.
+_R05=0; wait $_P05 || _R05=$?
+_R06=0; wait $_P06 || _R06=$?
+_R07=0; wait $_P07 || _R07=$?
+[ $_R05 -eq 0 ] && echo "           0.5 Part B rows green"
+[ $_R06 -eq 0 ] && echo "           0.6 verify rows green"
+[ $_R07 -eq 0 ] && echo "           0.7 verify rows green"
+if [ $_R05 -ne 0 ] || [ $_R06 -ne 0 ] || [ $_R07 -ne 0 ]; then
+  for _s in 05 06 07; do
+    eval "_rc=\$_R${_s}"
+    [ "$_rc" -ne 0 ] && { echo "[launch-r1] HALT: a ${_s} verify row is red (exit $_rc) -- fix the state, never the gate"; tail -20 /tmp/launch_r1_replay${_s}.txt; }
+  done
+  exit 1
+fi
+
 
 echo "[launch-r1] gate 4/6  rule-0 honesty control (the audit names the UNBUILT pass)"
 UNBUILT=$(python3 - "${MANIFESTS[@]}" <<'PY'
@@ -196,7 +219,15 @@ else
 fi
 
 echo "[launch-r1] gate 5/6  funding slack (read this, do not skip it)"
-python3 "$LIB/hetero_overnight.py" "${MANIFESTS[@]}" --cascade --retry-passes 1 \
+# --no-audit: the dry run's ONLY job here is the funding math, and funding_warnings() is
+# computed before the audit and does not depend on it. Without this flag the dry run also
+# runs the landed audit (hetero_overnight.py:1108), which replays every item's postchecks --
+# measured at 6m44s for this slate, on the SAME six manifests gate 4 audited seconds earlier
+# over the SAME tree. That is the same work, twice, and the audit's printout is informational
+# in a dry run: gate 4 already printed it. The postcheck memo now makes the repeat nearly
+# free, and this flag makes it absent; both are deliberate, because a gate that re-pays
+# work it just did is how a 14-minute preflight became normal.
+python3 "$LIB/hetero_overnight.py" "${MANIFESTS[@]}" --cascade --retry-passes 1 --no-audit \
     --item-timeout "$ITEM_TIMEOUT" --total-budget "$TOTAL_BUDGET" \
     --dry-run > /tmp/launch_r1_dry.txt 2>&1
 grep -E 'WILL RUN WITH NO GATE SLACK|SLACK|WILL NOT RUN' /tmp/launch_r1_dry.txt || echo "           no slack warning"

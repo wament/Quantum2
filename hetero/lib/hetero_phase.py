@@ -38,6 +38,7 @@ Stdlib only, like the rest of the hetero_* family.
 from __future__ import annotations
 
 import argparse
+import atexit   # the postcheck memo is flushed on exit, so a gate process's verdicts outlive it
 import hashlib
 import json
 import os
@@ -1481,9 +1482,61 @@ def run_stream(cmd: list[str], cwd: str, log_path: Path,
 # Memoizing is legal because of the contract hetero_replay.py already states: "Read-only by
 # convention: postchecks are assert-style commands by contract". A postcheck that writes is
 # outside the contract, and the tree signature below is what makes the reuse safe anyway:
-# a result is only reused while HEAD and the working-tree dirt are byte-identical, so a real
+# a result is only reused while HEAD and the working-tree diff are byte-identical, so a real
 # round that changes the tree NEVER inherits a stale verdict.
+#
+# THE MEMO IS ON DISK, and that is the point. The launch gate runs SIX separate
+# `hetero_replay.py` processes (gate 3: 0.5, 0.6, 0.7; gate 4: the audit and its control),
+# all over the SAME tree. Measured on this repo: 290 postcheck invocations across gates 3+4,
+# 238 unique -- and an in-process memo shares nothing between those processes. Of the 52
+# repeat invocations, 4 are the full suite, which is ~77 s each at -j12: ~5 minutes of the
+# gate is the same suite re-run in a process that has never seen it. A second `--check`
+# (the operator runs them in a row when a gate goes red) pays the whole 290 again.
 _PC_CACHE: dict[tuple[str, str], dict] = {}
+_PC_CACHE_PATH: Path | None = None
+_PC_LOADED = False
+
+
+def pc_cache_path(repo: str) -> Path:
+    """The memo file, per repo, under the harness's own cache dir (never in the tree: a
+    cache file inside the repo would show up as dirt and halt the clean-tree preflight)."""
+    root = Path(H.cache_dir() if hasattr(H, "cache_dir") else (Path.home() / ".cache" / "hetero_phase"))
+    tag = hashlib.sha1(str(Path(repo).resolve()).encode("utf-8", "replace")).hexdigest()[:12]
+    return root / f"pc_cache-{tag}.json"
+
+
+def _pc_load(repo: str) -> None:
+    global _PC_CACHE_PATH, _PC_LOADED
+    if _PC_LOADED:
+        return
+    _PC_LOADED = True
+    _PC_CACHE_PATH = pc_cache_path(repo)
+    try:
+        raw = json.loads(_PC_CACHE_PATH.read_text(encoding="utf-8", errors="replace"))
+        sig = tree_sig(repo)
+        # Only entries for THIS tree are loaded. Everything else is dropped, which is also
+        # how the file stays bounded: it can never grow across sprints.
+        for cmd, rec in (raw.get(sig) or {}).items():
+            _PC_CACHE[(cmd, sig)] = rec
+    except Exception:
+        pass    # no cache file, unreadable, mid-write: run the checks, never trust a guess
+
+
+def _pc_save(repo: str) -> None:
+    """Persist the entries for THIS tree, atomically. Concurrent gate processes each write
+    the same verdicts for the same keys, so last-writer-wins is benign; the atomic rename
+    is what stops a reader from seeing a half-written file."""
+    if _PC_CACHE_PATH is None:
+        return
+    sig = tree_sig(repo)
+    body = {sig: {c: r for (c, s), r in _PC_CACHE.items() if s == sig}}
+    try:
+        _PC_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tmp = _PC_CACHE_PATH.with_suffix(f".{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(body), encoding="utf-8")
+        os.replace(tmp, _PC_CACHE_PATH)
+    except Exception:
+        pass
 
 
 def tree_sig(repo: str) -> str:
@@ -1541,6 +1594,8 @@ def run_postchecks(item: dict, repo: str) -> list[dict]:
     """The item's own done-when, as commands. A green gate over an unmet done-when is not done."""
     out: list[dict] = []
     sig = tree_sig(repo)
+    _pc_load(repo)
+    atexit.register(lambda: _pc_save(repo))
     for cmd in item["postchecks"]:
         hit = _PC_CACHE.get((cmd, sig))
         if hit is not None:

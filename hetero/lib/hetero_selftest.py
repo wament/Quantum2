@@ -4069,6 +4069,44 @@ bad.append(("a FAILING postcheck is cached and stays RED on reuse",
             _pc_f1[0]["ok"] is False and _pc_f2[0]["ok"] is False and _pc_f2[0]["cached"],
             "memoizing only the green answers would make a red check re-run every item"))
 
+# THE MEMO MUST CROSS THE PROCESS BOUNDARY. The launch gate runs SIX separate
+# hetero_replay.py processes over one tree (gate 3: 0.5, 0.6, 0.7; gate 4: the audit and its
+# control), so an in-process dict shares nothing between them. Measured on this repo: 290
+# postcheck invocations across gates 3+4, 238 unique, and 4 of the repeats are the full suite
+# at ~77 s each. The controls below run the check in a CHILD process, because a control that
+# only exercises the in-process dict would have passed the first version, which did exactly
+# nothing across processes.
+_xp_cnt = Path(tempfile.gettempdir()) / "hetero_xproc_count.txt"
+_xp_cnt.write_text("0", encoding="utf-8")
+_xp_cmd = f"bash -c 'echo $(( $(cat {_xp_cnt}) + 1 )) > {_xp_cnt}; true'"
+_xp_snip = (f"import sys,os;sys.path.insert(0,{str(_SRCDIR)!r});import hetero_phase as P;"
+            f"r=P.run_postchecks({{'postchecks':[{_xp_cmd!r}]}},{str(_memo_repo)!r});"
+            "print('CACHED' if r[0].get('cached') else 'RAN')")
+
+
+def _xp_child() -> tuple[str, int]:
+    o = subprocess.run([sys.executable, "-c", _xp_snip], capture_output=True, text=True,
+                       timeout=120).stdout.strip()
+    return ("CACHED" if "CACHED" in o else "RAN"), int(_xp_cnt.read_text(encoding="utf-8"))
+
+
+_xp_state = _memo_repo / "a.txt"
+_xp_state.write_text("# fresh phase\n", encoding="utf-8")   # guarantee a cold key
+_xp_r1, _xp_n1 = _xp_child()
+_xp_r2, _xp_n2 = _xp_child()
+bad.append(("the postcheck memo crosses the PROCESS boundary (the gate runs six processes)",
+            _xp_r1 == "RAN" and _xp_n1 == 1 and _xp_r2 == "CACHED" and _xp_n2 == 1,
+            f"{_xp_r1} n={_xp_n1} then {_xp_r2} n={_xp_n2} -- n>1 means the child re-ran it"))
+_xp_state.write_text("# a tracked edit between processes\n", encoding="utf-8")
+_xp_r3, _xp_n3 = _xp_child()
+bad.append(("a tracked edit between processes invalidates the DISK memo",
+            _xp_r3 == "RAN" and _xp_n3 == 2, f"{_xp_r3} n={_xp_n3}"))
+bad.append(("the memo file lives OUTSIDE the repo tree (a cache file in the tree is dirt, "
+            "and dirt halts the clean-tree preflight)",
+            not str(P.pc_cache_path(str(_memo_repo))).startswith(str(_memo_repo))
+            and str(P.pc_cache_path(str(_memo_repo))).endswith(".json"),
+            str(P.pc_cache_path(str(_memo_repo)))))
+
 # The staged file must not halt the next item's preflight, and the exemption must be narrow.
 bad.append(("TASK_<ITEM>.pending.md is bookkeeping, and TASK_<ITEM>.md is NOT",
             P.is_phase_bookkeeping(".summaries/0.9/TASK_R2.pending.md") is True
