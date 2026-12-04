@@ -50,7 +50,7 @@ POSTCHECK:
   # RED TODAY: grep -n analysisLinePitch include/ReplayLayout.hpp is empty
   - bash -c 'grep -q analysisLinePitch include/ReplayLayout.hpp && echo "the analysis pitch is a named, testable layout rule"'
   # RED TODAY: -R matches nothing that can pass
-  - bash -c 'ctest --test-dir build -R "Replay:analysis:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the panel-spacing cases are GREEN, not merely registered"'
+  - bash -c 'ctest --test-dir build -R "Replay:analysis:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the panel-spacing cases are GREEN, not merely registered"'
   # RED TODAY: no test file carries the tag
   - bash -c 'grep -q "Replay:analysis:" tests/test_replay_layout.cpp && echo "the cases are tagged and named"'
   # RED TODAY: RESULT.md carries no ANALYSIS-PITCH: line

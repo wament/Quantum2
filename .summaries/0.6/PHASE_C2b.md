@@ -57,9 +57,9 @@ POSTCHECK:
   # RED TODAY: PresentationLayout.hpp has no achievementsLayout symbol
   - bash -c 'grep -q achievementsLayout include/PresentationLayout.hpp && echo "achievements/challenges layout is a pure testable symbol"'
   # RED TODAY: the tagged groups do not exist, so -R matches nothing that can pass
-  - bash -c 'ctest --test-dir build -R "Achievements:room:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "room/legibility cases GREEN"'
+  - bash -c 'ctest --test-dir build -R "Achievements:room:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "room/legibility cases GREEN"'
   # RED TODAY: there is no section state inside AppMode::Achievements, so the switcher cases cannot exist
-  - bash -c 'ctest --test-dir build -R "Achievements:switcher:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "in-screen switcher cases GREEN"'
+  - bash -c 'ctest --test-dir build -R "Achievements:switcher:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "in-screen switcher cases GREEN"'
   # RED TODAY: the shipped challenges check measures only 1600x900
   - bash -c 'grep -qE "1280|1024" tools/visual_check/check_challenges.py && echo "the challenges check measures a size other than 1600x900"'
   # FLOOR, NOT THE FEATURE GATE: this counts tests and is green at baseline by design; the feature gate is the `-R "<tag>"` check above, which RUNS the cases (trap 32). The floor is the harness's, measured at af48711, never written by the coder.

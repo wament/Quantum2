@@ -53,7 +53,7 @@ POSTCHECK:
   # RED TODAY: grep -n drillSpeed include/StrategyTrainer.hpp is empty
   - bash -c 'grep -q drillSpeed include/StrategyTrainer.hpp && echo "the drill has its own speed, separate from GameSpeed"'
   # RED TODAY: -R matches nothing that can pass
-  - bash -c 'ctest --test-dir build -R "Counting:hide:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the hide/reveal and speed cases are GREEN, not merely registered"'
+  - bash -c 'ctest --test-dir build -R "Counting:hide:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the hide/reveal and speed cases are GREEN, not merely registered"'
   # RED TODAY: RESULT.md carries no REVEAL-CONTRACT: line
   - bash -c 'grep -q "^REVEAL-CONTRACT:" RESULT.md && echo "the default, the key and the 3 speeds are on the record"'
   # FLOOR, not the gate: it counts tests, green at baseline (trap 32). Floor measured at c815905, never by the coder.

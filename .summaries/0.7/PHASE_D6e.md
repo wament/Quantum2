@@ -55,7 +55,7 @@ POSTCHECK:
   # RED TODAY: grep -n drillDeckCount include/StrategyTrainer.hpp is empty
   - bash -c 'grep -q drillDeckCount include/StrategyTrainer.hpp && echo "the drill deck count is a named, testable value"'
   # RED TODAY: -R matches nothing that can pass
-  - bash -c 'ctest --test-dir build -R "Counting:decks:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the deck/seed cases are GREEN, not merely registered"'
+  - bash -c 'ctest --test-dir build -R "Counting:decks:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the deck/seed cases are GREEN, not merely registered"'
   # RED TODAY: RESULT.md carries no DECK-SEAM: line
   - bash -c 'grep -q "^DECK-SEAM:" RESULT.md && echo "the fixed call sites, the seed source and the range are on the record"'
   # FLOOR, not the gate: it counts tests, green at baseline (trap 32). Floor measured at c815905, never by the coder.

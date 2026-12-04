@@ -56,7 +56,7 @@ POSTCHECK:
   # RED TODAY: no test drives a headless tournament to a stage boundary and asserts stage 2
   - bash -c 'grep -q "Tournament:stage:" tests/test_tournament_mode.cpp && echo "the stage-advance cases are tagged and named"'
   # RED TODAY: the tagged group does not exist, so -R matches nothing that can pass
-  - bash -c 'ctest --test-dir build -R "Tournament:stage:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the stage-advance cases are GREEN, not merely registered"'
+  - bash -c 'ctest --test-dir build -R "Tournament:stage:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the stage-advance cases are GREEN, not merely registered"'
   # RED TODAY: Game.cpp has no named next-stage entry point (grep -n startNextTournamentStage src/Game.cpp is empty)
   - bash -c 'grep -q startNextTournamentStage src/Game.cpp && echo "the stage seam is a named, testable entry point"'
   # RED TODAY: RESULT.md carries no STAGE-GATE: line

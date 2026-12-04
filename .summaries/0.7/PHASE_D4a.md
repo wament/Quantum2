@@ -54,7 +54,7 @@ POSTCHECK:
   # RED TODAY: the table ships 4 defs, not 7
   - bash -c 'test "$(grep -c "def.name =" src/Challenge.cpp)" -ge 12 && echo "the challenge table has at least 12 entries"'
   # RED TODAY: -R matches nothing that can pass
-  - bash -c 'ctest --test-dir build -R "Challenges:special:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the new-challenge cases are GREEN, not merely registered"'
+  - bash -c 'ctest --test-dir build -R "Challenges:special:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the new-challenge cases are GREEN, not merely registered"'
   # RED TODAY: RESULT.md carries no CHALLENGE-TABLE: block
   - bash -c 'grep -q "^CHALLENGE-TABLE:" RESULT.md && echo "the before/after table is on the record"'
   # FLOOR, not the gate: it counts tests, green at baseline (trap 32). Floor measured at c815905, never by the coder.

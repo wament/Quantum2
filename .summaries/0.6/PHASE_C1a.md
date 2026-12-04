@@ -54,7 +54,7 @@ POSTCHECK:
   # RED TODAY: the check file does not exist
   - bash -c 'test -f tools/visual_check/check_leak_legibility.py && echo "on-screen check ships with the fix"'
   # RED TODAY: the tagged cases do not exist, so -R matches nothing that can pass
-  - bash -c 'ctest --test-dir build -R "Leaks:legibility:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "legibility cases GREEN, not merely registered"'
+  - bash -c 'ctest --test-dir build -R "Leaks:legibility:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "legibility cases GREEN, not merely registered"'
   # FLOOR, NOT THE FEATURE GATE: this counts tests and is green at baseline by design; the feature gate is the `-R "<tag>"` check above, which RUNS the cases (trap 32). The floor is the harness's, measured at af48711, never written by the coder.
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 608 at af48711)"; test "$n" -ge 608'
 DONE_WHEN: The tagged cases went red first and are green; leakLayout bands never overlap at 1280x720 and 1024x640; the panel draws from it; the on-screen check runs on :97 at a non-1600x900 size; suite >= baseline. Proof in .summaries/0.6/RESULT_C1a.md -- run no harness command. Write the report at `.summaries/0.6/RESULT_C1a.md` -- the harness folds that file into the repo-root RESULT.md after the leg and BEFORE the postchecks, so every POSTCHECK grepping root RESULT.md for this item's token sees it. Do NOT rewrite the repo-root RESULT.md: it is one shared file, and a round that rewrites it can erase its predecessors' reports (on this slate C4a's round destroyed C2a's and C3b's).

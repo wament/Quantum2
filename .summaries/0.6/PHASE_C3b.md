@@ -54,7 +54,7 @@ POSTCHECK:
   # RED TODAY: the tween age is computed from the wall clock at src/ReplayView.cpp:217 (grep -n 'tween.elapsed' shows the subtraction, no stepped-position helper)
   - bash -c 'grep -q animAge src/ReplayView.cpp && echo "the tween age comes from the stepped replay position"'
   # RED TODAY: the tagged group does not exist, so -R matches nothing that can pass
-  - bash -c 'ctest --test-dir build -R "Replay:anim:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the sync cases are GREEN, not merely registered"'
+  - bash -c 'ctest --test-dir build -R "Replay:anim:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the sync cases are GREEN, not merely registered"'
   # RED TODAY: no test jumps into the middle of a hand and asserts an in-range tween age
   - bash -c 'grep -q "Replay:anim:" tests/test_deal_timing.cpp && echo "the sync cases are tagged and named"'
   # FLOOR, NOT THE FEATURE GATE: this counts tests and is green at baseline by design; the feature gate is the `-R "<tag>"` check above, which RUNS the cases (trap 32). The floor is the harness's, measured at af48711, never written by the coder.

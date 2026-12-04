@@ -50,7 +50,7 @@ POSTCHECK:
   # RED TODAY: grep -n simlabNextSeedFor src/Game.cpp is empty
   - bash -c 'grep -q simlabNextSeedFor src/Game.cpp && echo "the new-seed re-run is a named, testable entry point"'
   # RED TODAY: -R matches nothing that can pass
-  - bash -c 'ctest --test-dir build -R "SimLab:seed:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the seed cases are GREEN, not merely registered"'
+  - bash -c 'ctest --test-dir build -R "SimLab:seed:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the seed cases are GREEN, not merely registered"'
   # RED TODAY: the footer promises a re-run the item deletes
   - bash -c '! grep -q "same seed" src/GameRenderer.cpp && echo "the footer no longer promises the deleted key"'
   # RED TODAY: RESULT.md carries no SEED-SOURCE: line

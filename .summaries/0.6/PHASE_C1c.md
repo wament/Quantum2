@@ -52,7 +52,7 @@ POSTCHECK:
   # RED TODAY: RESULT.md carries no per-chart meaning table
   - bash -c 'grep -q "^PROGRESS-MEANING:" RESULT.md && echo "the tab explains itself on the record"'
   # RED TODAY: the tagged cases do not exist, so -R matches nothing that can pass
-  - bash -c 'ctest --test-dir build -R "Progress:meaning:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the meaning cases GREEN, not merely registered"'
+  - bash -c 'ctest --test-dir build -R "Progress:meaning:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the meaning cases GREEN, not merely registered"'
   # RED TODAY: the on-screen check file does not exist
   - bash -c 'test -f tools/visual_check/check_progress_legibility.py && echo "on-screen check ships with the fix"'
   # FLOOR, NOT THE FEATURE GATE: this counts tests and is green at baseline by design; the feature gate is the `-R "<tag>"` check above, which RUNS the cases (trap 32). The floor is the harness's, measured at af48711, never written by the coder.

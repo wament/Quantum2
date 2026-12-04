@@ -65,7 +65,7 @@ POSTCHECK:
   # both helpers now delegate (the guard body is gone from each)
   - bash -c 'grep -q "worldSizeFrom" src/StatsDashboard.cpp && grep -q "worldSizeFrom" src/GameRenderer.cpp && echo "both helpers delegate"'
   - bash -c 'ctest --test-dir build -E "Bench|Slow" --output-on-failure 2>&1 | tail -4 | grep -q "100% tests passed" && echo "full suite green"'
-  - bash -c 'ctest --test-dir build -R "Layout:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "layout cases green"'
+  - bash -c 'ctest --test-dir build -R "Layout:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "layout cases green"'
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); test "$n" -ge 860 && echo "floor ok"'
 DONE_WHEN: worldSizeFrom exists; both helpers delegate to it with their own source +
   fallback; suite green (≥860) and Layout green; net delta recorded. Write

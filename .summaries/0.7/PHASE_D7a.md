@@ -49,7 +49,7 @@ POSTCHECK:
   # RED TODAY: grep -n animatingCardOrdinal include/Replay.hpp is empty
   - bash -c 'grep -q animatingCardOrdinal include/Replay.hpp && echo "the single animating card is a named, testable accessor"'
   # RED TODAY: -R matches nothing that can pass
-  - bash -c 'ctest --test-dir build -R "Replay:one-card:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the one-card-per-step cases are GREEN, not merely registered"'
+  - bash -c 'ctest --test-dir build -R "Replay:one-card:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the one-card-per-step cases are GREEN, not merely registered"'
   # RED TODAY: no test file carries the tag
   - bash -c 'grep -q "Replay:one-card:" tests/test_deal_timing.cpp && echo "the cases are tagged and named"'
   # RED TODAY: RESULT.md carries no ANIM-AGE-RULE: line

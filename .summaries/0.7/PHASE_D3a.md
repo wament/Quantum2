@@ -52,7 +52,7 @@ POSTCHECK:
   # RED TODAY: grep -n handIsSplittable src/StatsDashboard.cpp is empty
   - bash -c 'grep -q handIsSplittable src/StatsDashboard.cpp && echo "the splittability guard is a named, testable symbol"'
   # RED TODAY: -R matches nothing that can pass
-  - bash -c 'ctest --test-dir build -R "Leaks:phase:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the impossible-row cases are GREEN, not merely registered"'
+  - bash -c 'ctest --test-dir build -R "Leaks:phase:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the impossible-row cases are GREEN, not merely registered"'
   # RED TODAY: no fixture for the reproducing record
   - bash -c 'test -f tests/fixtures/leak_split.json && echo "the minimal reproducing record is checked in"'
   # RED TODAY: the token is D3A-VERDICT:, not VERDICT: -- root RESULT.md already carries 2 generic

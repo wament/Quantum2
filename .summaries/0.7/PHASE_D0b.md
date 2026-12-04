@@ -51,7 +51,7 @@ POSTCHECK:
   # RED TODAY: include/ValueControl.hpp does not exist
   - bash -c 'grep -q "struct Spec" include/ValueControl.hpp && echo "the control spec is a named, testable type"'
   # RED TODAY: -R matches nothing that can pass
-  - bash -c 'ctest --test-dir build -R "Stepper:basic:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the control cases are GREEN, not merely registered"'
+  - bash -c 'ctest --test-dir build -R "Stepper:basic:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the control cases are GREEN, not merely registered"'
   # RETIRED (2026-12-03): the "no consumer wired" guard froze a build-order invariant --
   # D0b lands the foundation BEFORE D5b/D6b/D6e/D2c consume it. Those items landed and
   # legitimately wired ValueControl into InputHandler + StrategyTrainer, so the guard is

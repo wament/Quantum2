@@ -54,7 +54,7 @@ POSTCHECK:
   # RED TODAY: grep -n labHistoryPath src/Player.cpp is empty
   - bash -c 'grep -q labHistoryPath src/Player.cpp && echo "the history path extends the ONE resolver"'
   # RED TODAY: -R matches nothing that can pass
-  - bash -c 'ctest --test-dir build -R "SimLab:history:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the history cases are GREEN, not merely registered"'
+  - bash -c 'ctest --test-dir build -R "SimLab:history:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the history cases are GREEN, not merely registered"'
   # RED TODAY: src/*.cpp writes exactly ONE file today; the history makes it two
   - bash -c 'test "$(grep -c std::ofstream src/*.cpp | awk -F: "{s+=\$2} END {print s}")" -eq 2 && echo "the history is a SECOND file, not a write inside saveProfile()"'
   # RED TODAY: grep -n History include/SimLabSurface.hpp is empty

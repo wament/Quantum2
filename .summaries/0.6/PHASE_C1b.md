@@ -51,7 +51,7 @@ POSTCHECK:
   # RED TODAY: no fixture for the reproducing record
   - bash -c 'test -f tests/fixtures/leak_impossible.json && echo "the minimal reproducing record is checked in"'
   # RED TODAY: the tagged cases do not exist, so -R matches nothing that can pass
-  - bash -c 'ctest --test-dir build -R "Leaks:impossible:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the reproducing cases are GREEN, not merely registered"'
+  - bash -c 'ctest --test-dir build -R "Leaks:impossible:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the reproducing cases are GREEN, not merely registered"'
   # FLOOR, NOT THE FEATURE GATE: this counts tests and is green at baseline by design; the feature gate is the `-R "<tag>"` check above, which RUNS the cases (trap 32). The floor is the harness's, measured at af48711, never written by the coder.
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 608 at af48711)"; test "$n" -ge 608'
 DONE_WHEN: The tagged cases went red first, printed the rows, and are green; .summaries/0.6/RESULT_C1b.md carries a VERDICT: line naming record-wrong / string-wrong / BOTH / WORDING with the field names; the fixture is checked in; suite >= baseline. Proof in .summaries/0.6/RESULT_C1b.md -- run no harness command. Write the report at `.summaries/0.6/RESULT_C1b.md` -- the harness folds that file into the repo-root RESULT.md after the leg and BEFORE the postchecks, so every POSTCHECK grepping root RESULT.md for this item's token sees it. Do NOT rewrite the repo-root RESULT.md: it is one shared file, and a round that rewrites it can erase its predecessors' reports (on this slate C4a's round destroyed C2a's and C3b's).

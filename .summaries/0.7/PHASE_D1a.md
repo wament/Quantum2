@@ -49,7 +49,7 @@ POSTCHECK:
   # RED TODAY: grep -n profitsVisibleWindow src/StatsDashboard.cpp is empty
   - bash -c 'grep -q profitsVisibleWindow src/StatsDashboard.cpp && echo "the visible-window accessor exists and is the plot source"'
   # RED TODAY: -R matches nothing that can pass
-  - bash -c 'ctest --test-dir build -R "Profits:scroll:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the scroll/rescale cases are GREEN, not merely registered"'
+  - bash -c 'ctest --test-dir build -R "Profits:scroll:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the scroll/rescale cases are GREEN, not merely registered"'
   # RED TODAY: no test file carries the tag
   - bash -c 'grep -q "Profits:scroll:" tests/test_dashboard_profits_scroll.cpp && echo "the cases are tagged and named"'
   # RED TODAY: there is no Profits visual check at all

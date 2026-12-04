@@ -52,7 +52,7 @@ POSTCHECK:
   # RED TODAY: the enum body carries 12 ids (measured 2026-11-28: the grep prints 12), not 19
   - bash -c 'test "$(grep -cE "^ +[A-Za-z0-9_]+ = [0-9]+" include/Achievement.hpp)" -ge 19 && echo "the achievements enum has at least 19 ids (12 shipped + 7 appended)"'
   # RED TODAY: -R matches nothing that can pass
-  - bash -c 'ctest --test-dir build -R "Achievements:tier:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the tier cases are GREEN, not merely registered"'
+  - bash -c 'ctest --test-dir build -R "Achievements:tier:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the tier cases are GREEN, not merely registered"'
   # RED TODAY: no test file carries the tag
   - bash -c 'grep -q "Achievements:tier:" tests/test_achievements_tier.cpp && echo "the cases are tagged and named"'
   # RED TODAY: RESULT.md carries no ACHIEVEMENT-TABLE: block

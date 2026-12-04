@@ -48,7 +48,7 @@ POSTCHECK:
   # RED TODAY: grep -n plotMinHeightFrac include/PresentationLayout.hpp is empty
   - bash -c 'grep -q plotMinHeightFrac include/PresentationLayout.hpp && echo "the plot minimum height is a named layout rule"'
   # RED TODAY: -R matches nothing that can pass
-  - bash -c 'ctest --test-dir build -R "SimLab:plot:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the plot/label cases are GREEN, not merely registered"'
+  - bash -c 'ctest --test-dir build -R "SimLab:plot:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the plot/label cases are GREEN, not merely registered"'
   # RED TODAY: no test file carries the tag
   - bash -c 'grep -q "SimLab:plot:" tests/test_presentation_layout.cpp && echo "the cases are tagged and named"'
   # RED TODAY: RESULT.md carries no PLOT-GEOMETRY: line

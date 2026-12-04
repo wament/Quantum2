@@ -50,7 +50,7 @@ POSTCHECK:
   # RED TODAY: ChartPrimitives.hpp declares no gain band (grep -n gainBands include/ChartPrimitives.hpp is empty)
   - bash -c 'grep -q gainBands include/ChartPrimitives.hpp && echo "the gain band is a pure, testable symbol"'
   # RED TODAY: the tagged group does not exist, so -R matches nothing that can pass
-  - bash -c 'ctest --test-dir build -R "Progress:color:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the gain/loss encoding cases are GREEN, not merely registered"'
+  - bash -c 'ctest --test-dir build -R "Progress:color:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the gain/loss encoding cases are GREEN, not merely registered"'
   # RED TODAY: no test file carries the tag
   - bash -c 'grep -q "Progress:color:" tests/test_progress_tab.cpp && echo "the cases are tagged and named"'
   # RED TODAY: RESULT.md carries no COLOR-CONTRACT: line

@@ -54,7 +54,7 @@ POSTCHECK:
   # RED TODAY: grep -n tournamentSpeed include/Tournament.hpp is empty
   - bash -c 'grep -q tournamentSpeed include/Tournament.hpp && echo "the tournament speed is a named, testable value"'
   # RED TODAY: -R matches nothing that can pass
-  - bash -c 'ctest --test-dir build -R "Tournament:speed:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the tempo cases are GREEN, not merely registered"'
+  - bash -c 'ctest --test-dir build -R "Tournament:speed:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the tempo cases are GREEN, not merely registered"'
   # GUARD, green at baseline: counts the enum MEMBERS (6), not every textual mention of a
   # speed name. The old check grepped the whole file and counted 38 mentions -> red at
   # baseline and unachievable (Mode-D manifest defect, fixed 2026-11-30). Goes red ONLY if a

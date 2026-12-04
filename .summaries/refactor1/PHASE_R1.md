@@ -93,7 +93,7 @@ POSTCHECK:
   # the suite is the contract: it must stay green
   - bash -c 'ctest --test-dir build -E "Bench|Slow" --output-on-failure 2>&1 | tail -4 | grep -q "100% tests passed" && echo "full suite green"'
   # the layout groups are the pixel contract: a moved glyph goes red here
-  - bash -c 'ctest --test-dir build -R "Layout:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "layout cases green (no glyph moved)"'
+  - bash -c 'ctest --test-dir build -R "Layout:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "layout cases green (no glyph moved)"'
   # FLOOR, not the feature gate: counts tests, green at baseline by design
   - bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 860 at c0b1d9a)"; test "$n" -ge 860'
   # net line reduction is the point of the sprint

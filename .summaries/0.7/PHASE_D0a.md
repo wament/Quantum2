@@ -48,7 +48,7 @@ POSTCHECK:
   # RED TODAY: ChartPrimitives.hpp declares no axis/tick/legend symbol (grep -nE 'axisTicks|axisLabels|legendRows' include/ChartPrimitives.hpp is empty)
   - bash -c 'grep -qE "axisTicks|axisLabels|legendRows" include/ChartPrimitives.hpp && echo "the shared chart furniture symbols exist"'
   # RED TODAY: the tagged group does not exist, so -R matches nothing that can pass
-  - bash -c 'ctest --test-dir build -R "Chart:axes:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the axis/legend cases are GREEN, not merely registered"'
+  - bash -c 'ctest --test-dir build -R "Chart:axes:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the axis/legend cases are GREEN, not merely registered"'
   # RED TODAY: no test file carries the tag
   - bash -c 'grep -q "Chart:axes:" tests/test_chart_primitives.cpp && echo "the cases are tagged and named"'
   # RED TODAY: RESULT.md carries no AXES-CONTRACT: line

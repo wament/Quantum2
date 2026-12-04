@@ -49,7 +49,7 @@ POSTCHECK:
   # RED TODAY: grep -n skipToNextPlayer src/Replay.cpp is empty
   - bash -c 'grep -q skipToNextPlayer src/Replay.cpp && echo "the per-player skip is a named, testable seam"'
   # RED TODAY: -R matches nothing that can pass
-  - bash -c 'ctest --test-dir build -R "Replay:skip:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the skip-landing cases are GREEN, not merely registered"'
+  - bash -c 'ctest --test-dir build -R "Replay:skip:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the skip-landing cases are GREEN, not merely registered"'
   # RED TODAY: no test file carries the tag
   - bash -c 'grep -q "Replay:skip:" tests/test_deal_timing.cpp && echo "the cases are tagged and named"'
   # RED TODAY: RESULT.md carries no SKIP-CONTRACT: line

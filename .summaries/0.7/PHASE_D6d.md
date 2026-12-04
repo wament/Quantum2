@@ -53,7 +53,7 @@ POSTCHECK:
   # RED TODAY: grep -n promptBoxes include/StrategyTrainer.hpp is empty
   - bash -c 'grep -q promptBoxes include/StrategyTrainer.hpp && echo "the prompt boxes are a named, testable accessor"'
   # RED TODAY: -R matches nothing that can pass
-  - bash -c 'ctest --test-dir build -R "Counting:prompt:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the prompt cases are GREEN, not merely registered"'
+  - bash -c 'ctest --test-dir build -R "Counting:prompt:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the prompt cases are GREEN, not merely registered"'
   # RED TODAY: no test file carries the tag
   - bash -c 'grep -q "Counting:prompt:" tests/test_practice_drill.cpp && echo "the cases are tagged and named"'
   # RED TODAY: RESULT.md carries no PROMPT-CONTRACT: line

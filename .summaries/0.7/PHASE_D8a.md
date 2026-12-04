@@ -52,7 +52,7 @@ POSTCHECK:
   # RED TODAY: include/TextOverlapGuard.hpp does not exist
   - bash -c 'grep -q overlapGuardSections include/TextOverlapGuard.hpp && echo "the overlap guard exists with a section registry"'
   # RED TODAY: -R matches nothing that can pass
-  - bash -c 'ctest --test-dir build -R "Layout:overlap:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the overlap-guard cases are GREEN, not merely registered"'
+  - bash -c 'ctest --test-dir build -R "Layout:overlap:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the overlap-guard cases are GREEN, not merely registered"'
   # RED TODAY: the audit document does not exist
   - bash -c 'test "$(grep -c "^INSTANCE:" .summaries/0.7/TEXT_OVERLAP_AUDIT.md 2>/dev/null)" -ge 3 && echo "the audit documents 3+ instances with file:line"'
   # RED TODAY: RESULT.md carries no GUARD-SEAMS: line

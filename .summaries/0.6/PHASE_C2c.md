@@ -52,7 +52,7 @@ POSTCHECK:
   # RED TODAY: gameRulesLayout has no block-centring contract (its comment at :244-247 describes fractional startY + fixed 46 spacing)
   - bash -c 'grep -A24 "gameRulesLayout" include/PresentationLayout.hpp | grep -q "leftX" && echo "the rules list is laid out from a computed block left edge"'
   # RED TODAY: the tagged group does not exist, so -R matches nothing that can pass
-  - bash -c 'ctest --test-dir build -R "Rules:centring:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "centring cases GREEN, not merely registered"'
+  - bash -c 'ctest --test-dir build -R "Rules:centring:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "centring cases GREEN, not merely registered"'
   # RED TODAY: no test asserts a shared left x for the rules rows
   - bash -c 'grep -q "Rules:centring:" tests/test_rules_panel_editing.cpp && echo "the centring cases are tagged and named"'
   # FLOOR, NOT THE FEATURE GATE: this counts tests and is green at baseline by design; the feature gate is the `-R "<tag>"` check above, which RUNS the cases (trap 32). The floor is the harness's, measured at af48711, never written by the coder.

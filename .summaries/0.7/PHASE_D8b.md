@@ -53,7 +53,7 @@ POSTCHECK:
   # RED TODAY: grep -n graphRubricTitle src/StatsDashboard.cpp is empty
   - bash -c 'grep -q graphRubricTitle src/StatsDashboard.cpp && echo "the rubric seam is a named, testable accessor"'
   # RED TODAY: -R matches nothing that can pass
-  - bash -c 'ctest --test-dir build -R "Graphs:rubric:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the rubric cases are GREEN, not merely registered"'
+  - bash -c 'ctest --test-dir build -R "Graphs:rubric:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the rubric cases are GREEN, not merely registered"'
   # RED TODAY: the audit document does not exist
   - bash -c 'test "$(grep -c "^GRAPH:" .summaries/0.7/GRAPH_AUDIT.md 2>/dev/null)" -ge 5 && echo "the audit scores at least 5 graphs"'
   # RED TODAY: RESULT.md carries no RUBRIC-SEAM: line

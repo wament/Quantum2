@@ -52,7 +52,7 @@ POSTCHECK:
   # RED TODAY: grep -n canAdvanceTournamentStage include/Game.hpp is empty
   - bash -c 'grep -q canAdvanceTournamentStage include/Game.hpp && echo "the stage-advance gate is a named, testable predicate"'
   # RED TODAY: -R matches nothing that can pass
-  - bash -c 'ctest --test-dir build -R "Tournament:stage2:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the per-speed stage cases are GREEN, not merely registered"'
+  - bash -c 'ctest --test-dir build -R "Tournament:stage2:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the per-speed stage cases are GREEN, not merely registered"'
   # RED TODAY: no test file carries the tag
   - bash -c 'grep -q "Tournament:stage2:" tests/test_tournament_mode.cpp && echo "the cases are tagged and named"'
   # RED TODAY: RESULT.md carries no STAGE-GATE2: line

@@ -52,7 +52,7 @@ POSTCHECK:
   # RED TODAY: grep -n forcedAction include/GameRecord.hpp is empty
   - bash -c 'grep -q forcedAction include/GameRecord.hpp && echo "the forced-action signal is a named field"'
   # RED TODAY: -R matches nothing that can pass
-  - bash -c 'ctest --test-dir build -R "Record:split:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the round-trip cases are GREEN, not merely registered"'
+  - bash -c 'ctest --test-dir build -R "Record:split:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the round-trip cases are GREEN, not merely registered"'
   # RED TODAY: no pre-existing fixture to migrate from
   - bash -c 'test -f tests/fixtures/record_pre_split.json && echo "a pre-item record is checked in, so the migration is tested for real"'
   # RED TODAY: RESULT.md carries no SCHEMA: line

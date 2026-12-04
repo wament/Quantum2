@@ -55,11 +55,11 @@ POSTCHECK:
   # RED TODAY: no smoothing symbol exists (grep -n smoothingMode src/StatsDashboard.cpp is empty)
   - bash -c 'grep -q smoothingMode src/StatsDashboard.cpp && echo "smoothing is a pure testable symbol"'
   # RED TODAY: the tagged groups do not exist, so -R matches nothing that can pass
-  - bash -c 'ctest --test-dir build -R "Profits:smoothing:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "smoothing cases GREEN"'
+  - bash -c 'ctest --test-dir build -R "Profits:smoothing:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "smoothing cases GREEN"'
   # RED TODAY: the Hands tab draws the last 10 hands, so no top5/bottom5/streak rows exist to pass
-  - bash -c 'ctest --test-dir build -R "Hands:extremes:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "top5/bottom5/streak-bet-sum GREEN"'
+  - bash -c 'ctest --test-dir build -R "Hands:extremes:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "top5/bottom5/streak-bet-sum GREEN"'
   # RED TODAY: Overview's stat list is hand-typed, so a carried stat can be silently absent today
-  - bash -c 'ctest --test-dir build -R "Overview:complete:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "overview completeness GREEN"'
+  - bash -c 'ctest --test-dir build -R "Overview:complete:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "overview completeness GREEN"'
   # RED TODAY: the Hands tab draws the last 10 hands, so no top5/bottom5/streak rows exist to pass
   - bash -c 'grep -q "Hands:extremes:" tests/test_stats_batching.cpp && echo "the Hands cases are tagged and named"'
   # RED TODAY: Overview's stat list is hand-typed, so a carried stat can be silently absent

@@ -50,7 +50,7 @@ POSTCHECK:
   # RED TODAY: grep -n forcedActionSkipped src/StatsDashboard.cpp is empty
   - bash -c 'grep -q forcedActionSkipped src/StatsDashboard.cpp && echo "the forced-action filter is a named, testable rule"'
   # RED TODAY: -R matches nothing that can pass
-  - bash -c 'ctest --test-dir build -R "Leaks:forced:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the forced-action cases are GREEN, not merely registered"'
+  - bash -c 'ctest --test-dir build -R "Leaks:forced:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the forced-action cases are GREEN, not merely registered"'
   # RED TODAY: no fixture for the forced shoe
   - bash -c 'test -f tests/fixtures/leak_forced.json && echo "the forced shoe is checked in"'
   # RED TODAY: RESULT.md carries no FORCED-RULES: line

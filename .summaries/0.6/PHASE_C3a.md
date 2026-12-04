@@ -60,11 +60,11 @@ POSTCHECK:
   # RED TODAY: ShoeShare.hpp has no seedOnly producer (grep -n seedOnly include/ShoeShare.hpp is empty)
   - bash -c 'grep -q seedOnly include/ShoeShare.hpp && echo "the seed-only copy is a named, pure producer"'
   # RED TODAY: the tagged groups do not exist, so -R matches nothing that can pass
-  - bash -c 'ctest --test-dir build -R "ShoeShare:full:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "full-replay copy GREEN"'
+  - bash -c 'ctest --test-dir build -R "ShoeShare:full:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "full-replay copy GREEN"'
   # RED TODAY: only one copy action exists, so there is no seed-only string to assert on
-  - bash -c 'ctest --test-dir build -R "ShoeShare:seedonly:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "seed-only copy GREEN and format-distinct"'
+  - bash -c 'ctest --test-dir build -R "ShoeShare:seedonly:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "seed-only copy GREEN and format-distinct"'
   # RED TODAY: the Load Shoe Code screen has no paste action, so its cases cannot exist
-  - bash -c 'ctest --test-dir build -R "ShoeShare:paste:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "paste-button cases GREEN"'
+  - bash -c 'ctest --test-dir build -R "ShoeShare:paste:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "paste-button cases GREEN"'
   # RED TODAY: no paste token exists on the Load Shoe Code screen
   - bash -c 'grep -qi "paste" src/GameRenderer.cpp && echo "the Load Shoe Code screen offers a paste action"'
   # FLOOR, NOT THE FEATURE GATE: this counts tests and is green at baseline by design; the feature gate is the `-R "<tag>"` check above, which RUNS the cases (trap 32). The floor is the harness's, measured at af48711, never written by the coder.

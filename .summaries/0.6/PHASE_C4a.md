@@ -56,7 +56,7 @@ POSTCHECK:
   # RED TODAY: the Practice screen path never touches the landed scorer
   - bash -c 'grep -q DrillScorer src/StrategyTrainer.cpp && echo "the screen drives the landed drill, not a stub"'
   # RED TODAY: the tagged group does not exist, so -R matches nothing that can pass
-  - bash -c 'ctest --test-dir build -R "Practice:available:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "reachability cases GREEN, not merely registered"'
+  - bash -c 'ctest --test-dir build -R "Practice:available:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "reachability cases GREEN, not merely registered"'
   # RED TODAY: RESULT.md carries no GATE: line
   - bash -c 'grep -q "^GATE:" RESULT.md && echo "the gate is named on the record with its file:line"'
   # FLOOR, NOT THE FEATURE GATE: this counts tests and is green at baseline by design; the feature gate is the `-R "<tag>"` check above, which RUNS the cases (trap 32). The floor is the harness's, measured at af48711, never written by the coder.

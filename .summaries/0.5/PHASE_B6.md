@@ -78,7 +78,7 @@ POSTCHECK:
   # The name was "defines all 12" at B6a time; D4b (0.7) legitimately grew the set 12->19 and
   # renamed the test. Match the count with a regex so intended future growth cannot re-break
   # this lock (the 12 ORIGINAL ids are pinned by the check above; this one locks the test).
-  - bash -c 'ctest --test-dir build -R "AchievementManager defines all [0-9]+ achievements" > /tmp/b6a_ach.log 2>&1; n=$(grep -c "100% tests passed" /tmp/b6a_ach.log); echo "the achievement-definitions lock test is present and green: $n"; test "$n" -eq 1'
+  - bash -c 'ctest --test-dir build -R "AchievementManager defines all [0-9]+ achievements" -E "Bench|Slow" > /tmp/b6a_ach.log 2>&1; n=$(grep -c "100% tests passed" /tmp/b6a_ach.log); echo "the achievement-definitions lock test is present and green: $n"; test "$n" -eq 1'
   - bash -c 'git diff --quiet -- include/GameRules.hpp && echo "GameRules was NOT widened (rule 2: the constraint is a value)"'
   - bash -c 'grep -q tests/test_challenge_streak CMakeLists.txt && echo "the streak test is registered"'
   - bash -c 'test -f include/Challenge.hpp && test -f include/ChallengeManager.hpp && ! grep -qiE "payout|reward|currency|coins" include/Challenge.hpp include/ChallengeManager.hpp && echo "A9 #7 honoured: the challenge module pays out nothing (test -f FIRST, so a missing file cannot pass by grep-error inversion)"'

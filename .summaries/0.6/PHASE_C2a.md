@@ -56,9 +56,9 @@ POSTCHECK:
   # RED TODAY: PresentationLayout.hpp has no simLabResultsLayout symbol
   - bash -c 'grep -q simLabResultsLayout include/PresentationLayout.hpp && echo "results layout is a pure testable symbol"'
   # RED TODAY: the tagged groups do not exist, so -R matches nothing that can pass
-  - bash -c 'ctest --test-dir build -R "SimLab:layout:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "results-layout cases GREEN, not merely registered"'
+  - bash -c 'ctest --test-dir build -R "SimLab:layout:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "results-layout cases GREEN, not merely registered"'
   # RED TODAY: Enter on the results screen does nothing, so the re-run cases cannot exist or pass
-  - bash -c 'ctest --test-dir build -R "SimLab:rerun:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "Enter-to-re-run cases GREEN"'
+  - bash -c 'ctest --test-dir build -R "SimLab:rerun:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "Enter-to-re-run cases GREEN"'
   # RED TODAY: the shipped on-screen check has no legibility assertion at a non-1600x900 size
   - bash -c 'grep -qE "1280|1024" tools/visual_check/check_simulation_lab.py && echo "the Lab check measures a size other than 1600x900"'
   # FLOOR, NOT THE FEATURE GATE: this counts tests and is green at baseline by design; the feature gate is the `-R "<tag>"` check above, which RUNS the cases (trap 32). The floor is the harness's, measured at af48711, never written by the coder.

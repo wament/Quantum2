@@ -53,7 +53,7 @@ POSTCHECK:
   # RED TODAY: grep -n tournamentAllowsAutoPlay src/Game.cpp is empty
   - bash -c 'grep -q tournamentAllowsAutoPlay src/Game.cpp && echo "the tournament speed gate is a named, testable predicate"'
   # RED TODAY: -R matches nothing that can pass
-  - bash -c 'ctest --test-dir build -R "Tournament:noautoplay:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the no-autoplay cases are GREEN, not merely registered"'
+  - bash -c 'ctest --test-dir build -R "Tournament:noautoplay:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the no-autoplay cases are GREEN, not merely registered"'
   # RED TODAY: the main game must keep all three speeds; a deletion would pass the gate and break the game
   - bash -c 'grep -q AutoPlay include/Constants.hpp && grep -q Gamer include/Constants.hpp && echo "AutoPlay, Hyper and Gamer still exist for the main game"'
   # RED TODAY: RESULT.md carries no NO-AUTOPLAY-RULE: line

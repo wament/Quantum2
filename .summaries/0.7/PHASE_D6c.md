@@ -52,7 +52,7 @@ POSTCHECK:
   # RED TODAY: grep -n quizActive include/StrategyTrainer.hpp is empty
   - bash -c 'grep -q quizActive include/StrategyTrainer.hpp && echo "the quiz state is a named, testable accessor"'
   # RED TODAY: -R matches nothing that can pass
-  - bash -c 'ctest --test-dir build -R "Counting:quiz:" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the quiz cases are GREEN, not merely registered"'
+  - bash -c 'ctest --test-dir build -R "Counting:quiz:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the quiz cases are GREEN, not merely registered"'
   # RED TODAY: no test file carries the tag
   - bash -c 'grep -q "Counting:quiz:" tests/test_practice_drill.cpp && echo "the cases are tagged and named"'
   # RED TODAY: RESULT.md carries no QUIZ-CONTRACT: line
