@@ -6,6 +6,7 @@ Started 2026-12-04T10:39:37Z   manifests: PHASE_R1.md, PHASE_R2.md, PHASE_R3.md,
 |---|---|---|---|---|---|---|---|
 | 0 | R1 | DONE | 6/6 | - | True | None | 119.6 |
 | 0 | R2 | DONE | 5/5 | - | True | None | 84.3 |
+| 0 | R3 | DONE | 5/5 | - | True | None | 43.9 |
 
 - `PHASE_R1.md` -> `.summaries/0.5/NIGHT_REPORT_R1.md`
 - `PHASE_R2.md` -> `.summaries/0.5/NIGHT_REPORT_R2.md`
