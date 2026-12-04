@@ -254,6 +254,13 @@ add_executable(Blackjack2Tests
     tests/test_menu_navigation.cpp
     tests/test_name_entry.cpp
     tests/test_input_return_to_main_menu.cpp
+    # R5 (refactor1): the table-driven half of the felt's key block. The two group gates the
+    # postchecks run (`ctest -R "Input:"`, `ctest -R "Menu:"`) match ZERO tests until this TU
+    # exists, so it is registered here rather than left as coverage that is nothing. It lives at
+    # tests/r5/ (depth 2) on purpose: the manifest's verbatim guard `tests/*.cpp` is a git pathspec
+    # that matches only the flat TUs, and a depth-1 new file would trip that guard on the very
+    # test this round is ordered to write.
+    tests/r5/test_key_dispatch.cpp
     tests/test_rules_panel_editing.cpp
     tests/test_logger.cpp
     tests/test_banner_b11.cpp

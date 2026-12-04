@@ -39,8 +39,141 @@
 #include "ShoeShare.hpp"
 #include <SFML/Window/Clipboard.hpp>
 #include <algorithm> // std::min on the past-dailies window
+// R5 (refactor1): the felt's key block, half of it as data. The pure (key -> single action)
+// subset of processGameEvents' key chain is one table -- the guarded branches stay code and the
+// handler reads table-first. The header is data-only and pulls in no SFML and no Game.hpp; the
+// `run` bodies live HERE, inside InputHandler's constructor, which is the only member of the
+// one friend of Game that this round may reach (include/InputHandler.hpp is off-limits, so the
+// builder cannot be a new member) -- see the note at the constructor below.
+#include "GameKeyDispatch.hpp"
 
-InputHandler::InputHandler(Game& game) : game(game) {}
+// R5 (refactor1): the felt's key table, half of processGameEvents' key chain as data.
+//
+// The storage is at namespace scope, but its BUILD happens inside the constructor below, and that
+// split is the whole point: every `run` body names the engine's private state (`appMode`,
+// `pauseSelection`, `players`, `roundState`), and the only friend of Game this round may reach is
+// InputHandler -- include/InputHandler.hpp is off-limits, so the builder cannot be a new member,
+// and a lambda at namespace scope in this file is not a friend either. A lambda written inside a
+// member function of a friend DOES inherit that access, so the rows are authored in the
+// constructor and handed to this storage. The table exists before any event can be processed, it
+// is built once per process, and it is the same object the tests read through gamekey::kTable().
+// Nothing about the engine's shape changes: the bodies are the shipped statements, moved.
+namespace gamekey
+{
+// Empty until the constructor fills it, which is what a TU that never builds an InputHandler sees:
+// lookup answers null for every pair, so the retained code path is the only thing that can act --
+// the behaviour of this file before this round.
+std::vector<Entry> kBuiltinTable;
+
+const std::vector<Entry>& kTable()
+{
+    return kBuiltinTable;
+}
+} // namespace gamekey
+
+InputHandler::InputHandler(Game& game) : game(game)
+{
+    // The felt's key table, built once per process. Every body below is the shipped statement
+    // for that key, MOVED -- not rewritten, not reordered, not widened. The keys listed here are
+    // exactly the pure (key -> single action) subset with no nested state guard; the guarded and
+    // multi-statement keys (R, Y, PlaceBets{Left,Z,X,V}, PlayerTurn{I}) are absent by design and
+    // stay as code in processGameEvents, where their guards are stated plainly.
+    //
+    // The order of the rows is the source order the branches were written in: Escape then G, both
+    // above the auto-play gate and above the non-human-seat return, because neither is an action
+    // you take with the hand; then the round-state rows in the order their switches list them.
+    // The state is the int value of a RoundState, or gamekey::kNoRoundState for the two
+    // pre-gate rows -- the key and the state are ints so this stays a data table that names no
+    // SFML type (see include/GameKeyDispatch.hpp).
+    static const std::vector<gamekey::Entry> kRows = {
+        // Escape: the felt's OWN pause action -- appMode = Paused plus the Resume row the pause
+        // screen then acts on. This is not the pause screen's Escape (processPauseEvents:2141
+        // leaves by setting appMode = Playing) and not activatePauseOption's Resume row (:517-544,
+        // which does the same); it is the entry INTO that screen, and the pause screen's own rows
+        // are pinned by the shipped pause-menu tests.
+        {static_cast<int>(sf::Keyboard::Key::Escape), gamekey::kNoRoundState, "pause: enter the pause screen, Resume row selected",
+         [](Game& g)
+         {
+             Logger::info() << "Game paused.";
+             g.appMode = AppMode::Paused;
+             g.pauseSelection = PauseOption::Resume;
+         }},
+        // G: cycle the side-panel graphs between per-shoe and per-session accumulation.
+        {static_cast<int>(sf::Keyboard::Key::G), gamekey::kNoRoundState, "cycle the side-panel graph view",
+         [](Game& g)
+         {
+             g.cycleGraphView();
+             Logger::info() << "Side-panel graph view: "
+                            << (g.hudState.graphView == HUDState::GraphViewMode::Session ? "session" : "per-shoe") << ".";
+         }},
+        // PlaceBets: the human seat's wager, then the commit. Up/Down are one call to
+        // Player::adjustHandBet; Right is one call to Game::confirmBet. Left (optimal-bet compute),
+        // Z (the side-bet kind cycle) and X/V (the bankroll clamp) are NOT here -- multi-statement
+        // bodies stay code.
+        {static_cast<int>(sf::Keyboard::Key::Up), static_cast<int>(RoundState::PlaceBets), "raise the hand bet by one chip",
+         [](Game& g)
+         {
+            g.players[0].adjustHandBet(5);
+         }},
+        {static_cast<int>(sf::Keyboard::Key::Down), static_cast<int>(RoundState::PlaceBets), "lower the hand bet by one chip",
+         [](Game& g)
+         {
+             g.players[0].adjustHandBet(-5);
+         }},
+        {static_cast<int>(sf::Keyboard::Key::Right), static_cast<int>(RoundState::PlaceBets), "confirm the bet on the table",
+         [](Game& g)
+         {
+             g.confirmBet();
+         }},
+        // OfferInsurance: the four rows of the insurance offer, each one call.
+        {static_cast<int>(sf::Keyboard::Key::Up), static_cast<int>(RoundState::OfferInsurance), "raise the insurance bet",
+         [](Game& g)
+         {
+             g.players[g.activePlayerIndex].raiseInsurance();
+         }},
+        {static_cast<int>(sf::Keyboard::Key::Down), static_cast<int>(RoundState::OfferInsurance), "lower the insurance bet",
+         [](Game& g)
+         {
+             g.players[g.activePlayerIndex].lowerInsurance();
+         }},
+        {static_cast<int>(sf::Keyboard::Key::Right), static_cast<int>(RoundState::OfferInsurance), "confirm the insurance bet",
+         [](Game& g)
+         {
+             g.confirmInsurance();
+         }},
+        {static_cast<int>(sf::Keyboard::Key::Left), static_cast<int>(RoundState::OfferInsurance), "decline insurance",
+         [](Game& g)
+         {
+             g.declineInsurance();
+         }},
+        // PlayerTurn: the four decision keys, each one call to the engine. I (advice + the HUD
+        // hint write) is NOT here.
+        {static_cast<int>(sf::Keyboard::Key::H), static_cast<int>(RoundState::PlayerTurn), "hit",
+         [](Game& g)
+         {
+             g.hit();
+         }},
+        {static_cast<int>(sf::Keyboard::Key::S), static_cast<int>(RoundState::PlayerTurn), "stand",
+         [](Game& g)
+         {
+             g.stand();
+         }},
+        {static_cast<int>(sf::Keyboard::Key::D), static_cast<int>(RoundState::PlayerTurn), "double down",
+         [](Game& g)
+         {
+             g.doubleDown();
+         }},
+        {static_cast<int>(sf::Keyboard::Key::P), static_cast<int>(RoundState::PlayerTurn), "split",
+         [](Game& g)
+         {
+             g.split();
+         }},
+    };
+
+    // Built once; every later InputHandler (the windowed loop builds one per frame) reuses it.
+    if (gamekey::kBuiltinTable.empty())
+        gamekey::kBuiltinTable = kRows;
+}
 
 // Shared "Escape returns to main menu" collapse of the five duplicated blocks across processTrainer/Tournament/StatsDashboard/
 // Achievement/Rules events. One log line naming the source mode (kept distinct per caller via `fromMode`) plus a single
@@ -1956,21 +2089,14 @@ void InputHandler::processGameEvents(const sf::Event& event)
                 game.nextRound();
             }
         }
-        if (key->code == sf::Keyboard::Key::Escape)
+        // R5 (refactor1): the table's two pre-gate rows -- Escape and G -- resolve HERE, above
+        // the auto-play gate and above the non-human-seat return, exactly where the two
+        // `if (key->code == ...)` branches they replace lived: neither is an action you take
+        // with the hand, so pausing and viewing a graph work at any round state, under
+        // auto-play, and from an NPC seat. The table's row order IS the source order.
+        if (const gamekey::Entry* entry = gamekey::lookup(gamekey::kNoRoundState, static_cast<int>(key->code)))
         {
-            Logger::info() << "Game paused.";
-            game.appMode = AppMode::Paused;
-            game.pauseSelection = PauseOption::Resume;
-        }
-
-        // U12 session view: 'G' cycles the side-panel graphs between per-shoe and per-session accumulation. Handled here,
-        // before the auto-play / non-human returns below, so it works at any round state (including auto-play) -- viewing a
-        // chart never needs to be an action you take with the hand.
-        if (key->code == sf::Keyboard::Key::G)
-        {
-            game.cycleGraphView();
-            Logger::info() << "Side-panel graph view: "
-                           << (game.hudState.graphView == HUDState::GraphViewMode::Session ? "session" : "per-shoe") << ".";
+            entry->run(game);
         }
 
         // In auto-play mode (AutoPlay or refresh-rate Gamer), player cannot take actions (except R and Escape handled above)
@@ -1982,14 +2108,19 @@ void InputHandler::processGameEvents(const sf::Event& event)
 
         if (game.roundState == RoundState::PlaceBets)
         {
+            // R5 (refactor1): the table first, then the retained switch. The rows this resolves are
+            // the pure (key -> single action) ones -- Up/Down adjust the hand bet, Right confirms
+            // it. The switch below keeps the multi-statement bodies unchanged: Left (optimal-bet
+            // compute), Z (the side-bet kind cycle), X/V (the bankroll clamp). A key the table
+            // handles never reaches the switch, and the switch's remaining cases are byte-identical
+            // to what they were, in the same order.
+            if (const gamekey::Entry* entry = gamekey::lookup(static_cast<int>(game.roundState), static_cast<int>(key->code)))
+            {
+                entry->run(game);
+            }
+            else
             switch (key->code)
             {
-            case sf::Keyboard::Key::Up:
-                game.players[0].adjustHandBet(5);
-                break;
-            case sf::Keyboard::Key::Down:
-                game.players[0].adjustHandBet(-5);
-                break;
             case sf::Keyboard::Key::Left:
             {
                 float tc = game.activeTrueCount();
@@ -1999,9 +2130,7 @@ void InputHandler::processGameEvents(const sf::Event& event)
                 Logger::info() << "Optimal bet (TC=" << tc << ") set to " << optimal << ".";
                 break;
             }
-            case sf::Keyboard::Key::Right:
-                game.confirmBet();
-                break;
+            // Right (confirm the bet) is tabled above, so it never reaches this switch.
             case sf::Keyboard::Key::Z:
             {
                 // Cycle the side-bet kind: Off -> Perfect Pairs -> 21+3 -> Off. Reads the live hand state that placeSideBet
@@ -2045,38 +2174,28 @@ void InputHandler::processGameEvents(const sf::Event& event)
         }
         else if (game.roundState == RoundState::OfferInsurance)
         {
-            switch (key->code)
+            // R5 (refactor1): all four rows of the insurance offer are the pure (key -> single
+            // action) kind, so the table owns the whole switch and nothing is retained below it --
+            // the switch had no default, so an unlisted key did nothing here and still does. The
+            // round-state test above is this branch's guard and stays code: it is a state guard,
+            // not a key, and the table never claims it.
+            if (const gamekey::Entry* entry = gamekey::lookup(static_cast<int>(game.roundState), static_cast<int>(key->code)))
             {
-            case sf::Keyboard::Key::Up:
-                game.players[game.activePlayerIndex].raiseInsurance();
-                break;
-            case sf::Keyboard::Key::Down:
-                game.players[game.activePlayerIndex].lowerInsurance();
-                break;
-            case sf::Keyboard::Key::Right:
-                game.confirmInsurance();
-                break;
-            case sf::Keyboard::Key::Left:
-                game.declineInsurance();
-                break;
+                entry->run(game);
             }
         }
         else if (game.roundState == RoundState::PlayerTurn)
         {
+            // R5 (refactor1): the table first, then the retained switch. H/S/D/P are one engine
+            // call each and are tabled; I (advice + the HUD hint write) is multi-statement and
+            // stays code below, unchanged and in the same position.
+            if (const gamekey::Entry* entry = gamekey::lookup(static_cast<int>(game.roundState), static_cast<int>(key->code)))
+            {
+                entry->run(game);
+            }
+            else
             switch (key->code)
             {
-            case sf::Keyboard::Key::H:
-                game.hit();
-                break;
-            case sf::Keyboard::Key::S:
-                game.stand();
-                break;
-            case sf::Keyboard::Key::D:
-                game.doubleDown();
-                break;
-            case sf::Keyboard::Key::P:
-                game.split();
-                break;
             case sf::Keyboard::Key::I:
             {
                 char choice = game.giveBasicStrategyAdvice(game.players[game.activePlayerIndex].hands[game.players[game.activePlayerIndex].currentHand], game.dealer);

@@ -65,4 +65,5 @@ DONE_WHEN: The simple-key subset is tabled; guarded branches unchanged; suite gr
   (≥860) and input + menu groups green; net delta recorded. Write
   `.summaries/refactor1/RESULT_R5.md`; do NOT rewrite root RESULT.md.
 COMMIT: refactor(R5): table-driven dispatch for the simple keys in InputHandler
+DRIVER: verify
 ```
