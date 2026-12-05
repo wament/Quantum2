@@ -84,11 +84,17 @@ PHASE="${2:-ALL}"
 # verification. Activate it deliberately with the third argument:  ... --go A vision
 VISION="${3:-}"
 
-# THE SLATE. 6 items, ORDER 1..6. Phase A = R1 R2 R3 (the safe wins), phase B = R4
-# (the mega-function split, depends on R1), phase C = R5 (key dispatch, APPROVED Q5=a,
-# run after R1-R4 green), phase D = R6 (the comment-audit sweep, LAST -- it re-authors
-# comments over the code the other passes just amended). The slice is by FILENAME; the
-# harness re-sorts by ORDER (hetero_phase.py), so the run order inside each night is right.
+# THE SLATE. Phase A = R1 R2 R3 (the safe wins), phase B = R4 (the mega-function split,
+# depends on R1), phase C = R5 (key dispatch, APPROVED Q5=a, run after R1-R4 green), phase
+# D = the comment-audit sweep, LAST -- it re-authors comments over the code the other passes
+# just amended. The slice is by FILENAME; the harness re-sorts by ORDER (hetero_phase.py), so
+# the run order inside each night is right.
+#
+# THE SLICES MATCH BY FILENAME PATTERN, NOT BY INDEX. They used to be `${ALL_SLATE[@]:5:1}`
+# -- a fixed offset -- and splitting PHASE_R6.md into PHASE_R6a..R6f (2026-12-05: the parent
+# scope is ~357% of the coder window and killed two legs) silently made D select ONE of the
+# six new items and drop the other five. An index slice is a promise about the future shape
+# of the directory; a pattern is not. `PHASE_R6*` takes every slice, present and future.
 ALL_SLATE=()
 for f in .summaries/refactor1/PHASE_R*.md; do
   [ -e "$f" ] && ALL_SLATE+=("$f")
@@ -97,16 +103,30 @@ if [ ${#ALL_SLATE[@]} -eq 0 ]; then
   echo "[launch-r1] NO refactor1 manifests found (.summaries/refactor1/PHASE_R*.md) -- refusing."
   exit 1
 fi
+# pick_by_pattern GLOB... -- every slate file whose basename matches any of the patterns.
+# SLATE is deliberately NOT local: the caller reads it. `$pat` is deliberately UNQUOTED so
+# `case` treats it as a glob; quoting it would make `PHASE_R6*.md` a literal.
+pick_by_pattern() {
+  local f pat
+  for f in "${ALL_SLATE[@]}"; do
+    for pat in "$@"; do
+      case "${f##*/}" in $pat) SLATE+=("$f"); break ;; esac
+    done
+  done
+}
+SLATE=()
 case "$PHASE" in
-  A)     SLATE=("${ALL_SLATE[@]:0:3}") ;;   # R1 R2 R3
-  B)     SLATE=("${ALL_SLATE[@]:3:1}") ;;   # R4
-  C)     SLATE=("${ALL_SLATE[@]:4:1}") ;;   # R5 (key dispatch, approved Q5=a)
-  D)     SLATE=("${ALL_SLATE[@]:5:1}") ;;   # R6 (comment audit, LAST)
+  A)     pick_by_pattern "PHASE_R1.md" "PHASE_R2.md" "PHASE_R3.md" ;;
+  B)     pick_by_pattern "PHASE_R4*.md" ;;   # R4 and any future R4a.. split
+  C)     pick_by_pattern "PHASE_R5*.md" ;;   # key dispatch, approved Q5=a
+  D)     pick_by_pattern "PHASE_R6*.md" ;;   # comment audit, LAST; every slice
   ALL)   SLATE=("${ALL_SLATE[@]}") ;;
   *) echo "[launch-r1] HALT: phase must be A, B, C, D or ALL (got '$PHASE')"; exit 1 ;;
 esac
 if [ ${#SLATE[@]} -eq 0 ]; then
-  echo "[launch-r1] HALT: phase '$PHASE' selected no manifests (slate has ${#ALL_SLATE[@]} files)"; exit 1
+  echo "[launch-r1] HALT: phase '$PHASE' selected no manifests (slate has ${#ALL_SLATE[@]} files)"
+  echo "[launch-r1]        the directory holds: $(basename -a "${ALL_SLATE[@]}" | tr '\n' ' ')"
+  exit 1
 fi
 MANIFESTS=()
 for f in "${SLATE[@]}"; do MANIFESTS+=(--manifest "$f"); done

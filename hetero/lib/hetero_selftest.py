@@ -4783,6 +4783,80 @@ shutil.rmtree(_fresh, ignore_errors=True)
 
 shutil.rmtree(_ZDIR, ignore_errors=True)
 
+# ---------------------------------------------------------------------------
+# (zz) THE R6 SPLIT. PHASE_R6.md's SCOPE expands to ~450,545 tok = 357% of the coder's
+# 126,241-token window; it killed two legs (5,351s + 5,590s) and left 761/870 lines of
+# gate-green work in a halted dir. It is now the dc420b1 salvage (10 files) plus six sized
+# slices. These controls pin the properties that make the split correct, in the order the
+# split can silently go wrong.
+_REPO_R6 = _SRCDIR.parent.parent
+_MANS_R6 = sorted(_REPO_R6.glob(".summaries/refactor1/PHASE_R6?.md"))
+bad.append(("the parent PHASE_R6.md is out of the launcher's glob",
+            not (_REPO_R6 / ".summaries/refactor1/PHASE_R6.md").exists(),
+            "the parent scope is 357% of the window. If it stays in .summaries/refactor1/ "
+            "as PHASE_R6.md the launcher's PHASE_R*.md glob picks it up and dispatches the "
+            "impossible item alongside its six slices. It is archived as "
+            "PHASE_R6.md.superseded -- a name the glob cannot match, history kept"))
+_scoped, _prose = set(), []
+for _m in _MANS_R6:
+    for _b in P.parse_manifest(_m):
+        for _e in (_b.get("scope") or []):
+            if not any(c in _e for c in ("/", ".")):
+                _prose.append(f"{_b.get('ITEM')}:{_e}")
+            _scoped.add(_e)
+bad.append(("no slice declares a PROSE scope entry", not _prose,
+            f"prose entries: {_prose[:4]}. PHASE_R6.md's scope WAS prose -- 'the 0.5/0.6/0.7-"
+            "touched src/*.cpp and include/*.hpp (see FINDINGS.md...)' -- and prose does not "
+            "glob, so scope_size scored it 0 tokens = 0% of room = SAFE. The item that needed "
+            "357% measured as the safest item on the slate. A gate that reads 0% on the "
+            "impossible item is worse than no gate"))
+# The universe the sweep owes: every src/*.cpp and include/*.hpp, minus nlohmann, minus the
+# 10 files the dc420b1 salvage already swept.
+_SWEEPED_R6 = {"include/GameKeyDispatch.hpp", "include/PresentationLayout.hpp",
+               "include/Simulator.hpp", "include/TextDraw.hpp", "src/GameRenderer.cpp",
+               "src/InputHandler.cpp", "src/Simulator.cpp", "src/StatsDashboard.cpp",
+               "src/StrategyTrainer.cpp", "tests/test_simulator.cpp"}
+_universe = {str(p.relative_to(_REPO_R6))
+             for pat in ("src/*.cpp", "include/*.hpp") for p in _REPO_R6.glob(pat)
+             if "nlohmann" not in str(p)} - _SWEEPED_R6
+bad.append(("the six slices cover EVERY remaining file, exactly once",
+            _scoped - {f".summaries/refactor1/RESULT_R6{c}.md" for c in "abcdef"} == _universe,
+            f"slices cover {len(_scoped)} entries, universe is {len(_universe)} files. A file "
+            "in no slice is a file the comment sweep never touches, and nothing downstream "
+            "will notice -- the suite stays green over an unswept comment"))
+_sizes = {}
+for _m in _MANS_R6:
+    _it = _m.stem[6:]                       # "PHASE_R6a".stem[6:] == "R6a" -- already the id
+    _r = Z.scope_size(_m, _it, str(_REPO_R6), P.coder_window()[1])
+    _sizes[_it] = _r
+bad.append(("every slice fits the working ceiling, and none is scored unbounded",
+            all(r["verdict"] == "OK" and not r["unbounded"] for r in _sizes.values()),
+            " ".join(f"{k}={r['pct']}%" for k, r in sorted(_sizes.items()))
+            + f" (ceiling 60% of {P.coder_window()[1]:,.0f} tok). Asking the gate for an item "
+            "id the manifest has no block for must return REFUSE, not 0% -- this control's "
+            "first version prefixed 'R6' onto 'R6a' and asked for R6R6a; the gate refused, "
+            "which is the behavior the gate exists to have"))
+# The vacuity trap: the salvage put `COMMENT-SWEEP:` in root RESULT.md. If a slice's
+# postcheck greps that token, it passes off ANOTHER round's work, forever.
+_salvage_tok = "COMMENT-SWEEP:"
+_tok_per_slice = {}
+for _m in _MANS_R6:
+    _it = _m.stem[6:]
+    for _l in _m.read_text(encoding="utf-8").splitlines():
+        if "grep -q \"^COMMENT-SWEEP" in _l:
+            _tok_per_slice[_it] = _l.split('grep -q "^')[1].split('"')[0]
+bad.append(("each slice's postcheck token is its OWN, never the salvage's",
+            len(_tok_per_slice) == 6 and all(v != _salvage_tok for v in _tok_per_slice.values()),
+            f"tokens: {sorted(set(_tok_per_slice.values()))}. Root RESULT.md carries "
+            "`COMMENT-SWEEP:` from the dc420b1 salvage, so a slice grepping that token goes "
+            "GREEN BEFORE IT DOES ANY WORK -- a postcheck that cannot fail is not a postcheck"))
+bad.append(("the launcher's phase D selects ALL slices, by pattern not by index",
+            "PHASE_R6*.md" in (_SRCDIR.parent / "bin/hetero_launch_refactor1.sh")
+            .read_text(encoding="utf-8"),
+            "phase D was `${ALL_SLATE[@]:5:1}` -- a fixed offset. Splitting R6 into six files "
+            "made it select ONE slice and silently drop five. An index slice is a promise "
+            "about the future shape of a directory"))
+
 _leaked = _deleted_tracked() - _START_DELETED
 bad.append(("the selftest leaves no tracked file deleted", not _leaked,
             f"deleted by this run: {sorted(_leaked)} -- a control that creates a tracked file "
