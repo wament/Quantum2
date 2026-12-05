@@ -1063,6 +1063,7 @@ def start_prefetch(idx: int, items: list, args, repo: str, handoff: str, cache: 
             box["rc"], box["why"] = run_stream(cmd, repo, log_root / f"{nid}.prefetch.log",
                                                deadline=deadline,
                                                stall_seconds=args.stall_minutes * 60,
+                                               empty_seconds=args.empty_seconds,
                                                label=f"{nid}-prefetch", kind="prefetch")
         except Exception as e:  # noqa: BLE001 - a prefetch must never break the running item
             box["rc"], box["why"] = 1, f"prefetch raised: {e}"
@@ -1139,6 +1140,49 @@ def planner_transcript_mtime() -> tuple[float, str]:
     """
     return _newest_transcript(Path(os.environ.get("HETERO_PLANNER_SESSIONS")
                                    or (Path(H.PLANNER_DIR) / "state" / "sessions")))
+
+
+def transcript_empty_tail(path: str) -> bool:
+    """True when the transcript's LAST message is an assistant turn with NO content blocks.
+
+    WHY THIS EXISTS. 2026-12-04, R4. The planner ran 36 productive tool_use turns, then turn
+    37 came back `content: []` -- an empty completion. clite has nothing to act on, so the
+    transcript stops advancing, and the mtime watchdog sits on it for the full
+    `--stall-minutes` (720s) before killing a leg that is already, unambiguously, dead. R4
+    lost 2,042s that way, and its retry lost 825s dying the same way on turn 1.
+
+    This is a DIFFERENT signature from the 2026-11-20 livelock that `--stall-minutes 12` was
+    tuned for (clite at 57% CPU for 73 minutes, server idle, transcript silent). That one is
+    a slow stall and needs the long fuse. This one is terminal and needs a short one, so the
+    two get separate thresholds instead of one number that is wrong for both.
+
+    DEFENSIVE BY CONSTRUCTION. The transcript is being written by another process: a partial
+    JSON read is normal, not exceptional, and a control that fires on a torn read is the
+    B2c false positive again (the first watchdog shipped without a control and killed a live
+    leg at 745s). Anything unreadable, truncated, or not ending on an empty assistant turn
+    returns False.
+
+    Returns False for an empty/missing path, so a role with no sessions dir is never killed.
+    """
+    if not path:
+        return False
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+            msgs = json.load(fh)
+    except Exception:
+        return False
+    if isinstance(msgs, dict):
+        msgs = msgs.get("messages") or msgs.get("items") or []
+    if not isinstance(msgs, list) or not msgs:
+        return False
+    last = msgs[-1]
+    if not isinstance(last, dict):
+        return False
+    if (last.get("role") or last.get("type")) != "assistant":
+        return False
+    # An assistant turn that carries tool_use, text, or thinking is LIVE: clite is working.
+    # Only a turn with no blocks at all is the terminal signature.
+    return not (last.get("content") or [])
 
 
 def mem_sample() -> str:
@@ -1319,6 +1363,7 @@ def legs_in_flight() -> dict:
 
 def run_stream(cmd: list[str], cwd: str, log_path: Path,
                deadline: float | None = None, stall_seconds: int = 0,
+               empty_seconds: int = 0,
                label: str = "leg", kind: str = "serial") -> tuple[int, str | None]:
     """Run a leg, streaming live AND teeing to a log OUTSIDE the repo.
 
@@ -1398,6 +1443,7 @@ def run_stream(cmd: list[str], cwd: str, log_path: Path,
             leg_start = time.time()
             base_mtime, last_move = 0.0, leg_start
             seen, seen_role, armed = "", "", False
+            empty_since = None
             while proc.poll() is None:
                 now = time.time()
                 if deadline and now > deadline:
@@ -1417,6 +1463,25 @@ def run_stream(cmd: list[str], cwd: str, log_path: Path,
                             # A transcript that moved AFTER the leg began belongs to THIS leg.
                             base_mtime, last_move, seen, seen_role = m, now, path, role
                             armed = True
+                    # THE SHORT FUSE. An assistant turn with no content blocks is terminal --
+                    # clite has received nothing to act on and will not ask again. Waiting the
+                    # full stall window on it buys nothing and costs a whole leg (R4: 2,042s,
+                    # then 825s on the retry). The long fuse stays for the SILENT transcript,
+                    # which is a genuinely different signature. See transcript_empty_tail.
+                    if empty_seconds > 0 and armed and seen and transcript_empty_tail(seen):
+                        if empty_since is None:
+                            empty_since = now
+                        elif now - empty_since > empty_seconds:
+                            killed["why"] = (
+                                f"{label.upper()}-EMPTY-COMPLETION: the {seen_role} transcript "
+                                f"({Path(seen).name}) ends on an assistant turn with no content "
+                                f"blocks, unchanged for {int(now - empty_since)}s -- the model "
+                                f"returned an empty completion and clite has nothing to act on. "
+                                f"Not a stall: this is terminal, so the retry runs with a fresh "
+                                f"session instead of waiting out the {stall_seconds}s stall fuse.")
+                            break
+                    else:
+                        empty_since = None
                     if armed and now - last_move > stall_seconds:
                         killed["why"] = (
                             f"{label.upper()}-STALL: the {seen_role} transcript "
@@ -2121,6 +2186,14 @@ def main() -> int:
                     help="kill a leg whose coder transcript has not advanced for this many "
                          "minutes (0 disables). The livelock signature measured 2026-11-20: "
                          "clite at 57%% CPU for 73 minutes with the coder server idle.")
+    ap.add_argument("--empty-seconds", dest="empty_seconds", type=int,
+                    default=int(os.environ.get("HETERO_EMPTY_SECONDS", "60")),
+                    help="kill a leg whose transcript ENDS on an assistant turn with no content "
+                         "blocks, after this many seconds of it staying that way (0 disables). "
+                         "This is the 2026-12-04 R4 signature: the model returns an empty "
+                         "completion, clite has nothing to act on, and the transcript freezes. "
+                         "It is TERMINAL, not slow, so it gets its own short fuse -- the 12 "
+                         "minutes that suit the silent livelock cost a whole 2,042s leg here.")
     ap.add_argument("--precheck", choices=["auto", "off"], default="auto",
                     help="for an item with a RECORDED PRIOR ATTEMPT, run its own postchecks "
                          "BEFORE dispatching. All green -> score DONE, dispatch nothing (the "
@@ -2494,6 +2567,7 @@ def main() -> int:
         rc, kill_why = run_stream(cmd, repo, log_path,
                                   deadline=run_deadline,
                                   stall_seconds=args.stall_minutes * 60,
+                                  empty_seconds=args.empty_seconds,
                                   label=item["ITEM"])
         join_prefetch(_pf)
         snapshot_trail(log_root, handoff, item["ITEM"])

@@ -55,6 +55,7 @@ from __future__ import annotations
 
 import atexit
 import contextlib
+import glob
 import json
 import os
 import re
@@ -74,6 +75,48 @@ EXCLUDES = ("./build", "./out")
 # Snapshots currently alive, so release() and atexit can clean up after a crash.
 _LIVE: list[Path] = []
 
+# THE ORPHAN SWEEP. 2026-12-04, measured on the R4 run: /tmp/hetero-snap-planner-y496lrpw and
+# -p6kv4_i1 survived the sprint at 9,435 and 9,427 files -- 254 MB stranded, one per killed
+# planner leg. WHY: atexit is registered in the process that IMPORTS this module, and the
+# planner leg runs inside hetero_orch.py, a SUBPROCESS. The stall watchdog kills a livelocked
+# leg with killpg on its own process group, the orch dies with it, and a SIGKILLed process
+# runs no atexit. The snapshot is simply left. Two R4 attempts, two stranded copies.
+#
+# The fix is self-healing rather than signal-plumbing: sweep the orphans when making a new
+# one. SWEEP_AGE_S is set far above any leg's wall (the longest leg the funding math can
+# authorize is 12,600s of driver wall clock), so a sweep can never touch a snapshot a LIVE
+# leg is reading -- including a prefetch leg's, which runs concurrently by design.
+SWEEP_AGE_S = 6 * 3600
+
+
+def _sweep_stale(verbose: bool = True) -> int:
+    """Remove hetero-snap-* dirs older than SWEEP_AGE_S. Returns how many went.
+
+    Age is read from the directory's own mtime, which a leg's reads do not move (a snapshot is
+    read-only by contract), so it is a fair proxy for "created at".
+    """
+    root = Path(tempfile.gettempdir())
+    now, gone = time.time(), 0
+    try:
+        cands = list(root.glob("hetero-snap-*"))
+    except OSError:
+        return 0
+    for d in cands:
+        if d in _LIVE:
+            continue
+        try:
+            if now - d.stat().st_mtime < SWEEP_AGE_S:
+                continue
+        except OSError:
+            continue
+        shutil.rmtree(d, ignore_errors=True)
+        if not d.exists():
+            gone += 1
+    if gone and verbose:
+        print(f"[sched] swept {gone} orphan snapshot dir(s) older than "
+              f"{SWEEP_AGE_S // 3600}h in {root}")
+    return gone
+
 
 def enabled(env: str = "HETERO_SNAPSHOT") -> bool:
     """Layer 1's switch. OFF by default: the snapshot changes nothing until it is asked to."""
@@ -87,6 +130,8 @@ def make(repo: str, tag: str = "planner", verbose: bool = True) -> Path | None:
     src = Path(repo).resolve()
     if not src.is_dir():
         return None
+    # Reclaim the orphans a killed leg strands, BEFORE paying for another 127 MB copy.
+    _sweep_stale(verbose=verbose)
     dest = Path(tempfile.mkdtemp(prefix=f"hetero-snap-{tag}-"))
     t0 = time.time()
     excl = [f"--exclude={e}" for e in EXCLUDES]
@@ -301,6 +346,170 @@ def window_approved(rows: list, a: str, b: str) -> bool | None:
         if r.get("pair") == f"{a}->{b}":
             return bool(r.get("safe"))
     return None
+
+
+# --------------------------------------------------------------------------------------------
+# THE SCOPE-SIZE GATE. 2026-12-04, R6.
+#
+# R6 declared a comment sweep over "the 0.5/0.6/0.7-touched src/*.cpp and include/*.hpp".
+# Expanded, that is 106 files / 1,802,180 bytes = 450,545 tokens = 356% of the 126,241-token
+# coder window. It was DISPATCHED. It read 179,583 tokens (142% of room), hit CONTEXT
+# OVERFLOW, and died twice: 10,941s lost, 761 insertions / 870 deletions of good work
+# discarded. Four files alone eat 95% of the room (StatsDashboard.cpp 33,256 tok = 26%).
+#
+# The harness knew the window and the scope. It never multiplied them.
+#
+# THE TRAP THIS CODE MUST NOT REPEAT: the first probe of this idea scored R6 at 0% of room,
+# because SCOPE entries are PROSE and prose does not glob. A gate that reads 0% on the item
+# that needs 356% is worse than no gate -- it converts "unmeasured" into "measured safe".
+# So an entry with no extractable path token is UNBOUNDED, and unbounded is REFUSED, not 0.
+# --------------------------------------------------------------------------------------------
+
+# A path-ish token: a slash-separated path, or a bare name with a real source/markdown
+# extension. `*` and `?` are allowed so `src/*.cpp` and `include/**` survive the extraction.
+# The regex is deliberately loose; _is_pathish() is where the judgement lives, because prose
+# produces fragments ("0.5/0.6" from "the 0.5/0.6/0.7-touched ...") that must be REJECTED,
+# and a fragment that expands to nothing silently under-counts a scope.
+PATH_TOKEN_RE = re.compile(r"[A-Za-z0-9_.\-*?]+(?:/[A-Za-z0-9_.\-*?]+)+"
+                           r"|[A-Za-z0-9_\-.]+\.[A-Za-z]{1,5}")
+SRC_EXT = r"cpp|hpp|h|cc|cxx|hh|md|json|jsonl|txt|py|sh|cmake"
+# Words that read like paths and are not. Prose is full of them.
+NOT_A_PATH = ("see", "and", "the", "of", "to", "in", "for", "with", "as", "per",
+              "e.g.", "i.e.", "etc.", "vs.", "vs", "file", "files", "code", "line")
+
+
+def _is_pathish(t: str) -> bool:
+    """A token counts as a path only if BOTH ends of it look like names, not version numbers.
+
+    "0.5/0.6" is a sprint label, not a directory. Accepting it costs nothing on its own (it
+    globs to zero files), which is exactly why it is dangerous: a gate that accepts junk and
+    reports 0 bytes is a gate that reports "safe".
+    """
+    t = t.strip(" ,.;:'\"`()[]")
+    if not t or t.lower() in NOT_A_PATH or len(t) < 3:
+        return False
+    last = t.rsplit("/", 1)[-1]
+    if not re.search(r"[A-Za-z*]", last):
+        return False
+    if "/" in t:
+        return bool(re.search(r"[A-Za-z]", t.split("/")[0]))
+    return bool(re.search(rf"\.(?:{SRC_EXT})$", t))
+
+
+def scope_tokens(entries: list) -> tuple[list, list]:
+    """(path-ish tokens, prose entries that yielded NONE).
+
+    The second list is the dangerous one: an entry like "any CODE line, string literal,
+    macro body" names no file, so it cannot be sized. Callers must treat that as UNBOUNDED.
+    """
+    toks, prose = [], []
+    for e in entries or []:
+        found = [t for t in (PATH_TOKEN_RE.findall(str(e)))]
+        found = [t for t in found if _is_pathish(t)]
+        if found:
+            toks += found
+        else:
+            prose.append(str(e).strip()[:90])
+    return toks, prose
+
+
+def scope_files(entries: list, repo: str) -> tuple[set, list]:
+    """Expand declared SCOPE entries to real files. (files, unbounded_entries).
+
+    A token is expanded as a glob relative to `repo`. A token that expands to nothing is
+    NOT an error: the planner widens SCOPE, and a file the round has not created yet is
+    normal (RESULT_<ITEM>.md is written by the round). It is counted as 0 bytes.
+    """
+    toks, prose = scope_tokens(entries)
+    files: set = set()
+    for t in toks:
+        p = t if os.path.isabs(t) else os.path.join(repo, t)
+        hits = glob.glob(p, recursive=True)
+        if not hits and os.path.exists(p):
+            hits = [p]
+        for h in hits:
+            if os.path.isfile(h):
+                files.add(os.path.realpath(h))
+    return files, prose
+
+
+def scope_size(manifest, item_id: str, repo: str, room: int,
+               fill: float = 0.6) -> dict:
+    """Can this item's declared SCOPE fit the coder's window? Refuse before dispatch.
+
+    `fill` is the working ceiling, not the hard one: a leg needs room for the tool-call
+    overhead, the transcript, and the writes it is about to make. 0.6 reproduces the shape
+    of the items that LAND -- R5 (landed) is 29,345 tok = 23% of room; R6 (died twice) is
+    450,545 tok = 356%.
+
+    Returns {'files','bytes','tokens','pct','room','unbounded','split','verdict','why'}.
+    `split` is the number of items this scope needs at the working ceiling.
+    """
+    import math
+    entries, driver = [], ""
+    blocks = parse_manifest_items(manifest)
+    for it in blocks:
+        if it.get("ITEM") == item_id:
+            entries = it.get("scope") or []
+            driver = str(it.get("driver") or it.get("DRIVER") or "").strip().lower()
+            break
+    else:
+        # No block for this item at all. An empty scope list from a manifest we could not
+        # read scores 0 tokens and 0%, i.e. "safe" -- and that is the exact failure mode this
+        # gate exists to prevent. Unmeasured must never be reported as measured-safe.
+        return {"files": 0, "bytes": 0, "tokens": 0, "pct": 0, "room": room,
+                "unbounded": True, "split": 1, "verdict": "REFUSE",
+                "why": (f"no step0 block for {item_id} in {Path(manifest).name}"
+                        f"{' (manifest unreadable)' if not blocks else ''} -- an unreadable "
+                        f"scope is not a small scope"),
+                "prose": [f"no step0 block for {item_id}"]}
+    # A `DRIVER: verify` item runs NO coder leg: the pre-audit found the work already in the
+    # tree, so the round scores DONE in ~30s and dispatches nothing. R2 is a verify item that
+    # PASSED (DONE, 29.8s, 5/5 green) and the first version of this gate refused it -- a false
+    # positive on an item that cannot overflow a window it never opens. The gate sizes a CODER
+    # leg; with no coder leg there is nothing to size.
+    if driver.startswith("verify"):
+        return {"files": 0, "bytes": 0, "tokens": 0, "pct": 0, "room": room,
+                "unbounded": False, "split": 1, "verdict": "SKIP",
+                "why": "DRIVER: verify -- no coder leg runs, so no window can overflow",
+                "prose": []}
+    files, prose = scope_files(entries, repo)
+    b = sum(os.path.getsize(f) for f in files)
+    tok = b // 4
+    pct = int(round(100 * tok / max(room, 1)))
+    unbounded = bool(prose)
+    split = max(1, math.ceil(tok / max(fill * room, 1)))
+    if unbounded:
+        verdict, why = "REFUSE", (f"{len(prose)} SCOPE entr(ies) name no file and cannot be "
+                                 f"sized: {prose[:2]}")
+    elif pct > 100:
+        verdict, why = "REFUSE", (f"scope is {tok:,} tok = {pct}% of the {room:,}-token "
+                                  f"window over {len(files)} files")
+    elif pct > int(fill * 100):
+        verdict, why = "WARN", f"scope is {tok:,} tok = {pct}% of room (ceiling {int(fill*100)}%)"
+    else:
+        verdict, why = "OK", f"scope is {tok:,} tok = {pct}% of room over {len(files)} files"
+    return {"files": len(files), "bytes": b, "tokens": tok, "pct": pct, "room": room,
+            "unbounded": unbounded, "split": split, "verdict": verdict, "why": why,
+            "prose": prose}
+
+
+def parse_manifest_items(manifest) -> list:
+    """The manifest's step0 blocks, via the harness's own parser when it is importable.
+
+    Imported lazily and defensively: hetero_sched is imported by hetero_phase, which imports
+    hetero_sched, so a module-level `import hetero_phase` is a cycle. The lazy import breaks
+    it, and the fallback keeps the printer working standalone.
+    """
+    try:
+        import hetero_phase as P
+        return P.parse_manifest(Path(manifest))
+    except (Exception, SystemExit):
+        # SystemExit, not just Exception: parse_manifest raises SystemExit on a missing
+        # manifest, and SystemExit is a BaseException -- `except Exception` lets it walk
+        # straight through the gate and out of the launcher. A gate that kills the launch
+        # on an unreadable manifest is worse than a gate that reports the manifest unreadable.
+        return []
 
 
 def _main(argv: list) -> int:

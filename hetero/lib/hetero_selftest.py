@@ -10,6 +10,7 @@ re.escape(title) bug (spaces escaped into `\\ `, a regex that cannot match a spa
 until the controls were written.
 """
 import ast
+import atexit
 import contextlib
 import io
 import os
@@ -4659,6 +4660,128 @@ bad.append(("no control reads harness SOURCE through REPO (a stub is 1.6 KB, not
                           _src("hetero_selftest.py")),
             "the move made this class of bug silent: a control reading source from the root "
             "reads a stub, so its substring test either raises or passes vacuously"))
+
+# --------------------------------------------------------------------------------------------
+# (zz) THE 2026-12-04 CRASH PREVENTION: the scope-size gate and the empty-completion fuse.
+# R4 and R6 died of the same disease -- the task exceeded the model's capacity -- and the
+# harness had the numbers for both and never multiplied them.
+# --------------------------------------------------------------------------------------------
+_REPO_ROOT = _SRCDIR.parent.parent
+_ROOM = 126241
+_ZDIR = Path(tempfile.mkdtemp(prefix="hetero-crash-"))
+# Registered, not inline: the first two runs of this block CRASHED (NameError, then
+# AssertionError from `_src` on a bin/ path) and left /tmp/hetero-crash-* behind, because an
+# inline rmtree at the end of the block never runs when the block raises. hetero_sched uses
+# atexit for exactly this reason.
+atexit.register(shutil.rmtree, _ZDIR, True)
+
+
+def _mkz(name, body):
+    """A fixture file under a temp dir the block removes. The selftest leaves nothing behind."""
+    p = _ZDIR / name
+    p.write_text(body, encoding="utf-8")
+    return p
+
+# ---- B: the empty-completion detector, against the REAL transcripts that died ----
+_r4p0 = Path.home() / ".cline-planner/state/sessions/1796395603360_2scgi/1796395603360_2scgi.messages.json"
+_r4p1 = Path.home() / ".cline-planner/state/sessions/1796397713316_aj7et/1796397713316_aj7et.messages.json"
+if _r4p0.exists() and _r4p1.exists():
+    bad.append(("R4 pass0's real transcript IS detected: 36 tool turns, then content: []",
+                P.transcript_empty_tail(str(_r4p0)) is True,
+                "the signature that cost 2,042s; the detector must fire on the artifact that "
+                "died, not only on a fixture shaped like it"))
+    bad.append(("R4 pass1's real transcript is NOT detected: it froze MID-TOOL_CALL",
+                P.transcript_empty_tail(str(_r4p1)) is False,
+                "pass1's last turn carries tool_use, so it is the 2026-11-20 silent-stall "
+                "signature and the 12-minute long fuse is the right answer. A detector that "
+                "fires here is the B2c false positive that killed a live leg at 745s"))
+bad.append(("a torn/partial transcript read returns False -- never a kill",
+            P.transcript_empty_tail(str(_mkz("torn.json", "{trunca"))) is False,
+            "the transcript is written by another process; a torn read is normal, and a "
+            "control that fires on one is the false-positive class this watchdog died of"))
+bad.append(("an assistant turn carrying tool_use is LIVE, not empty",
+            P.transcript_empty_tail(str(_mkz("busy.json", _json.dumps(
+                [{"role": "assistant", "content": [{"type": "tool_use"}]}])))) is False,
+            "clite is working; only a turn with NO blocks at all is terminal"))
+bad.append(("the watchdog gives the empty tail its OWN short fuse, not stall_seconds",
+            "empty_seconds" in _src("hetero_phase.py")
+            and "EMPTY-COMPLETION" in _src("hetero_phase.py")
+            and "empty_seconds=args.empty_seconds" in _src("hetero_phase.py"),
+            "one number cannot serve both signatures: 12 minutes suits the silent livelock "
+            "and costs a whole 2,042s leg on a terminal empty completion"))
+
+# ---- A: the scope-size gate, against the REAL manifests and their measured outcomes ----
+_m6 = _REPO_ROOT / ".summaries/refactor1/PHASE_R6.md"
+if _m6.exists():
+    _d6 = Z.scope_size(_m6, "R6", str(_REPO_ROOT), _ROOM)
+    bad.append(("R6's declared SCOPE is REFUSED: 106 files, 357% of the coder window",
+                (_d6["verdict"], _d6["files"], _d6["pct"], _d6["split"]) ==
+                ("REFUSE", 106, 357, 6),
+                f"got {(_d6['verdict'], _d6['files'], _d6['pct'], _d6['split'])} -- R6 was "
+                "dispatched at 357% of a window it cannot fit, overflowed, and died twice "
+                "(10,941s, 761/870 lines of good work discarded)"))
+    bad.append(("R6's scope is BOUNDED (its globs expand) -- not the prose escape hatch",
+                _d6["unbounded"] is False,
+                "the gate must size real globs; calling a computable scope 'unbounded' would "
+                "let it hide behind the refusal path"))
+bad.append(("a SCOPE entry naming no file is UNBOUNDED, and unbounded is REFUSED, never 0%",
+            Z.scope_size(_m6, "NOPE", str(_REPO_ROOT), _ROOM)["verdict"] == "REFUSE"
+            and bool(Z.scope_files(["any CODE line, string literal, macro body"],
+                                   str(_REPO_ROOT))[1]) is True,
+            "THE TRAP: the first probe of this gate scored R6 at 0% of room, because SCOPE "
+            "entries are prose and prose does not glob. A gate reading 0% on the item that "
+            "needs 357% converts 'unmeasured' into 'measured safe' -- worse than no gate"))
+bad.append(("an unreadable manifest REFUSES rather than reporting a 0-token scope",
+            Z.scope_size("/nonexistent/PHASE_X.md", "Z9", str(_REPO_ROOT), _ROOM)["verdict"]
+            == "REFUSE",
+            "parse_manifest raises SystemExit, which is a BaseException: `except Exception` "
+            "lets it walk out of the launcher. Catching it must not fall through to 'OK'"))
+bad.append(("'0.5/0.6' is a sprint label, not a directory -- rejected as a path",
+            Z._is_pathish("0.5/0.6") is False and Z._is_pathish("src/*.cpp") is True,
+            "the fragment came from 'the 0.5/0.6/0.7-touched src/*.cpp'. A fragment that "
+            "globs to zero files silently under-counts a scope"))
+for _ph in ("R1", "R2", "R3"):
+    _mp = _REPO_ROOT / f".summaries/refactor1/PHASE_{_ph}.md"
+    if _mp.exists():
+        bad.append((f"{_ph} (DRIVER: verify, PASSED) is SKIPPED by the scope gate",
+                    Z.scope_size(_mp, _ph, str(_REPO_ROOT), _ROOM)["verdict"] == "SKIP",
+                    "a verify item runs NO coder leg, so no window can overflow. The first "
+                    "version of this gate refused R2, which passed in 29.8s -- a false "
+                    "positive on an item that cannot overflow a window it never opens"))
+# `_src()` resolves under lib/ ONLY -- the launcher lives in bin/, so `_src` raises
+# "harness source missing" on it. The suite caught exactly that on the first run of this
+# control. `_BINDIR` (line 4195) is the house handle for bin/.
+_lsrc = (_BINDIR / "hetero_launch_refactor1.sh").read_text(encoding="utf-8")
+bad.append(("the launcher runs the scope gate as gate 6 and HALTs on REFUSE",
+            "gate 6/6" in _lsrc and "scope_size" in _lsrc
+            and "cannot fit the coder's window" in _lsrc,
+            "a gate that computes a verdict nobody reads is a report, not a gate"))
+
+# ---- the orphan sweep: a SIGKILLed leg strands its snapshot (262 MB measured) ----
+_orph = Path(tempfile.gettempdir()) / "hetero-snap-ctl-orph"
+_fresh = Path(tempfile.gettempdir()) / "hetero-snap-ctl-live"
+for _d in (_orph, _fresh):
+    shutil.rmtree(_d, ignore_errors=True)
+    (_d / "src").mkdir(parents=True, exist_ok=True)
+    (_d / "src" / "f.cpp").write_text("// x", encoding="utf-8")
+import os as _os
+_old = time.time() - (Z.SWEEP_AGE_S + 3600)
+_os.utime(_orph, (_old, _old))
+bad.append(("an ORPHANED snapshot older than the sweep age is reclaimed",
+            Z._sweep_stale(verbose=False) >= 1 and not _orph.exists(),
+            "measured on the R4 run: /tmp/hetero-snap-planner-y496lrpw and -p6kv4_i1 survived "
+            "a whole sprint at 9,435 and 9,427 files -- 262 MB stranded, one per killed planner "
+            "leg. atexit is registered in the orch SUBPROCESS, and the watchdog kills the leg's "
+            "process group, so a SIGKILLed orch runs no atexit and the copy is simply left"))
+bad.append(("a FRESH snapshot SURVIVES the sweep -- a live leg is never swept out from under",
+            _fresh.exists(),
+            "a prefetch leg's snapshot runs CONCURRENTLY by design; a sweep keyed on nothing "
+            "would delete a snapshot a leg is reading, which is a corrupted planner leg, not a "
+            "tidy /tmp. The age bound sits above the longest leg the funding math can authorize"))
+shutil.rmtree(_orph, ignore_errors=True)
+shutil.rmtree(_fresh, ignore_errors=True)
+
+shutil.rmtree(_ZDIR, ignore_errors=True)
 
 _leaked = _deleted_tracked() - _START_DELETED
 bad.append(("the selftest leaves no tracked file deleted", not _leaked,

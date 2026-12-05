@@ -225,6 +225,55 @@ if grep -q 'WILL RUN WITH NO GATE SLACK' /tmp/launch_r1_dry.txt; then
   exit 1
 fi
 
+echo "[launch-r1] gate 6/6  scope size: can each item's SCOPE fit the coder's window?"
+# 2026-12-04, R6. R6 declared a comment sweep over "the 0.5/0.6/0.7-touched src/*.cpp and
+# include/*.hpp". Expanded, that is 106 files / 450,545 tokens = 357% of the 126,241-token
+# coder window. It was DISPATCHED, read 142% of room, hit CONTEXT OVERFLOW, and died twice:
+# 10,941s lost and 761 insertions / 870 deletions of good work discarded. The harness knew the
+# window and knew the scope. It never multiplied them.
+#
+# `DRIVER: verify` items SKIP: they run no coder leg, so no window can overflow. The first
+# version of this gate refused R2, a verify item that PASSED in 29.8s -- a false positive on
+# an item that cannot overflow a window it never opens.
+#
+# HETERO_SCOPE_GATE=off downgrades REFUSE to a warning. It exists so a sprint can proceed on a
+# known-impossible item under protest; it is NOT the default, because the default is what
+# stopped 10,941s from being spent.
+python3 - "${MANIFESTS[@]}" <<'SCOPE_GATE' > /tmp/launch_r1_scope.txt 2>&1
+import sys, os
+sys.path.insert(0, os.environ.get("HETERO_LIB", "."))
+import hetero_lib as H, hetero_sched as S
+room = int(os.environ.get("HETERO_CODER_ROOM") or H.CODER_HEADROOM)
+repo = os.getcwd()
+bad = []
+for m in sys.argv[1:]:
+    for it in S.parse_manifest_items(m):
+        iid = it.get("ITEM")
+        if not iid:
+            continue
+        d = S.scope_size(m, iid, repo, room)
+        flag = {"OK": "ok  ", "WARN": "WARN", "REFUSE": "STOP", "SKIP": "skip"}[d["verdict"]]
+        print(f"  [{flag}] {iid:5} {d['why']}" + (f"  -> split into {d['split']} items"
+              if d["split"] > 1 else ""))
+        if d["verdict"] == "REFUSE":
+            bad.append(iid)
+print(f"\n  room {room:,} tok; working ceiling 60%")
+sys.exit(1 if bad else 0)
+SCOPE_GATE
+SCOPE_RC=$?
+grep -vE 'unparsed step0' /tmp/launch_r1_scope.txt | sed 's/^/           /'
+if [ "$SCOPE_RC" -ne 0 ]; then
+  if [ "${HETERO_SCOPE_GATE:-on}" = "off" ]; then
+    echo "[launch-r1] scope gate OFF (HETERO_SCOPE_GATE=off): launching over-sized items anyway."
+  else
+    echo "[launch-r1] HALT: an item's declared SCOPE cannot fit the coder's window."
+    echo "           This is arithmetic, not effort: the round WILL overflow. Split the item into"
+    echo "           the number of items printed above (one directory, or one file group, each)."
+    echo "           Override with HETERO_SCOPE_GATE=off if you accept the loss."
+    exit 1
+  fi
+fi
+
 if [ "$MODE" != "--go" ]; then
   echo "[launch-r1] --check: gates green, plan above, NOTHING LAUNCHED."
   exit 0
