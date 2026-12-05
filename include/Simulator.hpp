@@ -5,15 +5,18 @@
 // graphics library's name (postcheck 3 greps the whole file for that substring and fails on a hit), which is
 // why `Game` is only forward-declared here and held as std::unique_ptr<Game>, with the destructor defined
 // out-of-line in the .cpp: a defaulted header destructor would need the complete type and would not compile.
-// That is the shape include/DecisionFork.hpp:96-133 ships — the pattern this module copies.
+// That is the shape DecisionFork's unique_ptr<Game> member ships — the pattern this module copies.
 //
-// The module points the EXISTING headless engine (Game(true)) at the question: no second RNG engine, no
-// parallel game engine, no second betting seam. Every shuffle goes through Deck::shuffleWithSeed via
-// Game::startNewShoeWithSeedForTest (rule 3), every wager is priced by the BetPolicy seam B4a shipped
-// (rule 7: the aggregate is a plain struct a test reads, not a screen), and the whole run is gated by the
-// ONE predicate Game::setPersistsProgress(false) (rule 5), which turns the write, history and achievement
-// paths off together — so a run leaves the saved profile byte-identical (rule 6: results are ephemeral,
-// there is no schema change and no profile field here).
+// CANONICAL RULE (ONE engine / ONE RNG; stated ONCE here -- every other file that needs it points
+// at this block and does not restate it). This module points the EXISTING headless engine
+// (Game(true)) at the question: there is no second RNG engine, no parallel game engine and no
+// second betting seam anywhere that runs hands. Every shuffle goes through Deck::shuffleWithSeed
+// via Game::startNewShoeWithSeedForTest, so a run is reproducible from its own seed alone; every
+// wager is priced by the BetPolicy seam B4a shipped (rule 7: the aggregate is a plain struct a
+// test reads, not a screen); and the whole run is gated by the ONE predicate
+// Game::setPersistsProgress(false) (rule 5), which turns the write, history and achievement
+// paths off together -- so a run leaves the saved profile byte-identical (rule 6: results are
+// ephemeral, there is no schema change and no profile field here).
 
 #pragma once
 
@@ -31,8 +34,8 @@ class Game;
 
 // The module's namespace. `sim` is the name every consumer writes; it mirrors `simlab` (B4c's surface)
 // but is NOT that namespace — the surface owns the aggregate it DRAWS (RunSummary), this module owns the
-// aggregate it RUNS (SimResult). src/SimLabSurface.cpp:422-429 keeps simlab::fromResult as a commented
-// stub: pointing the Lab at this run is a later round, so nothing here reaches into Game's Lab members.
+// aggregate it RUNS (SimResult). SimLabSurface keeps simlab::fromResult as a commented stub:
+// pointing the Lab at this run is a later round, so nothing here reaches into Game's Lab members.
 namespace sim
 {
 
@@ -135,10 +138,10 @@ inline constexpr std::size_t kChunkHands = 250;
 inline constexpr int kHandsPerHour = 60;
 
 // The shoe's end, as a card count. Deck::shuffleWith() inserts the cut card 25 cards from the
-// end of the shoe (src/Deck.cpp:89-94), and the app's rule is that a shoe ENDS at the cut card:
-// dealing past it empties the deck, Deck::handleEmptyDeck() reshuffles the unseen cards reseeded
-// from the operating-system RNG (src/Deck.cpp:139), and the run stops being reproducible (rule
-// 3). Game exposes no cut-card accessor, so the sim reads the same number the deck wrote: a shoe
+// end of the shoe, and the app's rule is that a shoe ENDS at the cut card: dealing past it
+// empties the deck, Deck::handleEmptyDeck() reshuffles the unseen cards reseeded from the
+// operating-system RNG, and the run stops being reproducible (the ONE-RNG rule above). Game
+// exposes no cut-card accessor, so the sim reads the same number the deck wrote: a shoe
 // with no more than this many cards left has passed the cut, and the next hand belongs to the
 // next shoe. Measured 2026-11-22: without this, 70 OS reseeds landed inside one 2,000-hand run.
 // NOTE for whoever edits this file: B4b's postcheck greps src/Simulator.cpp for the operating-

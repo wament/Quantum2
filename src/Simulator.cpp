@@ -1,18 +1,12 @@
-// B4b — the Simulator module: the run body behind include/Simulator.hpp (IDEAS.md #2).
-//
-// There is no second RNG engine and no parallel game engine here (rule 3): every shuffle goes through
-// Deck::shuffleWithSeed, reached through Game::startNewShoeWithSeedForTest, and the only randomness in
-// this file is the arithmetic that derives a shoe's seed from the run's seed. There is no second
-// betting seam either (rule 7): every wager is priced by the BetPolicy seam B4a shipped and handed to
-// Hand::setBet exactly the way src/RoundEngine.cpp:52-57 and src/InputHandler.cpp:1428 do.
-//
-// The whole run is gated by ONE predicate (rule 5): Game::setPersistsProgress(false), applied to every
-// headless Game BEFORE anything runs, which turns the write path, the history path and the achievement
-// path off together. Nothing here sets a tighter autosave cadence and nothing here calls
-// Player::setPersistable — that flag is a sibling, not a substitute. The test that ships with the gate
-// is tests/test_simulator.cpp: a run leaves the saved profile byte-identical.
-//
-// Results are ephemeral (rule 6): no schema change, no profile field, no "simulations" array.
+// B4b -- the run body behind include/Simulator.hpp (IDEAS.md #2). The ONE engine / ONE RNG
+// rule is stated in that header's opening block; this file obeys it: the only randomness here
+// is the arithmetic deriving a shoe's seed from the run's, and every wager is priced by the
+// BetPolicy seam, reached as the live drivers (RoundEngine, InputHandler) price one.
+// The whole run is gated by ONE predicate (rule 5): Game::setPersistsProgress(false), applied
+// to every headless Game BEFORE anything runs, turning the write/history/achievement paths off
+// together. Nothing sets a tighter autosave cadence and nothing calls Player::setPersistable
+// -- that flag is a sibling, not a substitute. tests/test_simulator.cpp asserts a run leaves
+// the saved profile byte-identical. Results are ephemeral (rule 6): no schema, no profile field.
 
 #include "Simulator.hpp"
 
@@ -64,23 +58,22 @@ static std::unique_ptr<BetPolicy> makePolicy(const SimConfig& config)
     return std::make_unique<Flat>(config.policyArgument);
 }
 
-// The seed a shoe is dealt from: the run's seed with the shoe's index folded in. One expression, so a
-// run is reproducible from its own seed alone — the simlabSeedFor shape at src/Game.cpp:612, reduced to
-// the one axis a sequential run has (the shoe index).
+// The seed a shoe is dealt from: the run's seed with the shoe's index folded in. One expression,
+// so a run is reproducible from its own seed alone -- the same fold Game's simlabSeedFor does,
+// reduced to the one axis a sequential run has (the shoe index).
 static unsigned long long shoeSeedFor(unsigned long long baseSeed, std::size_t shoeIndex)
 {
     return baseSeed ^ (static_cast<unsigned long long>(shoeIndex) * kShoeSeedStride);
 }
 
 // ---------------------------------------------------------------------------
-// One hand, driven the way the shared headless drivers do (src/DecisionFork.cpp:230-295,
-// tests/test_persists_progress.cpp:62): begin the round, price the wager through the seam, hand it to
-// the seat, confirm it, stand, then drive the round machine to settlement.
-//
-// Returns false when the seat can no longer post the table floor — the run's ruin condition. A shoe
-// end is NOT reported here: Deck::draw() guards both empty cases (src/Deck.cpp:165-185), so a long
-// soak ends the shoe instead of crashing, and the caller detects the boundary from the shoe's card
-// count / the generation counter and continues with the next derived seed.
+// One hand, driven the way the shared headless drivers do (DecisionFork's hand driver,
+// test_persists_progress): begin the round, price the wager through the seam, hand it to
+// the seat, confirm, stand, then drive the round machine to settlement. Returns false when
+// the seat cannot post the table floor (the run's ruin condition). A shoe end is NOT
+// reported here -- Deck::draw() guards both empty cases, so a long soak ends the shoe
+// rather than crashing; the caller detects the boundary from the card count / generation
+// counter and continues with the next derived seed.
 // ---------------------------------------------------------------------------
 // What one driven hand did. Three outcomes, and they are NOT two: a seat that cannot post
 // (ruin) and a round that will not settle (stuck) need different words in the result, because
@@ -124,13 +117,11 @@ static HandResult playOneHand(Game& game, const GameRules& rules, const BetPolic
     const int wager = policy.betFor(game.activeTrueCount(), seat.getAvailableBankroll(),
                                    Constants::MINIMUM_BET, Constants::MAXIMUM_BET);
 
-    // The three boundaries, in the order the seam documents them (BetPolicy.hpp:59): the clamp floors
-    // to MINIMUM_BET, caps to MAXIMUM_BET and caps to the bankroll last. Game::confirmBet re-checks
-    // the felt floor and the escrow, so a wager that reaches the seat is inside all three.
-    // The three boundaries, in the order the seam documents them (BetPolicy.hpp:59): the clamp floors
-    // to MINIMUM_BET, caps to MAXIMUM_BET and caps to the bankroll last. Game::confirmBet re-checks
-    // the felt floor and the escrow, so a wager that reaches the seat is inside all three — and a
-    // wager that does NOT reach it is a seat that cannot post, which is the ruin condition.
+    // The three boundaries, in the order the BetPolicy seam documents them: the clamp floors
+    // to MINIMUM_BET, caps to MAXIMUM_BET and caps to the bankroll last. Game::confirmBet re-
+    // checks the felt floor and the escrow, so a wager that reaches the seat is inside all
+    // three -- and a wager that does NOT reach it is a seat that cannot post, which is the
+    // ruin condition.
     game.nextRoundForTest();
     seat.hands[0].setBet(wager);
     game.confirmBet();
@@ -148,15 +139,13 @@ static HandResult playOneHand(Game& game, const GameRules& rules, const BetPolic
         game.declineInsurance();
 
     // Play the hand with the app's OWN chart -- BasicStrategy, the module the Practice Tool and
-    // the trainer use -- not a standing stub. Always standing measures a ~-12% edge (measured
-    // 2026-11-22: -12.37% over a seeded 20,000-hand flat run), while the convergence case
-    // measures the GAME's house edge, Constants::BASE_PLAYER_EDGE_PERCENT, which the header
-    // documents as "about -0.5% for basic strategy". A stub that never hits makes that test
-    // assert the stub, not the game. Rule 21: the app's seam, no second engine, no second
-    // decision table.
-    // 512, not 64: a seat that splits twice holds three hands, and every one of them is played
-    // card by card inside this loop. A guard that expires mid-turn leaves a hand unfinished,
-    // waiting on input that will never come.
+    // the trainer use -- not a standing stub: always standing measures a ~-12% edge (measured
+    // 2026-11-22: -12.37% over a seeded 20,000-hand flat run) while the convergence case
+    // measures the GAME's house edge, Constants::BASE_PLAYER_EDGE_PERCENT ("about -0.5% for
+    // basic strategy"), so a stub that never hits makes the test assert the stub, not the
+    // game. Rule 21: the app's seam -- include/Simulator.hpp's header block states the one-
+    // engine rule. 512, not 64: a seat that splits twice holds three hands played card by
+    // card here, and a guard that expires mid-turn leaves one waiting on input forever.
     int guard = 0;
     for (; guard < 512; ++guard)
     {
@@ -192,9 +181,9 @@ static HandResult playOneHand(Game& game, const GameRules& rules, const BetPolic
         {
             // The hand to ask the chart about is the ENGINE's active hand: Game::hit()/stand()
             // act on activeHand(), which is players[activePlayerIndex].hands[currentHand], and
-            // RoundEngine owns that index -- it skips finished hands (src/RoundEngine.cpp:105)
-            // and deals/auto-finishes a split hand (RoundEngine.cpp:127-145). Asking the chart
-            // about any other hand computes a decision for one hand and applies it to another.
+            // RoundEngine owns that index -- it skips finished hands and deals / auto-finishes a
+            // split hand. Asking the chart about any other hand computes a decision for one hand
+            // and applies it to another.
             Hand& seatHand = seat.hands[seat.currentHand];
             const Hand& dealerHand = game.testDealer();
             const bool isPair = seatHand.size() == 2 &&
@@ -424,13 +413,13 @@ void Simulator::runChunk(std::size_t chunkLimit)
             // rule is that a shoe ENDS at the cut card. The check that shipped runs only AFTER
             // a hand, so the driver kept dealing into a shoe with two cards left: the deck
             // emptied, Deck::handleEmptyDeck() reshuffled the unseen cards reseeded from the
-            // operating-system RNG (src/Deck.cpp:139), and the run stopped being reproducible
-            // (measured 2026-11-22: 70 OS reseeds inside one 2,000-hand run; the trace reads
-            // deck=2 at hand 108, then deck=309 with the shoe generation bumped mid-shoe).
-            // GameState::LastHand cannot serve here -- it is set during the deal and cleared at
-            // the round reset, so the next hand always starts with it clear -- so the reserve is
-            // read off the deck, the same number the deck wrote. A shoe ends at a round: the
-            // hand that reached the cut card still finishes; the next one is not dealt.
+            // operating-system RNG, and the run stopped being reproducible (measured 2026-11-22:
+            // 70 OS reseeds inside one 2,000-hand run; the trace reads deck=2 at hand 108, then
+            // deck=309 with the shoe generation bumped mid-shoe). GameState::LastHand cannot
+            // serve here -- it is set during the deal and cleared at the round reset, so the next
+            // hand always starts with it clear -- so the reserve is read off the deck, the same
+            // number the deck wrote (kShoeEndReserveCards in Simulator.hpp). A shoe ends at a
+            // round: the hand that reached the cut card still finishes; the next one is not dealt.
             if (game.gameStateForTest() == GameState::LastHand ||
                 game.shoeGenerationForTest() != generationAtStart ||
                 game.deckSizeForTest() <= sim::kShoeEndReserveCards)
@@ -505,7 +494,8 @@ void Simulator::runChunk(std::size_t chunkLimit)
             // bumps the generation counter at a boundary. Stopping here is what keeps the run
             // inside the seeded seam: dealing on past the cut card would fall through to
             // Deck::handleEmptyDeck -> reshuffleWithRemaining, whose continuation shoe is reseeded
-            // from the OS (src/Deck.cpp:139) and would make the run unreproducible (rule 3).
+            // from the operating-system RNG and would make the run unreproducible (the ONE-RNG
+            // rule stated in Simulator.hpp's opening block).
             // The round that reached the cut card is allowed to finish — a shoe ends at a round.
             if (game.gameStateForTest() == GameState::LastHand ||
                 game.shoeGenerationForTest() != generationAtStart)
@@ -546,9 +536,10 @@ void Simulator::finishRun()
             : 0.0;
 }
 
-// The seed is printed WITH the result (rule 1/3: a run is its seed, and a result can only be
-// argued about if it says which run produced it). ASCII only (U13) — the same line the Lab's
-// surface renders, and this one may reach a text type through a later round.
+// The seed is printed WITH the result (a run is its seed, and a result can only be argued about
+// if it says which run produced it). The line is 7-bit text on the reason at PresentationLayout's
+// isSfmlSafeAscii guard -- it is the same line the Lab's surface renders, and it may reach a
+// text type through a later round.
 void Simulator::printResult() const
 {
     Logger::info() << "Simulator seed " << result_.seed << ", hands " << result_.hands

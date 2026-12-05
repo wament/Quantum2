@@ -19,9 +19,9 @@
 // to whole chips, so <cmath> is needed here.
 #include <cmath>
 
-// (R1) the file-local centeredText is gone: textdraw::centeredText(..., Anchor::Center) is
-// the same origin math (centre of the text), and the argument order is (cx, y) before the
-// colour -- every call site below was repointed.
+// The file-local centeredText this file used to carry is gone: textdraw::centeredText with
+// Anchor::Center is the same origin math (centre of the text), and its argument order puts
+// (cx, y) before the colour -- every call site below was repointed once, in that round.
 
 using namespace BasicStrategy;
 
@@ -404,11 +404,11 @@ void StrategyTrainer::update(float deltaTime)
                                                          Constants::MINIMUM_BET, Constants::MAXIMUM_BET);
         const int wager = live.placeWager(ideal);
         live.recordRound(tc, wager, ideal);
-        // D6a (critiques.md:16): the round's cards now come from the LIVE table -- 3 NPC seats plus
-        // the dealer's exposed card, dealt from the ONE shoe and acted through the ONE advisor
-        // primitive. The two single-card draws the text-only drill used are replaced by this one
-        // table round (the acceptance requires the count to be driven by exactly the cards on the
-        // table), while the wager/recordRound/settle sequence above stays exactly as it was and the
+        // D6a (critiques.md 16): the round's cards now come from the LIVE table -- 3 NPC seats plus
+        // the dealer's exposed card, dealt from the drill's own shoe and acted through the drill's
+        // own advisor primitive. The two single-card draws the text-only drill used are replaced by
+        // this one table round (the acceptance requires the count to be driven by exactly the cards
+        // on the table), while the wager/recordRound/settle sequence above stays exactly as it was and
         // shoe still shrinks every round, so the shipped screen case stays green. Guarded so no
         // card is dealt past the cut card.
         if (!live.shoeIsOver())
@@ -419,19 +419,17 @@ void StrategyTrainer::update(float deltaTime)
         if (promptOn_)
             maybeOpenPrompt(live);
         // The round's result, as the edge the count implied on the wager the player placed -- the
-        // number the bet-to-edge drill exists to grade. Deterministic (no RNG, rule 3's one seam
-        // stays the shoe's), and it is what makes the practice stack move while the career's does
-        // not.
+        // number the bet-to-edge drill exists to grade. Deterministic (rule 3's one seam stays
+        // the shoe's), and it is what makes the practice stack move while the career's does not.
         const double edgePercent = static_cast<double>(BasicStrategy::estimateEdgePercent(static_cast<float>(tc)));
-        // D6a: the round's result, in the table's own chip unit. The edge is a PERCENTAGE of the
-        // stake, and the stake the drill can actually place is a multiple of MINIMUM_BET (placeWager
-        // never bets below it), so the result is priced per minimum stake -- the same figure the
-        // screen's "Practice stack" line shows. Truncating wager * edge / 100 to whole chips was
-        // always 0 at these counts (a 30-chip bet at a 0.5% edge is 0.15 chips), which is why the
-        // shipped C4a assertion that the stack MOVED went red when the table replaced the two-card
-        // draw: the count swings harder, so the per-round figure is smaller in whole chips, not
-        // larger. Nothing here is scaled to make a test pass: the figure is the edge on the unit
-        // the drill stakes in, and it is the same number for the text drill and the table.
+        // D6a: the round's result in the table's own chip unit. The edge is a PERCENTAGE of the
+        // stake and the drill's stake is a multiple of MINIMUM_BET (placeWager never bets below
+        // it), so the result is priced per minimum stake -- the same figure the screen's
+        // "Practice stack" line shows. Truncating wager * edge / 100 to whole chips was always
+        // 0 at these counts (a 30-chip bet at a 0.5% edge is 0.15 chips), which is why C4a's
+        // "the stack MOVED" assertion went red once the table replaced the two-card draw.
+        // Nothing is scaled to make a test pass: the figure is the edge on the unit the drill
+        // stakes in, identical for the text drill and the table.
         const double units = static_cast<double>(wager) / static_cast<double>(Constants::MINIMUM_BET);
         live.settle(static_cast<int>(std::lround(units * edgePercent)));
         // D6c: the round is COMPLETE -- the box opens here, and the shoe pauses (the gate above
@@ -477,8 +475,8 @@ void StrategyTrainer::draw(sf::RenderWindow& window, const sf::Texture& cardText
     };
 
     // B5a: the row is named for what the tool already is, so the screen says the same thing as the menu.
-    // Every string here comes from the pure module (PracticeChooser.hpp) -- the labels the headless ASCII
-    // test asserts and the ones drawn are the same strings, so they cannot drift.
+    // Every string here comes from the pure module (PracticeChooser) -- the labels the headless
+    // 7-bit-text test asserts and the ones drawn are the same strings, so they cannot drift.
     textdraw::centeredText(window, practice::inToolTitle(), 34, cx, h * 0.09f,
                            sf::Color(255, 215, 0), textdraw::Anchor::Center);
     // The chosen branch is named under the title so the screen always says which half is running.
@@ -491,7 +489,7 @@ void StrategyTrainer::draw(sf::RenderWindow& window, const sf::Texture& cardText
                                sf::Color(200, 200, 200), textdraw::Anchor::Center);
 
     // B5a: the chooser -- two rows, drawn from the same geometry the hit-test uses, both derived from the
-    // size passed in (world units, never window pixels read off a comment). Nothing is dealt here.
+    // size passed in (the view basis -- never screen pixels read off a comment). Nothing is dealt here.
     if (chooserActive)
     {
         const auto rows = chooserRowRects(w, h);
@@ -514,25 +512,22 @@ void StrategyTrainer::draw(sf::RenderWindow& window, const sf::Texture& cardText
     }
 
     // C4a: the Counting branch is the drill B5b landed -- its own shoe, its own practice stack,
-    // its own grade. The lines come from the pure accessor (countingScreenLines(), rule 7), so the
-    // screen and the test share one source of truth; the positions come from the w/h parameters in
-    // the same world-unit shape chooserRowRects uses (:426-441), never window pixels.
-    //
-    // D6a (critiques.md:16 -- "no actual cards being dealt on the screen"): the branch also plays a
-    // WATCH-ONLY table. The seats and their cards are drawn from countingSeatRects(w, h) -- world
-    // units from the w/h parameters only -- with the ONE card renderer (Graphics::makeCardSprite,
-    // the same lambda the Basic Strategy branch uses below) and the game's own Hand/Card. Nothing
-    // here grows a second layout, a second renderer or a second seat type.
+    // its own grade. The lines come from the pure accessor (countingScreenLines(), rule 7) so the
+    // screen and the test share one source of truth; positions come from the w/h parameters in
+    // the same shape chooserRowRects builds -- the world-units basis, never screen pixels.
+    // D6a (critiques.md:16, "no actual cards being dealt on the screen"): the branch also plays a
+    // WATCH-ONLY table -- seats and cards from countingSeatRects(w, h), drawn through the ONE card
+    // renderer (Graphics::makeCardSprite, the same lambda the Basic Strategy branch uses below) and
+    // the game's own Hand/Card. Nothing here grows a second layout, renderer or seat type.
     if (branch == Branch::Counting)
     {
-        // D8c: every band on this screen is solved from the ONE stack -- the panel, the dealer,
-        // the seats, the count box, the ask line and the tiles. Nothing below authors its own
-        // fraction of the world again.
+        // D8c: every band on this screen is solved from the ONE stack -- panel, dealer, seats,
+        // count box, ask line, tiles. Nothing below authors its own fraction of the world again.
         const CountingStack L = countingStack(w, h);
         const std::vector<std::string> lines = countingScreenLines();
-        // D8c: the panel draws at most L.visibleLines. The pitch compresses to the 15 pt line
-        // box floor as the panel grows; past that the stack clips rather than overlapping, so a
-        // long end-of-shoe summary can never push the dealer, the seats or the tiles down.
+        // D8c: the panel draws at most L.visibleLines; the pitch compresses to the 15 pt line-box
+        // floor as the panel grows and past that the stack clips rather than overlapping, so a
+        // long end-of-shoe summary can never push the dealer, seats or tiles down.
         const std::size_t drawnLines = std::min(lines.size(), static_cast<std::size_t>(std::max(1, L.visibleLines)));
         for (std::size_t i = 0; i < drawnLines; ++i)
         {
@@ -600,8 +595,8 @@ void StrategyTrainer::draw(sf::RenderWindow& window, const sf::Texture& cardText
                                    sf::Color(255, 215, 0), textdraw::Anchor::Center);
         }
 
-        // D6c: the count box, drawn from the ONE box-geometry source (world units from the h
-        // parameter only, never window pixels) -- the same shape the --print-layout table asks,
+        // D6c: the count box, drawn from the ONE box-geometry source (promptBoxes, from the h
+        // parameter only -- never screen pixels) -- the same shape the --print-layout table asks,
         // so the screen and the harness cannot disagree about where the box sits (rule 7). The
         // border's colour IS the verdict: neutral while the box asks, red on a wrong answer,
         // green on a right one. The box's own rows (the prompt, the typed buffer, the border
@@ -634,7 +629,7 @@ void StrategyTrainer::draw(sf::RenderWindow& window, const sf::Texture& cardText
         }
         // D6d: the five targets, drawn from the ONE geometry the hit-test and the --print-layout
         // rows ask too, filled by the light each box shows (red on a wrong click, green on the
-        // truth, neutral before a click). World units from the w/h parameters only.
+        // truth, neutral before a click). Geometry from the w/h parameters only.
         const std::vector<sf::Rect<float>> boxes = promptBoxes(w, h);
         const std::vector<Action> actions = buttonActions();
         for (int i = 0; i < static_cast<int>(boxes.size()); ++i)
@@ -861,7 +856,7 @@ int StrategyTrainer::chooserIndexAt(float x, float y, float w, float h) const
 
 // C4a: the Counting branch's drill screen, as the lines it shows. Pure -- no window, no Game&
 // (rule 7): the strings draw() renders and the test asserts come from ONE place, so they cannot
-// drift apart and the ASCII guard (U13) reaches them headlessly. Every number comes from the
+// drift apart and the 7-bit-text guard reaches them headlessly. Every number comes from the
 // landed drill's own read-out, so nothing here re-implements it (its shoe, its stack, its grade)
 // and nothing here reaches a *ForTest() accessor -- production names only.
 std::vector<std::string> StrategyTrainer::countingScreenLines()
@@ -871,7 +866,7 @@ std::vector<std::string> StrategyTrainer::countingScreenLines()
     lines.push_back(drill::drillTitleLine());
     // D6b: the footer, appended as the LAST line of every path -- it names the two controls the
     // branch owns, so the reveal key is discoverable on the panel and resolvable by name from
-    // --print-layout (the `reveal` row). ASCII (U13); it names the action the key takes NOW. The
+    // --print-layout (the `reveal` row). 7-bit text; it names the action the key takes NOW. The
     // three tiers and their pacing are spelled out here rather than one of them being claimed,
     // because this accessor is static (the speed is an instance's own state, asserted through
     // drillRoundSeconds()) and a second copy of it here would be a second source of truth.
@@ -942,11 +937,11 @@ std::vector<std::string> StrategyTrainer::countingScreenLines()
     // D6c: the count box's rows are APPENDED here -- every line the branch draws today stays,
     // and the footer stays the LAST line of the panel (the shipped cases read it off lines.back()
     // and the --print-layout `reveal` row is index-derived from the live set's size, so both
-    // move together). While the box is open the asked rows carry the prompt and the typed
-    // buffer and NO answer: the number the drill exists to train is not handed over. The wrong
-    // row is the ONE reveal (the running count, verbatim from the drill's own read-out) -- the
-    // single exception to D6b's no-auto-reveal, and only in this display copy: the drill's own
-    // summaryLines() stays byte-for-byte as it is.
+    // move together). While the box is open the asked rows carry the prompt and the typed buffer
+    // and NO answer: the number the drill exists to train is not handed over. The wrong row is
+    // the ONE reveal (the running count, verbatim from the drill's own read-out) -- the single
+    // exception to D6b's no-auto-reveal, and only in this display copy: the drill's own summaryLines()
+    // stays byte-for-byte as it is.
     for (const auto& line : quizLines())
         lines.push_back(line);
     lines.push_back(footer);
@@ -1006,7 +1001,7 @@ void StrategyTrainer::askQuiz()
     quizHoldRemaining_ = 0.f;
 }
 
-// One typed key. `code` is the ASCII code the input path maps a key onto (a digit, '+' or '-'),
+// One typed key. `code` is the 7-bit code the input path maps a key onto (a digit, '+' or '-'),
 // so this module never reaches an SFML key enum. The buffer is bounded so a held key cannot
 // grow an unbounded string.
 void StrategyTrainer::appendQuizKey(int code)
@@ -1051,23 +1046,20 @@ void StrategyTrainer::setQuizForTest(QuizStage stage)
 }
 
 // Grade the typed buffer against the drill's OWN read-outs (ONE SCORER): stage 1 against
-// runningCount(), stage 2 against trueCount(). A buffer that is empty, a bare '-', or that does
+// runningCount(), stage 2 against trueCount(). An empty buffer, a bare '-', or one that does
 // not parse is simply NOT correct -- never a crash, never a silent 0. The quiz keeps no count
-// of its own and never re-derives one.
-//
-// The verdicts: a wrong running answer goes red AND reveals the running count (the one
-    // exception to D6b's no-auto-reveal, and only in this display copy). A right running answer
-    // escalates to the true count; a right answer there goes green. On a single-count scale the
-    // box asks ONCE: DrillScorer::trueCount() returns the running count itself for Reko
-    // ("Reko is unbalanced so the running count IS the betting count"), so a second question
-    // would grade ONE number twice -- a fake skill. The scale is read from the drill's own
-    // label, never from a second enum, and the ANSWER is still graded only against the drill's
-    // runningCount()/trueCount() read-outs.
+// of its own and never re-derives one. Verdicts: a wrong running answer goes red AND reveals
+// the running count (the one exception to D6b's no-auto-reveal, only in this display copy);
+// a right running answer escalates to the true count, a right answer there goes green. On a
+// single-count scale the box asks ONCE: DrillScorer::trueCount() returns the running count
+// itself for Reko ("Reko is unbalanced so the running count IS the betting count"), so a
+// second question would grade ONE number twice -- a fake skill. The scale is read from the
+// drill's own label, never a second enum; the answer is graded only against those read-outs.
 void StrategyTrainer::submitQuizAnswer()
 {
     drill::DrillScorer& live = drill::liveDrill();
 
-    // Sanitise: only ASCII digits and a leading minus are a number; an empty buffer, a bare
+    // Sanitise: only 7-bit digits and a leading minus are a number; an empty buffer, a bare
     // '-', or something that does not parse is simply NOT correct -- never a crash, never a
     // silent 0.
     std::string digits;
@@ -1110,7 +1102,7 @@ void StrategyTrainer::submitQuizAnswer()
 }
 
 // D6c: the box's own rows -- the prompt that names the keys and the minus sign, the typed
-// buffer, and the border state word. ASCII (U13): a minus sign '-', never a Unicode dash. The
+// buffer, and the border state word. 7-bit text: a minus sign '-', never a Unicode dash. The
 // asked rows carry NO answer: the number the drill exists to train is not handed over while the
 // box is open. The wrong row is the ONE reveal (the running count, verbatim from the drill).
 std::vector<std::string> StrategyTrainer::quizLines()
@@ -1185,7 +1177,7 @@ StrategyTrainer::CountingStack StrategyTrainer::countingStack(float /*w*/, float
     const float askBox = kLineBox * L.askPt;
 
     // The branch's own title block sits above the panel: "PRACTICE TOOL" at 0.09*h in 34 pt and
-    // the 18 pt branch name at 0.09*h + 40 (src/StrategyTrainer.cpp:488-492). The panel's heading
+    // the 18 pt branch name at 0.09*h + 40 (drawPracticeTool(), this file's title block). The panel's heading
     // starts below BOTH. The first cut put the panel at 54 design units and the vision pass
     // scored the title colliding with the panel's lines at 900x560.
     const float titleBlockBottom = h * 0.09f + 40.f + kLineBox * 18.f / 2.f;
@@ -1285,8 +1277,8 @@ std::vector<sf::Rect<float>> StrategyTrainer::countingCardRects(float w, float h
     return rects;
 }
 
-// D6c: the ONE box-geometry source, the same idiom as the line source below -- world units
-// from the height passed in, never window pixels. The box sits below the panel's rows, and the
+// D6c: the ONE box-geometry source, the same idiom as the line source below -- geometry
+// from the height passed in, never screen pixels. The box sits below the panel's rows, and the
 // prompt row (index 0) is below the count row, as the by-name layout case asserts.
 // D8c: it reads the stack, so the box can never land inside the seat band again.
 float StrategyTrainer::countingBoxYAt(int index, float h)
@@ -1461,8 +1453,8 @@ void StrategyTrainer::maybeOpenPrompt(drill::DrillScorer& live)
     ++promptsThisHand_;
 }
 
-// D6d: the five targets, in the fixed buttonActions() order (H, D, S, P, R), in world units from
-// the w/h parameters only -- never window pixels, never a pixel literal read off a comment. The row
+// D6d: the five targets, in the fixed buttonActions() order (H, D, S, P, R), from the w/h
+// parameters only -- never screen pixels, never a pixel literal read off a comment. The row
 // sits in a band clear of the seat bands: below them when that fits, above them when it does not,
 // always inside the view. Pairwise non-overlapping at 1280x720 and 1024x640.
 std::vector<sf::Rect<float>> StrategyTrainer::promptBoxes(float w, float h) const
@@ -1491,7 +1483,7 @@ std::vector<sf::Rect<float>> StrategyTrainer::promptBoxes(float w, float h) cons
     return boxes;
 }
 
-// D6d: the box under (x,y) in world units, or -1 when the click is outside every box -- the same
+// D6d: the box under (x,y), or -1 when the click is outside every box -- the same
 // hit-test shape as buttonIndexAt/chooserIndexAt, so a click resolves exactly what is drawn.
 int StrategyTrainer::promptIndexAt(float x, float y, float w, float h) const
 {
@@ -1508,7 +1500,7 @@ int StrategyTrainer::promptIndexAt(float x, float y, float w, float h) const
     return -1;
 }
 
-// D6d: the ask and the verdict, as the lines the screen shows. Pure, ASCII, and EMPTY when the
+// D6d: the ask and the verdict, as the lines the screen shows. Pure, 7-bit text, and EMPTY when the
 // modifier is off -- the OFF path emits nothing here, so countingScreenLines() stays byte-identical.
 std::vector<std::string> StrategyTrainer::promptLines()
 {
@@ -1582,7 +1574,7 @@ void StrategyTrainer::cycleDrillSpeed(int direction)
 }
 
 // D6b: the ONE line-geometry source. draw() and the --print-layout table both ask this, so the
-// screen and the harness cannot drift apart (rule 7). World units from the height passed in.
+// screen and the harness cannot drift apart (rule 7). Positions from the height passed in.
 float StrategyTrainer::countingLineYAt(int index, float h)
 {
     // D8c: from the stack. The 24 pt heading (index 0) gets a taller band than the 15 pt body,
@@ -1610,10 +1602,10 @@ bool StrategyTrainer::countingDrillActiveForTest() const
     return branch == Branch::Counting && !chooserActive && !drill::liveDrill().shoeIsOver();
 }
 
-// D6a: the machine's named seams. Every one is a thin delegation to the drill's own live instance
-// -- no state is copied here, there is no second table, no second card layout, no second strategy
-// table and no second RNG (the drill owns the ONE shoe, the ONE count and the ONE advisor
-// primitive, and the trainer holds no Game& -- see the TABLE-SEAM line in the report).
+// D6a: the machine's named seams -- every one is a thin delegation to the drill's own live
+// instance. No state is copied here: no second table, card layout, strategy table or RNG --
+// the drill owns the shoe, the count and the advisor primitive, and the trainer holds no Game&
+// (see the TABLE-SEAM line in the report).
 std::vector<drill::SeatView> StrategyTrainer::countingSeats() const
 {
     return drill::liveDrill().seats();
@@ -1630,9 +1622,9 @@ std::vector<std::string> StrategyTrainer::countingSummaryLines() const
 }
 
 // The seat bands the table draws into, given the size passed in -- the same size-parameterised
-// shape as buttonRects/chooserRowRects: world units derived from w/h only, never window pixels
-// read off a comment. The lane shape mirrors GameRenderer::drawPlayers (src/GameRenderer.cpp:742-800)
-// and PlayerHandLayout (include/GameRenderer.hpp:102-107): the seats sit in the band between the
+// shape as buttonRects/chooserRowRects: positions derived from w/h only, never screen pixels
+// read off a comment. The lane shape mirrors GameRenderer::drawPlayers and PlayerHandLayout:
+// the seats sit in the band between the
 // two side panels (the HANDS_LEFT/RIGHT_MARGIN clamp, scaled with the window), at the game's own
 // PLAYER_Y row, and each band is wide enough for a card fan at CARD_WIDTH with the CARD_X_PADDING
 // step. Three non-overlapping bands, asserted at 1280x720 and 1024x640.

@@ -8,13 +8,11 @@
 //   * ruin, the three stop conditions and the three policy boundaries;
 //   * a simulated run leaves the saved profile byte-identical, with the non-vacuity phases either side.
 //
-// Rule 3: every shuffle goes through Deck::shuffleWithSeed via Game::startNewShoeWithSeedForTest — this TU
-// asserts the seed is IN the result and that a fixed seed reproduces it, which a second RNG could not.
-// Rule 5: Game::setPersistsProgress(false) is the whole gate, and the byte-identical test ships with it.
-//
-// This is the RED-FIRST round: the module does not exist yet, so the first build fails on
-// "Simulator.hpp: No such file or directory" (the B6b precedent — the test TU is registered BEFORE
-// the production TU in CMakeLists.txt so the compiler names the missing header, not the missing symbols).
+// What this TU adds to include/Simulator.hpp's header rule is the OBSERVABLE half of it: the seed is
+// IN the result, a fixed seed reproduces the result bit for bit, and a run driven through the OS RNG
+// could not. Game::setPersistsProgress(false) is the whole persistence gate, and the byte-identical-profile
+// test ships with it. (The test TU is registered before the production TU in CMakeLists.txt so the
+// compiler names a missing header rather than missing symbols -- the B6b precedent.)
 
 #include <catch2/catch_all.hpp>
 
@@ -43,8 +41,8 @@
 
 namespace {
 
-// The alternating 10/7 shoe tests/test_persists_progress.cpp:45 pins: the human's two cards are always a
-// hard 17, never a pair and never a natural, so EXACTLY ONE hand settles per driven round.
+// The alternating 10/7 shoe the persists-progress test pins: the human's two cards are always a hard 17,
+// never a pair and never a natural, so EXACTLY ONE hand settles per driven round.
 std::vector<Card> neutral_shoe(int n = 240)
 {
     const Suit suits[4] = {Suit::Spades, Suit::Hearts, Suit::Diamonds, Suit::Clubs};
@@ -55,9 +53,9 @@ std::vector<Card> neutral_shoe(int n = 240)
     return shoe;
 }
 
-// A deterministic shoe plus a PERSISTING human seat — the ordinary-session shape from
-// tests/test_persists_progress.cpp:76. startTestRound() seats the human through the NPC constructor,
-// which leaves the seat non-persistable, so the flag is set here exactly like that file does it.
+// A deterministic shoe plus a PERSISTING human seat -- the ordinary-session shape the persists-progress
+// test builds. startTestRound() seats the human through the NPC constructor, which leaves the seat
+// non-persistable, so the flag is set here exactly as that file does it.
 void seat_persisting_human(Game& game)
 {
     test_support::seed_deck(game, neutral_shoe());
@@ -65,7 +63,7 @@ void seat_persisting_human(Game& game)
     game.testPlayer(0).setPersistable(true);
 }
 
-// The ordinary (persisting) driver, same shape as tests/test_persists_progress.cpp:62.
+// The ordinary (persisting) driver, same shape as the persists-progress test's driver.
 void drive_rounds(Game& game, int rounds)
 {
     for (int r = 0; r < rounds; ++r)
@@ -139,15 +137,13 @@ bool identical_results(const sim::SimResult& a, const sim::SimResult& b)
 }
 
 // The run the convergence case pins: 100,000 hands of Flat(10) off one seed.
-//
-// WHY 100,000 AND NOT 20,000. The per-hand standard deviation of a flat-stake blackjack game is
-// ~1.15 units of stake (doubles and splits included), so the standard error on the mean edge over
-// N hands is 100 x 1.15/sqrt(N) percent of stake: 0.81% at 20,000 hands — WIDER than the +/-0.6
-// band the case used to assert, which made that case a coin flip that measured nothing. At
-// 100,000 hands the SE is 0.36%, and a 3-sigma band is +/-1.1% — narrow enough to be a real
-// assertion about the operator's "about +/-1%" expectation. 1,000,000 hands (SE 0.115%) is the
-// right size to RESOLVE the edge, and it costs ~26 min at the measured 648 hands/s, so it is the
-// [Bench] observation case below, not the gate.
+// WHY 100,000 AND NOT 20,000: the per-hand stdev of a flat-stake blackjack game is ~1.15 units
+// of stake (doubles/splits included), so the SE on the mean edge over N hands is 100 x 1.15/sqrt(N)
+// percent of stake: 0.81% at 20,000 -- WIDER than the +/-0.6 band this case used to assert, making
+// it a coin flip that measured nothing. At 100,000 the SE is 0.36% and a 3-sigma band is +/-1.1%,
+// narrow enough to be a real assertion about the operator's "about +/-1%" expectation. 1,000,000
+// hands (SE 0.115%) is the right size to RESOLVE the edge and costs ~26 min at the measured 648
+// hands/s, so it is the [Bench] observation case below, not the gate.
 sim::SimConfig flat_convergence_run()
 {
     sim::SimConfig config;
@@ -217,33 +213,33 @@ TEST_CASE("Simulator: a fixed seed reproduces the SimResult bit for bit", "[Simu
     CHECK(sim_result_dump(first) == sim_result_dump(second));
 }
 
-// The convergence case is a REAL capability test, but at 100,000 hands it costs ~96s — the
-// single longest thing in the gate. By the operator's call (2026-12-03) it runs in SPECIAL
-// testing, not on every gate check. It is tagged [Slow] and its name carries "(Slow, not gate)"
-// so the suite gate's `-E "Bench|Slow"` excludes it by name (the same mechanism that excludes
-// [Bench]). Run it explicitly with:  ctest --test-dir build -R "Slow"
-// The gate still runs the fast Simulator cases (fixed-seed reproducibility, ruin/stop, profile
-// byte-identity); only the 100k-hand statistical convergence moves to the special tier.
+// CANONICAL RULE (the [Bench] / [Slow] gate tiers; stated ONCE here, every other copy points
+// at this block). Two Simulator cases are real capability tests too slow for the gate check:
+// the 100,000-hand convergence case costs ~96 s (measured) and the 1,000,000-hand observation
+// case ~27 min at the measured 612 hands/s. Both are tagged -- [Slow] convergence, [Bench]
+// observation -- and the gate excludes them by TAG via its -E "Bench|Slow" filter, so the gate
+// stays fast while the cases stay in the suite. The tag alone is not enough: each TEST_CASE
+// name also carries "(Slow, not gate)" / "(Bench, not gate)" so a human reading the ctest
+// list knows what they skipped. Run on demand: ctest --test-dir build -R "Slow" or -R "Bench".
+// The gate still runs the fast Simulator cases (fixed-seed reproducibility, ruin/stop
+// conditions, profile byte-identity).
 TEST_CASE("Simulator: flat betting over a seeded run converges to the theoretical edge within the "
           "stated band (Slow, not gate)",
           "[Simulator][Convergence][Slow]")
 {
-    // The band is DERIVED, not chosen. Its width is k standard errors of the run's own mean, and
-    // sigma comes from the run's own convergence increments — so the assertion states its own
-    // resolution and cannot be quietly widened to fit a result. k = 3 is stated here.
-    //
-    // The case used to assert +/-0.6 around BASE_PLAYER_EDGE_PERCENT at 20,000 hands, where the
-    // standard error is 0.81%: the band was narrower than the noise, so it was a coin flip.
-    //
+    // The band is DERIVED, not chosen: its width is k standard errors of the run's own mean and
+    // sigma comes from the run's own convergence increments, so the assertion states its own
+    // resolution and cannot be quietly widened to fit a result. k = 3 is stated here. It used to
+    // assert +/-0.6 around BASE_PLAYER_EDGE_PERCENT at 20,000 hands, where the SE is 0.81% -- a
+    // band narrower than the noise, i.e. a coin flip.
     // THE CENTRE IS THE OPEN QUESTION, AND IT IS THE OPERATOR'S. Measured 2026-11-23 at 100,000
-    // seeded hands: edge +1.36971% of action staked, sigma 1.104 units/hand (the textbook
-    // flat-stake figure is ~1.15, so the derivation is sound), SE 0.349%, band [-1.548, +0.548].
-    // The app's own Constants::BASE_PLAYER_EDGE_PERCENT says -0.5, and the app's own rules
-    // (6 decks, H17, 3:2, DAS, resplit aces/tens, late surrender) price out at about -0.45% for
-    // perfect basic strategy. The run is 5.4 sigma ABOVE that. 5.4 sigma is not a fluctuation:
-    // the app's rules as implemented produce a PLAYER-FAVOURABLE game, and the constant the
-    // Simulation Lab shows a player says the opposite. Which of the two is wrong is a game-balance
-    // decision, not a harness decision, so this case PINS THE MEASURED BEHAVIOUR and asserts the
+    // seeded hands: edge +1.36971% of action staked, sigma 1.104 units/hand (textbook flat-stake
+    // figure ~1.15, so the derivation is sound), SE 0.349%, band [-1.548, +0.548]. The app's
+    // Constants::BASE_PLAYER_EDGE_PERCENT says -0.5 and its rules (6 decks, H17, 3:2, DAS,
+    // resplit aces/tens, late surrender) price out near -0.45% for perfect basic strategy -- the
+    // run is 5.4 sigma ABOVE that, which is no fluctuation: the rules as implemented favour the
+    // player while the Lab's constant says the opposite. Which side is wrong is a game-balance
+    // decision, not a harness one, so this case PINS the measured behaviour and asserts the
     // disagreement out loud rather than picking a side.
     constexpr const double kBandSigmas = 3.0;
     constexpr const double kPinnedMeasuredEdgePercent = 1.36971;
@@ -440,13 +436,13 @@ TEST_CASE("Simulator: a run leaves the saved profile byte-identical", "[Simulato
     CHECK(read_whole_file(profilePath) != before);
 }
 
-// The 1,000,000-hand OBSERVATION case — NOT part of the gate, by the operator's call (2026-11-23):
-// at the measured 612 hands/s it costs ~27 min, which is too much runtime to add to every test run.
-// It is tagged [Bench] so the gate's `-R "Simulator:"` filter excludes it, and it is the instrument
-// for WATCHING THE SIMULATION LAB WORK at the size where the edge is actually resolvable: the
-// standard error is 1.15/sqrt(N) percent of stake, so 0.81% at 20,000 hands (wider than any band
-// worth asserting), 0.35% at 100,000 (the gate's convergence case), and 0.115% at 1,000,000.
-// Hand count comes from BENCH_HANDS so the same case calibrates small and measures large.
+// The 1,000,000-hand OBSERVATION case -- the [Bench] tier of the gate-tier rule stated at the
+// [Slow] case above. It is too much runtime to add to every test run, so it is excluded by tag
+// rather than deleted from the suite. What it is FOR is watching the Lab at the size where the
+// edge is actually resolvable: the standard error is 1.15/sqrt(N) percent of stake, so 0.81% at
+// 20,000 hands (wider than any band worth asserting), 0.35% at 100,000 (the [Slow] tier), and
+// 0.115% at 1,000,000. Hand count comes from BENCH_HANDS so the same case calibrates small and
+// measures large without a rebuild.
 TEST_CASE("Simulator: 1,000,000-hand observation run (Bench, not gate)", "[Simulator][Bench][!mayfail]")
 {
     // The app logs every settled hand at INFO and every evaluateHands() entry at DEBUG. Over

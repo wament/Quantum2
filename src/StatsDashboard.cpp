@@ -45,16 +45,12 @@ namespace
         return h;
     }
 
-    // The rect this dashboard draws INTO, in WORLD units.
-    //
-    // Game::gameView is a FIXED 1600x900 world rect whose viewport is letterboxed into the OS window
-    // (resizeView), so window pixels and world units coincide at exactly ONE size, 1600x900. The
-    // renderer's own rule (GameRenderer.cpp, U11) is "draw in WORLD units ... every layout call site
-    // must use [the view], never window.getSize()". This file did not follow it: at 900x560 the whole
-    // panel drew at 56% scale into the top-left of the window, with the right 394px and bottom 222px
-    // showing backdrop -- U3's defect class, which the menu/achievements/rules screens were moved off
-    // and the dashboard never was. The view the window is currently drawing with IS the world, so its
-    // size is the layout basis; the guard mirrors worldSizeOf's for a not-yet-created view.
+    // The rect this dashboard draws INTO, on the one basis PresentationLayout.hpp's header
+    // block states. History: the dashboard never followed that rule, so at 900x560 the whole
+    // panel drew at 56% scale into the window's top-left with 394px of backdrop right and 222px
+    // below -- the same defect class the menu/achievements/rules screens were moved off. The
+    // view the window is drawing with IS the layout basis, so its size is what the layout uses;
+    // worldSizeFrom() guards a not-yet-created view.
     sf::Vector2f worldDrawSize(const sf::RenderWindow& window)
     {
         return PresentationLayout::worldSizeFrom(window.getView().getSize(),
@@ -249,7 +245,8 @@ std::vector<double> StatsDashboard::progressLiveSeries() const
 
 const char* StatsDashboard::progressLiveLabel() const
 {
-    // ASCII only: this reaches sf::Text (U13 -- SFML 3 decodes std::string as ANSI).
+    // 7-bit text: this string reaches sf::Text, and the decoding reason is at PresentationLayout's
+    // text guard.
     return progressSession_ ? "Bankroll this session (one open play window)"
                             : "Bankroll this shoe (resets at the shoe boundary)";
 }
@@ -260,19 +257,15 @@ const char* StatsDashboard::progressSourceLabel() const
 }
 
 // ---------------------------------------------------------------------------
-// D1b -- the Progress tab's PALETTE, in one place.
-//
-// Every Progress ink is routed through these constants, so the screen and the
-// legend cannot drift: progressColors()/progressLegendEntries() are built from
-// the SAME values drawProgressTab() draws with, and a colour that exists only
-// at a draw site is an anonymous ink nobody can name.
-//
-// The two directions of the SAME quantity get two hues that differ in HUE, not
-// only in luminance -- Okabe-Ito blue and orange, which deuteranopes and
-// protanopes tell apart (red/green is the pair they cannot). The old drawdown
-// fill was red (120,40,40,120); the panel now carries no red at all, and the
-// drawdown band -- whose GEOMETRY is unchanged, peak-to-trough -- takes the
-// loss orange, because a drawdown is a loss.
+// D1b -- the Progress tab's PALETTE, in one place. Every Progress ink routes through
+// these constants so the screen and the legend cannot drift: progressColors()/progressLegendEntries()
+// are built from the SAME values drawProgressTab() draws with, and a colour that exists
+// only at a draw site is an anonymous ink nobody can name. The two directions of the
+// SAME quantity get hues that differ in HUE, not only luminance -- Okabe-Ito blue and
+// orange, which deuteranopes and protanopes tell apart (red/green is the pair they
+// cannot). The old drawdown fill was red (120,40,40,120); the panel now carries no red
+// at all, and the drawdown band -- geometry unchanged, peak-to-trough -- takes the loss
+// orange because a drawdown is a loss.
 namespace
 {
     const sf::Color kProgressGainFill(33, 102, 172, 90);   // blue: above the start bankroll
@@ -332,8 +325,8 @@ namespace
 // progressSourceLabel()/progressLiveLabel(), the ranges from chart::range(), the
 // bucket count from chart::bucketExtremes() -- the same calls the renderer makes.
 //
-// The strings are ASCII-only (U13: SFML 3 decodes std::string as ANSI), and
-// every one carries a y quantity, a unit and an x range, because a chart that
+// The strings are 7-bit text (they reach sf::Text; the decoding reason is at PresentationLayout's
+// text guard), and every one carries a y quantity, a unit and an x range, because a chart that
 // says what it plots over what is a chart the operator can judge.
 std::vector<StatsDashboard::ProgressChartSpec> StatsDashboard::progressChartSpec() const
 {
@@ -625,8 +618,8 @@ std::string StatsDashboard::bottomAxisCaption(const std::vector<double>& series,
 
 const char* StatsDashboard::progressHintText() const
 {
-    // The two axes named in the words the controls use, matching
-    // src/InputHandler.cpp:825-840 (Up/Down = cycleProgressSource, S = toggleProgressScope).
+    // The two axes named in the words the controls use, matching the Progress-tab key block in
+    // InputHandler (Up/Down = StatsDashboard::cycleProgressSource, S = StatsDashboard::toggleProgressScope).
     return "Left/Right: change tab   Up/Down: which recorded history (Career / Daily Challenge / Tournament)   "
            "S: this shoe or this session   Esc: back";
 }
@@ -692,24 +685,18 @@ std::vector<chart::LegendEntry> StatsDashboard::progressLegendEntries() const
 }
 
 // ---------------------------------------------------------------------------
-// The Leaks tab's data source (pure, window-free).
-//
-// Why the ledger is REBUILT from recorded shoes rather than read off the profile: DeviationRecord is
-// not serialized (src/PlayerProfile.cpp:206 keeps the strategy-deviation trackers on the in-memory
-// profile only), and PlayerStats::recentDeviations is capped at ten (src/Game.cpp:1351-1353) and
-// cleared at the shoe boundary (src/HandEvaluator.cpp:194). A career number built from either would
-// price the last ten decisions of the last shoe and call that a career. The record is the source of
-// truth, so the ledger is derived at read time from it.
-//
-// Two exclusions, both structural rather than cosmetic:
-//   * mode != Regular -- rule 4. The career history is Regular-only; Daily and tournament shoes live
-//     in their own capped vectors and must not be silently folded into a career number.
-//   * isContinuation -- rule 2. A continuation shoe's cards span a reshuffle, so its recorded hands
-//     belong to a shoe that no seed describes. Refusing it is necessity, not tidiness.
-//
-// The situation is rebuilt with Hand (the same object the game scored) rather than re-implementing
-// card-value logic, and the correct action comes from BasicStrategy's rules-aware overload -- the
-// advisor's own call -- so the panel and the advisor can never name two different correct plays.
+// The Leaks tab's data source (pure, window-free). The ledger is REBUILT from recorded
+// shoes because DeviationRecord is not serialized (PlayerProfile keeps the deviation
+// trackers on the in-memory profile only) and PlayerStats::recentDeviations is capped
+// at ten and cleared at the shoe boundary -- either would price the last ten decisions
+// of the last shoe and call that a career. The record is the source of truth.
+// Two exclusions, both structural: mode != Regular (rule 4 -- career history is Regular-only;
+// Daily/tournament shoes live in their own capped vectors and must not fold into a career
+// number) and isContinuation (rule 2 -- its cards span a reshuffle, so its hands belong
+// to no seed-described shoe; refusing it is necessity, not tidiness).
+// The situation is rebuilt with Hand (the object the game scored) and the correct action
+// from BasicStrategy's rules-aware overload -- the advisor's own call -- so the panel and
+// the advisor can never name two different correct plays.
 namespace statsdashboard
 {
 std::vector<DeviationRecord> leakDeviationsFromShoes(const std::vector<ShoeRecord>& shoes,
@@ -747,23 +734,17 @@ std::vector<DeviationRecord> leakDeviationsFromShoes(const std::vector<ShoeRecor
                 if (outcome.insuranceTaken || outcome.surrendered)
                     continue;
 
-                // A recorded split is not a decision about THIS hand's cards.
-                // Game::split() (src/Game.cpp:1869-1935) pushes "P" into the
-                // ORIGINAL hand's action vector and moves the pair's second card
-                // into a NEW hand that starts empty (:1904 takeLastCard, :1923
-                // push_back), so the hand that carries the 'P' never holds the
-                // pair again: a 7,7 split that drew an 8 to each half records as
-                // cards [7,8] actions ["P","S"], and a split pair of aces that
-                // drew a ten records as cards [1,10] actions ["P","S"]. Pricing
-                // that 'P' at those cards describes a decision nobody was facing
-                // -- "15 vs 2, you split" and "soft 21 vs 4, you split".
-                //
-                // The pair the player DID face is in the record: for an initial
-                // split it is this hand's first card plus the sibling hand's
-                // first card of the same round and seat; for a re-split it is
-                // this hand's own first two cards. When neither reconstructs a
-                // splittable pair, no player could have faced that split, so the
-                // row is refused rather than printed at a bare total.
+                // A recorded split is not a decision about THIS hand's cards: Game::split()
+                // pushes "P" into the original hand's action vector and moves the pair's
+                // second card into a NEW empty hand, so the hand carrying the 'P' never
+                // holds the pair again (7,7 drawing two 8s records as cards [7,8] actions
+                // ["P","S"]; aces drawing a ten as [1,10] ["P","S"]) and pricing that 'P'
+                // at those cards describes a decision nobody faced -- "15 vs 2, you split".
+                // The pair the player DID face is reconstructable from the record: for an
+                // initial split, this hand's first card plus the sibling hand's first card
+                // of the same round and seat; for a re-split, this hand's own first two.
+                // When neither reconstructs a splittable pair, no player could have faced
+                // that split, so the row is refused rather than printed at a bare total.
                 const Card* splitPartner = nullptr;
                 for (const auto& sibling : round.playerHands)
                 {
@@ -779,21 +760,18 @@ std::vector<DeviationRecord> leakDeviationsFromShoes(const std::vector<ShoeRecor
                 // on the ace half it dealt a card to, so a stand recorded there is not
                 // a decision. The pair is in the record -- this hand's first card plus
                 // the reconstructed splitPartner above -- and the pair that forces the
-                // rule is A,A specifically (Game::split() splits any pair, but only a
-                // split ACE gets the one-card-then-forced-stand treatment at
-                // src/Game.cpp:1804-1811). Derived here rather than read off a field:
-                // D3d's signal DOES exist (DeviationRecord::isSplit and forcedAction at
-                // include/GameRecord.hpp:30-31, stamped at src/Game.cpp:2086-2087), but
-                // this reader walks ShoeRecord/HandOutcome (include/GameRecord.hpp:142-159),
-                // which carries no such flag -- carrying it onto HandOutcome is the
-                // follow-up named in the report, not a widening of D3d.
+                // rule is A,A specifically (Game::split() splits any pair, but only a split
+                // ACE gets the one-card-then-forced-stand treatment). Derived here rather than
+                // read off a field: D3d's signal DOES exist (DeviationRecord::isSplit and
+                // forcedAction in GameRecord.hpp, stamped by Game), but this reader walks
+                // ShoeRecord/HandOutcome, which carries no such flag -- carrying it onto
+                // HandOutcome is the follow-up named in the report, not a widening of D3d.
                 const bool splitAceHand = !outcome.cards.empty() && outcome.cards[0].isAce() &&
                                           splitPartner != nullptr && splitPartner->isAce();
 
                 // The situation the player was looking at, not the finished hand.
-                // HandEvaluator::evaluateHands (src/HandEvaluator.cpp:50) stamps
-                // outcome.cards from the FINISHED hand, and Game::logStrategyDeviation
-                // (src/Game.cpp:1852) fires BEFORE dealCardToPlayer -- so a hand
+                // HandEvaluator::evaluateHands stamps outcome.cards from the FINISHED hand, and
+                // Game::logStrategyDeviation fires BEFORE dealCardToPlayer -- so a hand
                 // recorded as H then S finished at 21 while the player chose at 20.
                 // Walk the recorded plays instead of reading the end of the hand:
                 // the deal is the first two cards, and every later card belongs to
@@ -839,7 +817,7 @@ std::vector<DeviationRecord> leakDeviationsFromShoes(const std::vector<ShoeRecor
                     const char played = outcome.actions[p][0];
                     // A row may only name a split where the engine would have
                     // allowed one: the guard is the same question Game::split()
-                    // asks (src/Game.cpp:1886), so an unreconstructable pair is
+                    // asks, so an unreconstructable pair is
                     // refused rather than priced as a bare total.
                     if (played == 'P' && !handIsSplittable(hand))
                         break;
@@ -881,8 +859,8 @@ std::vector<DeviationRecord> leakDeviationsFromShoes(const std::vector<ShoeRecor
 }
 // The splittability guard: the question the reader asks before it prints "you
 // split", and the answer the printed row must agree with. It mirrors Hand::canSplit()
-// (src/Hand.cpp:67-70) -- exactly two cards with equal blackjack values -- because
-// that is the gate Game::split() refuses on (src/Game.cpp:1886): a row may only
+// Hand::canSplit() -- exactly two cards with equal blackjack values -- because that is
+// the gate Game::split() refuses on: a row may only
 // name a split where the engine would have allowed one. Named and exported so a
 // test can assert the guard itself rather than infer it from a row.
 bool handIsSplittable(const Hand& hand)
@@ -902,23 +880,20 @@ bool leakSourceExcluded(ShoeMode mode)
 // A row may only name a decision the player could actually have refused, and
 // three of the recorded plays the reader walks are not decisions at all. Each
 // rule names the signal it reads:
-//   (i)  atPlay.getValue() == 21 -- Game::hit finishes the hand the moment it
-//        reaches 21 (src/Game.cpp:1823-1827), so a play recorded at 21 was
-//        never offered;
-//  (ii)  splitAceHand && played == 'S' -- Game::hit forces the stand on a
-//        split ace that has already received its one card (src/Game.cpp:1804-1811
-//        pushes "S" and finishes the hand when isSplitAce() && !splitAceNeedsMoreCards(),
-//        the signals at include/Hand.hpp:22,24), and Game::doubleDown refuses the
-//        double the chart would want there, so the recorded "S" describes no choice
-//        and the recommended "D" describes no option;
-//  (iii) atPlay.isBust() -- the engine already finished the hand (src/Game.cpp:1818-1822).
+//   (i)  atPlay.getValue() == 21 -- Game::hit finishes the hand the moment it reaches 21,
+//        so a play recorded at 21 was never offered;
+//  (ii)  splitAceHand && played == 'S' -- Game::hit forces the stand on a split ace that
+//        has already received its one card (it pushes "S" and finishes the hand when
+//        Hand::isSplitAce() && !Hand::splitAceNeedsMoreCards()), and Game::doubleDown
+//        refuses the double the chart would want there, so the recorded "S" describes no
+//        choice and the recommended "D" describes no option;
+//  (iii) atPlay.isBust() -- the engine already finished the hand.
 // Rules (i) and (iii) are guards the chart already agrees with; rule (ii) is the
 // one that removes a row. splitAceHand is derived by the caller from the record
-// because the reader walks ShoeRecord/HandOutcome (include/GameRecord.hpp:142-159),
-// which carries no forced/split flag -- D3d's signal exists (DeviationRecord::isSplit
-// and forcedAction at include/GameRecord.hpp:30-31, stamped at src/Game.cpp:2086-2087)
-// but is not reachable from a recorded shoe; carrying it onto HandOutcome is the
-// follow-up named in the report, not a widening of D3d.
+// because the reader walks ShoeRecord/HandOutcome, which carries no forced/split flag --
+// D3d's signal exists (DeviationRecord::isSplit, forcedAction in GameRecord.hpp) but is
+// not reachable from a recorded shoe; carrying it onto HandOutcome is the follow-up named
+// in the report, not a widening of D3d.
 bool forcedActionSkipped(const Hand& atPlay, char played, bool splitAceHand)
 {
     if (atPlay.isBust())
@@ -944,7 +919,7 @@ void StatsDashboard::setLeakShoes(const std::vector<ShoeRecord>& shoes, const Ga
 // The one row builder. drawLeaksTab() and the tests both go through here, so the bytes on screen
 // ARE the bytes the module's ranked list maps to -- a second formatter is how a screen starts
 // disagreeing with the number that priced the mistake.
-// D3c: the tiny ASCII pair label. A pair of aces must read "A,A", not "11,11";
+// D3c: the tiny 7-bit pair label. A pair of aces must read "A,A", not "11,11";
 // every other pair is its own blackjack value (10,10 / 9,9 / 2,2).
 static std::string pairLabel(int pairValue)
 {
@@ -956,15 +931,15 @@ static std::string pairLabel(int pairValue)
 static void appendSituationLabel(std::ostringstream& os, const ActionEV::Leak& leak)
 {
     // D3c: a row whose action IS a split must say so, because the total it shows
-    // is the total of the PAIR the player split -- not of the hand the record
-    // holds, whose cards are the post-split ones (Game::split() moved the pair's
-    // second card, src/Game.cpp:1904,1923). "pair 10,10 (20) vs 6" reads as a
+    // is the total of the PAIR the player split -- not of the hand the record holds, whose
+    // cards are the post-split ones (Game::split() moved the pair's second card). "pair
+    // 10,10 (20) vs 6" reads as a
     // hand of two tens that was stood on; "split 10,10 -> 20 vs 6" names the
     // decision and the total the chart graded it at. The parent clause is rendered
     // ONLY for actionTaken == 'P': a pair-flagged play that is not a split (the
-    // 'H' at a 20 made of two tens) is a plain hand, and its existing "pair N,N
-    // (T) vs D" bytes are correct -- other tests read them. ASCII only, and the
-    // pair label maps 11 to 'A' so a split of aces reads "split A,A".
+    // 'H' at a 20 made of two tens) is a plain hand, and its existing "pair N,N (T) vs D"
+    // bytes are correct -- other tests read them. 7-bit text, and the pair label maps 11
+    // to 'A' so a split of aces reads "split A,A".
     // The operator's full "split 7,7 -> hand 1: 15 vs 2, stood" parent+child form
     // needs a hand index on ActionEV::Leak, which is out of scope this round --
     // that half is the follow-up named in the report.
@@ -979,7 +954,7 @@ static void appendSituationLabel(std::ostringstream& os, const ActionEV::Leak& l
         // The operator's answer D3a-1 = (c): the pair is named AND the total is kept.
         // The chart that grades the row is keyed on the TOTAL, so hiding it would make
         // the row unverifiable against the book. The existing "pair N,N" bytes stay the
-        // prefix; the total follows in parentheses. ASCII only.
+        // prefix; the total follows in parentheses. 7-bit text.
         os << "pair " << leak.pairValue << "," << leak.pairValue << " (" << leak.playerValue << ")";
     }
     else if (leak.wasSoft)
@@ -1057,22 +1032,14 @@ std::string StatsDashboard::leakHonestyLabel() const
 }
 
 // ---------------------------------------------------------------------------
-// C1d -- the Hands tab's ONE builder.
-//
-// The operator's ask: replace "last 10 hands" with the 5 biggest winners, the 5
-// biggest losers, and the longest win/loss streaks each carrying the SUM of the
-// bets in that streak. draw() walks the list returned here and nothing else, so
-// there is no second sort, no second net, no second bet sum -- the same
-// formatLeakRows pattern the Leaks tab follows.
-//
-// The streak definition is byte-for-byte computeCareerStatsHistory's
-// (GameRecord.hpp:368-374): win = won && net > 0, loss = !won, a push breaks
-// BOTH, and a run never crosses a shoe boundary. The walk is re-derived here
-// rather than read off the record's longest-streak fields: those keep the
-// LENGTH of the longest run but not the hands in it, and the row has to
-// name the span and sum the wagers, which only the walk can do.
-//
-// Rule 4: every row's group names the history it read -- the career ledger is
+// C1d -- the Hands tab's ONE builder: 5 biggest winners, 5 biggest losers, and
+// the longest win/loss streaks each carrying the SUM of the bets in that streak.
+// draw() walks this list and nothing else -- no second sort, net or bet sum.
+// The streak definition is byte-for-byte GameRecord::computeCareerStatsHistory's:
+// win = won && net > 0, loss = !won, a push breaks BOTH, a run never crosses a
+// shoe boundary. Re-derived here, not read off the record's streak fields: those
+// keep a run's LENGTH, not its hands, and the row must name the span and sum the
+// wagers. Rule 4: every row names the history it read -- the career ledger is
 // Regular shoes only, and the human seat is the only seat the profile records.
 // ---------------------------------------------------------------------------
 void StatsDashboard::setHandsHistory(const std::vector<ShoeRecord>& shoes)
@@ -1258,17 +1225,13 @@ std::vector<StatsDashboard::HandRow> StatsDashboard::handsRows() const
 }
 
 // ---------------------------------------------------------------------------
-// C1d -- the Overview tab's ONE builder.
-//
-// The operator's ask: "display every player stat the record already carries".
-// A hand-typed list drifts -- a stat added to the record stays invisible
-// forever, which is the defect this exists to prevent. So the list is built
-// from the record's own fields, one row per field, and a deliberate omission
-// is a row with shown = false and a reason rather than a missing row: the
-// panel states what it hides instead of quietly dropping a field.
-//
-// The values come from the fed PlayerStats, never from a re-derivation the
-// panel keeps -- the record is the source of truth for its own numbers.
+// C1d -- the Overview tab's ONE builder. The operator's ask: "display every player stat
+// the record already carries". A hand-typed list drifts -- a stat added to the record
+// stays invisible forever, the defect this exists to prevent. So the list is built from
+// the record's own fields, one row per field, and a deliberate omission is a row with
+// shown = false and a reason rather than a missing row: the panel states what it hides
+// instead of quietly dropping a field. Values come from the fed PlayerStats, never a
+// re-derivation the panel keeps -- the record is the source of truth for its numbers.
 // ---------------------------------------------------------------------------
 // The two derived strings the Overview's variance rows carry. Fixed precision so
 // the value is stable across runs and locales -- a row whose text changes with
@@ -1434,15 +1397,15 @@ void StatsDashboard::toggleSmoothing()
 
 std::string StatsDashboard::smoothingLabel() const
 {
-    // ASCII only (U13), and the window is IN the string, so the panel states the
-    // algorithm it used rather than leaving "smoothed" to be guessed.
+    // 7-bit text (this reaches sf::Text). The averaging window is IN the string, so the panel
+    // states the algorithm it used rather than leaving "smoothed" to be guessed.
     return smoothingMode_ == 0 ? "line: raw" : "line: 5-round moving average";
 }
 
 // The pane the curve is drawn into, expressed ONCE. The same fractions the draw
 // site uses, so the click and the curve cannot drift apart: a click that toggles
-// the mode where no curve is drawn is the defect this exists to prevent. World
-// units, never window pixels -- the caller passes the view size.
+// the mode where no curve is drawn is the defect this exists to prevent. The caller
+// passes the view size, so the rect is on this file's basis, never screen pixels.
 sf::FloatRect StatsDashboard::profitsPlotRect(float worldW, float worldH)
 {
     // The size is expressed as the fraction of the world it occupies rather than as a
@@ -1454,23 +1417,20 @@ sf::FloatRect StatsDashboard::profitsPlotRect(float worldW, float worldH)
 }
 
 // ---------------------------------------------------------------------------
-// D1a -- the Profits tab's scroll window. The state is the panel's (see
-// profitsScrollOffset_ in the header), and this is the ONE accessor the curve, the
+// D1a -- the Profits tab's scroll window: the state is the panel's (see
+// profitsScrollOffset_ in the header) and this is the ONE accessor the curve, the
 // bars and the y ticks are drawn from. The old draw site scaled the curve to the
 // min/max of the ENTIRE bankrollSeries and sized every bar at
 // `(w * 0.76f) / perRoundProfit.size()` -- at 600 rounds that is a 1.6 px slot
 // whose bar is a 1 px hairline, and a 607-chip span squeezed into 209 world
 // units. Both are asserted against this accessor by
 // tests/test_dashboard_profits_scroll.cpp (`Profits:scroll:`).
-//
-// The page size is derived from the PANE'S PIXEL BUDGET, never a magic sample
-// count: the per-round bars are the binding constraint, so a page never holds
-// more samples than the pane's width can carry at one world unit per bar plus
-// its gap. That is what keeps every bar at or above one pixel at any window
-// size, and what makes the window strictly smaller than a long series.
-//
-// The offset is a SAMPLE count, not a pixel position, so a window resize does
-// not move the page the operator asked for.
+// The page size comes from the PANE'S PIXEL BUDGET, never a magic sample count:
+// the per-round bars bind, so a page never holds more samples than the pane's
+// width carries at one unit per bar plus its gap -- that keeps every bar >= 1 px
+// at any window size and makes the window strictly smaller than a long series.
+// The offset is a SAMPLE count, not a pixel position, so a window resize does not
+// move the page the operator asked for.
 // ---------------------------------------------------------------------------
 StatsDashboard::ProfitsWindow StatsDashboard::profitsVisibleWindow(float worldW, float worldH,
                                                                   int offset) const
@@ -1486,8 +1446,8 @@ StatsDashboard::ProfitsWindow StatsDashboard::profitsVisibleWindow(float worldW,
     const sf::FloatRect pane = profitsPlotRect(worldW, worldH);
     win.plot = pane;
 
-    // The page size from the pane's own pixel budget: one world unit per bar plus
-    // one world unit of gap, so a bar is never under one pixel at any size.
+    // The page size from the pane's own pixel budget: one unit per bar plus one unit
+    // of gap, so a bar is never under one pixel at any size.
     const std::size_t pixelBudget = static_cast<std::size_t>(pane.size.x / 2.0f);
     win.count = std::min(series, std::max<std::size_t>(1u, pixelBudget));
 
@@ -1597,7 +1557,7 @@ void StatsDashboard::advanceTab(bool forward)
 // ---------------------------------------------------------------------------
 void StatsDashboard::draw(sf::RenderWindow& window) const
 {
-    // World units, not window pixels -- see worldDrawSize(). Every tab below lays out against this.
+    // The layout basis for every tab below -- see worldDrawSize() and the rule it obeys.
     const sf::Vector2f world = worldDrawSize(window);
     const float w = world.x;
     const float h = world.y;
@@ -1707,18 +1667,15 @@ void StatsDashboard::draw(sf::RenderWindow& window) const
 }
 
 // ---------------------------------------------------------------------------
-// D1a -- the Profits tab: a scrollable window over the full history, a y axis
-// scaled to the VISIBLE window, and a graph that states what it shows.
-//
-// The old draw site hand-placed two 15 px captions at a fixed -14 px offset and
-// scaled everything to the WHOLE series: at 600 rounds the bars were 1.6 px wide
-// (drawn as 1 px hairlines) and a 607-chip span squeezed into 209 world units.
-// Both are gone: the curve, the bars and the ticks come from
-// profitsVisibleWindow(), and the graph's furniture comes from ONE
-// chart::axesLayout call -- titleSlot, axisLabels (with their units), axisTicks
-// at the density the frame's own world size implies, and legendRows in the
-// right gutter. The strings live in profitsLabels() so the renderer and
-// layoutdump::dump() name the same graph (rule 7).
+// D1a -- the Profits tab: a scrollable window over the full history, a y axis scaled to
+// the VISIBLE window, and a graph that states what it shows. The old draw site hand-placed
+// two 15 px captions at a fixed -14 px offset and scaled everything to the WHOLE series:
+// at 600 rounds the bars were 1.6 px wide (1 px hairlines) and a 607-chip span squeezed
+// into 209 view units. Both are gone: the curve, bars and ticks come from profitsVisibleWindow()
+// (that accessor's block states the page-size and offset rules) and the furniture from ONE
+// chart::axesLayout call -- titleSlot, axisLabels with units, axisTicks at the density the
+// frame's world size implies, legendRows in the right gutter. The strings live in profitsLabels()
+// so the renderer and layoutdump::dump() name the same graph (rule 7).
 // ---------------------------------------------------------------------------
 StatsDashboard::ProfitsLabels StatsDashboard::profitsLabels() const
 {
@@ -1727,7 +1684,7 @@ StatsDashboard::ProfitsLabels StatsDashboard::profitsLabels() const
     // a scrolled chart that does not say which rounds it shows is a chart that
     // lies about the history.
     l.title = "Bankroll and per-round net profit - Profits tab";
-    // The unit is CHIPS, the panel's currency (src/StatsDashboard.cpp:311,329,373,483).
+    // The unit is CHIPS, the currency every progressChartSpec() row carries in s.unit.
     l.yText = "bankroll, in chips";
     l.xText = "rounds (oldest at the left)";
     // The legend names BOTH series, in the ink each is drawn in.
@@ -1736,9 +1693,8 @@ StatsDashboard::ProfitsLabels StatsDashboard::profitsLabels() const
     return l;
 }
 
-// The graph's furniture, computed ONCE. The renderer draws from this and the
-// layout dump emits from this, so the screen and the dump cannot name
-// different things.
+// The graph's furniture, computed ONCE: the renderer draws from this and the layout dump
+// emits from this, so the screen and the dump cannot name different things.
 StatsDashboard::ProfitsGraphLayout StatsDashboard::profitsGraphLayout(float worldW, float worldH) const
 {
     ProfitsGraphLayout g;
@@ -1752,7 +1708,7 @@ StatsDashboard::ProfitsGraphLayout StatsDashboard::profitsGraphLayout(float worl
     const ProfitsLabels l = profitsLabels();
 
     // The ONE call a self-describing chart makes (D0a's published surface). The
-    // title is 24 world units (D1a-3 = (b)); the legend rows are one line of
+    // title is 24 view units (D1a-3 = (b)); the legend rows are one line of
     // that height apart, so the named text line and the swatch share a row.
     g.axes = chart::axesLayout(l.title, l.yText, l.xText, win.yRange, !win.curveSamples.empty(),
                                l.series, plot, drawSize, 24.f, 24.f);
@@ -1777,18 +1733,17 @@ void StatsDashboard::drawProfitsTab(sf::RenderWindow& window) const
         // to `return` here with NO line at all, so a player with no history saw a BLANK
         // content area under the tab bar -- the vision pass scored it CRITICAL (empty
         // screen), and it was right: every sibling tab says why it is empty and this one
-        // said nothing. The line sits in the graph's OWN title slot (titleSlot is
-        // data-independent -- only axisTicks() reads hasData, src/ChartPrimitives.cpp:495-520),
-        // at the body size the Leaks tab's empty line uses, and names the source the graph
-        // reads -- the Progress tab's shape.
+        // said nothing. The line sits in the graph's OWN title slot (ChartPrimitives'
+        // titleSlot is data-independent -- only chart::axisTicks() reads hasData), at the
+        // body size the Leaks tab's empty line uses, and names the source the graph reads
+        // -- the Progress tab's shape.
         // The position is profitsPlotRect -- the ONE rect the click and the curve read --
-        // NOT the graph's axes: with no data profitsVisibleWindow() returns a DEFAULT
-        // window whose plot is (0,0,0,0) (src/StatsDashboard.cpp:1584), so axesLayout's
-        // titleSlot computes plot.top - height = -32.7 and clamps it to y 0
-        // (src/ChartPrimitives.cpp:301-320). Drawing at the axes' title slot would put
-        // this line on top of "STATISTICS DASHBOARD" -- the collision class this round
-        // exists to eliminate. profitsPlotRect is data-independent by construction
-        // (fractions of the world only), so it is the honest band for the sentence.
+        // NOT the graph's axes: with no data profitsVisibleWindow() returns a DEFAULT window
+        // whose plot is (0,0,0,0), so axesLayout's titleSlot computes plot.top - height =
+        // -32.7 and ChartPrimitives' axes clamps it to y 0. Drawing at the axes' title slot
+        // would put this line on top of "STATISTICS DASHBOARD" -- the collision class this
+        // round exists to eliminate. profitsPlotRect is data-independent by construction
+        // (fractions of the view only), so it is the honest band for the sentence.
         const sf::FloatRect band = profitsPlotRect(world.x, world.y);
         textdraw::drawText(window, profitsEmptyText(), 15u,
                            sf::Vector2f(band.position.x, band.position.y),
@@ -1799,8 +1754,8 @@ void StatsDashboard::drawProfitsTab(sf::RenderWindow& window) const
     const chart::Frame plot = g.axes.plot;
 
     // ---- the bankroll curve, scaled to the VISIBLE window's range ----
-    // The old site scaled to the min/max of the ENTIRE series; this scales to
-    // win.yRange, which is the min/max of the samples ON SCREEN.
+    // The old site scaled to the min/max of the ENTIRE series; this scales to win.yRange,
+    // the min/max of the samples ON SCREEN.
     if (!win.curveSamples.empty())
     {
         sf::VertexArray curve(sf::PrimitiveType::Lines, win.curveSamples.size());
@@ -1816,8 +1771,8 @@ void StatsDashboard::drawProfitsTab(sf::RenderWindow& window) const
     }
 
     // ---- the per-round bars: they SCROLL with the window (D1a-2 = (a)) ----
-    // The bar width is computed from the VISIBLE count, so a bar plus its gap
-    // always reaches one world unit and no bar is a sub-pixel hairline.
+    // Bar width comes from the VISIBLE count, so a bar plus its gap always reaches one view
+    // unit and no bar is a sub-pixel hairline.
     if (!win.barNets.empty())
     {
         float maxAbs = 1.0f;
@@ -1920,10 +1875,10 @@ void StatsDashboard::drawProfitsTab(sf::RenderWindow& window) const
 // ---------------------------------------------------------------------------
 void StatsDashboard::drawProgressTab(sf::RenderWindow& window) const
 {
-    // World units, like the rest of draw(). The bands come from the pure helper in
+    // The layout basis, like the rest of draw(). The bands come from the pure helper in
     // PresentationLayout.hpp -- the same one the headless case asserts at 1280x800 and
     // 900x560 -- so the strings the renderer draws and the strings the test names sit in
-    // the same boxes at every size, letterboxed included.
+    // the same boxes at every window size, including a squeezed one.
     const sf::Vector2f world = worldDrawSize(window);
     const float w = world.x;
     const float h = world.y;
@@ -1964,12 +1919,11 @@ void StatsDashboard::drawProgressTab(sf::RenderWindow& window) const
     // D1b -- the count moves from 2 to 4: the top chart now names its own fills
     // (the gain band and the loss band) on their own lines, and the bottom chart
     // names the live curve and the empty-state line it already drew. The stack is
-    // solved for BOTH panels from ONE value (PresentationLayout::progressPanelLayout
-    // :947-959), so passing 4 upper / 2 lower would make the two calls disagree
-    // about where the lower panel sits and re-create the overlap defect -- the
-    // count is passed to both. Measured: plotEach 43.2 world units at 900x560 and
-    // 144.0 at 1280x800, `fits` true at both; the band case in
-    // tests/test_progress_tab.cpp is the check, and it is not weakened.
+    // solved for BOTH panels from ONE value (PresentationLayout::progressPanelLayout), so
+    // passing 4 upper / 2 lower would make the two calls disagree about where the lower
+    // panel sits and re-create the overlap defect -- the count is passed to both. Measured:
+    // plotEach 43.2 at 900x560 and 144.0 at 1280x800, `fits` true at both; the band case
+    // in the Progress-tab test is the check, and it is not weakened.
     const int legendLines = 4;
     const PresentationLayout::ProgressPanelLayout top =
         PresentationLayout::progressPanelLayout(w, h, true, legendLines);
@@ -2089,7 +2043,7 @@ void StatsDashboard::drawProgressTab(sf::RenderWindow& window) const
             yLabel.setFillColor(kProgressCaptionText);
             const sf::FloatRect measured = yLabel.getLocalBounds();
             // The layout right-aligns the y label to the plot's left edge, in
-            // the gutter it owns -- the tree's convention (Constants.hpp:192).
+            // the gutter it owns -- the tree's convention (Constants' CHART_GUTTER).
             yLabel.setOrigin(sf::Vector2f(measured.size.x, measured.position.y + measured.size.y * 0.5f));
             yLabel.setPosition(sf::Vector2f(topAxes.labels.y.box.right,
                                             (topAxes.labels.y.box.top + topAxes.labels.y.box.bottom) * 0.5f));
@@ -2120,8 +2074,8 @@ void StatsDashboard::drawProgressTab(sf::RenderWindow& window) const
         //
         // The curve's line is the one that carries the DRAWDOWN's key: the draw-
         // down band is named ON that line (its title is a substring of the curve's
-        // legend, which the existing case at tests/test_progress_tab.cpp:315
-        // asserts), so it has no line of its own -- and the curve's own colour is
+        // legend, which the Progress-tab test's drawdown-key case asserts), so it has no
+        // line of its own -- and the curve's own colour is
         // named in words ("gold line"), so no gold swatch is drawn here. A gold
         // key in the legend band would be ink in a band that must carry only the
         // legend's own grey.
@@ -2274,23 +2228,17 @@ void StatsDashboard::drawProgressTab(sf::RenderWindow& window) const
 
 
 // ---------------------------------------------------------------------------
-// The Leaks tab. The ranked list, the honesty label and the mode line.
-//
-// Nothing here computes a leak. The rows come from leakRows(), which is formatLeakRows() over
-// ActionEV::leakReportFor() -- the same call the headless tests assert -- so the screen and the
-// module cannot disagree about the ranking, the suppression floor or the dollar figure. A second
-// sort or a second dollar figure is exactly how a panel starts telling a different story than the
-// number that priced the mistake.
-//
-// World units throughout, and now ONE SOURCE for them: the bands come from the
-// pure helper in PresentationLayout.hpp, the same one tests/test_leak_report.cpp
-// asserts on at 1280x720 and 1024x640. The hand-placed 0.155 / 0.185 / 0.225
-// header stack and the h*0.045 row pitch are gone -- that stack sat INSIDE the
-// tab bar (h*0.16 .. h*0.16 + 0.035*h) and on top of itself at every size, and
-// a pitch that is a fraction of the window shrinks until rows touch. The helper
-// puts the header stack below the tab bar, floors the pitch at the 15 pt line
-// box, gives the "+ N smaller leaks not shown" line its own band, and bounds
-// every row to the band it draws into.
+// The Leaks tab: the ranked list, the honesty label and the mode line. Nothing here
+// computes a leak -- the rows come from leakRows(), i.e. formatLeakRows() over ActionEV::leakReportFor(),
+// the same call the headless tests assert, so the screen and the module cannot disagree
+// about the ranking, the suppression floor or the dollar figure. A second sort or dollar
+// figure is how a panel starts telling a different story than the number that priced the
+// mistake. The bands come from the pure helper in PresentationLayout.hpp -- the same one
+// tests/test_leak_report.cpp asserts at 1280x720 and 1024x640. The hand-placed 0.155 /
+// 0.185 / 0.225 header stack and h*0.045 pitch are gone: that stack sat INSIDE the tab
+// bar and a fractional pitch shrinks until rows touch; the helper puts the header below
+// the bar, floors the pitch at the 15 pt line box, gives the "+ N smaller leaks not shown"
+// line its own band and bounds rows to bands.
 // ---------------------------------------------------------------------------
 void StatsDashboard::drawLeaksTab(sf::RenderWindow& window) const
 {
@@ -2515,28 +2463,22 @@ void StatsDashboard::drawHandsTab(sf::RenderWindow& window) const
 }
 
 // ---------------------------------------------------------------------------
-// D8b -- the graph rubric. The operator's five points (a title, both axis
-// labels with units, evenly spaced intervals, the plotted data, a legend per
-// series) stated as DATA for every graph this class owns. The registry is not
-// a second description of the graphs: it reads the SAME accessors the renderer
-// reads -- profitsGraphLayout()/profitsLabels() for the Profits pair,
-// progressTopAxes()/progressBottomAxes() for the Progress pair, overviewRows()
-// and handsRows() for the two row panels -- so a graph that hand-placed a
-// title, a label or a tick cannot agree with the recomputation the audit does.
-//
-// The Simulation Lab and the three gameplay-HUD panes are NOT described here:
-// each module names its own furniture (simlab::plotRubricEntry,
-// HUD::chartRubric), and the test composes the ten. One module describing
-// another's graph is how two surfaces start meaning different things.
-// ---------------------------------------------------------------------------
-// The Progress tab's two charts' furniture -- the ONE chart::axesLayout call
-// each makes. The strings come from progressChartSpec() (the top chart's title
-// is the top-career-curve row's title, its x label that row's xRange), so the
-// element list, the screen and the audit name one string. The y labels name the
-// quantity each chart encodes and its unit -- the spec rows carry the unit
-// ("chips", src/StatsDashboard.cpp:373) but not a label sentence, and the
-// hand-placed `*-axis-caption` strings that used to carry the axis words are
-// what this replaces.
+// D8b -- the graph rubric: the operator's five points (a title, both axis labels
+// with units, evenly spaced intervals, the plotted data, a legend per series) as
+// DATA for every graph this class owns. The registry is not a second description:
+// it reads the SAME accessors the renderer reads -- profitsGraphLayout()/profitsLabels()
+// for the Profits pair, progressTopAxes()/progressBottomAxes() for the Progress pair,
+// overviewRows() and handsRows() for the row panels -- so a hand-placed title, label
+// or tick cannot agree with the audit's recomputation. The Simulation Lab and the
+// gameplay-HUD panes are NOT here: each module names its own furniture (simlab::plotRubricEntry,
+// HUD::chartRubric) and the test composes the ten -- one module describing another's
+// graph is how two surfaces start meaning different things.
+// The Progress tab's two charts' furniture is the ONE chart::axesLayout call each
+// makes; its strings come from progressChartSpec() (the top chart's title is that row's
+// title, its x label that row's xRange), so element list, screen and audit name one
+// string. Y labels name the quantity and its unit -- the spec rows carry the unit
+// ("chips", s.unit) but no label sentence, which is what the hand-placed
+// `*-axis-caption` strings used to carry and this replaces.
 chart::AxisLayout StatsDashboard::progressTopAxes(float worldW, float worldH) const
 {
     std::string title, xText;
@@ -2554,7 +2496,7 @@ chart::AxisLayout StatsDashboard::progressTopAxes(float worldW, float worldH) co
 
     // The ONE call (D0a's published surface): title strip, axis labels, inset
     // plot, density ticks, gutter legend. The font is the title band's own
-    // 17 pt and the legend rows the band model's 20 world units, so the
+    // 17 pt and the legend rows the band model's 20, so the
     // furniture sits in the bands the tab already reserves.
     return chart::axesLayout(title, "bankroll at shoe end, in chips", xText,
                              chart::range(series), !series.empty(),

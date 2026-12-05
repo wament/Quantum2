@@ -74,23 +74,20 @@ const std::vector<Entry>& kTable()
 InputHandler::InputHandler(Game& game) : game(game)
 {
     // The felt's key table, built once per process. Every body below is the shipped statement
-    // for that key, MOVED -- not rewritten, not reordered, not widened. The keys listed here are
-    // exactly the pure (key -> single action) subset with no nested state guard; the guarded and
-    // multi-statement keys (R, Y, PlaceBets{Left,Z,X,V}, PlayerTurn{I}) are absent by design and
-    // stay as code in processGameEvents, where their guards are stated plainly.
-    //
-    // The order of the rows is the source order the branches were written in: Escape then G, both
-    // above the auto-play gate and above the non-human-seat return, because neither is an action
-    // you take with the hand; then the round-state rows in the order their switches list them.
-    // The state is the int value of a RoundState, or gamekey::kNoRoundState for the two
-    // pre-gate rows -- the key and the state are ints so this stays a data table that names no
-    // SFML type (see include/GameKeyDispatch.hpp).
+    // for that key, MOVED -- not rewritten, reordered or widened. The rows are exactly the
+    // pure (key -> single action) subset with no nested state guard; the guarded/multi-statement
+    // keys (R, Y, PlaceBets{Left,Z,X,V}, PlayerTurn{I}) are absent by design and stay as
+    // code in processGameEvents where their guards are stated plainly. Row order is the
+    // source order the branches were written in: Escape then G, both above the auto-play
+    // gate and the non-human-seat return (neither is an action taken with the hand), then
+    // the round-state rows in switch order. Key and state are ints (a RoundState value, or
+    // gamekey::kNoRoundState for the pre-gate rows) so this stays a data table naming no
+    // SFML type -- include/GameKeyDispatch.hpp states the table's rules.
     static const std::vector<gamekey::Entry> kRows = {
         // Escape: the felt's OWN pause action -- appMode = Paused plus the Resume row the pause
-        // screen then acts on. This is not the pause screen's Escape (processPauseEvents:2141
-        // leaves by setting appMode = Playing) and not activatePauseOption's Resume row (:517-544,
-        // which does the same); it is the entry INTO that screen, and the pause screen's own rows
-        // are pinned by the shipped pause-menu tests.
+        // screen then acts on. Not the pause screen's Escape (processPauseEvents leaves by
+        // setting appMode = Playing) and not activatePauseOption's Resume row (which does the
+        // same): this is the entry INTO that screen, whose own rows the pause-menu tests pin.
         {static_cast<int>(sf::Keyboard::Key::Escape), gamekey::kNoRoundState, "pause: enter the pause screen, Resume row selected",
          [](Game& g)
          {
@@ -346,9 +343,8 @@ void InputHandler::activateMainMenuOption(Game &game, MenuOption option)
         Logger::info() << "Entering strategy trainer.";
         // B5a: the row is the Practice Tool, and the chooser sits IN FRONT of the session. The row used to
         // call startTrainerSession() here, which dealt a shoe before the player chose anything; the shoe is
-        // dealt only once a branch is chosen. The nullptr-guard mirrors SessionLifecycle's own build (src/
-        // SessionLifecycle.cpp:17-18) rather than going through Game::startTrainerSession(), because that
-        // entry point starts a session -- and include/Game.hpp is untouched by this round.
+        // dealt only once a branch is chosen. The nullptr-guard mirrors SessionLifecycle's own build rather
+        // than going through Game::startTrainerSession(), because that entry point starts a session.
         if (!game.trainer)
             game.trainer = std::make_unique<StrategyTrainer>();
         game.trainer->openChooser();
@@ -423,12 +419,11 @@ void InputHandler::activateMainMenuOption(Game &game, MenuOption option)
 // ---------------------------------------------------------------------------
 // B4c — the Simulation Lab's input path (AppMode::Simulation).
 //
-// A9 #5 is answered MODE, so the mode owns its input path exactly as it owns its state
-// machine and its tick path: this handler is reached from its OWN case in processEvents(),
-// and it consumes the choosing event rather than forwarding it. Setup editing: Up/Down
-// choose the row, Left/Right adjust the selected value, Return starts the run, Escape
-// returns to the menu. The rows are simlab::setupRows() — the same table the renderer
-// draws and --print-layout emits (rule 7), so keyboard and click agree.
+// A9 #5 is answered MODE, so the mode owns its input path as it owns its state machine and
+// tick path: reached from its OWN case in processEvents(), it consumes the choosing event
+// rather than forwarding it. Setup editing: Up/Down choose the row, Left/Right adjust the
+// selected value, Return starts the run, Escape returns to the menu. The rows are simlab::setupRows(),
+// the same table the renderer draws and --print-layout emits (rule 7), so keyboard and click agree.
 // ---------------------------------------------------------------------------
 
 void InputHandler::processSimulationEvents(const sf::Event& event)
@@ -443,12 +438,11 @@ void InputHandler::processSimulationEvents(const sf::Event& event)
                 game.setSimulationLabRowForTest(hovered);
                 activateSimulationLabOption(hovered);
             }
-            // D2c — the run-history switch's click path. The rect, the hit test and
-            // the click's meaning are the authored table's (valuecontrol::rect /
-            // valuecontrol::clickAction), in WORLD units from mapPixelToCoords —
-            // never window pixels (A3). The draw size is the view's own rect, read
-            // through the same view transform the cursor uses, so the two cannot
-            // separate at any window size.
+            // D2c — the run-history switch's click path. The rect, the hit test and the click's
+            // meaning are the authored table's (valuecontrol::rect / valuecontrol::clickAction), on
+            // the view basis from mapPixelToCoords -- never screen pixels. The draw size is the
+            // view's own rect, read through the same view transform the cursor uses, so the two
+            // cannot separate at any window size.
             const sf::Vector2f topLeft =
                 game.window.mapPixelToCoords(sf::Vector2i(0, 0));
             const sf::Vector2f bottomRight =
@@ -492,22 +486,18 @@ void InputHandler::processSimulationEvents(const sf::Event& event)
         return;
     }
 
-    // C2a — the results screen's Enter re-runs the SAME seeded run, in place.
-    // D2a — the results screen's Enter starts the SAME settings with a NEW seed.
-    //
-    // The operator's decision (DECISIONS_07.md D2a-1 + D2a-2, ANSWER 1): re-running the
-    // same shoe never gives a different result, so the same-seed path is DELETED — there
-    // is no key, no branch and no dead path left for it. Enter keeps its shape (Results
-    // -> Running DIRECTLY, not back through Setup: the settings stay editable where they
-    // are today, on simlab::Phase::Setup, and Enter from Results does NOT return there)
-    // but what it starts is the NEXT run of the series: the seed is minted as
-    // simlabSeedFor(setup) + the run counter, so the screen prints "seed #N" and run #3
-    // of a setup is always the same shoe. The run goes through the ONE session starter,
-    // Game::startSimulationLabSession, which calls the ONE run-begin helper, sets
-    // persistsProgress(false) before anything runs, and owns the Daily refusal. No new
-    // session starter, no new seed source, no second RNG, no OS RNG, and NOT
-    // exitSimulationLabSession() (that zeroes the setup, so the re-run would silently
-    // run 0 hands).
+    // D2a (supersedes C2a, which re-ran the SAME seeded shoe in place): the
+    // results screen's Enter starts the SAME settings with a NEW seed -- re-running
+    // one shoe never gives a different result, so the same-seed path is deleted.
+    // Enter keeps its shape (Results -> Running DIRECTLY, never back through
+    // simlab::Phase::Setup) and starts the NEXT run of the series: the seed is
+    // simlabSeedFor(setup) + the run counter, so the screen prints "seed #N" and
+    // run #3 of a setup is always the same shoe. The run goes through the ONE
+    // session starter, Game::startSimulationLabSession (run-begin helper,
+    // persistsProgress(false) before anything runs, the Daily refusal) -- the seeded
+    // path include/Simulator.hpp's header block requires, no new starter or seed
+    // source -- and NOT exitSimulationLabSession(), which zeroes the setup and so
+    // would silently run 0 hands.
     if (game.simulationLabPhaseForTest() == simlab::Phase::Results)
     {
         if (pressed->code == sf::Keyboard::Key::Enter ||
@@ -714,7 +704,7 @@ void InputHandler::navigateMenu(bool forward)
 
 // D5c: the name of a refused speed, for the line the tournament screen shows. File-local, the
 // same grounds as every other screen-local helper in this file: the enum has no operator<< and
-// the string is read back through Game's accessor rather than rebuilt anywhere else. ASCII only.
+// the string is read back through Game's accessor rather than rebuilt anywhere else. 7-bit text.
 static const char* speedNameOf(GameSpeed speed)
 {
     switch (speed)
@@ -808,16 +798,12 @@ void InputHandler::adjustValue(bool forward, MenuOption option)
 
 // =============================================================================
 // C3a: the review screen's SECOND copy action. Two copy actions, two names, two
-// producers -- `C` (the full replay record) stays exactly where it is, in
-// Replay::processEvents, and is not moved, renamed or re-routed here. `S` is the
-// seed-only copy: it hands a friend the shoe to REBUILD (rule 1: a seed rebuilds a
-// shoe only together with its deck count), not the result. It lives here rather
-// than in Replay because src/Replay.cpp is another round's file, and the record
-// is reached through Replay's one header-only accessor. The record is passed in
-// rather than read here because a file-local static is not a member of InputHandler
-// and so cannot reach Game's private replay; the call site resolves it.
-// File-local on the same grounds as every other screen-local handler in this file:
-// no new InputHandler.hpp member.
+// producers -- `C` (the full replay record) stays in Replay::processEvents, not
+// moved or re-routed here. `S` is the seed-only copy: it hands a friend the shoe
+// to REBUILD (rule 1: a seed rebuilds a shoe only with its deck count), not the
+// result. It lives here rather than in src/Replay.cpp because that file is
+// another round's; the record is reached through Replay's header-only accessor
+// and passed in, since a file-local static cannot reach Game's private replay.
 // =============================================================================
 static void copySelectedShoeSeedOnly(const ShoeRecord* record)
 {
@@ -981,31 +967,29 @@ void InputHandler::processTrainerEvents(const sf::Event& event)
                         game.startTrainerSession(); // exactly one session, and only for the branch that runs one
                     else if (chosen == practice::Branch::Counting)
                     {
-                        // B5b (milestone 5): the Counting branch arms the drill -- its OWN shoe and
-                        // its OWN practice stack, never a trainer session (tests/test_practice_chooser
-                        // .cpp pins that the trainer's deck stays empty) and never Game::confirmBet,
-                        // which is what escrows career money. The scale follows the game's counting
-                        // style so the drill teaches the number the player's own screen shows.
-                        // rule 5: the session says so with the shared predicate -- the gate is
-                        // restored in returnToMainMenu, so no later session inherits the opt-out.
-                        // D6e (the DECK-SEAM): the deck count and the seed are the trainer's NAMED
-                        // state -- the authored control's value and the session's counter-minted
-                        // seed -- never a literal at a call site. The one door is
-                        // StrategyTrainer::startDrill, which mints the seed and applies any count
-                        // stepped mid-shoe.
+                        // B5b: the Counting branch arms the drill on its OWN shoe and practice
+                        // stack -- never a trainer session (tests/test_practice_chooser.cpp pins
+                        // the trainer's deck stays empty) and never Game::confirmBet, which is
+                        // what escrows career money. The scale follows the game's counting style.
+                        // rule 5: the session opts out via the shared predicate; the gate is
+                        // restored in returnToMainMenu so no later session inherits the opt-out.
+                        // D6e: deck count and seed are the trainer's NAMED state (authored value
+                        // + counter-minted seed), never a literal at a call site; the one door
+                        // is StrategyTrainer::startDrill, which mints the seed and applies a
+                        // count stepped mid-shoe.
                         game.trainer->startDrill(game.countingStyleForTest() ==
                                                      static_cast<int>(BasicStrategy::CountingStyle::REKO)
                                                  ? drill::CountScale::Reko
                                                  : drill::CountScale::HiLo);
                         // D6b: the drill trains the COUNT, so the number is hidden from the first
-                        // card -- the arm site states the default rather than leaving it implied.
-                        // The drill's own speed stays at its default (Steady); the main game's
-                        // speed is never read or written here (milestone 4: the round-trip).
+                        // card -- the arm site states that default rather than leaving it implied.
+                        // The drill's speed stays at its default (Steady); the main game's speed
+                        // is never read or written here (milestone 4: the round-trip).
                         game.trainer->setCountRevealedForTest(false);
-                        // D6c: the quiz is ON for this branch (no modifier, no toggle built this
-                        // round -- a HUD switch is D6d's valuecontrol shape), and its ENTRY state
-                        // is no box: the first one opens at the end of the first round. The arm
-                        // site states that default rather than leaving it implied.
+                        // D6c: the quiz is ON for this branch (no modifier/toggle built this round
+                        // -- a HUD switch is D6d's valuecontrol shape) but its ENTRY state is no
+                        // box: the first opens at the end of the first round, and the arm site
+                        // states that default rather than leaving it implied.
                         StrategyTrainer::setQuizForTest(StrategyTrainer::QuizStage::Off);
                         // D6d: the same stated default for the prompt modifier -- OFF is named at
                         // the arm site, not implied by the header.
@@ -1097,7 +1081,7 @@ void InputHandler::processTrainerEvents(const sf::Event& event)
             }
             // D6d: the drill's own HUD switch, clicked through the authored table -- the rect, the
             // hit test and the click's meaning are the Spec's, in WORLD units from mapPixelToCoords
-            // (the D2c shape at :313-339), never window pixels.
+            // (the D2c shape this file's other click paths use), never window pixels.
             {
                 const sf::Vector2f topLeft = game.window.mapPixelToCoords(sf::Vector2i(0, 0));
                 const sf::Vector2f bottomRight = game.window.mapPixelToCoords(
@@ -1125,7 +1109,7 @@ void InputHandler::processTrainerEvents(const sf::Event& event)
                 game.trainer->submitAction(game.trainer->buttonActions()[idx]);
             // D6e: the deck count's CLICK path -- the rect, the hit test and the click's meaning
             // are D0b's authored table (valuecontrol::rect / valuecontrol::clickAction), in WORLD
-            // units from mapPixelToCoords -- never window pixels (the shape at :300-:345). The
+            // units from mapPixelToCoords -- never window pixels (the same D2c shape). The
             // step goes through the trainer's own stepper, so the clamp is the Spec's.
             if (game.trainer && game.trainer->branchForTest() == practice::Branch::Counting)
             {
@@ -1264,9 +1248,9 @@ void InputHandler::processReplayForkEvents(const sf::Event& event)
             return;
         }
         // One case per key, each naming its action char -- the shape processTrainerEvents
-        // uses (src/InputHandler.cpp:396-401). sf::Keyboard::Key is an enum and does NOT
-        // convert to the `char action` parameter; collapsing the cases and forwarding
-        // pressed->code is the defect that broke the build.
+        // uses. sf::Keyboard::Key is an enum and does NOT convert to the `char action`
+        // parameter; collapsing the cases and forwarding pressed->code is the defect
+        // that broke the build.
         switch (pressed->code)
         {
         case sf::Keyboard::Key::H: game.selectReplayForkBranch('H'); break;
@@ -1304,15 +1288,14 @@ void InputHandler::processTournamentEvents(const sf::Event& event)
     {
         if (pressed->code == sf::Keyboard::Key::Escape)
             returnToMainMenu(game, "tournament mode");
-        // D5b: the run's own tempo, stepped by its authored key. The key code comes
-        // from the Spec (never a literal), the step goes through the SAME seam the
-        // click takes, and the case sits before the completion gate so the operator
-        // can set the pace from the parked table the shoe end leaves behind.
+        // D5b: the run's own tempo, stepped by its authored key (the code comes from the Spec,
+        // never a literal), through the SAME seam the click takes, placed before the completion
+        // gate so the operator can set the pace from the parked table the shoe end leaves.
         else if (const valuecontrol::Spec* tempo = game.tournamentTempoSpec();
                  tempo && pressed->code == static_cast<sf::Keyboard::Key>(tempo->key))
             game.stepTournamentTempo(1);
-        // Handled before the completion gate and before processGameEvents, so it works from the parked table
-        // the shoe end leaves behind and never collides with ordinary play's key set. One key, one case.
+        // Before the completion gate and processGameEvents so it works from the parked table and
+        // never collides with ordinary play's key set. One key, one case.
         else if (pressed->code == sf::Keyboard::Key::N)
             game.startNextTournamentStage();
         else if (!game.tournament || !game.tournament->isComplete())
@@ -1324,8 +1307,9 @@ void InputHandler::processTournamentEvents(const sf::Event& event)
     // Mouse clicks likewise share ordinary play while a stage is live; after completion nothing but Escape is handled.
     // D5b: the HUD tempo control's click path first -- the rect, the hit test and the
     // click's meaning are the authored table's (valuecontrol::rect / valuecontrol::clickAction),
-    // in WORLD units from mapPixelToCoords, never window pixels (A3). A click inside the
-    // rect is consumed by the control; every other click still reaches ordinary play.
+    // in WORLD units from mapPixelToCoords per the basis rule at PresentationLayout.hpp's
+    // header block (A3). A click inside the rect is consumed by the control; every other
+    // click still reaches ordinary play.
     if (auto clicked = event.getIf<sf::Event::MouseButtonPressed>())
     {
         if (clicked->button == sf::Mouse::Button::Left && game.tournamentActive_ && game.tournament)
@@ -1448,16 +1432,13 @@ void InputHandler::processStatsDashboardEvents(const sf::Event& event)
                        << game.statsDashboard->profitsScrollOffsetForTest() << ".";
     }
 
-    // C1d -- the operator's ask: "clicking the graph pane toggles smoothing".
-    // The click is handled here rather than in the dashboard because this file
-    // owns every control of this mode, and the hit-test is done in WORLD units
-    // through mapPixelToCoords (the same idiom the HUD's graph panes use at
-    // :1431) -- never window pixels, which is the U3 defect class.
-    //
-    // Only the Profits tab answers: the pane belongs to that chart, so a click
-    // on another tab is not a control that tab has. No new key, no new AppMode
-    // or Tab value -- the mode is a property of the panel, and the panel names
-    // it on screen next to the axis caption.
+    // C1d -- the operator's ask: "clicking the graph pane toggles smoothing". The click
+    // is handled here rather than in the dashboard because this file owns every control
+    // of this mode; the hit-test is in WORLD units through mapPixelToCoords (the same
+    // idiom the HUD's graph panes use) -- never window pixels, the U3 defect class.
+    // Only the Profits tab answers: the pane belongs to that chart, so a click on another
+    // tab is not a control that tab has. No new key, no new AppMode or Tab value -- the
+    // mode is a property of the panel, which names it on screen by the axis caption.
     if (auto clicked = event.getIf<sf::Event::MouseButtonPressed>())
     {
         if (game.appMode != AppMode::StatsDashboard)
@@ -1648,10 +1629,10 @@ void InputHandler::copyDailySummaryToClipboard()
 
 void InputHandler::copyDailyShoeToClipboard()
 {
-    // The RECORDED SHOE, not the shoe code. A code shares how to build a shoe; the record shares
-    // what happened on it, and it carries the cards -- so the receiver's Replay can play it with no
-    // seed and no code. Pairing is by dateKey, the same way the summary pairs a run to its shoe:
-    // dailyHistory and dailyShoes are capped independently, so index correspondence drifts.
+    // The RECORDED SHOE, not the shoe code: a code shares how to build a shoe, the record shares
+    // what happened on it and carries the cards, so the receiver's Replay can play it with no seed
+    // and no code. Pairing is by dateKey like the summary pairs a run to its shoe -- dailyHistory
+    // and dailyShoes are capped independently, so index correspondence drifts.
     const Daily::SummaryData data = game.dailySummaryData();
     if (data.dateKey.empty() || game.players.empty())
     {
@@ -1878,7 +1859,7 @@ void InputHandler::processDailyHistoryEvents(const sf::Event& event)
 // still leaves the screen the shared way; Left/Right (and Tab, for keyboard users)
 // move the section. No other key moves it -- the state is sticky inside the screen,
 // not recomputed per frame, and it is NOT a new AppMode (AppMode is append-only and
-// the dispatch table at GameRenderer.cpp:123-145 keys off its last value).
+// the dispatch table at GameRenderer::modeTable() keys off its last value).
 void InputHandler::processAchievementEvents(const sf::Event& event)
 {
     if (auto pressed = event.getIf<sf::Event::KeyPressed>())

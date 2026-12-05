@@ -48,9 +48,10 @@ inline constexpr int kNoRoundState = -1;
 
 // One key, one action, entirely as data. `key` is the int value of an sf::Keyboard::Key;
 // `state` is the int value of a RoundState, or kNoRoundState for the pre-gate entries.
-// `name` is a log/record string -- ASCII only, it reaches the logger and any future layout
-// dump. `run` is the single engine call the key makes today; it is null only if a row is
-// mis-authored, and the tests assert no row is.
+// `name` is a log/record string, so it obeys the 7-bit text rule stated at PresentationLayout's
+// isSfmlSafeAscii guard: it reaches the logger and any future layout dump. `run` is the single
+// engine call the key makes today; it is null only if a row is mis-authored, and the tests
+// assert no row is.
 struct Entry
 {
     int key;

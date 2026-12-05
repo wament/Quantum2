@@ -1,7 +1,7 @@
-// R1: the ONE text-drawing layer every renderer calls. Before this round five local
-// helpers re-invented the same boilerplate (StatsDashboard's centeredTitle, StrategyTrainer's
-// centeredText, StatsDashboard's drawLabel/drawLine/drawSwatch lambdas) and ~117 inline
-// sf::Text blocks repeated it. Header-only: no new TU, no CMakeLists change.
+// The ONE text-drawing layer every renderer calls. The file-local helpers the renderers
+// used to re-invent -- StatsDashboard's centeredTitle, StrategyTrainer's centeredText, and
+// StatsDashboard's drawLabel/drawLine/drawSwatch lambdas -- are gone: every call site now
+// names these functions. Header-only: no new translation unit, no CMakeLists change.
 //
 // Behavior is the contract: each function reproduces the EXACT origin/position math of the
 // block it replaces, and the two anchor conventions are kept DISTINCT on pain of moving a
@@ -34,10 +34,10 @@ namespace textdraw
     }
 
     // Centred horizontally at (cx, y). `anchor` picks the vertical convention:
-    // Anchor::Top    -> origin (w/2, 0):   (cx, y) is the TOP-CENTRE of the text
-    //                                 (reproduces StatsDashboard's centeredTitle, :67-75).
-    // Anchor::Center -> origin (w/2, h/2): (cx, y) is the CENTRE of the text
-    //                                 (reproduces StrategyTrainer's centeredText, :22-30).
+    // Anchor::Top    -> origin (w/2, 0):   (cx, y) is the TOP-CENTRE of the text,
+    //                                 the math the deleted StatsDashboard::centeredTitle used.
+    // Anchor::Center -> origin (w/2, h/2): (cx, y) is the CENTRE of the text,
+    //                                 the math the deleted StrategyTrainer::centeredText used.
     inline void centeredText(sf::RenderWindow& window, const std::string& text,
                              unsigned int px, float cx, float y,
                              const sf::Color& color, Anchor anchor)

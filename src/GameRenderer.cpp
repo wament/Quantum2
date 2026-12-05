@@ -47,15 +47,12 @@
 // The pure presentation geometry (U1/U2/U3/U6/U11) is used unqualified throughout this file.
 using namespace PresentationLayout;
 
-// ---- U11: the renderer's single coordinate basis ------------------------------
-// Game::gameView is a FIXED world rect (1600x900, Game.cpp:100-111) whose viewport is letterboxed into the OS
-// window by resizeView(). Window pixels and world units therefore coincide only at exactly 1600x900: every site
-// that read window.getSize() while drawing into that view drew at the wrong place after a resize, and every
-// hit-test that used raw sf::Mouse::getPosition (window pixels) against a world-space row pointed at a row that
-// was not there.
-//
-// The rule for this file: draw in WORLD units (this function) and convert the cursor with
-// window.mapPixelToCoords(...) before comparing it. Never mix the two.
+// ---- The renderer's single coordinate basis ----------------------------------
+// The one-basis rule (why screen pixels and the drawing coordinates agree only at
+// one window size) is stated ONCE in PresentationLayout.hpp's opening block; this
+// file obeys it. What this file adds is the mechanism: draw through worldSizeOf()
+// below, and convert the cursor with window.mapPixelToCoords(...) before comparing
+// it. Never mix the two.
 // The world rect the renderer draws into. A static member because Game::gameView is private and GameRenderer is
 // its friend; every layout call site in this file must use this, never window.getSize().
 sf::Vector2f GameRenderer::worldSizeOf(const Game& game)
@@ -65,14 +62,14 @@ sf::Vector2f GameRenderer::worldSizeOf(const Game& game)
                                       static_cast<float>(Constants::WINDOW_HEIGHT)));
 }
 
-// C3a: the review screen's two COPY actions, named on screen. ReplayView's own
-// instruction line is another round's file, so the names are drawn here -- in
-// WORLD units (this file's rule: never window pixels), right-aligned at the far
-// edge so they cannot collide with the title (window px 60,30), the instruction
-// line (60,70), the status line (60,92) or the list rows from y=120. ASCII only
-// (U13). The window and the world size are passed in because a file-local static
-// is not a member of GameRenderer and therefore cannot reach Game's private
-// window/gameView; the call site (inside modeTable(), a member) resolves both.
+// C3a: the review screen's two COPY actions, named on screen. ReplayView's own instruction
+// line is another round's file, so the names are drawn here -- in this file's basis (the
+// block above), right-aligned at the far edge so they cannot collide with the title (px
+// 60,30), the instruction line (60,70), the status line (60,92) or the list rows from
+// y=120. The strings are 7-bit text for the reason at PresentationLayout's isSfmlSafeAscii
+// guard. The window and world size are passed in because a file-local static is not a
+// member of GameRenderer and cannot reach Game's private window/gameView; the call site
+// (inside modeTable(), a member) resolves both.
 static void drawReplayShareKeys(sf::RenderWindow& window, const sf::Vector2f& world)
 {
     const float right = world.x - 40.0f;
@@ -225,16 +222,16 @@ void GameRenderer::drawAchievementList(Game& game)
     const sf::Vector2f world = worldSizeOf(game);
     const float cx = world.x / 2.0f;
 
-    // U3 + C2b: this screen reads ONE space -- the world rect from worldSizeOf().
-    // Row pitch is derived from the space between header and footer, and the list is
-    // clipped to the rows that actually fit, so overlap is impossible by construction
-    // at any window size. C2b adds the second half: the screen has two SECTIONS, and
-    // BOTH own the whole list band -- the challenges are no longer the leftover sliver
-    // under the achievement rows. The section is state inside AppMode::Achievements
-    // (InputHandler owns it; AppMode itself is append-only and gains no value), and
-    // the geometry comes from the SAME achievementsLayout the tests read -- one source
-    // of truth (milestone 3). For the Achievements section that function IS
-    // achievementListLayout verbatim, so the `ach` dump rows do not move.
+    // U3 + C2b: this screen reads ONE space -- the world rect from worldSizeOf(); row
+    // pitch derives from the space between header and footer and the list is clipped
+    // to the rows that fit, so overlap is impossible by construction at any size. C2b
+    // adds the second half: the screen has two SECTIONS and BOTH own the whole list
+    // band -- the challenges are no longer the leftover sliver under the achievement
+    // rows. The section is state inside AppMode::Achievements (InputHandler owns it;
+    // AppMode is append-only and gains no value), and the geometry comes from the
+    // SAME achievementsLayout the tests read -- one source of truth. For the Achievements
+    // section that function IS achievementListLayout verbatim, so the `ach` dump rows
+    // do not move.
     const auto& chDefs = Challenge::table();
     const AchievementsSection section = game.inputHandler.achievementsSection();
     const int rowCount = (section == AchievementsSection::Achievements)
@@ -274,14 +271,12 @@ void GameRenderer::drawAchievementList(Game& game)
             ++drawn;
         }
     }
-    // C2b -- the CHALLENGES section, drawn into the WHOLE list band (the same
-    // bandTop/bandBottom/listHeight the Achievements rows own), at the layout's
-    // own L.rowHeight, which is clamped to the 26-world-unit floor -- the old
-    // 13-window-pixel kMinChallengeLine and the sectionTop/sectionBottom/sectionH
-    // sliver math are gone, and the row pitch no longer depends on how many
-    // achievement rows happen to exist. The readouts still come from the
-    // manager's own accessors -- active()/met()/currentStreak()/bestStreak() --
-    // never a second counter, which is the one contract the screen must not break.
+    // C2b -- the CHALLENGES section, drawn into the WHOLE list band (the same bandTop/bandBottom/listHeight
+    // the Achievements rows own) at the layout's own L.rowHeight, clamped to the 26-world-unit
+    // floor -- the old 13-window-pixel kMinChallengeLine and the sectionTop/sectionBottom/sectionH
+    // sliver math are gone, and the row pitch no longer depends on how many achievement
+    // rows exist. The readouts still come from the manager's own accessors -- active()/met()/currentStreak()/bestStreak()
+    // -- never a second counter, the one contract this screen must not break.
     if (section == AchievementsSection::Challenges)
     {
         const int activeId = game.challengeManager_.active();
@@ -326,18 +321,18 @@ void GameRenderer::drawAchievementList(Game& game)
     }
 
     // Milestone 5 -- the rule stated in the UI, in the exact locked words. One
-    // contiguous ASCII literal (no concatenation) so the postcheck grep and the
-    // on-screen gold-pixel probe both find it. Drawn at world x 40.f on the
-    // footer line, left-aligned, so it never collides with the centred "Esc:
-    // back" hint that stays exactly where it is.
+    // One contiguous 7-bit literal (no concatenation) so the source grep and the
+    // on-screen gold-pixel probe both find it. Drawn at view x 40.f on the footer
+    // line, left-aligned, so it never collides with the centred "Esc: back" hint
+    // that stays exactly where it is.
     textdraw::drawText(game.window, "Challenges never run inside the Daily", 14, sf::Vector2f(40.f, L.footerY), sf::Color(255, 215, 0));
 
     textdraw::drawText(game.window, "Esc: back", 14, sf::Vector2f(cx, L.footerY), sf::Color(140, 140, 140));
 
     // C2b -- the switcher has to be findable on screen: the hint names the keys
     // the switcher actually answers (Left/Right, Tab also accepted), sits on the
-    // same footer line to the right of the centred "Esc: back" hint, and is ASCII
-    // only. It is drawn in BOTH sections, so neither view is a dead end.
+    // same footer line to the right of the centred "Esc: back" hint, and is 7-bit
+    // text. It is drawn in BOTH sections, so neither view is a dead end.
     sf::Text switchHint(FontManager::get(), "Left/Right: switch between Achievements and Challenges", 14);
     switchHint.setFillColor(sf::Color(140, 140, 140));
     switchHint.setPosition(sf::Vector2f(world.x - 40.f, L.footerY));
@@ -1091,7 +1086,7 @@ void GameRenderer::drawTournamentBanner(Game& g)
     if (!g.tournamentActive_ || !g.tournament || g.tournament->isComplete())
         return;
 
-    // The renderer's single coordinate basis: world units, never window pixels.
+    // This file's basis (see the block at the top of the file): the view's own size.
     const float cx = worldSizeOf(g).x / 2.0f;
     auto center = [&](const std::string& label, int size, sf::Color color, float y)
     {
@@ -1105,9 +1100,9 @@ void GameRenderer::drawTournamentBanner(Game& g)
     const std::vector<std::string> lines = g.tournamentScreenLines();
     const float worldH = worldSizeOf(g).y;
     // D5c: a fourth slot -- the speed-refusal line, drawn at the named `noautoplay` row of
-    // the shared LayoutDump.hpp table (world units, never window pixels). tournamentScreenLines
-    // only ever yields a 4th line when a speed was refused, so an ordinary tournament run draws
-    // exactly the three lines it always did.
+    // the shared LayoutDump.hpp table, on this file's basis. tournamentScreenLines only ever
+    // yields a 4th line when a speed was refused, so an ordinary tournament run draws exactly
+    // the three lines it always did.
     const int sizes[] = {22, 16, 14, 14};
     const sf::Color colors[] = {sf::Color(255, 215, 0), sf::Color(220, 220, 220), sf::Color(200, 200, 200), sf::Color(235, 90, 90)};
     const char* keys[] = {"banner", "stage", "nextstage", "noautoplay"};
@@ -1188,7 +1183,7 @@ void GameRenderer::drawTournamentLeaderboard(Game& g)
     const auto order = g.tournament->rankOrder(names, chips);
 
     // The title sits at the shared slot table's y -- the same one the --print-layout
-    // dump emits under `leaderboard`, in world units.
+    // dump emits under `leaderboard`, on this file's basis.
     center("TOURNAMENT COMPLETE", 34, sf::Color(255, 215, 0),
            layoutdump::tournamentSlotYAt("leaderboard", worldSizeOf(g).y));
 
@@ -1304,14 +1299,14 @@ void GameRenderer::drawMenuItem(Game& game, const std::string& label, bool selec
 }
 
 
-// ---- U11: one coordinate basis -------------------------------------------------
-// Game::gameView is a FIXED world rect (1600x900) whose viewport is letterboxed into the OS window by
-// resizeView(). Window pixels and world units therefore coincide only at exactly 1600x900. The three hit-tests
-// used to disagree about which one they were reading -- getHoveredMenuItemIndex compared mapPixelToCoords output
-// against absolute-pixel item.y, getHoveredGameRulesRowIndex compared mapPixelToCoords against h*0.30, and
-// getHoveredPauseMenuItemIndex used RAW sf::Mouse::getPosition (window pixels) against a world-space pauseRowY.
-// All three now convert the cursor to world units once (see worldSizeOf, top of file) and delegate to a *RowAt()
-// helper that computes the row centres with exactly the same function the draw code uses.
+// ---- The hit-tests: one coordinate basis ------------------------------------
+// The one-basis rule is stated at the top of this file (and canonically in PresentationLayout.hpp);
+// what is recorded here is the history: the three hit-tests used to disagree about which space they
+// read -- getHoveredMenuItemIndex compared mapPixelToCoords output against absolute-pixel item.y,
+// getHoveredGameRulesRowIndex compared mapPixelToCoords against h*0.30, and getHoveredPauseMenuItemIndex
+// used RAW sf::Mouse::getPosition against a view-space pauseRowY. All three now convert the cursor
+// through worldSizeOf() once and delegate to a *RowAt() helper sharing the draw code's row-centre
+// function, so a drawn row and its hover target cannot separate.
 
 float GameRenderer::mainMenuRowYForTest(int index, const sf::Vector2f& worldSize) const
 {
@@ -1466,14 +1461,16 @@ void GameRenderer::drawNameEntry(Game& game)
     textdraw::drawText(game.window, current.empty() ? "_" : current + "_", 30, sf::Vector2f(cx, 260.0f), sf::Color(240, 240, 240));
 
     const unsigned remaining = Constants::MAX_PLAYER_NAME_LENGTH - static_cast<unsigned>(current.size());
-    // ASCII-only: sf::String decodes std::string as ANSI, so the previous U+2022 bullets arrived as mojibake.
+    // 7-bit text: the decoding reason lives at PresentationLayout's text guard, and it is
+    // why the previous bullet characters arrived as mojibake.
     textdraw::centeredText(game.window, nameEntryHintText(remaining), 20, cx, 340.0f, sf::Color(180, 180, 180), textdraw::Anchor::Top);
 }
 
-// Greedy word wrap in ASCII, for the rejection reason on the shoe-code screen. The reason strings come
-// from ShoeImport/ShoeCode and are plain ASCII (the font rule: sf::String decodes std::string as
-// ANSI, so non-ASCII arrives as mojibake); a fixed character budget keeps them inside the window at
-// any size, because the entry screen is drawn in window pixels like drawNameEntry above.
+// Greedy word wrap of 7-bit text, for the rejection reason on the shoe-code screen. The reason
+// strings come from ShoeImport/ShoeCode and are plain 7-bit text (the decoding rule at
+// PresentationLayout's text guard turns anything else into mojibake); a fixed character budget
+// keeps them inside the window at any size -- this entry screen, like drawNameEntry above, is
+// drawn in window pixels rather than on the view basis.
 static std::vector<std::string> wrap_status_lines(const std::string& text, std::size_t width)
 {
     std::vector<std::string> lines;
@@ -1869,18 +1866,13 @@ void GameRenderer::drawPauseMenu(Game& game)
     }
 }
 
-// B2c -- the Decision Fork study lens (AppMode::ReplayFork). The mode had NO render path at
-// all before this round (modeTable() had no row), so the study lens was reachable only from
-// tests. This is the fork pane: the Replay pane it was paused in, plus the strip.
-//
-// Every string comes from ForkStrip -- the SAME pure layer ReplayView draws and
-// tests/test_fork_render.cpp asserts -- so the two panes and the test are one source of truth.
+// B2c -- the Decision Fork study lens (AppMode::ReplayFork): the fork pane is the Replay
+// pane it was paused in plus the strip; the mode had no render path before this round.
+// Every string comes from ForkStrip -- the same pure layer ReplayView draws and
+// tests/test_fork_render.cpp asserts, so both panes and the test are one source of truth.
 // The band is ReplayLayout's world-unit geometry (stripTop = worldH - 280, pitch 24,
-// x 60..panelX-20), never a window pixel (the A3 rule).
-//
-// The row list the fork pane draws, exposed through the *ForTest() accessor so the draw and
-// the test read ONE list -- the strings, the order and the divergence key are shared, never
-// copied. Empty when no fork is live, so the caller never draws an invented strip.
+// x 60..panelX-20), never a window pixel (the A3 rule). The row list is exposed through
+// the *ForTest() accessor so draw and test read ONE list; empty when no fork is live.
 std::vector<std::string> GameRenderer::forkStripRowsForTest(Game& game) const
 {
     if (game.replayForks_.empty())
@@ -1940,7 +1932,8 @@ void GameRenderer::drawReplayFork(Game& game)
 // — the rows, the seed line, the real-time line, the plot series and the row geometry —
 // which is the same table tests/test_sim_lab_surface.cpp asserts (rule 7: one source of
 // truth for the screen and the test). Every position is a fraction of worldSizeOf(game)
-// (A3/U3: never window pixels), and every string is the helper's, which is ASCII (U13).
+// -- this file's basis, never window pixels -- and every string is the helper's, which
+// is 7-bit text.
 float GameRenderer::simulationLabRowYForTest(int index, const sf::Vector2f& worldSize) const
 {
     const auto& rows = simlab::setupRows();
@@ -2087,10 +2080,10 @@ void GameRenderer::drawSimulationLab(Game& game)
         return;
     }
 
-    // D2c — the history screen. A History phase would otherwise fall through into the
-    // Results draw below, so this block is explicit and returns. Every position comes
-    // from simlab::slotYAt/slotXAt times worldSizeOf(game) — world units, never
-    // window pixels (A3) — and every string is ASCII (U13).
+    // D2c -- the history screen. A History phase would otherwise fall through into the Results
+    // draw below, so this block is explicit and returns. Every position comes from simlab::slotYAt/slotXAt
+    // times worldSizeOf(game) -- this file's basis (the block at the top of this file) -- and
+    // every string is 7-bit text.
     if (game.simulationLabPhase_ == simlab::Phase::History)
     {
         const std::vector<simlab::history::RunRecord>& retained = game.simulationLabHistory_;
@@ -2100,7 +2093,7 @@ void GameRenderer::drawSimulationLab(Game& game)
         // D8c: the header's size SCALES with the world, like every row below it. It was a 22 pt
         // UNSCALED literal while the aggregate rows are kResultRowFontPt SCALED, so its 29.97-unit
         // box reached the first aggregate row at every squashed size (1.2 units of overlap at
-        // 1024x640). Same defect class as the Setup rows the round already fixed.
+        // 1024x640) -- the same defect class as the Setup rows this round already fixed.
         centerAt(simlab::slotXAt("history_header", world.x),
                  "SIMULATION LAB - RUN HISTORY", static_cast<unsigned>(22u * scale),
                  sf::Color(255, 215, 0), simlab::slotYAt("history_header", world.y));
@@ -2157,11 +2150,11 @@ void GameRenderer::drawSimulationLab(Game& game)
                  pt, sf::Color(220, 220, 220), y);
     }
 
-    // The convergence plot, on the world-units basis: chart::frame takes fractions of the
-    // DRAW SIZE, so the plot reflows with the view rather than overlapping at small sizes
-    // (U3). chart::isFlat guards a flat series, and the shading is chart::drawdownBands —
-    // the same running-peak base the "Max drawdown" row reports, so the two cannot
-    // disagree on screen.
+    // The convergence plot: chart::frame takes fractions of the DRAW SIZE, so the plot
+    // reflows with the view rather than overlapping at small sizes (U3) -- the basis at the
+    // top of this file is what makes that true. chart::isFlat guards a flat series, and the
+    // shading is chart::drawdownBands, the same running-peak base the "Max drawdown" row
+    // reports, so the two cannot disagree on screen.
     const simlab::PlotFrame pf = simlab::plotFrame();
     const chart::Frame f = chart::frame(world, pf.leftFrac, pf.rightFrac, pf.topFrac, pf.bottomFrac);
     const std::vector<double> series = simlab::convergenceSeries(summary);
@@ -2306,8 +2299,8 @@ void GameRenderer::drawSimulationLab(Game& game)
     // C2a — the footer must say what Enter now DOES: the re-run goes through
     // D2a — the footer's string now lives in the surface, simlab::resultsFooter(),
     // so changing what a key DOES is a one-line edit there and not a hunt through
-    // the draw code. The draw site keeps its world-units position (0.92f * world.y)
-    // and its 14u size; the string is ASCII by construction (U13).
+    // the draw code. The draw site keeps its position on this file's basis (0.92f * world.y)
+    // and its 14u size; the string is 7-bit text by construction.
     center(simlab::resultsFooter(),
            14u, sf::Color(140, 140, 140), 0.92f * world.y);
 }

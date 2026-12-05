@@ -6,11 +6,12 @@
 // different clothes: the renderer drew rows in one coordinate space and hit-tested them in another, and the
 // list screens mixed window pixels with world units inside a single screen. Concretely:
 //
-//   Game owns `gameView`, a FIXED 1600x900 world rect (Game.cpp:100-111) whose *viewport* is letterboxed into
-//   the OS window by GameRenderer::resizeView(). So "window pixels" and "world units" are the same numbers only
-//   at exactly 1600x900. Every site below that read `window.getSize()` while drawing into that view was drawing
-//   at the wrong place as soon as the window was resized, and every hit-test that used raw
-//   `sf::Mouse::getPosition` (window pixels) against a world-space row was pointing at a row that was not there.
+//   CANONICAL RULE (stated ONCE here; every other file that needs it points at this block, it does not
+//   restate it). Game::Game() initialises `gameView` to a FIXED 1600x900 layout rect, and
+//   GameRenderer::resizeView() letterboxes that rect's viewport into the OS window. Screen pixels and
+//   layout coordinates are therefore the same numbers ONLY at exactly 1600x900: at any other window size
+//   a draw site that reads the window size places its output in the wrong spot, and a hit-test that
+//   compares raw sf::Mouse::getPosition against a layout row points at a row that is not there.
 //
 // The rule this file enforces: **one basis -- the world (view) rect.** Every row position is computed from the
 // world size passed in, and every cursor is converted with `window.mapPixelToCoords(...)` before it is compared.
@@ -113,18 +114,18 @@ inline MenuRowVisual menuRowVisualFor(bool hovered, bool selected)
     return MenuRowVisual::Normal;
 }
 
-// Leading marker drawn in front of a hovered row. Deliberately ASCII. The first version used a typographic
-// chevron "›" (U+203A) and it rendered as tofu boxes on screen -- NOT because the glyph is missing
-// (assets/fonts/noto/NotoSans-Regular.ttf has it: cmap U+203A -> "guilsinglright", verified with fontTools).
-// The cause is SFML 3's string decoding: sf::String(const std::string&) is documented as an *ANSI* string
-// converted through std::locale (SFML/include/SFML/System/String.hpp:173), so a UTF-8 literal in the source
-// decodes to three code points -- 0xE2, 0x80, 0xBA -- and the U+0080 control character has no glyph.
-// Non-ASCII text must be passed as sf::String(U"...") / std::u32string, never as a UTF-8 const char*.
-// ">" is the ASCII marker the rules panel already uses for its selected row, so it is proven to render.
+// Leading marker drawn in front of a hovered row: the first version used a typographic chevron
+// (U+203A), which the font HAS (cmap U+203A -> "guilsinglright", verified with fontTools) but
+// SFML never builds. The rules panel already uses ">" for its selected row, so this returns
+// that same proven-to-render marker -- the ASCII rule at isSfmlSafeAscii below is why.
 inline const char *menuHoverMarker() { return "> "; }
 
-// Every string drawn with sf::Text must be ASCII-only unless it is built as a UTF-32 sf::String, for the
-// decoding reason above. This predicate is what a headless test asserts on the hint helpers.
+// CANONICAL RULE (ASCII into sf::Text; stated ONCE here, every other file points at this guard).
+// sf::String(const std::string&) is documented as an *ANSI* string converted through std::locale, so a
+// UTF-8 literal in the source decodes to one code point per BYTE: "›" (U+203A) arrives as 0xE2, 0x80,
+// 0xBA, and the U+0080 control has no glyph -- tofu, even though the app's own font has the real glyph.
+// So every string that reaches sf::Text is ASCII-only, unless it is built as sf::String(U"...") /
+// std::u32string. This predicate is what the headless tests assert on the hint/label helpers.
 inline bool isSfmlSafeAscii(const std::string &s)
 {
     for (const unsigned char c : s)
@@ -156,8 +157,9 @@ inline sf::Rect<float> menuRowPill(float worldCx, float rowY, float textWidth, f
 // U2 -- the pause menu needs a panel
 // ---------------------------------------------------------------------------
 
-// Everything drawPauseMenu places, in world units, plus the rounded panel that must sit behind it. Bare text
-// over the alpha-dimmed felt used to leave "Quit to Menu" colliding with the seat-name labels drawn under it.
+// Everything drawPauseMenu places, on the layout basis this header's rule fixes, plus the rounded panel that
+// must sit behind it. Bare text over the alpha-dimmed felt used to leave "Quit to Menu" colliding with the
+// seat-name labels drawn under it.
 struct PausePanelLayout
 {
     sf::Rect<float> panel{};  // rounded rect with padding, centred horizontally
@@ -261,25 +263,20 @@ inline ListLayout achievementListLayout(float worldW, float worldH, int rowCount
 }
 
 // ---------------------------------------------------------------------------
-// C2b (critiques.MD:9) -- the Achievements screen's two SECTIONS.
-//
-// The challenges block used to be squeezed into whatever sliver remained between
-// the last achievement row and the footer, at a 13 window-pixel floor -- a number
-// on a 1600x900 world, so it was neither roomy nor legible once the window was
-// resized. The fix is structural: BOTH sections get the WHOLE list band, and the
-// row pitch is derived from that band with a floor stated in WORLD units (26),
-// not pixels. The two sections are STATE inside AppMode::Achievements -- one
-// screen, two views, no new AppMode value (AppMode is append-only and untouched
-// here).
-//
+// C2b (critiques.MD:9) -- the Achievements screen's two SECTIONS. The challenges
+// block used to be squeezed into the sliver below the last achievement row at a
+// 13 window-pixel floor -- a number on a 1600x900 world, neither roomy nor
+// legible once resized. The fix is structural: BOTH sections get the WHOLE list
+// band and the row pitch derives from that band with a floor in WORLD units (26),
+// not pixels. The sections are STATE inside AppMode::Achievements -- one screen,
+// two views, no new AppMode value (AppMode is append-only, untouched here).
 // This is the pure half: no SFML runtime type, no window, no font, so a test
-// asserts the no-overlap invariant at 1280x720 AND 1024x640 -- never at 1600x900,
-// where window pixels and world units coincide and a pixel bug hides.
-//
-// Hard rule: the Achievements view's geometry MUST equal the list above verbatim
-// at EVERY size, so the function below CALLS it rather than re-deriving from a
-// design-size fraction -- the `ach` dump rows, tests/test_layout_dump.cpp and
-// check_u3_u11.py read that geometry at 900x560 and 420x300.
+// asserts the no-overlap invariant at 1280x720 AND 1024x640 -- never at 1600x900
+// (the one size where both bases agree and a basis bug hides). Hard rule: the
+// view's geometry MUST equal the list above verbatim at EVERY size, so the code
+// below CALLS it rather than re-deriving from a design-size fraction -- the `ach`
+// dump rows, tests/test_layout_dump.cpp and check_u3_u11.py read it at 900x560
+// and 420x300.
 // ---------------------------------------------------------------------------
 
 // The two views of the one Achievements screen.
@@ -314,8 +311,8 @@ inline AchievementsSection prevAchievementsSection(AchievementsSection section)
                                                           : AchievementsSection::Achievements;
 }
 
-// The section's on-screen label. ASCII only -- it goes straight into sf::Text,
-// and the label test asserts isSfmlSafeAscii() on both halves.
+// The section's on-screen label. It goes straight into sf::Text, so it obeys the
+// ASCII rule at isSfmlSafeAscii and the label test asserts that guard on both halves.
 inline const char *achievementsSectionLabel(AchievementsSection section)
 {
     return (section == AchievementsSection::Achievements) ? "Achievements" : "Challenges";
@@ -429,7 +426,7 @@ inline float rulesValueColumnWidth(int rowCount)
     return 277.5f;
 }
 
-// One row's full width: marker + label column + gap + value column (503.3 world units for the shipped table).
+// One row's full width: marker + label column + gap + value column (503.3 for the shipped table).
 inline float rulesBlockWidth(int rowCount)
 {
     const int n = std::max(0, rowCount);
@@ -550,12 +547,12 @@ inline sf::Rect<float> rowRect(float worldCx, float centreY, float width, float 
 
 // The line box of the panel's 15 pt row font: the floor every ranked row's pitch
 // must clear, so a row can never be drawn over its neighbour. The old draw site
-// used h*0.045, which at 1024x640 is 28.8 world units and SHRINKS with the row
-// count -- a pitch that is a fraction of the window is a pitch that eventually
-// touches the row below it.
+// used h*0.045 -- 28.8 at 1024x640, and it SHRINKS as the window
+// does: a pitch that is a fraction of the window is a pitch that eventually
+// touches the row below it. A fixed floor is the only honest one.
 inline constexpr float kLeakRowMinPitch = 22.f;
 
-// The line boxes of the panel's other strings, in the same world units. These are
+// The line boxes of the panel's other strings, on the same basis. These are
 // MEASURED, not guessed: the app's own font (assets/fonts/noto/NotoSans-Regular.ttf)
 // has ascent 1069 / descent -293 on a 1000-unit em, so its line box is 1.362 * pt --
 // 40.9 at the 30 pt title, 30.0 at the 22 pt headline, 20.5 at the 15 pt rows. Each
@@ -573,18 +570,16 @@ inline constexpr float kLeakOverflowHeight = 18.f;
 inline constexpr float kLeakFooterGap = 12.f;
 
 // ---- D8a: the dashboard's own title, derived from the section title -----------------
-//
 // The Statistics dashboard draws TWO centred strings in the top band: its own
 // "STATISTICS DASHBOARD" and the active tab's section title ("LEAK REPORT" /
-// "HAND EXTREMES" / "CAREER OVERVIEW"). The dashboard title used to be a 34 pt literal
-// at 0.08*worldH, which put its measured box (72..118 at 900) ON TOP of the section
-// title's box (91..132) -- the text-on-text the operator saw. A fraction cannot fix
-// that: at 900x560 the section title's top is 0.16*560 - 41 - 12 = 36.6, so NOTHING
-// 34 pt tall (line box 46.3) fits above it. The size and the y are therefore derived
-// from the section title, from one function, so the two can never drift into each other.
-//
-// 22 pt is the largest size whose measured line box (22 * 1.362 = 29.96, rounded up)
-// clears the section title at every asserted world size, including 900x560.
+// "HAND EXTREMES" / "CAREER OVERVIEW"). The dashboard title used to be a 34 pt
+// literal at 0.08*worldH, putting its measured box (72..118 at 900) ON TOP of the
+// section title's box (91..132) -- the text-on-text the operator saw. A fraction
+// cannot fix that: at 900x560 the section title's top is 0.16*560 - 41 - 12 = 36.6,
+// so NOTHING 34 pt tall (line box 46.3) fits above it. Size and y are derived from
+// the section title by one function so the two can never drift. 22 pt is the largest
+// size whose measured line box (22 * 1.362 = 29.96, rounded up) clears the section
+// title at every asserted world size, including 900x560.
 inline constexpr unsigned kStatsDashboardTitlePt = 22u;
 inline constexpr float kStatsDashboardTitleLineBox = 30.f;
 
@@ -606,8 +601,8 @@ inline float statsSectionTitleY(float worldH)
 // box is 1.362 * pt = 27.24. The bar therefore landed INSIDE the text and the inactive
 // tabs read as struck-through; the vision pass scored the same defect three times, once
 // per tab it happened to look at. The bar goes below the MEASURED line box -- the same
-// basis the overlap guard measures with (include/TextOverlapGuard.hpp:8, and the ascent
-// 1069 / descent -293 em at :545-548), rounded UP so the band contains the glyphs it owns.
+// basis the overlap guard measures with (TextOverlapGuard's header block, and the ascent
+// 1069 / descent -293 em stated here), rounded UP so the band contains the glyphs it owns.
 inline constexpr float kStatsTabLineBox20 = 28.f;  // 1.362 * 20 = 27.24
 inline constexpr float kStatsTabLineBox24 = 33.f;  // 1.362 * 24 = 32.69 (the active tab)
 inline constexpr float kStatsTabUnderlineGap = 6.f;
@@ -665,13 +660,10 @@ inline LeakPanelLayout leakLayout(float worldW, float worldH, int rowCount)
     // The title sits ABOVE the tab bar at every size, so its y is derived from the
     // bar rather than authored as a fraction: a fraction clears the bar at 900 and
     // lands inside it at 640, which is the same defect class as the header stack.
-    // The title sits ABOVE the tab bar at every size, so its y is derived from the
-    // bar rather than authored as a fraction: a fraction clears the bar at 900 and
-    // lands inside it at 640, which is the same defect class as the header stack.
     // D8a: the collision with the dashboard title is fixed at the dashboard title
-    // (src/StatsDashboard.cpp:1615, derived from statsSectionTitleY), NOT here -- moving
+    // (StatsDashboard::drawProgressTab derives it from statsSectionTitleY), NOT here -- moving
     // this title below the bar over-consumes the top region at 900x560 and drops
-    // visibleRows below 12 (tests/test_stats_batching.cpp:467).
+    // visibleRows below 12 (the test_stats_batching visibleRows floor).
     L.titleY = statsSectionTitleY(worldH);
 
     L.modeLineY = std::max(worldH * kHeaderTopFrac, tabBarBottom + kLeakLineHeight);
@@ -711,19 +703,18 @@ inline LeakPanelLayout leakLayout(float worldW, float worldH, int rowCount)
     return L;
 }
 
-// The visible cut marker. Three ASCII periods: a typographic ellipsis decodes to
-// tofu (see isSfmlSafeAscii above), and a row that is silently cut with no marker
-// reads as a complete row that happens to be wrong.
+// The visible cut marker. Three plain periods: a typographic ellipsis is non-ASCII, so
+// it hits the tofu path at isSfmlSafeAscii above, and a row that is silently cut with no
+// marker reads as a complete row that happens to be wrong.
 inline const char *leakTruncationMarker() { return "..."; }
 
 // Cut a row to the band it is drawn into, appending the marker when it is cut.
-// The bound is a per-glyph ADVANCE in world units for the panel's 15 pt font:
-// The WORST-CASE per-glyph advance of the app's own font (assets/fonts/noto/
-// NotoSans-Regular.ttf) at the panel's 15 pt: measured with fontTools over the
-// whole ASCII range -- the widest advance is 'm' at 14.03 world units -- so a
-// row this says fits really does fit, at ANY ASCII content, and a row it cuts
-// is one that would otherwise be drawn over its neighbour. A worst-case bound
-// is what keeps the guarantee honest; the marker is what makes the cut visible.
+// The bound is a per-glyph ADVANCE on this header's basis for the panel's 15 pt font: the
+// WORST-CASE per-glyph advance of the app's own font (assets/fonts/noto/NotoSans-Regular.ttf)
+// at 15 pt, measured with fontTools over the printable range -- the widest advance is 'm' at
+// 14.03 -- so a row this says fits really does fit at ANY content, and a row it cuts would
+// otherwise be drawn over its neighbour. A worst-case bound keeps the guarantee honest; the
+// marker makes the cut visible.
 inline constexpr float kLeakGlyphAdvance = 15.0f;
 
 inline std::string truncateLeakRow(const std::string& row, float bandWidthWorld)
@@ -772,14 +763,14 @@ inline constexpr float kSimLabHeaderLineHeight = 41.f;
 inline constexpr float kSimLabFooterLineHeight = 20.f;
 
 // The pitch floor every result row's spacing must clear: the row's line box plus
-// the surface's own clearance (simlab::kResultRowClearance), in world units.
+// the surface's own clearance (simlab::kResultRowClearance), on this basis.
 inline constexpr float kSimLabRowMinPitch = 22.f;
 
 // The surface's own clearance between two rows' line boxes, mirrored here so the
 // model can derive a pair's pitch from the two boxes rather than from the floor
 // above: the pitch is 0.5 * (own + next) + this, so 22 between two 14 pt rows
 // (boxes of 20) and 28 across a seed pair (a box of 32). A smaller window cannot
-// outrun it because it is a world-unit box, not a fraction.
+// outrun it because it is a fixed box, not a fraction of the window.
 inline constexpr float kSimLabRowClearance = 2.f;
 
 // The breathing room the screen promises between its last drawn row and the
@@ -791,36 +782,34 @@ inline constexpr float kSimLabFooterGap = 12.f;
 // row can never walk into the curve and the curve cannot be squeezed to zero.
 inline constexpr float kSimLabPlotGap = 12.f;
 
-// The plot frame's floor, in world units. The row block's cost is a fixed number
-// of world units, so the frame is what is left over between the header stack and
-// the block -- and at 1024x640 the leftover is 27 units once the 12 rows keep
-// their floor. The frame is never allowed below this, because a squeezed plot is
-// not a result either: the rows are what the operator asked to be readable, so
-// they get their room and the frame takes the rest.
+// The plot frame's floor, as a fixed height on this basis. The row block's cost is
+// a fixed number, so the frame is what is left over between the header stack and
+// the block -- and at 1024x640 the leftover is 27 once the 12 rows keep their floor.
+// The frame is never allowed below this, because a squeezed plot is not a result
+// either: the rows are what the operator asked to be readable, so they get their
+// room and the frame takes the rest.
 inline constexpr float kSimLabPlotMinHeight = 24.f;
 
 // D2b -- the plot's minimum is a NAMED rule the layout must honour, not the row
 // block's leftover. The defect: the frame is what remains after a 12-row stack
-// costs rowCount * kSimLabRowMinPitch world units, so at every window size the
-// leftover lands on the 24-unit floor -- 0.027 of the world height at 1600x900,
-// 0.033 at 1280x720, 0.038 at 1024x640, i.e. a band ~1:53 against its width.
-// The operator asked for "more space", so the plot gets its minimum FIRST and the
-// row block gets the rest.
-//
-// The fraction is of the WORLD height, never of a window pixel (the world-units
-// rule this header enforces). The ratio floor below is what protects a wide /
+// costs rowCount * kSimLabRowMinPitch per row, so the leftover lands on the 24-unit
+// floor at every window size (0.027 of the world height at 1600x900, 0.033 at
+// 1280x720, 0.038 at 1024x640 -- a band ~1:53 against its width). The operator
+// asked for "more space", so the plot gets its minimum FIRST and the row block the
+// rest. The fraction is of the VIEW height, never a screen pixel -- the one-basis
+// rule this header's opening block states. The ratio floor below protects a wide/
 // short view: at 16:9 the height fraction wins and the ratio lands ~0.21, so the
-// ratio only binds on a letterboxed or non-16:9 window.
+// ratio binds only when the view's aspect differs from the window's.
 inline constexpr float kSimLabPlotMinHeightFrac = 0.30f;
 
 // The plot's height:width floor -- 1:6.
 inline constexpr float kSimLabPlotMinRatio = 1.f / 6.f;
 
-// D2b -- the results rows are laid out in TWO COLUMNS. The Lab emits 12 rows and
-// the row table is append-only, so the answer to "12 rows plus a real plot cannot
-// both fit" is neither a scroll (no scroll state to own), nor a font shrink (the
-// font is what makes them readable), nor a dropped row: a column split is layout,
-// not data, so the keys and their order stay exactly as they are.
+// D2b -- the results rows are laid out in TWO COLUMNS. The Lab emits 12 rows and the row
+// table is append-only, so the answer to "12 rows plus a real plot cannot both fit" is
+// neither a scroll (no scroll state to own), a font shrink (the font is what makes them
+// readable) nor a dropped row: a column split is layout, not data, so the keys and their
+// order stay exactly as they are.
 inline constexpr int kSimLabRowColumns = 2;
 
 // The per-glyph ADVANCE for the Lab's 14 pt result rows, in design units: derived
@@ -835,7 +824,7 @@ inline constexpr float kSimLabGlyphAdvance = 8.75f;
 // clears any string the screen can draw.
 inline constexpr int kSimLabLongestRowGlyphs = 56;
 
-// A row's measured text width in world units at a given world height: the font is
+// A row's measured text width on this basis at a given view height: the font is
 // drawn at kResultRowFontPt SCALED by worldH / kDesignWorldHeight, so the advance
 // scales on the same basis and the box the test asserts is the box the screen draws.
 inline float simLabRowTextWidth(const std::string& text, float worldH)
@@ -886,12 +875,11 @@ struct SimLabResultsLayout
 // nothing here reads a window pixel -- every position is a fraction of the world
 // rect or a fixed world-unit line box.
 //
-// D2b changes the ORDER of the solve, not its basis: the plot asks for its NAMED
-// minimum first and the row block gets what remains, because the old order gave
-// the rows their cost and handed the plot the leftovers -- which is a 24-unit
-// band at every window size. The rows are then laid out in columns so the block
-// costs six rows' height rather than twelve, and each pair's pitch is the two
-// measured line boxes plus the surface's clearance rather than a constant floor.
+// D2b changes the ORDER of the solve, not its basis: the plot asks for its NAMED minimum first
+// and the row block gets what remains -- the old order gave the rows their cost and handed the
+// plot the leftovers, a 24-unit band at every window size. The rows are then laid out in
+// columns so the block costs six rows' height rather than twelve, and each pair's pitch is the
+// two measured line boxes plus the surface's clearance rather than a constant floor.
 inline SimLabResultsLayout simLabResultsLayout(float worldW, float worldH, int rowCount,
                                                std::size_t worstCaseGlyphs);
 
@@ -1168,12 +1156,12 @@ inline constexpr float kProgressLegendHeight = 20.f;
 // and the Leaks panel with kLeakFooterGap.
 inline constexpr float kProgressFooterGap = 12.f;
 
-// The tab bar's OWN height in world units, measured at the draw site
-// (src/StatsDashboard.cpp): the active label is a 24 pt sf::Text, its underline
-// sits at `tabTop + bounds.size.y + 4` and is 3 tall, so the bar's bottom is
-// tabTop + ~47. The old model reserved worldH*0.035 -- 31.5 at 900, 19.6 at 560
-// -- a FRACTION of a bar whose font size is FIXED. That is the same defect class
-// this file names: a band that does not contain the glyphs it owns. The
+// The tab bar's OWN height, measured at the draw site in StatsDashboard: the active
+// label is a 24 pt sf::Text, its underline sits at `tabTop + bounds.size.y + 4` and
+// is 3 tall, so the bar's bottom is tabTop + ~47. The old model reserved worldH*0.035
+// -- 31.5 at 900, 19.6 at 560 -- a FRACTION of a bar whose font size is FIXED. That
+// is the same defect class this file names: a band that does not contain the glyphs
+// it owns. The
 // Progress title band started above the underline's real bottom, and the on-screen
 // check measured gold from the bar inside the title band at 900x560.
 inline constexpr float kProgressTabBarHeight = 48.f;
@@ -1232,11 +1220,11 @@ inline ProgressPanelLayout progressPanelLayout(float worldW, float worldH, bool 
     // Below the tab bar at every size -- the same derivation leakLayout() uses,
     // because a fraction clears the bar at 900 and lands inside it at 640.
     const float tabBarTop = worldH * 0.16f;
-    // The bar's height is the font's line box, NOT a fraction of the world: the
+    // The bar's height is the font's line box, NOT a fraction of the view: the
     // underline sits at tabTop + bounds.size.y + 4 and is 3 tall, so a fraction
-    // reserves 19.6 world units at 560 for a bar that is ~47 tall -- the title
-    // band then starts INSIDE the bar and the on-screen check reads the bar's
-    // gold inside it. kProgressTabBarHeight is that measured height.
+    // reserves 19.6 at 560 for a bar that is ~47 tall -- the title band then
+    // starts INSIDE the bar and the on-screen check reads the bar's gold inside
+    // it. kProgressTabBarHeight is that measured height.
     const float tabBarBottom = tabBarTop + kProgressTabBarHeight;
     const float stackTop = tabBarBottom + kProgressBandGap;
     const float stackBottom = worldH - 24.f - kProgressFooterGap;   // above the hint line
@@ -1247,8 +1235,8 @@ inline ProgressPanelLayout progressPanelLayout(float worldW, float worldH, bool 
     // three gaps inside it (title->plot, plot->caption, caption->legend); the
     // space left over is split between the two plots. The previous version
     // reserved a trailing gap after the lower panel's legend, which is a gap
-    // that belongs to nothing -- it made the lower stack 6 world units too tall
-    // at every size, i.e. `fits` false at 1280x800 and 900x560.
+    // that belongs to nothing -- it made the lower stack 6 too tall at every size,
+    // i.e. `fits` false at 1280x800 and 900x560.
     const float legendBudget = static_cast<float>(L.legendLines) * kProgressLegendHeight;
     const float panelFixed = kProgressTitleHeight + kProgressCaptionHeight + legendBudget +
                              3.0f * kProgressBandGap;
@@ -1297,9 +1285,9 @@ inline ProgressPanelLayout progressPanelLayout(float worldW, float worldH, bool 
 // a pitch that is a constant is a pitch that eventually touches the row below it.
 //
 // The tab bar's bottom is derived from kProgressTabBarHeight, the measured bar
-// height, rather than a fraction of the world: the bar's font size is fixed, so a
-// fraction reserves 19.6 world units at 560 for a bar that is ~47 tall, and the
-// first row then lands inside the bar (the C1c defect class).
+// height, rather than a fraction of the view: the bar's font size is fixed, so a
+// fraction reserves 19.6 at 560 for a bar that is ~47 tall, and the first row
+// then lands inside the bar (the C1c defect class).
 struct RowPanelLayout
 {
     float titleY = 0.f;         // top of the centred panel title
@@ -1334,8 +1322,9 @@ inline RowPanelLayout handsLayout(float worldW, float worldH, int rowCount)
     const float tabBarTop = worldH * 0.16f;
     const float tabBarBottom = tabBarTop + kProgressTabBarHeight;
     // D8a: the "HAND EXTREMES" / dashboard-title collision is fixed at the dashboard
-    // title (src/StatsDashboard.cpp:1615), NOT here -- moving this title below the bar
-    // over-consumes the top region at 900x560 and drops visibleRows below 12.
+    // title (StatsDashboard's Progress-tab draw, which derives it from statsSectionTitleY
+    // here), NOT here -- moving this title below the bar over-consumes the top region
+    // at 900x560 and drops visibleRows below 12.
     L.titleY = statsSectionTitleY(worldH);
     L.modeLineY = std::max(worldH * kHeaderTopFrac, tabBarBottom + kLeakLineHeight);
 
@@ -1388,8 +1377,9 @@ inline RowPanelLayout overviewLayout(float worldW, float worldH, int rowCount)
     const float tabBarTop = worldH * 0.16f;
     const float tabBarBottom = tabBarTop + kProgressTabBarHeight;
     // D8a: the "CAREER OVERVIEW" / dashboard-title collision is fixed at the dashboard
-    // title (src/StatsDashboard.cpp:1615), NOT here -- moving this title below the bar
-    // over-consumes the top region at 900x560 and drops visibleRows below 12.
+    // title (StatsDashboard's Progress-tab draw, which derives it from statsSectionTitleY
+    // here), NOT here -- moving this title below the bar over-consumes the top region
+    // at 900x560 and drops visibleRows below 12.
     L.titleY = statsSectionTitleY(worldH);
     L.modeLineY = std::max(worldH * kHeaderTopFrac, tabBarBottom + kLeakLineHeight);
 
