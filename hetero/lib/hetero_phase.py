@@ -57,7 +57,10 @@ import hetero_lib as H
 HERE = Path(__file__).resolve().parent
 MANIFEST_DEFAULT = Path(".summaries") / "0.5" / "PHASE_A.md"
 # The live coder server's config: the scope meter reads n_ctx out of it (see coder_window()).
-CODER_CFG = Path("/home/william-ament/Documents/strata/Strata/strata-coder-iq1_m.json")
+# HETERO_CODER_CFG points the scope meter at a DIFFERENT coder config -- e.g. the Qwen4 pool
+# member (Strata/strata-qwen4-compact-b.json). The default is the IQ1_M coder, unchanged.
+CODER_CFG = Path(os.environ.get("HETERO_CODER_CFG",
+                              "/home/william-ament/Documents/strata/Strata/strata-coder-iq1_m.json"))
 # Cline's system prompt + tool schemas, measured on iteration one of a real coder leg.
 CLINE_BASELINE = 4831
 # PHASE_A.md's Round size rule: a round's scope must be readable in ~25k tokens. Above that,
@@ -1965,8 +1968,14 @@ def coder_window() -> tuple[int, int]:
     n = 0
     try:
         args = json.loads(CODER_CFG.read_text(encoding="utf-8")).get("args") or []
-        if "--max-context" in args:
-            n = int(args[args.index("--max-context") + 1])
+        # Qwen4's engine spells the ceiling --max-ctx (qwen4_family.STRATA_SERVE_FLAGS); the
+        # Flash-Next engine spells it --max-context. Read both: reading only one makes a Qwen4
+        # coder fall through to the 65536 fallback below, which would UNDER-REPORT the window and
+        # then approve a round scope that fits easily.
+        for _flag in ("--max-context", "--max-ctx"):
+            if _flag in args:
+                n = int(args[args.index(_flag) + 1])
+                break
     except (OSError, ValueError, json.JSONDecodeError):
         pass
     if n <= 0:

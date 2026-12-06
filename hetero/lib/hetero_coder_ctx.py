@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -40,8 +41,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import hetero_lib as H          # CODER_URL is the single source of truth for the coder port
 
-CFG = Path("/home/william-ament/Documents/strata/Strata/strata-coder-iq1_m.json")
-PLANNER_CFG = Path("/home/william-ament/Documents/strata/Strata/strata-swift-iq3_s.json")
+CFG = Path(os.environ.get("HETERO_CODER_CFG",
+                          "/home/william-ament/Documents/strata/Strata/strata-coder-iq1_m.json"))
+PLANNER_CFG = Path(os.environ.get("HETERO_PLANNER_CFG",
+                                  "/home/william-ament/Documents/strata/Strata/strata-swift-iq3_s.json"))
 CLINE_BASELINE = 4831
 
 
@@ -49,19 +52,31 @@ def flag(args_list: list[str], name: str):
     return args_list[args_list.index(name) + 1] if name in args_list else "?"
 
 
-def set_flags(args_list: list[str], max_context: int, kv: str, resident: int) -> list[str]:
-    """Replace/insert --max-context, --kv <mode>, --kv-resident, dropping any prior copies."""
+def set_flags(args_list: list[str], max_context: int, kv: str, resident: int,
+              ctx_flag: str = "--max-context", resident_ok: bool = True) -> list[str]:
+    """Replace/insert the context ceiling, --kv <mode> and --kv-resident, dropping prior copies.
+
+    A Qwen4 .strata config passes ctx_flag='--max-ctx' and resident_ok=False: strata-q4-lite
+    takes --max-ctx and --kv from its own short table and EXITS 2 on --kv-resident, which it
+    does not have (it sizes K/V elastically on the card). Writing the Flash-Next spelling into
+    a Qwen4 config is a start that dies in the engine."""
+    names = [ctx_flag, "--kv"] + (["--kv-resident"] if resident_ok else [])
+    # Drop every old spelling of the context ceiling (the Flash-Next --max-context AND Qwen4's
+    # --max-ctx), --kv and --kv-resident, then append the canonical tail once. The old code
+    # appended unconditionally, which is why the duplicate guard exists: keep exactly one of each.
     out: list[str] = []
     i = 0
     while i < len(args_list):
         a = args_list[i]
-        if a in ("--max-context", "--kv-resident", "--kv"):
+        if a in ("--max-context", "--max-ctx", "--kv-resident", "--kv"):
             i += 2
             continue
         out.append(a)
         i += 1
-    out += ["--max-context", str(max_context), "--kv", kv, "--kv-resident", str(resident)]
-    dup = [a for a in ("--max-context", "--kv", "--kv-resident") if out.count(a) > 1]
+    out += [ctx_flag, str(max_context), "--kv", kv]
+    if resident_ok:
+        out += ["--kv-resident", str(resident)]
+    dup = [a for a in names if out.count(a) > 1]
     if dup:
         raise SystemExit(f"refusing to write duplicate flags: {dup}")
     return out
@@ -165,17 +180,28 @@ def main() -> int:
             return int(cur), True
         return fallback, True
 
-    max_ctx, kept_ctx = keep(args.max_context, "--max-context", 65536)
+    q4 = data.get("arch") == "qwen4exp_q4_lite"          # a Qwen4 .strata build on strata-q4-lite
+    ctx_flag = "--max-ctx" if q4 else "--max-context"
+    max_ctx, kept_ctx = keep(args.max_context, ctx_flag, 65536)
     kv_mode, kept_kv = keep(args.kv, "--kv", "q4_0")
+    if q4 and args.kv is None and flag(before, "--kv") not in ("?", None):
+        # A Qwen4 .strata config carries its own --kv word (the tiers ship int8, the documented
+        # default for this path) and the engine grows the cache on the card. The Flash-Next
+        # recipe default (q4_0, which is what makes 65536 fit a packed Flash-Next card) is not a
+        # Qwen4 recommendation, so neither report it nor write it here unasked.
+        kv_mode, kept_kv = flag(before, "--kv"), True
     resident, kept_res = keep(args.kv_resident, "--kv-resident", 32768)
 
-    after = set_flags(before, max_ctx, kv_mode, resident)
+    after = set_flags(before, max_ctx, kv_mode, resident, ctx_flag=ctx_flag, resident_ok=not q4)
     applied = set_keys(data, args.reasoning_budget, args.fit_max_tokens, args.close_retry)
 
     room = max_ctx - CLINE_BASELINE
     print(f"[ctx] config        : {cfg}")
-    print(f"[ctx] --max-context : {flag(before, '--max-context')} -> {max_ctx}"
-          f"{'  (kept: pass --max-context to change it)' if kept_ctx else ''}")
+    if q4:
+        print("[ctx] Qwen4 .strata config: --max-ctx is the ceiling, --kv-resident is not a "
+              "strata-q4-lite flag (it sizes K/V on the card), so this tool writes no --kv-resident")
+    print(f"[ctx] {ctx_flag} : {flag(before, ctx_flag)} -> {max_ctx}"
+          f"{'  (kept: pass ' + ctx_flag + ' to change it)' if kept_ctx else ''}")
     print(f"[ctx] task headroom : ~{room} tokens (n_ctx - Cline's {CLINE_BASELINE}-token baseline)")
     print(f"[ctx] KV            : {kv_mode}, {resident} cells resident in VRAM, whole K/V in pinned RAM"
           f"{'  (kept)' if kept_kv else ''}")
@@ -200,27 +226,54 @@ def main() -> int:
         shutil.copy2(cfg, bak)
         print(f"[ctx] backup        : {bak}")
     data["args"] = after
-    # The json's `port` field is documentation of where the coder lives, and it has been wrong
-    # in every direction: it once named the PLANNER's port while the launcher ran a different
-    # one, and the coder moved to 8787 on 2026-11-24 without the field following. Take it from
-    # the harness's own source of truth, so this file cannot lie about the endpoint again.
-    _want = int(H.CODER_URL.rsplit(":", 1)[-1].split("/")[0])
-    if data.get("port") != _want:
-        print(f"[ctx] port field    : {data.get('port')} -> {_want} "
-              f"(hetero_lib.CODER_URL = {H.CODER_URL})")
-        data["port"] = _want
+    # The json's `port` field is documentation of where the model lives. TWO STACKS, TWO TRUTHS:
+    #   the OLD role configs -> H.CODER_URL is the truth (the coder moved 8989 -> 8787 on
+    #   2026-11-24 and this field had been lying in every direction), so rewrite it;
+    #   a QWEN4 INSTANCE config -> the LAUNCHER is the truth. launch-qwen4.sh passes --port
+    #   explicitly and owns the instance's port; H.CODER_URL names the POOL's entry port, not
+    #   the instance. Writing the pool's port into an instance config would make the config lie
+    #   about its own endpoint, and the restart recipe below would put the instance on the port
+    #   the pool is already holding -- a collision that reads as "the model never came up".
+    _coder = int(H.CODER_URL.rsplit(":", 1)[-1].split("/")[0])
+    _planner = int(H.PLANNER_URL.rsplit(":", 1)[-1].split("/")[0])
+    _own = data.get("port")
+    if q4:
+        # Leave the field alone: launch-qwen4.sh passes --port explicitly and owns the
+        # instance's port. The app's own templates name `port 8080` (the pool's PLANNER
+        # entry) and `gpu [0, 1]`, so writing that field would put a model on a port the
+        # pool is already holding. Warn if the field names a ROLE port instead.
+        if isinstance(_own, int) and _own in (_coder, _planner):
+            print(f"[ctx] !! this config's port ({_own}) names a ROLE port "
+                  f"(H.CODER_URL/H.PLANNER_URL) -- a model bound there collides with the "
+                  f"pool. Instances (:8180/:8181) and roles (:8080/:8787) stay apart")
+        print(f"[ctx] port        : {_own} (documentation only; launch-qwen4.sh binds it)")
+        _kill = "strata --serve.*qwen4"
+        _recipe = ("cd /home/william-ament/Documents/strata/Strata\n"
+                   "./launch-qwen4.sh --stop && ./launch-qwen4.sh")
+    else:
+        if _own != _coder:
+            print(f"[ctx] port field    : {_own} -> {_coder} (hetero_lib.CODER_URL = {H.CODER_URL})")
+            data["port"] = _coder
+        _kill = "strata --serve.*coder-iq1_m"
+        _recipe = ("cd /home/william-ament/Documents/strata/Strata\n"
+                   ".venv/bin/python serve/server.py --engine strata --config " + str(cfg) + " --port " + str(_coder))
     cfg.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
     print(f"[ctx] wrote {cfg}")
+    # For a Qwen4 config the probe is the POOL's entry (/health); for the old role config it
+    # is the instance (/v1/models). Same port number, two different endpoints.
+    tail = ("curl -s localhost:%s/health" % _coder if q4 else
+            "curl -s localhost:%s/v1/models" % _coder)
+    note = ("# the pool answers /health on :8080/:8787; instances (:8180/:8181) are bound by "
+            "launch-qwen4.sh" if q4 else
+            "# run-coder-iq1_m.sh carries its own --port, which WINS over this json's `port` field.")
     print(f"""
-[ctx] Config updated. Restart the coder server to load the new ceiling:
+[ctx] Config updated. Restart the {("Qwen4 instance" if q4 else "coder server")} to load the new ceiling:
 
-    pkill -f 'strata --serve.*coder-iq1_m'      # it holds ~15 GB of GPU1
-    cd /home/william-ament/Documents/strata/Strata
-    .venv/bin/python serve/server.py --engine strata --config {cfg} --port {_want}
+    pkill -f '{_kill}'
+    {_recipe}
 
-    # run-coder-iq1_m.sh carries its own --port, which WINS over this json's `port` field.
-    # Keep the two in step, and confirm before re-running the preflight:
-    curl -s localhost:{_want}/v1/models
+    {note}
+    {tail}
     ./hetero_healthcheck.py
 """)
     return 0
