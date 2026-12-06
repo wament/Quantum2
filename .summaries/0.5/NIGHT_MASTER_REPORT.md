@@ -8,10 +8,12 @@ Started 2026-12-06T10:51:52Z   manifests: PHASE_R6a.md, PHASE_R6b.md, PHASE_R6c.
 | 0 | R6b | FAIL | 5/6 | 867->867 | None | None | 114.4 |
 | 0 | R6c | PREFLIGHT | 0/0 | None | None | None | None |
 | 0 | R6d | PREFLIGHT | 0/0 | None | None | None | None |
+| 0 | R6e | PREFLIGHT | 0/0 | None | None | None | None |
 | 1 | R6a | FAIL | 5/6 | 867->867 | True | None | 1240.8 |
 | 1 | R6b | FAIL | 5/6 | 867->867 | None | None | 277.6 |
 | 1 | R6c | PREFLIGHT | 0/0 | None | None | None | None |
 | 1 | R6d | PREFLIGHT | 0/0 | None | None | None | None |
+| 1 | R6e | PREFLIGHT | 0/0 | None | None | None | None |
 
 - `PHASE_R6a.md` -> `.summaries/0.5/NIGHT_REPORT_R6a.md`
 - `PHASE_R6b.md` -> `.summaries/0.5/NIGHT_REPORT_R6b.md`
@@ -22,7 +24,7 @@ Started 2026-12-06T10:51:52Z   manifests: PHASE_R6a.md, PHASE_R6b.md, PHASE_R6c.
 
 ## NOT FINISHED
 
-**8 of 8 rows are neither DONE nor committed.**
+**10 of 10 rows are neither DONE nor committed.**
 
 | item | pass | verdict | commit | why |
 |---|---|---|---|---|
@@ -34,5 +36,7 @@ Started 2026-12-06T10:51:52Z   manifests: PHASE_R6a.md, PHASE_R6b.md, PHASE_R6c.
 | R6c | 1 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching R6c: hetero_healthcheck.py exited 1 -- a round cannot start broken |
 | R6d | 0 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching R6d: hetero_healthcheck.py exited 1 -- a round cannot start broken |
 | R6d | 1 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching R6d: hetero_healthcheck.py exited 1 -- a round cannot start broken |
+| R6e | 0 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching R6e: hetero_healthcheck.py exited 1 -- a round cannot start broken |
+| R6e | 1 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching R6e: hetero_healthcheck.py exited 1 -- a round cannot start broken |
 
 Resume: `python3 hetero/lib/hetero_overnight.py --manifest <the manifests that did not finish> --cascade --retry-passes 1 --yes`
