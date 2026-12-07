@@ -159,6 +159,14 @@ OPERATOR DECISION (2026-12-07) -- answered in `.summaries/0.8/DECISIONS_08.md`, 
 - **E3b-3: yes** -- `min(100, stack)`, lowest wins, and the felt shows the number landed on.
 - **E3b-4: yes** -- a click on the side-bet block steps 1 on the left/right half, the same numbers
   as the keys.
+
 SCOPE CHANGE: the step is 1 (not 10) for the SIDE bet with a 100 cap and a 1 minimum; the
   2x-repeat number is shared, not local; the main bet's step moves out of this item.
+
+OPERATOR DECISION (2026-12-07, ROUND 2) -- **Q17 CONFIRMED**: the repeat policy is ONE name in one
+header with TWO rates, **LIST 0.15 s** (rows) and **FINE 0.075 s** (steppers). This item consumes
+FINE for the side-bet stepper (it steps 1, min 1, max `min(100, stack)`) and the wheel keeps LIST.
+Also confirmed in round 2 (Q11): the side bet gets **no typed entry field** -- the typed wager is
+main-bet only, and that is `PHASE_E3c`'s item, not this one.
+
 

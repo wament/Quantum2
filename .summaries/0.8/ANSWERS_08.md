@@ -1,9 +1,10 @@
 # ANSWERS_08 -- the reassessment after your decision sheet (2026-12-07)
 
-You answered 62 of 64. One is genuinely open (**E5b-3**, the top-right text -- a measurement
-question, handled below) and seven were stray `YOUR CALL:` separators I had left in the sheet;
-they are deleted. Every answer is now written INTO the manifest it belongs to, as an
-`OPERATOR DECISION (2026-12-07)` block at the foot of the file, so the coder records your call
+You answered 63 of 64 in the first round. One is genuinely open (**E5b-3**, the top-right text --
+a measurement question, handled below) and seven were stray `YOUR CALL:` separators I had left in
+the sheet; they are deleted. Round 2 (section 5) added 21 more calls for night C, and **all 21 are
+now answered**, written into their manifests as
+`OPERATOR DECISION (2026-12-07, ROUND 2)` blocks, so the coder records your call
 instead of inventing one, and the postchecks can assert it.
 
 Four of your answers were questions back to me. They are answered here with measurements, in
@@ -116,12 +117,29 @@ work; E1c and E6a share one two-row modal helper (the first to land names it, th
 it -- the duplication class); E3c consumes E5a's named repeat rates; E0d hooks E0b's refusal
 sites. Those notes are in the manifests.
 
-## 5. ROUND 2 -- the questions your answers raised
+## 5. ROUND 2 -- the questions your answers raised -- **ANSWERED 21/21 (2026-12-07)**
 
-Answer inline on the `YOUR CALL:` lines in `DECISIONS_08.md` GROUP 6 (I added it), or reply with
-the IDs. None of these BLOCK a launch: each has a `Rec` the leg records, and an unanswered one
-lands in the leg's report as an open question with the behaviour unpinned -- which is how 0.7's
-layout items had to be re-opened.
+You answered every one. Eighteen took the `Rec` as written (Q1-Q6, Q8-Q10, Q13-Q21); three carried
+their own content and changed a phase:
+
+- **Q7 (E1c)** -- "not the daily either. only on the regular table. if a player cannot bet anymore
+  during the daily challenge, the challenge imediately ends." E1c is now a TWO-exit item: the
+  "You Lose. Restart?" modal (Yes/No, default No) in `AppMode::Playing`, and in the **Daily** NO
+  modal at all -- a bust ends the challenge through the door the tree already owns,
+  `Game::finishDailyShoe` (`src/Game.cpp:420` → `commitDailyResult` → `dailyComplete_ = true` `:440`
+  → `AppMode::DailySummary` `:446` → "No further shoe." `:449-450`). Measured gap that makes the
+  item precise: the tree ALREADY names this state for NPCs -- `src/Game.cpp:2203-2208`,
+  `getBankroll() < activeMinBet()` → "<name> is out of chips and sits out this round" -- while the
+  HUMAN path just returns silently from `Game::confirmBet()` (`:2158`, `:2164-2167`). E1c's
+  TIMEOUT went 4,200 → 4,800 and it gained a postcheck for the Daily exit.
+- **Q11 (E3c)** -- the side bet gets NO typed field ("the limits are low enough"). E3c shrank:
+  typed entry is main-bet only; no `T` key, no side-bet field, no typed-value-vs-100-cap case.
+- **Q12 (E3c)** -- "shift +100, no ctrl, plus typed entry." One coarse tier: Shift = ±100.
+  1 → 500 is 5 Shift presses, or 3 keystrokes typed.
+
+Q17 is confirmed for `E5a`/`E3b`/`E3c` (LIST 0.15 s rows, FINE 0.075 s steppers, one header), and
+Q18 is confirmed for `E0c` (soft-21 custom rule defaults OFF, inert in the Daily).
+
 
 - **Q1 (E0d)** does the shake fire for an NPC's refused action, or only the human's? Rec: human
   only -- an NPC refusal is not your action.

@@ -217,3 +217,66 @@ the point of the name lists); `grep -c '^ITEM:'` is 1 for every file; `bash -n` 
 Suite floor is still **867 at `3441873`** (`ctest --test-dir build -N` -> `Total Tests: 867`);
 no code changed in this session, only 0.8's planning documents and its launcher.
 
+
+## 2026-12-07 (late) -- ROUND 2 ANSWERED (21/21), applied; two defects in my own output fixed
+
+The operator answered every GROUP 6 call. Read the sheet, then wrote each answer into the manifest
+that owns it as an `OPERATOR DECISION (2026-12-07, ROUND 2)` block: `PHASE_E0d` (Q1-Q6),
+`PHASE_E1c` (Q7-Q10), `PHASE_E3c` (Q11-Q12 + Q17), `PHASE_E6a` (Q13-Q16), `PHASE_E1d` (Q19-Q20),
+`PHASE_E5a` + `PHASE_E3b` (Q17), `PHASE_E0c` (Q18). Q21 (E5b-3) confirms the existing plan: the leg
+prints the frame-by-frame evidence, the operator picks keep / throttle / gate-behind-harness from it.
+
+MEASURED for the three answers that changed a phase:
+- **Q7** -- "only on the regular table ... if a player cannot bet anymore during the daily
+  challenge, the challenge immediately ends." The Daily's end door already exists:
+  `Game::finishDailyShoe(const ShoeRecord&)` at `src/Game.cpp:420` -> `commitDailyResult` ->
+  `dailyComplete_ = true` (`:440`) -> `rebuildDailySummaryCache()` -> `appMode = AppMode::DailySummary`
+  (`:446`) -> log "Daily <key> complete: net N ... No further shoe." (`:449-450`). The tree ALREADY
+  names the bust condition for NPCs and NOT for the human: `src/Game.cpp:2203-2208`,
+  `players[i].getBankroll() < activeMinBet()` -> "<name> is out of chips and sits out this round" +
+  `setBet(0)`; the human path returns SILENTLY from `Game::confirmBet()` at `:2158` (below
+  `activeMinBet()`, defined `:2145`, or above `Constants::MAXIMUM_BET`) and at `:2164-2167`
+  (above `players[0].getAvailableBankroll()`, "Not enough bankroll. Available: N."). E1c is now a
+  two-exit item with a negative test (tournament / practice / drill: no modal, no early end);
+  TIMEOUT 4,200 -> 4,800; a Daily-exit postcheck was added; SCOPE needed no new file (the door is
+  in `src/Game.cpp`).
+- **Q11** -- the side bet gets NO typed field. E3c shrank: typed entry is main-bet only; the `T`
+  key, the side-bet field and the typed-vs-100-cap case are OUT (recorded in E3c and in E3b).
+- **Q12** -- "shift +100, no ctrl, plus typed entry": ONE coarse tier, Shift = ±100. Arithmetic for
+  the report: main bet 1 -> 500 = 5 Shift presses, 3 keystrokes typed; the 1-chip FINE step stays
+  for fine control (37.3 s end to end at 0.075 s, measured from `InputHandler.cpp:1896`'s 0.15 s).
+- **Q17** -- LIST 0.15 s (rows; the wheel's proven number) / FINE 0.075 s (steppers), one header,
+  E5a names it, E3b/E3c consume it. **Q18** -- soft-21 rule defaults OFF, inert in the Daily
+  (`include/DailyChallenge.hpp:99`, `include/SessionLifecycle.hpp:78`).
+
+CLOCK, re-summed by script (not by hand, after last session's off-by-600 slip): legs
+**88,200 s = 24.50 h** -- A 42,000 / B 24,600 / C **21,600** (E1c at 4,800). Wall-bound worst
+2-pass: A 75.0 h (inside the 80 h cap) / B 45.0 h / C 37.5 h. `--go ALL` (21) is 157.5 h, over the
+cap -- three nights stays.
+
+DEFECTS IN MY OWN OUTPUT, found by auditing and fixed:
+1. `PHASE_E1c.md:188` carried a SECOND column-0 `TIMEOUT:` line ("TIMEOUT: 4,200 -> **4,800**")
+   from an inserted prose block -- a duplicate schema key whose value is not an integer, i.e. a
+   parser keyed on `^TIMEOUT:` that reads the last match gets garbage. Reworded and indented; the
+   two `RUBRIC:` column-0 headings (`PHASE_E1d.md:180`, `PHASE_E6a.md:176`) were indented the same
+   way. Key audit over all 21 manifests now: **0 duplicate schema keys, 21/21 TIMEOUT parse as
+   integers**. (The remaining column-0 `Exemplar:` / `DEPENDS_ON:` strings are 0.7's header
+   convention and are inert.)
+2. A harness artifact, DOCUMENTED not fixed (shared with 0.6/0.7, cosmetic, do not touch the
+   harness the night before a launch): `hetero_phase.py:608-610` appends a bare comment line to the
+   PREVIOUS list bullet, so in a list block each `# RED TODAY:` comment lands on the check ABOVE it,
+   and a comment placed above the FIRST bullet is dropped with a "unparsed step0 line" note. It is
+   display/attribution only -- the appended text begins with `#`, so the shell treats it as a
+   comment and pass/fail is unaffected. Proof: the E1c control re-run after the edits
+   (`hetero_replay.py --manifest .summaries/0.8/PHASE_E1c.md --item E1c --expect unlanded`)
+   executed all 7 checks as intended: **1/7 green (the labelled 867 floor), 6 red, CONTROL PASSED**.
+   Read the gate logs knowing the comment labels are shifted by one row.
+
+VERIFICATION after the round-2 edits: `--check A`, `--check B`, `--check C` **all rc=0** --
+gate 1 "all claims already matched the tree", gate 2 "ALL GREEN", gate 3 no UNBUILT item,
+gate 5 "no slack warning". Structural audit over the 21: balanced `step0` fences, `^ITEM:` = 1 per
+file, ORDER unique 1..21, all 18 schema keys present, ORDER non-monotonic in glob order by design
+(nights are NAME lists, and the launcher's coverage gate enforces them). Suite floor unchanged at
+**867 at `3441873`**; no code in `src/`/`include/`/`tests/` changed in this session -- 0.8 planning
+documents, `ANSWERS_08.md`, and the launcher only.
+

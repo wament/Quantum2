@@ -154,8 +154,18 @@ OPERATOR DECISION (2026-12-07) -- answered in `.summaries/0.8/DECISIONS_08.md`, 
 - **E5a-3: correct** -- no wrap; Up at the top stays at the top, asserted.
 - **E5a-4: yes** -- the panel gets the wheel's hover-select parity in the same item
   (`applyMenuRowSelection` on MouseMoved, `src/InputHandler.cpp:1902`).
+
 SCOPE CHANGE: the cap is not one number -- it is one named policy with a LIST rate (0.15 s, rows)
   and a FINE rate (0.075 s, steppers). E3b/E3c consume the FINE rate; the wheel keeps the LIST
   rate. If E3b lands first, it names the constant and E5a reuses the name -- never a second one.
+
+OPERATOR DECISION (2026-12-07, ROUND 2) -- **Q17 CONFIRMED**: one named repeat policy, TWO rates,
+in ONE header -- **LIST 0.15 s** (row arrows; the wheel's proven number,
+`src/InputHandler.cpp:1896`) and **FINE 0.075 s** (value steppers; the operator's "2x as fast").
+This item NAMES the policy and the two constants; the wheel keeps LIST, `PHASE_E3b` and
+`PHASE_E3c` consume FINE. Not a Rec any more -- assert the names exist in one header and that no
+second repeat literal appears in `src/InputHandler.cpp`. (The operator also confirmed, Q21, that
+E5b-3's top-right churn is answered from that leg's frame-by-frame report -- nothing for this item.)
+
 
   - .summaries/0.8/RESULT_E5a.md

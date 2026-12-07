@@ -156,3 +156,27 @@ COMMIT: feat(E6a): Escape pauses in every activity and asks before quitting from
 DRIVER: verify
 ```
 
+
+---
+
+OPERATOR DECISION (2026-12-07, ROUND 2) -- GROUP 6 is ANSWERED; the calls above are CLOSED.
+- **Q13: yes** -- the pause screen inside an activity shows **Resume / Restart / Quit to menu**,
+  with the middle row NAMED for the activity (a drill restarts the drill, the sim setup restarts
+  the setup, the rules/stats/achievements/history screens drop the middle row and offer
+  Resume / Quit to menu).
+- **Q14: yes -- pausing FREEZES the tournament clock and a drill's question timer.** A timed
+  tournament that keeps running behind the pause menu is a fairness bug, so assert the clock and
+  the timer are unchanged across a pause/resume cycle, same seeded shoe.
+- **Q15: yes** -- "back a step" lands on **the screen the submenu opened from**, not always the
+  main menu. The leg names the screens it treats as submenus (rules, stats, achievements, sim
+  setup, history) and asserts the return target for each, including one opened from the Daily.
+- **Q16: yes** -- the window's **X saves and quits** (today's `Game::persistOnExit()` behaviour,
+  `Game.cpp:269-271`); the "Quit Game?" dialog is the **Escape key's** door on the main menu, not
+  the window button's.
+  RUBRIC: the felt's Escape row stays byte-identical; Escape in every activity enters the pause
+screen and Resume returns to the SAME activity with nothing advanced (no round state, no clock,
+no drill timer, no tween); pause writes NO profile, quit-to-menu writes it exactly once; the
+main-menu dialog has Yes/No (default No), Enter on Yes = save-then-quit, a second Escape closes
+the dialog. The report's table of Escape sites (from `grep -n "Key::Escape" src/InputHandler.cpp`)
+must be complete, including the daily summary, sim setup, name entry and shoe-code entry.
+

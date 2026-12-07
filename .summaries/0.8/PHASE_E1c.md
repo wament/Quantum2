@@ -75,7 +75,8 @@ DO_NOT_TOUCH:
   - RESULT.md
   - any METRICS.jsonl
   - build/
-TIMEOUT: 4200  # medium: a state, a modal, a profile write, a stat, a dashboard row
+TIMEOUT: 4800  # medium: a state, a modal, a profile write, a stat, a dashboard row, AND the
+               # Daily's immediate-end exit (operator ROUND-2 answer Q7, 2026-12-07)
 READ_BUDGET: src/Game.cpp BY RANGE ONLY (30,866 tok -- NEVER open whole): lines 260-300
   (persistOnExit, ~1,600 B ~400 tok), lines 1840-1940 (the bet/refusal gates), lines 2150-2350
   (the commit gate + deal, ~8,000 B ~2,000 tok). include/GameRecord.hpp BY RANGE (5,533): lines
@@ -133,6 +134,8 @@ POSTCHECK:
   - bash -c 'ctest --test-dir build -R "Lose:restart:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed" && echo "the bust/restart cases are GREEN, not merely registered"'
   # RED TODAY: no named bust predicate
   - bash -c 'grep -q "isBusted" src/Game.cpp && echo "the bust condition is one named predicate"'
+  # RED TODAY: no bust exit in the Daily (the run has no "cannot bet" condition at all)
+  - bash -c 'grep -q "finishDailyShoe" src/Game.cpp && grep -q "isBusted" src/Game.cpp && echo "the Daily bust route reaches the Daily end"'
   # RED TODAY: RESULT.md carries no BUST-RESTART: line
   - bash -c 'grep -q "^BUST-RESTART:" RESULT.md && echo "the restart contract is on the record"'
   # FLOOR, NOT THE FEATURE GATE
@@ -144,4 +147,49 @@ DONE_WHEN: A seat that cannot cover the minimum sees "You Lose. Restart?"; Resta
 COMMIT: feat(E1c): busting shows "You Lose. Restart?" and counts numRestarts
 DRIVER: verify
 ```
+
+
+---
+
+OPERATOR DECISION (2026-12-07, ROUND 2) -- GROUP 6 is ANSWERED; the calls above are CLOSED.
+- **Q7 (this one changes the item): "not the daily either. only on the regular table. if a player
+  cannot bet anymore during the daily challenge, the challenge imediately ends."** So the
+  "You Lose. Restart?" modal is **`AppMode::Playing` ONLY**. In the **Daily** there is NO modal and
+  NO restart: a bust ENDS THE CHALLENGE immediately, through the door the tree already owns --
+  `Game::finishDailyShoe(const ShoeRecord&)` (`src/Game.cpp:420`), which books the run
+  (`commitDailyResult`), sets `dailyComplete_ = true` (`:440`), rebuilds the summary cache and
+  lands on `AppMode::DailySummary` (`:446`), logging "Daily <key> complete: net N ... No further
+  shoe." (`:449-450`). Tournament, practice and the drills: NOTHING (no modal, no early end).
+- **Q8: yes** -- the restart resets the STACK only; career stats, shoe history and achievements
+  stay (assert it).
+- **Q9: career** -- `numRestarts` is a `PlayerStats` int (`include/GameRecord.hpp:37-71`), saved to
+  the profile (additive json) and printed on the stats dashboard.
+- **Q10: okay** -- rows "Yes" / "No", **default on No**, Enter activates, Escape closes (E6a's
+  rule; the two dialogs share one band helper).
+
+MEASURED GAP (the tree already names this state for NPCs, and not for the human):
+`src/Game.cpp:2203-2208` -- `if (players[i].getBankroll() < activeMinBet())` →
+"<name> is out of chips and sits out this round" + `setBet(0)`. The HUMAN path has no such branch:
+`Game::confirmBet()` returns **silently** at `:2158` (the wager is below `activeMinBet()`, defined
+at `:2145`, or above `Constants::MAXIMUM_BET`) and at `:2164-2167` (above
+`players[0].getAvailableBankroll()`, logging "Not enough bankroll. Available: N."). E1c gives the
+human seat the same named condition, with a door appropriate to the mode.
+
+SCOPE CHANGE / rubric additions (the leg asserts these four, separately):
+  1. the bust condition is ONE named predicate on the human seat, the NPC branch's own
+     comparison -- `getAvailableBankroll() < activeMinBet()` -- evaluated where the human's commit
+     is refused, not only at the deal gate;
+  2. TWO exits by mode: `AppMode::Playing` → the "You Lose. Restart?" modal (Yes/No, default No);
+     the Daily → NO modal, the challenge ends through `finishDailyShoe` and lands on
+     `AppMode::DailySummary`, with the run BOOKED exactly like any finished Daily shoe (streak,
+     history row, `dailyComplete_` true, "No further shoe");
+  3. a NEGATIVE test: a tournament, a practice session and a drill show NO modal and NO early end;
+  4. the NPC sit-out branch at `:2203-2208` is NOT touched -- it is the model, not the bug.
+  TIMEOUT was raised 4,200 -> **4,800** (the header above is authoritative). The Daily exit and
+  its booking are real added scope; night C's legs are 21,600 s and C's worst 2-pass is unchanged
+  at 37.5 h (the wall, not the legs, is the bound).
+SCOPE needs NO new files: `finishDailyShoe` lives in `src/Game.cpp`, already listed.
+The FIRST_RED_TEST gains cases (g) and (h): (g) a bust in a Daily run lands on
+`AppMode::DailySummary` with the result booked and NO modal drawn; (h) the same bust at the
+regular table draws the modal, and No leaves the seat and the stack untouched.
 

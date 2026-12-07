@@ -164,3 +164,24 @@ COMMIT: feat(E1d): the Simulation Lab runs the real Simulator engine -- the stub
 DRIVER: verify
 ```
 
+
+---
+
+OPERATOR DECISION (2026-12-07, ROUND 2) -- GROUP 6 is ANSWERED; the calls above are CLOSED.
+- **Q19: yes** -- the Lab runs **chunked** (`Simulator::start()/step()/pollProgress()/join()`) with
+  the progress lines the 0.5 simulator screen prints (percentile band, time-to-double, hands/s).
+  A 100,000-hand synchronous run freezes the window, so `runAll()` stays the TESTS' path only.
+  `step()` advances ONE chunk per frame; the gate may use `runAll()` headless.
+- **Q20: yes** -- **delete the stub pricing path.** Keep `demoSummary()` ONLY as a fixture, and
+  only if a named test needs it: `grep -n "demoSummary" tests/test_sim_lab_surface.cpp` and list
+  the callers in the report. If a test needs a constructed `RunSummary`, build it from a
+  constructed `SimResult` through `fromResult()` instead -- that is the better fixture, and it
+  tests the mapping on the way.
+  RUBRIC: one engine (`liveGamesForTest()` 1 during a run, 0 after join());
+`grep -n "dealerCard == 11" src/SimLabSurface.cpp` EMPTY; the stale header comment at `:8`
+corrected; the seeded 100,000-hand run's |edge| <= 2.5% with the seed, `wagered` and the settled
+hand count printed; ruin REPORTED (`ruinCount`, the hand it died on) and never silently refilled;
+the 0.5 simulator screen byte-identical (`src/Simulator.cpp` additions only, its tests green
+unedited). If the 100,000-hand gate exceeds 10 minutes of wall clock, report the measured time and
+the hand count you gated at -- do NOT quietly shrink the operator's window.
+

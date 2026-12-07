@@ -1,13 +1,21 @@
 # 0.8 OPERATOR DECISION SHEET -- every OPEN_DECISIONS, organized, with the context each needs
 
-**STATUS (2026-12-07): ANSWERED.** 63 of 64 have a `YOUR CALL:` (64 `### E` headings); one is open
-by design -- **E5b-3** (the top-right redraw), a measurement question whose plan is
-`ANSWERS_08.md` section 6. Every answer has been copied into its manifest as an
-`OPERATOR DECISION (2026-12-07)` block, so the coder records your call in `RESULT_E<x>.md`.
+**STATUS (2026-12-07): FULLY ANSWERED.** GROUPS 1-5: 63 of 64 have a `YOUR CALL:` (64 `### E`
+headings); the one open by design is **E5b-3** (the top-right redraw), and round-2 **Q21 confirms**
+the plan -- the leg prints the frame-by-frame evidence and the operator chooses keep / throttle /
+gate behind the harness from that report. **GROUP 6: 21 of 21 ANSWERED.** Every answer is copied
+into its manifest as an `OPERATOR DECISION (2026-12-07[, ROUND 2])` block. Three answers carry
+real scope, recorded in `ANSWERS_08.md`:
+**Q7** -- "You Lose. Restart?" is the **regular table only**; the **Daily ends immediately** on a
+bust (through `Game::finishDailyShoe`, `src/Game.cpp:420` -> `AppMode::DailySummary`); E1c's
+TIMEOUT went 4,200 -> 4,800.
+**Q11** -- the side bet gets **no typed field**: the typed wager is main-bet only (E3c shrank).
+**Q12** -- the coarse step is **Shift = ±100, no Ctrl** (1 -> 500 in 5 presses).
 Your answers created **five new features**, which are night C's items (`PHASE_E0d/E1c/E1d/E3c/E6a`,
-`ORDER` 17-21); their open calls are in **GROUP 6** at the foot of this file, and the context for
+`ORDER` 17-21); their open calls were **GROUP 6**, now closed. The context for
 the two questions you asked me is in **`ANSWERS_08.md`** (the two simulator engines, and the
 "1 to 500 without 10+ seconds" arithmetic).
+
 
 Original count: 64 open decisions across 16 manifests (`grep -c '^### E' DECISIONS_08.md` = 64).
 Answer inline on the `YOUR CALL:` line, or reply with the
@@ -552,18 +560,21 @@ YOUR CALL: yes
 
 ---
 
-## GROUP 6 -- NIGHT C (21): the calls your own answers created
+## GROUP 6 -- NIGHT C (21): the calls your own answers created -- **ANSWERED 21/21 (2026-12-07)**
 
-These are new: your answers asked for five features that had no manifest, so they now have
+These were new: your answers asked for five features that had no manifest, so they now have
 manifests (`PHASE_E0d/E1c/E1d/E3c/E6a`) and open calls of their own. Context for Q12-Q17 is
-`ANSWERS_08.md` sections 2-3. `Rec:` is mine; the line is yours.
+`ANSWERS_08.md` sections 2-3. **All 21 are answered** and each answer is written into its manifest
+as an `OPERATOR DECISION (2026-12-07, ROUND 2)` block; the three that changed a phase's shape
+(Q7, Q11, Q12) are narrated in `ANSWERS_08.md` section 5. Night C has **no open call** blocking a
+launch.
 
 ### Q1 (E0d) · Does the shake fire for an NPC's refused action, or only the human's?
 Context: the refusals all funnel through `Game::logInvalidAction` (`src/Game.cpp:1853, 1861, 1867,
 1873, 1883`, `Game::split()` at `:1922`), so arming it there catches both. An NPC refusal is not
 the player's action.
 Rec: human seat only.
-YOUR CALL:
+YOUR CALL: only human
 
 ### Q2 (E0d) · The deny sound: a new asset, or reuse one that exists?
 Context: `assets/sounds/` is win / card / lose / bet / blackjack / chip; `SoundManager::playSound`
@@ -571,36 +582,36 @@ Context: `assets/sounds/` is win / card / lose / bet / blackjack / chip; `SoundM
 name in `Constants::Sound` (`include/Constants.hpp:310-315`) + a file. `tools/` has no audio
 generator, so a new .wav means a checked-in stdlib-only script writes it.
 Rec: a new `deny.wav` (short low blip) -- `lose.wav` already means "the round was lost".
-YOUR CALL:
+YOUR CALL: yes
 
 ### Q3 (E0d) · The shake's shape?
 Context: it is a draw-time x-offset on the seat's fan; the felt is in scaled world units, so
 pixels do not survive resizing. E2a/E2b/E3a assert the layout, so the offset must return to 0.
 Rec: ±4 world units, 3 cycles in 0.5 s, decaying, horizontal ("back and forth").
-YOUR CALL:
+YOUR CALL: yes
 
 ### Q4 (E0d) · Which refusals shake -- the two you named, or every refused human action?
 Context: you named a split at max hands and double-after-split off. The choke point also carries:
 hit on a finished hand, double on a split ace, double with < 2 cards, "cannot afford the bet".
 Rec: every refused human action at the choke point -- one rule, no exceptions to remember.
-YOUR CALL:
+YOUR CALL: yes 
 
 ### Q5 (E0d) · Is 0.5 s fixed at every speed (Slow .. Hyper/Gamer)?
 Rec: fixed -- feedback, not pacing. (Your E4c-3 answer made speed = pause time between actions.)
-YOUR CALL:
+YOUR CALL: yes 
 
 ### Q6 (E0d) · Does a mouse click on a disabled control shake too, or only the key path?
 Context: the drill's response buttons are E4b/E4d's surface; the felt's buttons are the pause/rules
 rows.
 Rec: both -- the cue is about the refusal, not the device.
-YOUR CALL:
+YOUR CALL: yes
 
 ### Q7 (E1c) · Which modes show "You Lose. Restart?"
 Context: the Daily runs a FIXED stack and ignores custom rules (`include/DailyChallenge.hpp:99`);
 the tournament ends with a leaderboard (`src/GameRenderer.cpp:1163`); the drills reseed their own
 practice stack (`include/DrillScorer.hpp:136`).
 Rec: the regular table and the Daily. Not the tournament, not practice, not the drills.
-YOUR CALL:
+YOUR CALL: not the daily either. only on the regular table. if a player cannot bet anymore during the daily challenge, the challenge imediately ends.
 
 ### Q8 (E1c) · Does the restart reset the STACK only, keeping career stats / shoe history /
 achievements?
@@ -608,83 +619,83 @@ Context: `PlayerStats` (`include/GameRecord.hpp:37-71`) is the career record wri
 the stack is `Player::getBankroll()`; the default is `Constants::GameConfig::STARTING_BANKROLL =
 10000` (`include/Constants.hpp:329`).
 Rec: stack only.
-YOUR CALL:
+YOUR CALL: yes
 
 ### Q9 (E1c) · Is `numRestarts` career (saved), session, or both?
 Rec: career int in `PlayerStats`, printed on the stats dashboard (`include/StatsDashboard.hpp`,
 `include/ModeStatsLabels.hpp`).
-YOUR CALL:
+YOUR CALL: career
 
 ### Q10 (E1c) · The prompt's rows: one "Restart", or "Yes"/"No"?
 Context: your Escape rule (critiques.md:38) says Escape closes a pop-up, so a two-row dialog has a
 consistent key story.
 Rec: Yes / No, default on No, Enter activates, Escape closes.
-YOUR CALL:
+YOUR CALL: okay
 
 ### Q11 (E3c) · How does typing start, and does the side bet get a field?
 Context: the tree's text fields are `sf::Event::TextEntered` at `src/InputHandler.cpp:1465-1500`
 (name entry) and `:1502-1580` (shoe code); both are their own screens.
 Rec: type digits straight at the betting state for the main bet; `T` opens a field for the side bet.
-YOUR CALL:
+YOUR CALL: the side bet doesn't need that functionality, the limits are low enough that we don't need a digit entry field.
 
 ### Q12 (E3c) · The main bet's coarse step sizes and their keys?
 Context: your "1 to 500 without 10+ seconds" (E5a-2). A 1-chip step at 0.075 s is 37 s for 499
 steps; Shift/Ctrl presses are 20 and 5.
 Rec: Shift = +25, Ctrl = +100, plus typed entry.
-YOUR CALL:
+YOUR CALL: shift +100, no ctrl, plus typed entry. 
 
 ### Q13 (E6a) · The pause screen's rows inside each activity?
 Context: the felt's pause rows are `pauseMenuItems()` (`src/GameRenderer.cpp:1316-1322`); the
 trainer, tournament, stats, achievements, rules, sim setup and history screens have no pause today
 -- their Escape goes to `returnToMainMenu` (`src/InputHandler.cpp:176-201`).
 Rec: Resume / Restart / Quit to menu, with the middle row named per activity.
-YOUR CALL:
+YOUR CALL: yes 
 
 ### Q14 (E6a) · Does pausing freeze the tournament clock and a drill's question timer?
 Rec: yes, both. A timed tournament that keeps running behind a pause menu is a fairness bug.
-YOUR CALL:
+YOUR CALL: yes 
 
 ### Q15 (E6a) · Which screens are "submenus" that go back a step, and where does back land?
 Context: your words (critiques.md:37) are "on the main menu, or in a sub menu, escape should close
 the menu and go back a step".
 Rec: back to the screen it opened from, not always the main menu.
-YOUR CALL:
+YOUR CALL: yes
 
 ### Q16 (E6a) · Does the window's X button show "Quit Game?", or save-then-quit as today?
 Context: every exit route already saves via `Game::persistOnExit()` (the B7 choke point,
 `Game.cpp:269-271`).
 Rec: X saves and quits; the dialog is your word for the Escape key.
-YOUR CALL:
+YOUR CALL: yes
 
 ### Q17 (E5a / E3b) · Confirm the ONE repeat policy with TWO rates.
 Context: the wheel's cap is 0.15 s (`src/InputHandler.cpp:1896`); your E3b-1 answer is "2x as
 fast" for steppers. Two numbers in one named policy, one header.
 Rec: LIST rate 0.15 s (row arrows, the wheel), FINE rate 0.075 s (wager steppers).
-YOUR CALL:
+YOUR CALL: yes
 
 ### Q18 (E0c) · The "hit on soft 21" custom rule: default, and its behaviour in the Daily?
 Context: the Daily ignores the player's custom rules (`include/DailyChallenge.hpp:99`,
 `include/SessionLifecycle.hpp:78`); a pre-existing profile must still load, so the json field is
 additive.
 Rec: default OFF (today's shipped behaviour); inert in the Daily.
-YOUR CALL:
+YOUR CALL: yes 
 
 ### Q19 (E1d) · The Lab's run: chunked with progress, or synchronous?
 Context: `Simulator` offers both (`include/Simulator.hpp:161-182`); the 0.5 screen uses the chunked
 path and prints percentiles / time-to-double.
 Rec: chunked, with the progress lines -- a 100,000-hand synchronous run freezes the window.
-YOUR CALL:
+YOUR CALL: yes
 
 ### Q20 (E1d) · Delete the stub pricing ladder, or keep `demoSummary()` as a fixture?
 Context: `tests/test_sim_lab_surface.cpp` builds `RunSummary` rows today; the ladder is
 `src/SimLabSurface.cpp:533`.
 Rec: delete the pricing path; keep a fixture only if a named test needs it.
-YOUR CALL:
+YOUR CALL: yes
 
 ### Q21 (E5b-3) · The top-right text -- keep it, throttle it, or gate it behind the harness?
 Context: this is the one open blocker. The leg instruments the region for ~30 frames (harness dump
 ON and OFF) and prints each draw site with its rect and per-frame delta, then stops here. Plan:
 `ANSWERS_08.md` section 6.
 Rec: answer from the leg's first report section -- the second pass closes it.
-YOUR CALL:
+YOUR CALL: yes
 

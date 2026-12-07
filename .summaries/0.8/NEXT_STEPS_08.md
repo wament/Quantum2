@@ -72,9 +72,11 @@ band helper (first to land names it), E3c consumes E5a's named rates, E0d hooks 
 - `.summaries/0.8/PHASE_LEDGER.md` is the phase's append-only PROSE ledger (the healthcheck
   knows the name and skips it as a manifest -- `hetero_healthcheck.py:397`).
 - `.summaries/0.8/DECISIONS_08.md` is the OPERATOR DECISION SHEET: every open call across the
-  manifests, grouped, each with the citations it needs and a `YOUR CALL:` line. **It is ANSWERED
-  (63/64, 2026-12-07)** -- every answer is copied into its manifest as `OPERATOR DECISION
-  (2026-12-07)`, and GROUP 6 carries the 21 new calls night C's items raised.
+  manifests, grouped, each with the citations it needs and a `YOUR CALL:` line. **It is FULLY
+  ANSWERED (2026-12-07: 63/64 in GROUPS 1-5 + GROUP 6's 21/21)** -- every answer is copied into
+  its manifest as `OPERATOR DECISION (2026-12-07[, ROUND 2])`. The one line open by design is
+  **E5b-3**, which cannot be answered before the evidence exists (see the next bullet and
+  `ANSWERS_08.md` section 6).
 - `.summaries/0.8/ANSWERS_08.md` is the REASSESSMENT: the answers to the operator's two questions
   (the two simulator engines, measured; the "1 to 500 without 10+ seconds" arithmetic), the table of
   answers that changed a phase's shape, the three-night plan, and round 2.
@@ -87,12 +89,15 @@ band helper (first to land names it), E3c consumes E5a's named rates, E0d hooks 
    -> `Total Tests: 867`). It is a FLOOR, not the feature gate: it COUNTS tests. The gate that
    RUNS the cases is each manifest's `ctest --test-dir build -R "<tag>"` check (trap 32). The
    floor is the harness's, never a number the coder writes.
-3. `DECISIONS_08.md` is **ANSWERED** (63/64, 2026-12-07): each manifest carries its
-   `OPERATOR DECISION (2026-12-07)` block, so a coder records the operator's call, it does not
-   invent a rule. The one open line is **E5b-3** (the top-right redraw): the leg ships the fixes
-   the operator approved, prints the frame-by-frame evidence for the top-right draw site, and STOPS
-   at keep / throttle / gate-behind-the-harness. Night C's 21 new calls (GROUP 6) are open and each
-   has a `Rec`.
+3. `DECISIONS_08.md` is **FULLY ANSWERED** (63/64 + 21/21, 2026-12-07): each manifest carries its
+   `OPERATOR DECISION` block, so a coder records the operator's call, it does not invent a rule.
+   Night C's 21 calls closed with real scope in three of them: **Q7** makes E1c a two-exit item
+   (the modal at the regular table; in the Daily a bust **ends the challenge immediately** through
+   `Game::finishDailyShoe`, `src/Game.cpp:420`, landing on `AppMode::DailySummary`), **Q11** drops
+   the side-bet typed field from E3c, **Q12** sets the coarse step to **Shift = ±100, no Ctrl**.
+   The one line open by design is **E5b-3** (the top-right redraw): the leg ships the fixes the
+   operator approved, prints the frame-by-frame evidence for the top-right draw site, and STOPS
+   at keep / throttle / gate-behind-the-harness (Q21 confirms that plan).
 4. The verdict lines the planner did NOT settle: `DEALER-SOFT-RULE:` (E0a),
    `NPC-SOFT-FALLTHROUGH:` (E0b), `STAND-AT-21:` (E0c), `ALL-IN-RULE:` (E1a), `CURVE-SOURCE:`
    (E1b), `SEAT-STACK:` (E2a), `PILL-GEOMETRY:` (E2b), `BANNER-BAND:` (E2c), `SIDEBET-PAYTABLE:`
@@ -162,7 +167,7 @@ severe overlap.
 Files that exist now, all verified: **21 manifests** `PHASE_E0a.md`..`PHASE_E6a.md` (ORDER 1-21
 across three nights, one `ITEM:` each, sizes 9,731-14,439 B), `NEXT_STEPS_08.md` (this index),
 `critiques.md` (the operator's words, unedited, 39 lines), `DECISIONS_08.md` (64 decisions,
-**ANSWERED 63/64** -- only E5b-3 open -- plus GROUP 6's 21 new calls for night C),
+**ANSWERED 63/64**, plus GROUP 6 **ANSWERED 21/21** -- 84 calls, 83 closed, E5b-3 open by design),
 `ANSWERS_08.md` (the reassessment: the two-engine context, the 1-to-500 arithmetic, the
 shape-change table, round 2), `PHASE_LEDGER.md` (the prose ledger: the clock arithmetic, the gate
 rehearsal, every planning and post-answer measurement), and the `handoff_prompt.md` symlink ->
@@ -186,15 +191,21 @@ directly, on a NEW night-C manifest: `hetero_replay.py --manifest .summaries/0.8
 `--go A` = night A (E0a..E3b = ORDER 1-10), `--go B` = night B (E4a..E5b = ORDER 11-16),
 `--go C` = night C (E0d E1c E3c E6a E1d = ORDER 17-21), `--go ALL` = all 21 in one night.
 Overridable env: `ITEM_TIMEOUT=13500 TOTAL_BUDGET=288000`.
-The TIMEOUT slate sums to 87,600 s = 24.33 h of leg time (A 42,000 + B 24,600 + C 21,000); 2
-passes = 48.67 h. Worst 2-pass per night at the 13,500 s wall: A (10) 270,000 s = 75 h inside the
-80 h cap; B (6) 162,000 s = 45 h; C (5) 135,000 s = 37.5 h. ALL 21 in one night is 567,000 s =
+The TIMEOUT slate sums to **88,200 s = 24.5 h** of leg time (A 42,000 + B 24,600 + C 21,600; C is
+21,600 after Q7 put E1c at 4,800); 2 passes = 49.0 h. Worst 2-pass per night at the 13,500 s wall:
+A (10) 270,000 s = 75 h inside the 80 h cap; B (6) 162,000 s = 45 h; C (5) 135,000 s = 37.5 h.
+ALL 21 in one night is 567,000 s =
 157.5 h, which the cap cuts mid-slate -- that is why 0.8 is three nights. Run C LAST: E1d consumes
 E1b's plot work, E1c and E6a share one modal helper, E3c consumes E5a's rates, E0d hooks E0b's
 refusals. Re-measure before every launch
 (`hetero_overnight.funding_warnings()`); never shorten a leg to buy slack (traps 8/26: a funded
 leg with no gate slack is a round killed mid-build for arithmetic).
 Watch: `tail -f /tmp/overnight.out` · `python3 hetero/lib/hetero_overnight.py --status`.
+Log-reading note (measured 2026-12-07): the manifest parser appends a bare comment line to the
+PREVIOUS bullet (`hetero_phase.py:608-610`), so in the gate log each `# RED TODAY:` label appears
+attached to the check ABOVE the one it describes, and a comment above a block's first bullet is
+dropped. It changes no verdict (the text is a shell comment) -- read the labels knowing they are
+shifted one row. Same in 0.6/0.7 logs.
 Stop: `hetero/bin/hetero_stop.sh`. Do not poll a live queue (trap 28).
 
 

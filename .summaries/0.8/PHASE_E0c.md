@@ -163,7 +163,24 @@ OPERATOR DECISION (2026-12-07) -- answered in `.summaries/0.8/DECISIONS_08.md`, 
 - **E0c-2: (b)** auto-advance the finished hand, never skip a live hand's input.
 - **E0c-3: yes** -- the split-21 closes DOUBLE too; a dealt natural keeps 3:2.
 - **E0c-4: yes** -- one status word ("STAND") via `drawStatusLabel`, no modal.
+
 SCOPE CHANGE: the custom-rule toggle (struct field + json + settings row + engine gate + the
+Daily's fixed rules, which IGNORE the player's custom rules -- `include/DailyChallenge.hpp:99`,
+`include/SessionLifecycle.hpp:78`: say explicitly what the Daily uses) is now IN this item, so
+`TIMEOUT` went 3,600 -> 4,200 and `include/GameRules.hpp` (the struct AND its additive json
+hooks at `:47-56`) + `src/GameRules.cpp` (the row table at `:40`, the flip at `:82`) joined SCOPE.
+The profile stores the whole `GameRules` object, so `include/Serialization.hpp` and
+`src/SessionLifecycle.cpp` are NOT in scope and stay closed -- if the new field proves to need
+them, STOP and record that rather than opening a 6,468 / 7,596 tok file. If the leg is at the
+wall, the gate + tests land first and the settings row is reported as the unfinished half.
+
+OPERATOR DECISION (2026-12-07, ROUND 2) -- **Q18 CONFIRMED**: the "hit on soft 21" custom rule
+**defaults OFF** (today's shipped behaviour: 21 is not hittable), and it is **inert in the Daily**,
+which runs its own fixed rules and ignores the player's custom rules (`include/DailyChallenge.hpp:99`,
+`include/SessionLifecycle.hpp:78`). The json field is additive, so a profile saved before this
+build loads with the default. Assert three things: default OFF, the toggle flips the gate, and a
+Daily run ignores the toggle.
+
 Daily's fixed rules, which IGNORE the player's custom rules -- `include/DailyChallenge.hpp:99`,
 `include/SessionLifecycle.hpp:78`: say explicitly what the Daily uses) is now IN this item, so
 `TIMEOUT` went 3,600 -> 4,200 and `include/GameRules.hpp` (the struct AND its additive json

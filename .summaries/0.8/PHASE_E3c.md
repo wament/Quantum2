@@ -153,3 +153,26 @@ DRIVER: verify
   a typed 0 / empty Enter; (D7) does typing exist in the drills' wager-less screens at all (keep
   the field out of those modes).
 
+
+---
+
+OPERATOR DECISION (2026-12-07, ROUND 2) -- GROUP 6 is ANSWERED; the calls above are CLOSED.
+- **Q11 (this one REMOVES scope): "the side bet doesn't need that functionality, the limits are
+  low enough that we don't need a digit entry field."** Typed entry is **MAIN BET ONLY**. Drop the
+  side-bet typed field, the `T` key, and the "a typed value respects the side bet's 100 cap" case.
+  The side bet keeps only what E3b owns: step 1, min 1, max `min(100, stack)`, the FINE repeat,
+  and the click +/- 1 on the block.
+- **Q12: "shift +100, no ctrl, plus typed entry."** ONE coarse step: **Shift = ±100** on the main
+  bet's stepper. NO Ctrl tier, NO PageUp/PageDown tier.
+- **Q17: yes** -- one named repeat policy, two rates: **LIST 0.15 s** (row arrows, the wheel's
+  proven number at `src/InputHandler.cpp:1896`) and **FINE 0.075 s** (the wager steppers, your
+  "2x as fast"). E5a names it; this item consumes FINE.
+ARITHMETIC, restated for the report (measured from the tree's numbers, not invented): main bet
+1 -> 500 = **5 Shift presses**, or **3 keystrokes** typed; the 1-chip step at 0.075 s stays for
+fine control (37.3 s end to end, which is why it is not the fast path).
+SCOPE CHANGE: E3c is SMALLER than authored -- no side-bet field, no Ctrl tier. The typed field's
+gates stay: an over-stack typed value clamps to `players[0].getAvailableBankroll()` (the E1a-2
+clamp, `src/Game.cpp:2164`), and a below-minimum result routes to E1c's condition -- the modal at
+the regular table, the immediate Daily end in the Daily (Q7). Enter commits, Backspace edits,
+Escape cancels with the wager unchanged, non-digits never enter the buffer, cap 6 digits.
+
