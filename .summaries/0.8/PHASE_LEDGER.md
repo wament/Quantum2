@@ -280,3 +280,64 @@ file, ORDER unique 1..21, all 18 schema keys present, ORDER non-monotonic in glo
 **867 at `3441873`**; no code in `src/`/`include/`/`tests/` changed in this session -- 0.8 planning
 documents, `ANSWERS_08.md`, and the launcher only.
 
+## 2026-12-07 (night) -- THE REAL CLOCK: measured estimate-vs-actual, and window-sized nights
+
+The operator asked whether an 80 h queue really runs 80 h, and what the past sprints say about
+estimated vs actual task time. Answered by parsing the harness's own records, not by recalling them:
+`.summaries/{0.4,0.5,0.6,0.7,refactor1}/METRICS.jsonl` (`secs` per dispatch, 94 rounds) and the
+`NIGHT_REPORT_*.md` row tables (per-pass secs, pass count, verdict), joined to each manifest's
+declared `TIMEOUT`.
+
+MEASURED, per sprint:
+- **per-pass round wall clock (median / p90 / max):** 0.5 3,838/5,473/6,924 · 0.6 4,481/7,066/7,170 ·
+  **0.7 4,650/7,056/8,677** · refactor1 2,342/4,922/4,922 (0.4, n=4: 3,930/5,709/5,709).
+- **summed round time:** 0.5 28.1 h (27 rounds) · 0.6 18.4 h (15) · **0.7 55.5 h (44)** ·
+  refactor1 3.1 h (4).
+- **queue overhead:** 0.7 is the only sprint whose span is one contiguous window -- span
+  **288,172 s = 80.0 h** for 199,980 s of rounds, i.e. **2,004 s (33 min) per round** of preflight,
+  build, gate, report and preserve. 0.5 (101.0 h), 0.6 (89.0 h) and refactor1 (14.3 h) spans include
+  idle days, so their span-minus-rounds is NOT queue overhead and was not used.
+- **passes per item:** 0.6 1.00 (11 rows/11 items) · 0.7 1.31 (34/26) · refactor1 1.50 (12/8).
+- **items reaching DONE:** 0.6 **11/11 (100%)** · 0.5 22/27 gate-passed (81%) · 0.7 **11/26 (42%)** ·
+  refactor1 3/8 (38%). The spread, not the average, is the planning number.
+- **declared vs actual:** 0.7 declared a median 4,200 s leg; the median round took **3,252 s
+  (0.68x)**, p90 **1.30x**; **13 of 34 rounds (38%) ran to >=90% of their wall** -- the item clock
+  BINDS on more than a third of legs. Worst ratio: refactor1 R5 pass 2 **10,107 s against a declared
+  5,400 s (1.87x)**; 0.7's worst 8,528 s against 5,400 (1.58x).
+- 0.6's report-table `secs` column reads **0** on every row (11 rows, all DONE) -- the column is
+  unusable for 0.6; its round times come from METRICS. Do not quote 0.6 report `secs`.
+
+DERIVED for 0.8 (all-in = round + 2,004 s overhead): **1.85 h per pass typical, 2.52 h at p90;
+1.85 h/item clean, 2.42 h/item 0.7-like, ~3.8 h/item in the tail; the 21-item slate = 38.9-50.8 h of
+wall.** The 88,200 s (24.5 h) TIMEOUT slate is LEG time only -- the 80 h figure is a ceiling, and
+0.7 proved both halves: it *did* fill 80.0 h, and it landed 11 of 26 items doing it.
+
+ACTIONS: the launcher now prints this model at every `--check`/`--go`, and gained window flags --
+`--hours N` (sets TOTAL_BUDGET; HALTS under 14,400 s, the cost of ONE funded leg, because
+`hetero_overnight.py:826` checks the budget BEFORE dispatching, so a 3 h window dispatches ZERO
+items), `--from E0x`, `--only E0a --only E0b`. `NEXT_STEPS_08.md` gained `THE REAL CLOCK` and
+`OVERNIGHT PLAN` tables (4/6/8/10/12/20/80 h windows -> items touched, items expected DONE, nights
+to finish 21).
+
+TWO DEFECTS IN MY OWN NEW CODE, caught by running it and fixed:
+1. The first cut forwarded `--only`/`--from` to `hetero_overnight.py`. **Measured:** `:1049` refuses
+   those flags when more than one manifest is passed ("--only/--from name an ITEM, which is
+   ambiguous across several manifests") and exits 1 -- so a night (5-10 manifests) made gate 5's
+   dry-run print that single refusal and **measure nothing**: the logs showed `rc=0` with a silent
+   slack gate. Rewritten as a MANIFEST-LIST restriction (each 0.8 manifest carries exactly one
+   `ITEM:`, verified `grep -c '^ITEM:'` = 1 x 21), so gate 5 measures exactly the slice that runs.
+   Proven: `--check A --from E1b --hours 10` -> "slice: phase A restricted to 6 item(s)" and gate 5
+   lists E1b..E3b; `--check C --only E1c --only E1d` -> 2 items listed; `--only E1c` on night A ->
+   HALT naming the night's real members; `--check B --from E0a` -> HALT.
+2. `TOTAL_BUDGET=$(( HOURS * 3600 ))` is a bash *integer* expression, so `--hours 8.5` is a syntax
+   error. Converted through python3; `--check A --hours 8.5` now prints "window 8.5 h ... touches
+   3.5-4.6 of the 10" and exits 0.
+
+VERIFICATION after the changes: `--check A`, `--check B`, `--check C` all **rc=0**;
+`--check A --from E1b --hours 10` rc=0 (6-item slice), `--check C --only E1c --only E1d --hours 10`
+rc=0 (2-item slice), `--check A --hours 8.5` rc=0, `--check A --hours 3` **HALTS with the
+arithmetic** (10,800 s < 14,400 s), `--check Z` rc=1, `--check A --only E1c` rc=1, `--check B --from
+E0a` rc=1, `--help` prints the usage block, `bash -n` clean. Also corrected the launcher's stale
+clock comment (87,600 -> **88,200 s**, C 21,000 -> **21,600**, 2 passes 48.67 -> **49.0 h**).
+Suite floor unchanged at **867 at `3441873`**; no `src/`, `include/` or `tests/` file was touched.
+

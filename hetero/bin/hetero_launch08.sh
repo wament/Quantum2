@@ -24,6 +24,26 @@
 #   hetero/bin/hetero_launch08.sh --go C           # gates, then launch night C (E0d E1c E3c E6a E1d = ORDER 17-21)
 #   hetero/bin/hetero_launch08.sh --go ALL         # one night, all 21 -- the cap CUTS it, see the clock block
 #   ... --go C vision                              # 3rd arg `vision` enables vision-QA (off by default)
+#
+# THE WINDOW FLAGS -- because the honest number is the hours the machine is free, not the
+# 80 h ceiling (measured 2026-12-07 from 0.5/0.6/0.7/refactor1: a pass costs 1.85 h all-in
+# typical, 2.52 h at p90; 1.0-1.31 passes per item; 38%-100% of items reach DONE):
+#   --hours N      TOTAL_BUDGET = N*3600. The queue checks the budget BEFORE dispatching each
+#                  item (hetero_overnight.py:826) and marks the rest NOT RUN -- so the night
+#                  ends cleanly at the window, it never truncates a running round. The launcher
+#                  HALTS if the window cannot fund ONE leg (ITEM_TIMEOUT + ~900 s gate = 4.0 h).
+#   --from  E0x    resume a night at item E0x: the night's manifest list is TRUNCATED from that
+#                  item on (the items before it are not dispatched; their rows stay in the report)
+#   --only  E0a --only E0b    run exactly these items (one flag per id, repeatable)
+#   Both are implemented by restricting the MANIFEST list, NOT by forwarding the harness flags:
+#   hetero_overnight.py:1049 refuses --only/--from when more than one manifest is passed, and a
+#   night is 5-10 manifests, so forwarding them would leave gate 5's dry-run measuring nothing.
+#   Each 0.8 manifest carries exactly one ITEM, so the file list IS the item slice.
+#   Example overnight plan for a machine that is free 10 h a night:
+#     night 1:  hetero/bin/hetero_launch08.sh --go A --hours 10        # touches ~4 items
+#     night 2:  hetero/bin/hetero_launch08.sh --go A --from E1b --hours 10
+#     night 3:  hetero/bin/hetero_launch08.sh --go A --from E2b --hours 10   # finishes A
+#     ...then B, then C, and `vision` on the last one.
 # The slice is by NAME, not by glob position. Night C's names sort INSIDE night A's
 # alphabetical range (E0d < E1a, E1c and E1d < E2a, E3c < E4a), so a positional glob slice --
 # what 0.7's launcher does and what this script's first revision did -- would silently put
@@ -66,8 +86,8 @@ set -a; source "$REPO/hetero/.hetero.env"; set +a
 set -a; source "$REPO/hetero/.hetero.env"; set +a
 
 # THE CLOCK AND THE BUDGET, measured 2026-12-07 against this slate (21 dispatch rows,
-# TIMEOUTs 3,600 / 4,200 / 4,800 / 5,400; the legs sum to 87,600 s = 24.33 h (A 42,000 +
-# B 24,600 + C 21,000); 2 passes = 48.67 h). The slack is a SAWTOOTH, not a slope: the funded
+# TIMEOUTs 3,600 / 4,200 / 4,800 / 5,400; the legs sum to 88,200 s = 24.50 h (A 42,000 +
+# B 24,600 + C 21,600); 2 passes = 49.0 h). The slack is a SAWTOOTH, not a slope: the funded
 # legs re-consume the wall.
 # These numbers are the harness's OWN model -- `hetero_overnight.py --dry-run` was run over
 # this slate at every wall from 11,700 to 15,300 on 2026-12-07:
@@ -94,8 +114,42 @@ TOTAL_BUDGET="${TOTAL_BUDGET:-288000}"    # 80 h CAP, PER NIGHT (0.7's raised va
                                           # 80 h is the tightest cap that leaves the last
                                           # phase-A item's retry alive.
 RETRY_PASSES="${RETRY_PASSES:-1}"
-MODE="${1:---check}"
-PHASE="${2:-ALL}"
+
+# ---------------------------------------------------------------------------
+# ARGUMENTS. Positional as always: `--check|--go`, `A|B|C|ALL`, `vision`.
+# Three OPTIONAL flags, valid anywhere on the line, because the honest clock is
+# the WINDOW THE OPERATOR HAS, not the 80 h ceiling:
+#   --hours N     sets TOTAL_BUDGET to N*3600 (the queue stops CLEANLY when it runs
+#                 out: hetero_overnight.py:826 checks the budget BEFORE dispatching
+#                 each item and gives the rest a `NOT RUN` row -- nothing is cut
+#                 mid-round by the total budget; only --item-timeout cuts a round)
+#   --from  E0x   start at this item (hetero_overnight.py:996 -> pick() :945)
+#   --only  E0a[,E0b...]  run exactly these items (repeatable; --only beats --from,
+#                 pick() :941, so use ONE of them)
+MODE=""; PHASE=""; VISION=""
+HOURS=""; FROM_ITEM=""; ONLY=""
+POS=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --hours) HOURS="${2:?--hours needs a number}"; shift 2 ;;
+    --from)  FROM_ITEM="${2:?--from needs an item id}"; shift 2 ;;
+    --only)  ONLY="${ONLY} ${2:?--only needs an item id}"; shift 2 ;;
+    -h|--help) sed -n '20,36p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    *) POS+=("$1"); shift ;;
+  esac
+done
+MODE="${POS[0]:---check}"
+PHASE="${POS[1]:-ALL}"
+VISION="${POS[2]:-}"
+if [ -n "$HOURS" ]; then
+  if ! [[ "$HOURS" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+    echo "[launch08] HALT: --hours wants a number of hours (got '$HOURS')"; exit 1
+  fi
+  # bash arithmetic is integer-only, so a fractional window (8.5 h) is converted here --
+  # `$(( 8.5 * 3600 ))` is a syntax error, and an operator typing `--hours 8.5` at a
+  # terminal is not an operator who should get a shell traceback at 11pm.
+  TOTAL_BUDGET=$(python3 -c 'import sys; print(int(round(float(sys.argv[1])*3600)))' "$HOURS")
+fi
 # VISION-QA is a sprint-end SOFT gate (the 8080 vision model looks at the running app). By
 # the operator's call (0.7 Q6, 2026-12-03) it is OMITTED by default -- it is the 300-600 s
 # cost, and it is only useful for cosmetic / gameplay-action / visual-state verification.
@@ -104,7 +158,6 @@ PHASE="${2:-ALL}"
 # inheriting :0 screenshots the login screen and every finding is fiction. Read the crops
 # and the findings, not the score: 0.7's gate scored the counting drill "clean" while the
 # crops showed severe overlap.
-VISION="${3:-}"
 
 # ---------------------------------------------------------------------------
 # THE SLATE. 21 items, ORDER 1..21, THREE nights -- the operator's call on 2026-12-07 after the
@@ -131,7 +184,7 @@ if [ ${#ALL_SLATE[@]} -eq 0 ]; then
 fi
 if [ ${#ALL_SLATE[@]} -ne 21 ]; then
   echo "[launch08] HALT: the 0.8 slate is ${#ALL_SLATE[@]} files, not the 21 the clock block"
-  echo "           measured (87,600 s of legs, A 10 / B 6 / C 5). Re-derive the slates and the"
+  echo "           measured (88,200 s of legs, A 10 / B 6 / C 5). Re-derive the slates and the"
   echo "           clock before launching -- a slate that grew silently is a night that runs"
   echo "           out of budget mid-slate."
   printf '           %s\n' "${ALL_SLATE[@]}"
@@ -168,9 +221,100 @@ esac
 if [ ${#SLATE[@]} -eq 0 ]; then
   echo "[launch08] HALT: phase '$PHASE' selected no manifests (slate has ${#ALL_SLATE[@]} files)"; exit 1
 fi
+
+# THE SLICE (--from / --only), implemented as a MANIFEST-LIST restriction, not as harness
+# flags. Measured 2026-12-07: `hetero_overnight.py:1049` REFUSES --only/--from when more than
+# one manifest is passed ("ambiguous across several manifests") and exits 1 -- so forwarding the
+# flags at a night (5-10 manifests) makes gate 5's dry-run print that one line and measure
+# NOTHING: a slack gate that goes silent is worse than one that lies. Every 0.8 manifest carries
+# exactly one ITEM (verified: `grep -c '^ITEM:'` = 1 in all 21), so restricting the file list IS
+# the item slice, and the harness needs no flags at all.
+if [ -n "$FROM_ITEM$ONLY" ]; then
+  declare -A WANT=()
+  ORDERED=()
+  for f in "${SLATE[@]}"; do
+    id=$(sed -n 's/^ITEM:[[:space:]]*\([^[:space:]]*\).*/\1/p' "$f" | head -1)
+    [ -n "$id" ] || { echo "[launch08] HALT: $f declares no ITEM: -- cannot slice by name"; exit 1; }
+    WANT[$id]="$f"; ORDERED+=("$id")
+  done
+  NEWSLATE=()
+  if [ -n "$ONLY" ]; then
+    for id in $ONLY; do
+      [ -n "${WANT[$id]:-}" ] || { echo "[launch08] HALT: --only $id is not in phase $PHASE (this night is: ${ORDERED[*]})"; exit 1; }
+      NEWSLATE+=("${WANT[$id]}")
+    done
+  else
+    [ -n "${WANT[$FROM_ITEM]:-}" ] || { echo "[launch08] HALT: --from $FROM_ITEM is not in phase $PHASE (this night is: ${ORDERED[*]})"; exit 1; }
+    seen=0
+    for id in "${ORDERED[@]}"; do
+      [ "$id" = "$FROM_ITEM" ] && seen=1
+      [ "$seen" = 1 ] && NEWSLATE+=("${WANT[$id]}")
+    done
+  fi
+  [ ${#NEWSLATE[@]} -gt 0 ] || { echo "[launch08] HALT: the slice selected nothing"; exit 1; }
+  echo "[launch08] slice: phase $PHASE restricted to ${#NEWSLATE[@]} item(s): ${NEWSLATE[*]}"
+  echo "[launch08]        (the harness refuses --only/--from with >1 manifest, hetero_overnight.py:1049;"
+  echo "[launch08]        the slice is the file list, so gate 5 measures exactly what will run)"
+  SLATE=("${NEWSLATE[@]}")
+fi
 MANIFESTS=()
 for f in "${SLATE[@]}"; do MANIFESTS+=(--manifest "$f"); done
 echo "[launch08] slate: phase $PHASE, ${#SLATE[@]} items: ${SLATE[*]}"
+
+# ---------------------------------------------------------------------------
+# THE REALISTIC CLOCK -- measured from the last four sprints, printed at every launch.
+# Sources: `.summaries/*/METRICS.jsonl` (`secs` per dispatch) and the `NIGHT_REPORT_*.md`
+# row tables (per-pass secs, pass count, verdict), parsed 2026-12-07:
+#   PER PASS (round wall clock):  0.5 3,838 med | 0.6 4,481 med | 0.7 4,650 med,
+#                                 7,056 p90, 8,677 max | refactor1 2,342 med
+#   QUEUE OVERHEAD PER ROUND:     2,004 s (0.7: 44 rounds, span 288,172 s = 80.0 h,
+#                                 summed rounds 199,980 s -- the only sprint whose span is
+#                                 one contiguous window; 0.5/0.6/refactor1 spans include
+#                                 idle days, so their "overhead" is not queue overhead)
+#   => ALL-IN PER PASS: 6,654 s = 1.85 h typical; 9,060 s = 2.52 h at p90
+#   PASSES PER ITEM:    0.6 1.00 (11 rows/11 items) | 0.7 1.31 (34/26) | refactor1 1.50 (12/8)
+#   => ALL-IN PER ITEM: 1.85 h (clean night) .. 2.42 h (0.7-like: 1.31 passes) .. 3.8 h (p90 x 1.5)
+#   ITEMS THAT REACHED DONE: 0.6 11/11 (100%) | 0.5 22/27 gate-passed (81%) |
+#                            0.7 11/26 (42%) | refactor1 3/8 (38%)
+#   DECLARED TIMEOUT vs ACTUAL: 0.7 declared 4,200 med vs actual 3,252 med = 0.68x, 1.30x p90;
+#     13 of 34 rounds (38%) ran to >=90% of their wall -- the item clock BINDS, which is why
+#     gate 5 refuses a zero-slack row and why a leg is never shortened to fit more items.
+#   THE 80 h FIGURE IS A CEILING, NOT A PLAN: 0.7 spent 55.5 h of rounds in an 80.0 h span and
+#     landed 11 of 26 items. A night that "runs 80 hours" is not 80 hours of finished features.
+echo "[launch08] realistic plan (measured, not the cap):"
+python3 - "$ITEM_TIMEOUT" "$TOTAL_BUDGET" "${#SLATE[@]}" <<'PY'
+import sys
+it, budget, n = int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])
+PASS, PASS90 = 6654, 9060          # all-in per pass (round + 2,004 s queue overhead)
+LO, HI = 1.00, 1.31                # passes/item: 0.6 clean night .. 0.7-like
+lo, hi = budget / (PASS * HI), budget / (PASS * LO)      # items the window TOUCHES
+floor = it + 900                                        # one funded leg + a ~900 s gate
+print(f"           window {budget/3600:.1f} h, item wall {it/3600:.2f} h, slate {n} items")
+if budget < floor:
+    print(f"           *** this window funds ZERO legs: one item needs {it} s of leg plus a")
+    print(f"               ~900 s build+test gate = {floor} s. The queue checks the budget BEFORE")
+    print(f"               dispatching and would mark every item NOT RUN.")
+else:
+    lo, hi = min(lo, n), min(hi, n)
+    if lo >= n:
+        print(f"           the WHOLE slice ({n} items) fits this window at the measured rate")
+        print(f"           expect {0.38*n:.1f}-{n} to reach DONE (measured DONE-rate 38%-100%)")
+    else:
+        print(f"           touches {lo:.1f}-{hi:.1f} of the {n} (measured 1.85-2.42 h/item all-in)")
+        print(f"           expect {0.38*lo:.1f}-{hi:.1f} to reach DONE (measured DONE-rate 38%-100%)")
+    print(f"           the whole {n}-item slice needs {n*PASS*LO/3600:.1f}-{n*PASS*HI/3600:.1f} h, so a shorter window is a FRACTION of the night -- that is fine, resume it by name")
+PY
+if [ "$TOTAL_BUDGET" -lt $(( ITEM_TIMEOUT + 900 )) ]; then
+  echo "[launch08] HALT: TOTAL_BUDGET ${TOTAL_BUDGET}s is shorter than ONE funded leg"
+  echo "           (ITEM_TIMEOUT ${ITEM_TIMEOUT}s + a ~900 s gate). A window that cannot fund"
+  echo "           one item is a night that dispatches nothing. Raise --hours, or run a single"
+  echo "           item with hetero_phase.py."
+  exit 1
+fi
+echo "[launch08]   the queue stops CLEANLY at the budget (hetero_overnight.py:826): the"
+echo "[launch08]   unrun items get a NOT RUN row; nothing is cut mid-round by the total budget."
+echo "[launch08]   resume the remainder by name, e.g.:  hetero/bin/hetero_launch08.sh --go $PHASE --from <next item>"
+
 
 echo "[launch08] gate 0/6  the orchestrator brief resolves (THE 26-SECOND-ITEM KILLER)"
 # Every coder leg is dispatched as `hetero_orch.py ... --brief handoff_prompt.md

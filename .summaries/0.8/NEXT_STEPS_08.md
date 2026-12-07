@@ -186,11 +186,90 @@ directly, on a NEW night-C manifest: `hetero_replay.py --manifest .summaries/0.8
 `PHASE_LEDGER.md`.
 
 
-## HOW TO LAUNCH
+## THE REAL CLOCK — what the last four sprints actually cost (measured 2026-12-07)
+
+Sources: `.summaries/*/METRICS.jsonl` (`secs` per dispatch, 94 rounds across four sprints) and the
+`NIGHT_REPORT_*.md` row tables (per-pass secs, pass count, verdict). Parsed, not recalled.
+
+| sprint | rounds | per-pass `secs` med / p90 / max | summed round time | passes per item | items reached DONE |
+|---|---|---|---|---|---|
+| 0.5 | 27 | 3,838 / 5,473 / 6,924 | 28.1 h | — | 22/27 gate-passed (81%) |
+| 0.6 | 15 | 4,481 / 7,066 / 7,170 | 18.4 h | 1.00 | **11/11 (100%)** |
+| 0.7 | 44 | 4,650 / 7,056 / 8,677 | 55.5 h | 1.31 | **11/26 (42%)** |
+| refactor1 | 4 | 2,342 / 4,922 / 4,922 | 3.1 h | 1.50 | 3/8 (38%) |
+
+Queue overhead is real: 0.7 — the only sprint whose span is one contiguous window — spent **80.0 h**
+of span on 55.5 h of rounds, i.e. **2,004 s (33 min) per round** of preflight, build, gate, report
+and preserve. So the all-in numbers are:
+
+- **per pass: 6,654 s = 1.85 h typical, 9,060 s = 2.52 h at p90**
+- **per item: 1.85 h (clean night, 1 pass) · 2.42 h (0.7-like, 1.31 passes) · ~3.8 h (p90 pass × 1.5)**
+- **the whole 21-item 0.8 slate: 38.9 h (best) … 50.8 h (0.7-like)** of wall clock. The TIMEOUT
+  slate (88,200 s = 24.5 h of legs) is the *leg* time only — it is not the wall.
+
+**Do the declared numbers match reality?** Mostly, and the walls bind: 0.7 declared a median
+4,200 s leg and the median round took **3,252 s (0.68×)**, with a **p90 of 1.30×** — and **13 of 34
+rounds (38%) ran to ≥90% of their wall**, i.e. they were cut by the item clock. That is the answer
+to "is the estimate honest": the *median* is comfortable, the *tail* is what eats the night, and it
+is the tail (plus a 2nd pass) the 13,500 s wall and the 80 h cap exist for. The one outlier to
+respect: refactor1's R5 pass 2 measured **10,107 s against a declared 5,400 s (1.87×)** — the wall
+was the harness's, not the manifest's.
+
+**Will an 80 h queue run for 80 h?** It can — 0.7's span is exactly 80.0 h — and what it bought was
+**11 landed items out of 26 touched**. The cap is a ceiling, not a plan, and never a prediction.
+
+## OVERNIGHT PLAN — size the night to the window, not to the cap
+
+The window flags (launcher prints this arithmetic at every `--check` / `--go`):
+
+| window | legs it can pay for (window ÷ 14,400 s) | items touched | items to expect DONE | nights to finish 21 items |
+|---|---|---|---|---|
+| **4 h** (the floor) | 1.0 | 1.7-2.2 | 0.6-2.2 | 12.7 |
+| **6 h** | 1.5 | 2.5-3.2 | 0.9-3.2 | 8.5 |
+| **8 h** | 2.0 | 3.3-4.3 | 1.3-4.3 | 6.4 |
+| **10 h** | 2.5 | 4.1-5.4 | 1.6-5.4 | 5.1 |
+| **12 h** | 3.0 | 5.0-6.5 | 1.9-6.5 | 4.2 |
+| **20 h** (a weekend) | 5.0 | 8.3-10.8 | 3.1-10.8 | 2.5 |
+| 80 h (the cap) | 20.0 | 33.0-43.3 (more than the slate) | 12.6-43.3 | 0.6 — one 80 h night *can* finish all 21, and 0.7 spent exactly that long to land 11 of 26 |
+
+Below **4 h** the launcher HALTS: one funded leg is 13,500 s + a ~900 s build/test gate =
+**14,400 s**, and the queue checks the budget *before* dispatching (`hetero_overnight.py:826`), so a
+3 h window dispatches **zero** items and marks all ten `NOT RUN`. A window is never spent by
+shortening a leg — traps 8/26 (a funded leg with no gate slack is a round killed mid-build for
+arithmetic); it is spent by running **fewer items**.
+
+The queue stops **cleanly** at the window: the unrun items get a `NOT RUN` row, and the morning
+report names the first one. Resume it by name:
+
+```bash
+hetero/bin/hetero_launch08.sh --go A --hours 10                    # ~4 items: E0a E0b E0c E1a
+hetero/bin/hetero_launch08.sh --go A --from E1b --hours 10         # ~4 more: E1b E2a E2b E2c
+hetero/bin/hetero_launch08.sh --go A --from E3a --hours 10         # E3a E3b -> night A done
+hetero/bin/hetero_launch08.sh --go B --hours 10                    # ~4 of E4a..E5b
+hetero/bin/hetero_launch08.sh --go B --from E5a --hours 8
+hetero/bin/hetero_launch08.sh --go C --hours 10                    # ~4 of E0d E1c E3c E6a E1d
+hetero/bin/hetero_launch08.sh --go C --from <first NOT RUN> --hours 8 --only <...> # finish C
+DISPLAY=:97 hetero/bin/hetero_launch08.sh --go C vision --hours 6  # vision-QA on the last window
+```
+
+`--only E0a --only E0b` (one flag per id) pins an exact set; `--from E1b` truncates the night from
+that item on. The launcher implements both by **restricting the manifest list**, not by forwarding
+the harness flags: `hetero_overnight.py:1049` refuses `--only`/`--from` when more than one manifest
+is passed, and a night is 5-10 manifests — forwarding them would leave gate 5's dry-run printing one
+refusal line and **measuring nothing**. Each 0.8 manifest carries exactly one `ITEM:`, so the file
+list *is* the item slice, and gate 5 measures exactly what will run. A resumed item **re-runs from
+scratch** — the queue has no skip-if-DONE logic (`pick()` :937-951 only honours `--only`/`--from`),
+so keep finished items out of the slice; the preserve dir
+(`hetero_phase/halted/<ITEM>-<stamp>`) keeps the earlier attempt.
+
 `hetero/bin/hetero_launch08.sh --check` runs gates 0-5 and the dry-run and launches nothing;
 `--go A` = night A (E0a..E3b = ORDER 1-10), `--go B` = night B (E4a..E5b = ORDER 11-16),
 `--go C` = night C (E0d E1c E3c E6a E1d = ORDER 17-21), `--go ALL` = all 21 in one night.
-Overridable env: `ITEM_TIMEOUT=13500 TOTAL_BUDGET=288000`.
+**Add `--hours <the hours your machine is free>`** (see `OVERNIGHT PLAN` above) — for a normal
+overnight, `--hours 10` funds ~4 items and the queue stops cleanly at the window; resume with
+`--from <first NOT RUN>`. Do NOT size the night by the 80 h cap: the measured model says 21 items
+cost 38.9-50.8 h of wall clock, and 0.7 filled 80.0 h to land 11 of 26.
+Overridable env: `ITEM_TIMEOUT=13500 TOTAL_BUDGET=288000` (`--hours` overrides the latter).
 The TIMEOUT slate sums to **88,200 s = 24.5 h** of leg time (A 42,000 + B 24,600 + C 21,600; C is
 21,600 after Q7 put E1c at 4,800); 2 passes = 49.0 h. Worst 2-pass per night at the 13,500 s wall:
 A (10) 270,000 s = 75 h inside the 80 h cap; B (6) 162,000 s = 45 h; C (5) 135,000 s = 37.5 h.
