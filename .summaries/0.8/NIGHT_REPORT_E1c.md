@@ -8,6 +8,7 @@ commits a round whose postchecks are green and stops on anything it cannot verif
 | pass | item | verdict | postchecks | tests | gate | commit | secs |
 |---|---|---|---|---|---|---|---|
 | 0 | E1c | FAIL | 1/7 green | - | False | PRESERVED | 0.1 |
+| 1 | E1c | FAIL | 1/7 green | - | False | PRESERVED | 0.1 |
 
 ## pass 0 · E1c
 
@@ -23,12 +24,27 @@ commits a round whose postchecks are green and stops on anything it cannot verif
 - postcheck `RED` :: `bash -c 'grep -q "^BUST-RESTART:" RESULT.md && echo "the restart contract is on the record"' # F`
 - postcheck `ok ` :: `bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 867 at 34418`
 
+## pass 1 · E1c
+
+- verdict **FAIL**, queue exit 1, 0.2s
+- acceptance said: **DRIVER: verify -- 6/7 postchecks RED: bash -c 'grep -rq "numRestarts" include src && echo "the restart stat  | bash -c 'grep -rqi "You Lose" src/GameRenderer.cpp && echo "the lose p | bash -c 'ctest --test-dir build -R "Lose:restart:" -E "Bench|Slow" 2>& | bash -c 'grep -q "isBusted" src/Game.cpp && echo "the bust condition i | bash -c 'grep -q "finishDailyShoe" src/Game.cpp && grep -q "isBusted"  | bash -c 'grep -q "^BUST-RESTART:" RESULT.md && echo "the restart contr**
+- the queue's own rule said: **postcheck RED: bash -c 'grep -rq "numRestarts" include src && echo "the restart stat ; postcheck RED: bash -c 'grep -rqi "You Lose" src/GameRenderer.cpp && echo "the lose p; postcheck RED: bash -c 'ctest --test-dir build -R "Lose:restart:" -E "Bench|Slow" 2>&; postcheck RED: bash -c 'grep -q "isBusted" src/Game.cpp && echo "the bust condition i; postcheck RED: bash -c 'grep -q "finishDailyShoe" src/Game.cpp && grep -q "isBusted" ; postcheck RED: bash -c 'grep -q "^BUST-RESTART:" RESULT.md && echo "the restart contr**
+- **work preserved, not discarded**: `/home/william-ament/.cache/hetero_phase/halted/E1c-20261207-164852` — read its `MANIFEST.txt`, which carries the restore commands
+- postcheck `RED` :: `bash -c 'grep -rq "numRestarts" include src && echo "the restart stat exists in code"' # RED TOD`
+- postcheck `RED` :: `bash -c 'grep -rqi "You Lose" src/GameRenderer.cpp && echo "the lose prompt is drawn"' # RED TOD`
+- postcheck `RED` :: `bash -c 'ctest --test-dir build -R "Lose:restart:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100`
+- postcheck `RED` :: `bash -c 'grep -q "isBusted" src/Game.cpp && echo "the bust condition is one named predicate"' # `
+- postcheck `RED` :: `bash -c 'grep -q "finishDailyShoe" src/Game.cpp && grep -q "isBusted" src/Game.cpp && echo "the `
+- postcheck `RED` :: `bash -c 'grep -q "^BUST-RESTART:" RESULT.md && echo "the restart contract is on the record"' # F`
+- postcheck `ok ` :: `bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 867 at 34418`
+
 ## NOT FINISHED
 
-**1 of 1 rows are neither DONE nor committed.**
+**2 of 2 rows are neither DONE nor committed.**
 
 | item | pass | verdict | commit | why |
 |---|---|---|---|---|
 | E1c | 0 | FAIL | PRESERVED | postcheck RED: bash -c 'grep -rq "numRestarts" include src && echo "the restart stat ; postcheck RED: bash -c  |
+| E1c | 1 | FAIL | PRESERVED | postcheck RED: bash -c 'grep -rq "numRestarts" include src && echo "the restart stat ; postcheck RED: bash -c  |
 
 Resume: `python3 hetero/lib/hetero_phase.py --from <item> --xvfb`
