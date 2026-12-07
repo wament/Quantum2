@@ -8,6 +8,7 @@ commits a round whose postchecks are green and stops on anything it cannot verif
 | pass | item | verdict | postchecks | tests | gate | commit | secs |
 |---|---|---|---|---|---|---|---|
 | 0 | E5a | FAIL | 2/7 green | - | False | PRESERVED | 0.2 |
+| 1 | E5a | FAIL | 2/7 green | - | False | PRESERVED | 0.1 |
 
 ## pass 0 · E5a
 
@@ -24,12 +25,28 @@ commits a round whose postchecks are green and stops on anything it cannot verif
 - postcheck `RED` :: `bash -c 'grep -q "^RULES-NAV-STEP:" RESULT.md && echo "the step, the cap and the ends are on the`
 - postcheck `ok ` :: `bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 867 at 34418`
 
+## pass 1 · E5a
+
+- verdict **FAIL**, queue exit 1, 0.2s
+- acceptance said: **DRIVER: verify -- 5/7 postchecks RED: bash -c 'test "$(grep -c "isKeyPressed(sf::Keyboard::Key::Up)" src/Gam | bash -c 'grep -q "rulesUpPrev_" include/Game.hpp && echo "the nav keys | bash -c 'ctest --test-dir build -R "Rules:nav:" -E "Bench|Slow" 2>&1 | | bash -c 'grep -q "Rules:nav:" tests/test_rules_nav.cpp && echo "the ca | bash -c 'grep -q "^RULES-NAV-STEP:" RESULT.md && echo "the step, the c**
+- the queue's own rule said: **postcheck RED: bash -c 'test "$(grep -c "isKeyPressed(sf::Keyboard::Key::Up)" src/Gam; postcheck RED: bash -c 'grep -q "rulesUpPrev_" include/Game.hpp && echo "the nav keys; postcheck RED: bash -c 'ctest --test-dir build -R "Rules:nav:" -E "Bench|Slow" 2>&1 |; postcheck RED: bash -c 'grep -q "Rules:nav:" tests/test_rules_nav.cpp && echo "the ca; postcheck RED: bash -c 'grep -q "^RULES-NAV-STEP:" RESULT.md && echo "the step, the c**
+- **work preserved, not discarded**: `/home/william-ament/.cache/hetero_phase/halted/E5a-20261207-164906` — read its `MANIFEST.txt`, which carries the restore commands
+- postcheck `RED` :: `bash -c 'test "$(grep -c "isKeyPressed(sf::Keyboard::Key::Up)" src/Game.cpp)" = "0" && echo "the`
+- postcheck `RED` :: `bash -c 'grep -q "rulesUpPrev_" include/Game.hpp && echo "the nav keys are edge-triggered like t`
+- postcheck `RED` :: `bash -c 'ctest --test-dir build -R "Rules:nav:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% t`
+- postcheck `RED` :: `bash -c 'grep -q "Rules:nav:" tests/test_rules_nav.cpp && echo "the cases are tagged and named"'`
+  - `['grep: tests/test_rules_nav.cpp: No such file or directory']`
+- postcheck `ok ` :: `bash -c 'ctest --test-dir build -R "Rules" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests `
+- postcheck `RED` :: `bash -c 'grep -q "^RULES-NAV-STEP:" RESULT.md && echo "the step, the cap and the ends are on the`
+- postcheck `ok ` :: `bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 867 at 34418`
+
 ## NOT FINISHED
 
-**1 of 1 rows are neither DONE nor committed.**
+**2 of 2 rows are neither DONE nor committed.**
 
 | item | pass | verdict | commit | why |
 |---|---|---|---|---|
 | E5a | 0 | FAIL | PRESERVED | postcheck RED: bash -c 'test "$(grep -c "isKeyPressed(sf::Keyboard::Key::Up)" src/Gam; postcheck RED: bash -c  |
+| E5a | 1 | FAIL | PRESERVED | postcheck RED: bash -c 'test "$(grep -c "isKeyPressed(sf::Keyboard::Key::Up)" src/Gam; postcheck RED: bash -c  |
 
 Resume: `python3 hetero/lib/hetero_phase.py --from <item> --xvfb`
