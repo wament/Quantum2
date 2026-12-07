@@ -406,3 +406,4 @@ both directions (a patched manifest with an empty SCOPE halts; a clean slate pas
 touched this round; the changes are `.summaries/0.8/*`, `hetero/lib/hetero_estimate.py` and
 `hetero/bin/hetero_launch08.sh`.
 
+- 2026-12-07 16:48Z E0a VERIFY: 1/6 postchecks green in 0.1s -- REGRESSION in work already committed; a human must look
