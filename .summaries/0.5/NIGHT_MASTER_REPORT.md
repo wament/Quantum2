@@ -23,6 +23,7 @@ Started 2026-12-07T16:48:48Z   manifests: PHASE_E0a.md, PHASE_E0b.md, PHASE_E0c.
 | 0 | E4c | FAIL | 2/6 | - | False | None | 0.8 |
 | 0 | E4d | FAIL | 3/6 | - | False | None | 1.4 |
 | 0 | E5a | FAIL | 2/7 | - | False | None | 0.2 |
+| 0 | E5b | FAIL | 2/6 | - | False | None | 1.4 |
 | 1 | E0a | FAIL | 1/6 | - | False | None | 0.1 |
 | 1 | E0b | FAIL | 1/6 | - | False | None | 0.1 |
 | 1 | E0c | FAIL | 2/6 | - | False | None | 0.1 |
@@ -42,6 +43,7 @@ Started 2026-12-07T16:48:48Z   manifests: PHASE_E0a.md, PHASE_E0b.md, PHASE_E0c.
 | 1 | E4c | FAIL | 2/6 | - | False | None | 0.7 |
 | 1 | E4d | FAIL | 3/6 | - | False | None | 1.3 |
 | 1 | E5a | FAIL | 2/7 | - | False | None | 0.1 |
+| 1 | E5b | FAIL | 2/6 | - | False | None | 1.7 |
 
 - `PHASE_E0a.md` -> `.summaries/0.5/NIGHT_REPORT_E0a.md`
 - `PHASE_E0b.md` -> `.summaries/0.5/NIGHT_REPORT_E0b.md`
@@ -67,7 +69,7 @@ Started 2026-12-07T16:48:48Z   manifests: PHASE_E0a.md, PHASE_E0b.md, PHASE_E0c.
 
 ## NOT FINISHED
 
-**38 of 38 rows are neither DONE nor committed.**
+**40 of 40 rows are neither DONE nor committed.**
 
 | item | pass | verdict | commit | why |
 |---|---|---|---|---|
@@ -109,5 +111,7 @@ Started 2026-12-07T16:48:48Z   manifests: PHASE_E0a.md, PHASE_E0b.md, PHASE_E0c.
 | E4d | 1 | FAIL | PRESERVED | postcheck RED: bash -c 'ctest --test-dir build -R "Trainer:submit:" -E "Bench|Slow" 2; postcheck RED: bash -c  |
 | E5a | 0 | FAIL | PRESERVED | postcheck RED: bash -c 'test "$(grep -c "isKeyPressed(sf::Keyboard::Key::Up)" src/Gam; postcheck RED: bash -c  |
 | E5a | 1 | FAIL | PRESERVED | postcheck RED: bash -c 'test "$(grep -c "isKeyPressed(sf::Keyboard::Key::Up)" src/Gam; postcheck RED: bash -c  |
+| E5b | 0 | FAIL | PRESERVED | postcheck RED: bash -c 'test "$(awk "/int GameRenderer::hoveredDailyHistoryRowAt/,/^}; postcheck RED: bash -c  |
+| E5b | 1 | FAIL | PRESERVED | postcheck RED: bash -c 'test "$(awk "/int GameRenderer::hoveredDailyHistoryRowAt/,/^}; postcheck RED: bash -c  |
 
 Resume: `python3 hetero/lib/hetero_overnight.py --manifest <the manifests that did not finish> --cascade --retry-passes 1 --yes`
