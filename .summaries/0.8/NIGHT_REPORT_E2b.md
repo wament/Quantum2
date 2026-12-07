@@ -8,6 +8,7 @@ commits a round whose postchecks are green and stops on anything it cannot verif
 | pass | item | verdict | postchecks | tests | gate | commit | secs |
 |---|---|---|---|---|---|---|---|
 | 0 | E2b | FAIL | 2/6 green | - | False | PRESERVED | 0.2 |
+| 1 | E2b | FAIL | 2/6 green | - | False | PRESERVED | 0.2 |
 
 ## pass 0 · E2b
 
@@ -23,12 +24,27 @@ commits a round whose postchecks are green and stops on anything it cannot verif
 - postcheck `RED` :: `bash -c 'grep -q "^PILL-GEOMETRY:" RESULT.md && echo "the pill and total-anchor contract is on t`
 - postcheck `ok ` :: `bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 867 at 34418`
 
+## pass 1 · E2b
+
+- verdict **FAIL**, queue exit 1, 0.3s
+- acceptance said: **DRIVER: verify -- 4/6 postchecks RED: bash -c 'grep -qE "kPadBottom|kPadYBottom|cardClearance" include/Prese | bash -c 'ctest --test-dir build -R "Hud:totalpill:" -E "Bench|Slow" 2> | bash -c 'grep -q "Hud:totalpill:" tests/test_hud_total_pill.cpp && ech | bash -c 'grep -q "^PILL-GEOMETRY:" RESULT.md && echo "the pill and tot**
+- the queue's own rule said: **postcheck RED: bash -c 'grep -qE "kPadBottom|kPadYBottom|cardClearance" include/Prese; postcheck RED: bash -c 'ctest --test-dir build -R "Hud:totalpill:" -E "Bench|Slow" 2>; postcheck RED: bash -c 'grep -q "Hud:totalpill:" tests/test_hud_total_pill.cpp && ech; postcheck RED: bash -c 'grep -q "^PILL-GEOMETRY:" RESULT.md && echo "the pill and tot**
+- **work preserved, not discarded**: `/home/william-ament/.cache/hetero_phase/halted/E2b-20261207-164854` — read its `MANIFEST.txt`, which carries the restore commands
+- postcheck `RED` :: `bash -c 'grep -qE "kPadBottom|kPadYBottom|cardClearance" include/PresentationLayout.hpp && echo `
+- postcheck `RED` :: `bash -c 'ctest --test-dir build -R "Hud:totalpill:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "10`
+- postcheck `RED` :: `bash -c 'grep -q "Hud:totalpill:" tests/test_hud_total_pill.cpp && echo "the cases are tagged an`
+  - `['grep: tests/test_hud_total_pill.cpp: No such file or directory']`
+- postcheck `ok ` :: `bash -c 'ctest --test-dir build -R "Layout:overlap:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "1`
+- postcheck `RED` :: `bash -c 'grep -q "^PILL-GEOMETRY:" RESULT.md && echo "the pill and total-anchor contract is on t`
+- postcheck `ok ` :: `bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 867 at 34418`
+
 ## NOT FINISHED
 
-**1 of 1 rows are neither DONE nor committed.**
+**2 of 2 rows are neither DONE nor committed.**
 
 | item | pass | verdict | commit | why |
 |---|---|---|---|---|
 | E2b | 0 | FAIL | PRESERVED | postcheck RED: bash -c 'grep -qE "kPadBottom|kPadYBottom|cardClearance" include/Prese; postcheck RED: bash -c  |
+| E2b | 1 | FAIL | PRESERVED | postcheck RED: bash -c 'grep -qE "kPadBottom|kPadYBottom|cardClearance" include/Prese; postcheck RED: bash -c  |
 
 Resume: `python3 hetero/lib/hetero_phase.py --from <item> --xvfb`
