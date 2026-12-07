@@ -8,6 +8,7 @@ commits a round whose postchecks are green and stops on anything it cannot verif
 | pass | item | verdict | postchecks | tests | gate | commit | secs |
 |---|---|---|---|---|---|---|---|
 | 0 | E0a | FAIL | 1/6 green | - | False | PRESERVED | 0.1 |
+| 1 | E0a | FAIL | 1/6 green | - | False | PRESERVED | 0.1 |
 
 ## pass 0 · E0a
 
@@ -23,12 +24,27 @@ commits a round whose postchecks are green and stops on anything it cannot verif
 - postcheck `RED` :: `bash -c 'grep -q "^DEALER-SOFT-RULE:" RESULT.md && echo "the stand contract is on the record"' #`
 - postcheck `ok ` :: `bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 867 at 34418`
 
+## pass 1 · E0a
+
+- verdict **FAIL**, queue exit 1, 0.3s
+- acceptance said: **DRIVER: verify -- 5/6 postchecks RED: bash -c 'test -f include/DealerPolicy.hpp && grep -q "shouldHit" inclu | bash -c 'ctest --test-dir build -R "Dealer:soft:" -E "Bench|Slow" 2>&1 | bash -c 'grep -q "Dealer:soft:" tests/test_dealer_soft_total.cpp && ec | bash -c 'grep -q "dealer::shouldHit" src/Game.cpp && echo "dealerTurn  | bash -c 'grep -q "^DEALER-SOFT-RULE:" RESULT.md && echo "the stand con**
+- the queue's own rule said: **postcheck RED: bash -c 'test -f include/DealerPolicy.hpp && grep -q "shouldHit" inclu; postcheck RED: bash -c 'ctest --test-dir build -R "Dealer:soft:" -E "Bench|Slow" 2>&1; postcheck RED: bash -c 'grep -q "Dealer:soft:" tests/test_dealer_soft_total.cpp && ec; postcheck RED: bash -c 'grep -q "dealer::shouldHit" src/Game.cpp && echo "dealerTurn ; postcheck RED: bash -c 'grep -q "^DEALER-SOFT-RULE:" RESULT.md && echo "the stand con**
+- **work preserved, not discarded**: `/home/william-ament/.cache/hetero_phase/halted/E0a-20261207-164849` — read its `MANIFEST.txt`, which carries the restore commands
+- postcheck `RED` :: `bash -c 'test -f include/DealerPolicy.hpp && grep -q "shouldHit" include/DealerPolicy.hpp && ech`
+- postcheck `RED` :: `bash -c 'ctest --test-dir build -R "Dealer:soft:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100%`
+- postcheck `RED` :: `bash -c 'grep -q "Dealer:soft:" tests/test_dealer_soft_total.cpp && echo "the cases are tagged a`
+  - `['grep: tests/test_dealer_soft_total.cpp: No such file or directory']`
+- postcheck `RED` :: `bash -c 'grep -q "dealer::shouldHit" src/Game.cpp && echo "dealerTurn calls the predicate"' # RE`
+- postcheck `RED` :: `bash -c 'grep -q "^DEALER-SOFT-RULE:" RESULT.md && echo "the stand contract is on the record"' #`
+- postcheck `ok ` :: `bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 867 at 34418`
+
 ## NOT FINISHED
 
-**1 of 1 rows are neither DONE nor committed.**
+**2 of 2 rows are neither DONE nor committed.**
 
 | item | pass | verdict | commit | why |
 |---|---|---|---|---|
 | E0a | 0 | FAIL | PRESERVED | postcheck RED: bash -c 'test -f include/DealerPolicy.hpp && grep -q "shouldHit" inclu; postcheck RED: bash -c  |
+| E0a | 1 | FAIL | PRESERVED | postcheck RED: bash -c 'test -f include/DealerPolicy.hpp && grep -q "shouldHit" inclu; postcheck RED: bash -c  |
 
 Resume: `python3 hetero/lib/hetero_phase.py --from <item> --xvfb`

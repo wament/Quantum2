@@ -1,46 +1,41 @@
 # Overnight queue -- all manifests
 
-Started 2026-12-06T10:51:52Z   manifests: PHASE_R6a.md, PHASE_R6b.md, PHASE_R6c.md, PHASE_R6d.md, PHASE_R6e.md, PHASE_R6f.md
+Started 2026-12-07T16:48:48Z   manifests: PHASE_E0a.md, PHASE_E0b.md, PHASE_E0c.md, PHASE_E0d.md, PHASE_E1a.md, PHASE_E1b.md, PHASE_E1c.md, PHASE_E1d.md, PHASE_E2a.md, PHASE_E2b.md, PHASE_E2c.md, PHASE_E3a.md, PHASE_E3b.md, PHASE_E3c.md, PHASE_E4a.md, PHASE_E4b.md, PHASE_E4c.md, PHASE_E4d.md, PHASE_E5a.md, PHASE_E5b.md, PHASE_E6a.md
 
 | pass | item | verdict | postchecks | tests | gate | commit | secs |
 |---|---|---|---|---|---|---|---|
-| 0 | R6a | PREFLIGHT | 0/0 | None | None | None | None |
-| 0 | R6b | FAIL | 5/6 | 867->867 | None | None | 114.4 |
-| 0 | R6c | PREFLIGHT | 0/0 | None | None | None | None |
-| 0 | R6d | PREFLIGHT | 0/0 | None | None | None | None |
-| 0 | R6e | PREFLIGHT | 0/0 | None | None | None | None |
-| 0 | R6f | PREFLIGHT | 0/0 | None | None | None | None |
-| 1 | R6a | FAIL | 5/6 | 867->867 | True | None | 1240.8 |
-| 1 | R6b | FAIL | 5/6 | 867->867 | None | None | 277.6 |
-| 1 | R6c | PREFLIGHT | 0/0 | None | None | None | None |
-| 1 | R6d | PREFLIGHT | 0/0 | None | None | None | None |
-| 1 | R6e | PREFLIGHT | 0/0 | None | None | None | None |
-| 1 | R6f | PREFLIGHT | 0/0 | None | None | None | None |
+| 0 | E0a | FAIL | 1/6 | - | False | None | 0.1 |
+| 1 | E0a | FAIL | 1/6 | - | False | None | 0.1 |
 
-- `PHASE_R6a.md` -> `.summaries/0.5/NIGHT_REPORT_R6a.md`
-- `PHASE_R6b.md` -> `.summaries/0.5/NIGHT_REPORT_R6b.md`
-- `PHASE_R6c.md` -> `.summaries/0.5/NIGHT_REPORT_R6c.md`
-- `PHASE_R6d.md` -> `.summaries/0.5/NIGHT_REPORT_R6d.md`
-- `PHASE_R6e.md` -> `.summaries/0.5/NIGHT_REPORT_R6e.md`
-- `PHASE_R6f.md` -> `.summaries/0.5/NIGHT_REPORT_R6f.md`
+- `PHASE_E0a.md` -> `.summaries/0.5/NIGHT_REPORT_E0a.md`
+- `PHASE_E0b.md` -> `.summaries/0.5/NIGHT_REPORT_E0b.md`
+- `PHASE_E0c.md` -> `.summaries/0.5/NIGHT_REPORT_E0c.md`
+- `PHASE_E0d.md` -> `.summaries/0.5/NIGHT_REPORT_E0d.md`
+- `PHASE_E1a.md` -> `.summaries/0.5/NIGHT_REPORT_E1a.md`
+- `PHASE_E1b.md` -> `.summaries/0.5/NIGHT_REPORT_E1b.md`
+- `PHASE_E1c.md` -> `.summaries/0.5/NIGHT_REPORT_E1c.md`
+- `PHASE_E1d.md` -> `.summaries/0.5/NIGHT_REPORT_E1d.md`
+- `PHASE_E2a.md` -> `.summaries/0.5/NIGHT_REPORT_E2a.md`
+- `PHASE_E2b.md` -> `.summaries/0.5/NIGHT_REPORT_E2b.md`
+- `PHASE_E2c.md` -> `.summaries/0.5/NIGHT_REPORT_E2c.md`
+- `PHASE_E3a.md` -> `.summaries/0.5/NIGHT_REPORT_E3a.md`
+- `PHASE_E3b.md` -> `.summaries/0.5/NIGHT_REPORT_E3b.md`
+- `PHASE_E3c.md` -> `.summaries/0.5/NIGHT_REPORT_E3c.md`
+- `PHASE_E4a.md` -> `.summaries/0.5/NIGHT_REPORT_E4a.md`
+- `PHASE_E4b.md` -> `.summaries/0.5/NIGHT_REPORT_E4b.md`
+- `PHASE_E4c.md` -> `.summaries/0.5/NIGHT_REPORT_E4c.md`
+- `PHASE_E4d.md` -> `.summaries/0.5/NIGHT_REPORT_E4d.md`
+- `PHASE_E5a.md` -> `.summaries/0.5/NIGHT_REPORT_E5a.md`
+- `PHASE_E5b.md` -> `.summaries/0.5/NIGHT_REPORT_E5b.md`
+- `PHASE_E6a.md` -> `.summaries/0.5/NIGHT_REPORT_E6a.md`
 
 ## NOT FINISHED
 
-**12 of 12 rows are neither DONE nor committed.**
+**2 of 2 rows are neither DONE nor committed.**
 
 | item | pass | verdict | commit | why |
 |---|---|---|---|---|
-| R6a | 0 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching R6a: tree is not clean at this item's start: .summaries/refactor1/DECISIO |
-| R6a | 1 | FAIL | PRESERVED | postcheck RED: bash -c 'grep -q "^COMMENT-SWEEP-R6a:" RESULT.md && echo "R6a sweep co |
-| R6b | 0 | FAIL | PRESERVED | postcheck RED: bash -c 'grep -q "^COMMENT-SWEEP-R6b:" RESULT.md && echo "R6b sweep co |
-| R6b | 1 | FAIL | PRESERVED | postcheck RED: bash -c 'grep -q "^COMMENT-SWEEP-R6b:" RESULT.md && echo "R6b sweep co |
-| R6c | 0 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching R6c: hetero_healthcheck.py exited 1 -- a round cannot start broken |
-| R6c | 1 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching R6c: hetero_healthcheck.py exited 1 -- a round cannot start broken |
-| R6d | 0 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching R6d: hetero_healthcheck.py exited 1 -- a round cannot start broken |
-| R6d | 1 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching R6d: hetero_healthcheck.py exited 1 -- a round cannot start broken |
-| R6e | 0 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching R6e: hetero_healthcheck.py exited 1 -- a round cannot start broken |
-| R6e | 1 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching R6e: hetero_healthcheck.py exited 1 -- a round cannot start broken |
-| R6f | 0 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching R6f: hetero_healthcheck.py exited 1 -- a round cannot start broken |
-| R6f | 1 | PREFLIGHT | PRESERVED | the driver HALTED before dispatching R6f: hetero_healthcheck.py exited 1 -- a round cannot start broken |
+| E0a | 0 | FAIL | PRESERVED | postcheck RED: bash -c 'test -f include/DealerPolicy.hpp && grep -q "shouldHit" inclu; postcheck RED: bash -c  |
+| E0a | 1 | FAIL | PRESERVED | postcheck RED: bash -c 'test -f include/DealerPolicy.hpp && grep -q "shouldHit" inclu; postcheck RED: bash -c  |
 
 Resume: `python3 hetero/lib/hetero_overnight.py --manifest <the manifests that did not finish> --cascade --retry-passes 1 --yes`
