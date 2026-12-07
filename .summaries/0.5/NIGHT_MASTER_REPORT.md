@@ -8,10 +8,12 @@ Started 2026-12-07T16:48:48Z   manifests: PHASE_E0a.md, PHASE_E0b.md, PHASE_E0c.
 | 0 | E0b | FAIL | 1/6 | - | False | None | 0.1 |
 | 0 | E0c | FAIL | 2/6 | - | False | None | 0.1 |
 | 0 | E0d | FAIL | 1/8 | - | False | None | 0.1 |
+| 0 | E1a | FAIL | 1/6 | - | False | None | 0.1 |
 | 1 | E0a | FAIL | 1/6 | - | False | None | 0.1 |
 | 1 | E0b | FAIL | 1/6 | - | False | None | 0.1 |
 | 1 | E0c | FAIL | 2/6 | - | False | None | 0.1 |
 | 1 | E0d | FAIL | 1/8 | - | False | None | 0.2 |
+| 1 | E1a | FAIL | 1/6 | - | False | None | 0.1 |
 
 - `PHASE_E0a.md` -> `.summaries/0.5/NIGHT_REPORT_E0a.md`
 - `PHASE_E0b.md` -> `.summaries/0.5/NIGHT_REPORT_E0b.md`
@@ -37,7 +39,7 @@ Started 2026-12-07T16:48:48Z   manifests: PHASE_E0a.md, PHASE_E0b.md, PHASE_E0c.
 
 ## NOT FINISHED
 
-**8 of 8 rows are neither DONE nor committed.**
+**10 of 10 rows are neither DONE nor committed.**
 
 | item | pass | verdict | commit | why |
 |---|---|---|---|---|
@@ -49,5 +51,7 @@ Started 2026-12-07T16:48:48Z   manifests: PHASE_E0a.md, PHASE_E0b.md, PHASE_E0c.
 | E0c | 1 | FAIL | PRESERVED | postcheck RED: bash -c 'grep -qE "standsAtTwentyOne|finishedAtTwentyOne" include/Hand; postcheck RED: bash -c  |
 | E0d | 0 | FAIL | PRESERVED | postcheck RED: bash -c 'test -f include/ActionFeedback.hpp && grep -q "shake" include; postcheck RED: bash -c  |
 | E0d | 1 | FAIL | PRESERVED | postcheck RED: bash -c 'test -f include/ActionFeedback.hpp && grep -q "shake" include; postcheck RED: bash -c  |
+| E1a | 0 | FAIL | PRESERVED | postcheck RED: bash -c 'grep -qE "isAllIn|allInThisRound" include/Player.hpp && echo ; postcheck RED: bash -c  |
+| E1a | 1 | FAIL | PRESERVED | postcheck RED: bash -c 'grep -qE "isAllIn|allInThisRound" include/Player.hpp && echo ; postcheck RED: bash -c  |
 
 Resume: `python3 hetero/lib/hetero_overnight.py --manifest <the manifests that did not finish> --cascade --retry-passes 1 --yes`

@@ -8,6 +8,7 @@ commits a round whose postchecks are green and stops on anything it cannot verif
 | pass | item | verdict | postchecks | tests | gate | commit | secs |
 |---|---|---|---|---|---|---|---|
 | 0 | E1a | FAIL | 1/6 green | - | False | PRESERVED | 0.1 |
+| 1 | E1a | FAIL | 1/6 green | - | False | PRESERVED | 0.1 |
 
 ## pass 0 · E1a
 
@@ -23,12 +24,27 @@ commits a round whose postchecks are green and stops on anything it cannot verif
 - postcheck `RED` :: `bash -c 'grep -q "^ALL-IN-RULE:" RESULT.md && echo "the clamp and gate contract is on the record`
 - postcheck `ok ` :: `bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 867 at 34418`
 
+## pass 1 · E1a
+
+- verdict **FAIL**, queue exit 1, 0.2s
+- acceptance said: **DRIVER: verify -- 5/6 postchecks RED: bash -c 'grep -qE "isAllIn|allInThisRound" include/Player.hpp && echo  | bash -c 'ctest --test-dir build -R "Bet:allin:" -E "Bench|Slow" 2>&1 | | bash -c 'grep -q "Bet:allin:" tests/test_all_in_betting.cpp && echo "t | bash -c 'grep -q "ALL IN" src/GameRenderer.cpp && echo "the felt names | bash -c 'grep -q "^ALL-IN-RULE:" RESULT.md && echo "the clamp and gate**
+- the queue's own rule said: **postcheck RED: bash -c 'grep -qE "isAllIn|allInThisRound" include/Player.hpp && echo ; postcheck RED: bash -c 'ctest --test-dir build -R "Bet:allin:" -E "Bench|Slow" 2>&1 |; postcheck RED: bash -c 'grep -q "Bet:allin:" tests/test_all_in_betting.cpp && echo "t; postcheck RED: bash -c 'grep -q "ALL IN" src/GameRenderer.cpp && echo "the felt names; postcheck RED: bash -c 'grep -q "^ALL-IN-RULE:" RESULT.md && echo "the clamp and gate**
+- **work preserved, not discarded**: `/home/william-ament/.cache/hetero_phase/halted/E1a-20261207-164851` — read its `MANIFEST.txt`, which carries the restore commands
+- postcheck `RED` :: `bash -c 'grep -qE "isAllIn|allInThisRound" include/Player.hpp && echo "the all-in state is one n`
+- postcheck `RED` :: `bash -c 'ctest --test-dir build -R "Bet:allin:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% t`
+- postcheck `RED` :: `bash -c 'grep -q "Bet:allin:" tests/test_all_in_betting.cpp && echo "the cases are tagged and na`
+  - `['grep: tests/test_all_in_betting.cpp: No such file or directory']`
+- postcheck `RED` :: `bash -c 'grep -q "ALL IN" src/GameRenderer.cpp && echo "the felt names the all-in seat"' # RED T`
+- postcheck `RED` :: `bash -c 'grep -q "^ALL-IN-RULE:" RESULT.md && echo "the clamp and gate contract is on the record`
+- postcheck `ok ` :: `bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 867 at 34418`
+
 ## NOT FINISHED
 
-**1 of 1 rows are neither DONE nor committed.**
+**2 of 2 rows are neither DONE nor committed.**
 
 | item | pass | verdict | commit | why |
 |---|---|---|---|---|
 | E1a | 0 | FAIL | PRESERVED | postcheck RED: bash -c 'grep -qE "isAllIn|allInThisRound" include/Player.hpp && echo ; postcheck RED: bash -c  |
+| E1a | 1 | FAIL | PRESERVED | postcheck RED: bash -c 'grep -qE "isAllIn|allInThisRound" include/Player.hpp && echo ; postcheck RED: bash -c  |
 
 Resume: `python3 hetero/lib/hetero_phase.py --from <item> --xvfb`
