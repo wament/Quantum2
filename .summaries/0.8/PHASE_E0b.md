@@ -23,6 +23,11 @@ book play, so a tournament seat hits both paths. Prove it:
 
 HARD_RULES:
 - Rule 0: every POSTCHECK names what makes it RED TODAY. No red state -> no check.
+- Read discipline (measured 2026-12-07 from 70 recorded rounds): the strongest single
+  driver of a long round is how many files the round keeps opening -- files_opened
+  correlates +0.80 with the round-time residual (median 146 opens per round, p90 260;
+  coder input median 7.0M tokens, p90 13.4M). Cap yourself near 120 opens, then WRITE:
+  reading is not progress, and the round that reads 260 files is the round that times out.
 - Gates RUN their cases: `ctest --test-dir build -R "<tag>" -E "Bench|Slow" 2>&1 | tail -4 |
   grep -q "100% tests passed"`. Never count tests as the gate.
 - READ_BUDGET measured as wc -c / 4; coder window 131,072 (~126,241 usable). Never past ~25,000 tok.
@@ -60,18 +65,21 @@ SCOPE:
   - tests/test_npc_soft_fallthrough.cpp
   - CMakeLists.txt
   - .summaries/0.8/RESULT_E0b.md
+  # include/BasicStrategy.hpp is writable for ONE new declaration (milestone 1 publishes
+  # `actionWhenUnavailable`); its existing signatures keep their bytes (HARD_RULES), and the
+  # book tables live in the .cpp, which is byte-frozen by HARD_RULES. It is not in
+  # DO_NOT_TOUCH -- listing both is a contradiction a leg cannot satisfy.
 DO_NOT_TOUCH:
   - src/Tournament.cpp
   - src/DrillScorer.cpp
   - src/RoundEngine.cpp
-  - include/BasicStrategy.hpp
   - src/HUD.cpp
   - include/nlohmann/json.hpp
   - .summaries/0.4/CONTEXT.md
   - RESULT.md
   - any METRICS.jsonl
   - build/
-TIMEOUT: 4200  # medium round: a new pure function, one call-site pair, one new test group
+TIMEOUT: 6900  # model leg-p90 x1.25 (70 recorded rounds; was 4200) -- medium round: a new pure function, one call-site pair, one new test group
 READ_BUDGET: src/BasicStrategy.cpp WHOLE (2,512 tok) -- HARD/SOFT/PAIRS + getRecommendedAction +
   the 'Y'/'M' convention. include/BasicStrategy.hpp WHOLE (3,513) -- the published surface and the
   counting-style enum. src/Game.cpp BY RANGE ONLY (30,866 tok -- NEVER open whole): lines

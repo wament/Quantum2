@@ -18,6 +18,11 @@ default the dealer draws on a soft 21 and busts itself. Prove it before writing:
 
 HARD_RULES:
 - Rule 0: every POSTCHECK names what makes it RED TODAY. No red state -> no check.
+- Read discipline (measured 2026-12-07 from 70 recorded rounds): the strongest single
+  driver of a long round is how many files the round keeps opening -- files_opened
+  correlates +0.80 with the round-time residual (median 146 opens per round, p90 260;
+  coder input median 7.0M tokens, p90 13.4M). Cap yourself near 120 opens, then WRITE:
+  reading is not progress, and the round that reads 260 files is the round that times out.
 - Gates RUN their cases: `ctest --test-dir build -R "<tag>" -E "Bench|Slow" 2>&1 | tail -4 |
   grep -q "100% tests passed"`. Never count tests as the gate.
 - Point-in-time claims: `git cat-file -e <sha>:<path>`, never `! test -f <path>` (trap 31).
@@ -58,7 +63,7 @@ DO_NOT_TOUCH:
   - RESULT.md
   - any METRICS.jsonl
   - build/
-TIMEOUT: 4200  # medium round: pure predicate + a new test group + one call-site swap
+TIMEOUT: 6300  # model leg-p90 x1.25 (70 recorded rounds; was 4200) -- medium round: pure predicate + a new test group + one call-site swap
 READ_BUDGET: src/Game.cpp BY RANGE ONLY (30,866 tok -- NEVER open whole): lines 2740-2830
   (~2,700 B ~ 675 tok), `dealerTurn` end to end. src/Hand.cpp WHOLE (752 tok) -- getValue/isSoft
   as they must stay. include/Hand.hpp WHOLE (670). include/GameRules.hpp WHOLE (1,361) -- the rule

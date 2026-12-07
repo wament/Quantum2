@@ -26,12 +26,17 @@
 #   ... --go C vision                              # 3rd arg `vision` enables vision-QA (off by default)
 #
 # THE WINDOW FLAGS -- because the honest number is the hours the machine is free, not the
-# 80 h ceiling (measured 2026-12-07 from 0.5/0.6/0.7/refactor1: a pass costs 1.85 h all-in
-# typical, 2.52 h at p90; 1.0-1.31 passes per item; 38%-100% of items reach DONE):
+# 80 h ceiling. Measured 2026-12-07 from 71 recorded rounds (0.5/0.6/0.7/refactor1), re-derive
+# with `python3 hetero/lib/hetero_estimate.py --target 0.8 --window 10 --margin 1.25`:
+#   one ROUND all-in (round + 2,004 s queue overhead) = 2.24 h typical, 3.38 h at p90;
+#   an item eats 1.52 rounds over its LIFETIME (histogram {1: 10, 2: 11}) = 3.4 h typical;
+#   the 21-item slate = 71.4 h typical, 142.1 h at p90 -> 9-18 windows of 10 h.
+#   MAX_ROUNDS=1 (the default) makes the WALL 20,700 s (5.75 h) clean for all 21 rows, so a 10 h
+#   window funds 2 items comfortably (2.4-3.6 by the arithmetic) and a 3rd only in the typical case.
 #   --hours N      TOTAL_BUDGET = N*3600. The queue checks the budget BEFORE dispatching each
 #                  item (hetero_overnight.py:826) and marks the rest NOT RUN -- so the night
 #                  ends cleanly at the window, it never truncates a running round. The launcher
-#                  HALTS if the window cannot fund ONE leg (ITEM_TIMEOUT + ~900 s gate = 4.0 h).
+#                  HALTS if the window cannot fund ONE funded leg (ITEM_TIMEOUT + ~900 s gate).
 #   --from  E0x    resume a night at item E0x: the night's manifest list is TRUNCATED from that
 #                  item on (the items before it are not dispatched; their rows stay in the report)
 #   --only  E0a --only E0b    run exactly these items (one flag per id, repeatable)
@@ -39,10 +44,12 @@
 #   hetero_overnight.py:1049 refuses --only/--from when more than one manifest is passed, and a
 #   night is 5-10 manifests, so forwarding them would leave gate 5's dry-run measuring nothing.
 #   Each 0.8 manifest carries exactly one ITEM, so the file list IS the item slice.
-#   Example overnight plan for a machine that is free 10 h a night:
-#     night 1:  hetero/bin/hetero_launch08.sh --go A --hours 10        # touches ~4 items
-#     night 2:  hetero/bin/hetero_launch08.sh --go A --from E1b --hours 10
-#     night 3:  hetero/bin/hetero_launch08.sh --go A --from E2b --hours 10   # finishes A
+#   THE 10 h PLAN -- 2 items a night, 11 nights (gate 6 prices the slice you name):
+#     night 1:  hetero/bin/hetero_launch08.sh --go ALL --only E0a --only E0b --hours 10
+#     night 2:  hetero/bin/hetero_launch08.sh --go ALL --only E0c --only E2b --hours 10
+#     night 7:  hetero/bin/hetero_launch08.sh --go ALL --only E5b --only E1a --hours 10
+#     ... the full table is in .summaries/0.8/NEXT_STEPS_08.md, `OVERNIGHT PLAN`.
+#   Overridable: MAX_ROUNDS (1) ITEM_TIMEOUT (20700) TOTAL_BUDGET (288000) RETRY_PASSES (1).
 #     ...then B, then C, and `vision` on the last one.
 # The slice is by NAME, not by glob position. Night C's names sort INSIDE night A's
 # alphabetical range (E0d < E1a, E1c and E1d < E2a, E3c < E4a), so a positional glob slice --
@@ -83,37 +90,66 @@ export HETERO_LIB="$LIB"
 cd "$REPO" || { echo "[launch08] HALT: cannot cd to repo root $REPO"; exit 1; }
 export PATH="$HOME/.local/bin:$PATH"
 set -a; source "$REPO/hetero/.hetero.env"; set +a
-set -a; source "$REPO/hetero/.hetero.env"; set +a
 
-# THE CLOCK AND THE BUDGET, measured 2026-12-07 against this slate (21 dispatch rows,
-# TIMEOUTs 3,600 / 4,200 / 4,800 / 5,400; the legs sum to 88,200 s = 24.50 h (A 42,000 +
-# B 24,600 + C 21,600); 2 passes = 49.0 h). The slack is a SAWTOOTH, not a slope: the funded
-# legs re-consume the wall.
-# These numbers are the harness's OWN model -- `hetero_overnight.py --dry-run` was run over
-# this slate at every wall from 11,700 to 15,300 on 2026-12-07:
-#   12,600 -> ZERO gate slack on 5 of the 10 phase-A rows (E0c, E1b, E2b, E2c, E3b: the
-#            3,600 and 5,400 legs cost the whole 11,700 s wall, leaving 0 s for a
-#            build+test gate that needs ~900 s) and on 3 of the 6 phase-B rows. Gate 5
-#            HALTS on it -- this is the 0.5 B4b value (trap 26: funded, not finishable),
-#            and it is NOT a safe default here.
-#   13,500 -> ALL rows slack-clean (the dry-run prints no slack warning on the 16 A/B rows,
-#            measured 2026-12-07; night C's five rows are 3,600 / 4,200 / 5,400 legs -- the
-#            same shapes as A's clean rows -- and gate 5 re-measures every night at launch).
-#            Worst 2-pass per night: A (10 items) 10 x 2 x 13,500 = 270,000 s = 75.0 h inside
-#            the 80 h cap with 5 h spare; B (6) 6 x 2 x 13,500 = 162,000 s = 45.0 h; C (5)
-#            5 x 2 x 13,500 = 135,000 s = 37.5 h. ALL 21 in one night is 567,000 s = 157.5 h,
-#            which the cap CUTS MID-SLATE -- that is why 0.8 runs as THREE nights.
-#   15,300 -> clean, but 10 x 2 = 85.0 h, so the 80 h cap cuts the late phase-A items off.
-# The BUDGET alone does not buy retries -- the item clock must be chosen so the funded legs
-# leave gate slack. Do NOT shorten a leg (a manifest TIMEOUT) to buy slack: a short leg is
-# a worse round, not a cheaper one (trap 8). The retry pass runs a FRESH planner+coder
-# context, which is the cure for a round that burned its context on a dead end.
-ITEM_TIMEOUT="${ITEM_TIMEOUT:-13500}"     # 3.75 h/item: slack-clean for every 0.8 row
-TOTAL_BUDGET="${TOTAL_BUDGET:-288000}"    # 80 h CAP, PER NIGHT (0.7's raised value).
-                                          # Measured above: A's worst 2-pass is 75.0 h, so
-                                          # 80 h is the tightest cap that leaves the last
-                                          # phase-A item's retry alive.
-RETRY_PASSES="${RETRY_PASSES:-1}"
+# THE CLOCK AND THE BUDGET -- derived from MEASURED ROUNDS, not from a guess about size.
+# Source: 70 modelled rounds across 0.5 / 0.6 / 0.7 / refactor1, through
+# `python3 hetero/lib/hetero_estimate.py --target 0.8 --window 10 --margin 1.25`, 2026-12-07.
+# The model: log(secs) = 6.665 + 0.087*log(scope_bytes) + 0.0946*n_milestones, resid sd 0.41
+# (a x1.50 band). It is a PLANNING model: mid-round spread correlates with files_opened (+0.80),
+# which is visible only after the round is running, so it cannot be predicted -- it can only be
+# capped (the READ_BUDGET / open-cap line in every manifest).
+#   per round, measured:  med 4,454 s   p84 6,097 s   p90 6,901 s   max 8,677 s
+#   time share:           planner 0.36  coder 0.57    gate 0.02
+#   queue overhead:       2,004 s per round (preflight + build + gate + report), measured
+#   declared TIMEOUT vs actual round: median 1.03x, p90 1.38x, max 2.41x -- the manifests were
+#     NOT systematically under-funded (the median round used 1.03x of its leg). What DOES bind is
+#     the ceiling: 44 of 71 rounds (62%) ran to >= 0.9x of their wall, across 33 items, and those
+#     44 rounds sit on items that never reached DONE -- 65.3 h, 76% of all measured round time.
+#     The wall, not the leg, is where the night goes.
+#   ALL-IN cost per ITEM (one round + overhead): med 2.24 h, p90 3.38 h.
+#   passes per item (dispatched rounds only): med 1.50, p90 1.70, max 2.
+# Every manifest TIMEOUT in this sprint was then REWRITTEN to the model's leg-p90 x1.25 (the leg
+# is 0.57 of a round) -- 6,300 to 9,000 s, sum 153,600 s = 42.7 h of legs.
+#
+# THE WALL IS NOT THE LEG, AND THE LEG IS NOT THE COST. Measured 2026-12-07 by running
+# `hetero_overnight.py --dry-run` over ALL 21 manifests at every wall from 14,400 to 38,700 s,
+# crossed with --max-rounds 1/2/3. The harness's arithmetic (funding_warnings :873-932 +
+# hetero_lib.legs_for_item) is:
+#     wall = ITEM_TIMEOUT - 900 (QUEUE_KILL_MARGIN)
+#     cost = legs_for_item(rounds) * TIMEOUT + 900 = (1 + rounds) * TIMEOUT + 900
+#     rounds = min(--max-rounds, rounds_fundable(wall, TIMEOUT))
+#     BLOCKED when rounds < 1;  ZERO SLACK when wall - cost < 900 (the round dies mid-gate,
+#     scores NO-MEASUREMENT, and appends nothing to METRICS.jsonl -- the 0.7 B4b shape).
+# Three consequences, all measured on THIS slate:
+#   1. `--max-rounds`, NOT `--retry-passes`, sets the wall. retry-passes 1 at the harness's
+#      max-rounds 3 needs 36,000 s (10.0 h) per item to be clean. max-rounds 1 is clean at
+#      20,700 s (5.75 h): 0 blocked, 0 zero-slack over all 21 rows (measured).
+#   2. A SMALL LEG IS THE HARDER ROW. In a 19,800 s wall a 6,300 s leg funds TWO rounds and owes
+#      a gate for both (cost 19,800, slack 0 -> flagged); a 9,000 s leg funds ONE (slack 900).
+#      At max-rounds 1 the ordering flips back and the four biggest legs (E0d, E1a, E1b, E3c)
+#      are the flagged rows at 19,800 -- clean from 20,700 up.
+#   3. A 10 h WINDOW IS NOT A CAP, IT IS A SLICE. --hours 10 with a 10.0 h wall funds ZERO legs
+#      (the launcher HALTS on that, correctly). With MAX_ROUNDS=1 and a 5.75 h wall, 10 h buys
+#      2 items typical, 1 at p90.
+MAX_ROUNDS="${MAX_ROUNDS:-1}"              # 1 verify round per item: the measured clean floor
+ITEM_TIMEOUT="${ITEM_TIMEOUT:-20700}"      # 5.75 h: 0 blocked, 0 zero-slack over all 21 rows at
+                                           # MAX_ROUNDS=1 (measured). Raise with MAX_ROUNDS:
+                                           #   max-rounds 2 -> 25,200 (2 flagged) / 36,000 clean
+                                           #   max-rounds 3 -> 36,000 clean
+TOTAL_BUDGET="${TOTAL_BUDGET:-288000}"     # 80 h CAP, PER NIGHT. A ceiling, not a plan: the
+                                           # slate is 71.4 h typical / 142.1 h at p90 (gate 6).
+RETRY_PASSES="${RETRY_PASSES:-1}"          # measured 1.52 passes per item (p50 2, histogram
+                                           # {1: 10, 2: 11}). The ONE clean landing in the corpus
+                                           # is a retry: 0.7 D0b pass 0 FAIL 1,675 s -> pass 1
+                                           # DONE 2,014 s. A pass 2 is a NEW round: it needs
+                                           # MAX_ROUNDS >= 2 and the bigger wall that implies.
+# THE HONEST 10 h RECIPE (gate 5 measures the slice you dispatch, so it confirms these):
+#   MAX_ROUNDS=1 ITEM_TIMEOUT=20700 --hours 10 --only <2 items>   # the default: 2 items, each
+#       one funded round, ~4.5 h typical, ~6.8 h at p90
+#   MAX_ROUNDS=2 ITEM_TIMEOUT=36000 --hours 10 --only <1 item>    # one item, two funded rounds:
+#       the mode the corpus's only clean landing (0.7 D0b) actually used
+# MAX_ROUNDS=2 with a 10 h window is NOT launchable: the wall alone is 10 h and the launcher
+# halts because the window funds no leg.
 
 # ---------------------------------------------------------------------------
 # ARGUMENTS. Positional as always: `--check|--go`, `A|B|C|ALL`, `vision`.
@@ -134,7 +170,7 @@ while [ $# -gt 0 ]; do
     --hours) HOURS="${2:?--hours needs a number}"; shift 2 ;;
     --from)  FROM_ITEM="${2:?--from needs an item id}"; shift 2 ;;
     --only)  ONLY="${ONLY} ${2:?--only needs an item id}"; shift 2 ;;
-    -h|--help) sed -n '20,36p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h|--help) sed -n '20,52p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) POS+=("$1"); shift ;;
   esac
 done
@@ -150,6 +186,9 @@ if [ -n "$HOURS" ]; then
   # terminal is not an operator who should get a shell traceback at 11pm.
   TOTAL_BUDGET=$(python3 -c 'import sys; print(int(round(float(sys.argv[1])*3600)))' "$HOURS")
 fi
+# gate 6 and any external tool read the EFFECTIVE clock, not the defaults: --hours rewrites
+# TOTAL_BUDGET above, so the export has to happen after the arguments are parsed.
+export ITEM_TIMEOUT TOTAL_BUDGET RETRY_PASSES MAX_ROUNDS
 # VISION-QA is a sprint-end SOFT gate (the 8080 vision model looks at the running app). By
 # the operator's call (0.7 Q6, 2026-12-03) it is OMITTED by default -- it is the 300-600 s
 # cost, and it is only useful for cosmetic / gameplay-action / visual-state verification.
@@ -166,11 +205,12 @@ fi
 # B = the drills, the pacing, the panel, the review screen (11-16); night C = the FEATURES the
 # answers asked for (17-21): E0d the 0.5 s shake + deny sound, E1c the "You Lose. Restart?"
 # prompt + numRestarts, E3c typed wagers + the 1-chip main-bet step, E6a the Escape/pause/quit
-# stack, E1d the one-simulation-engine consolidation. The split is a BUDGET split AND a
-# DEPENDENCY split: 10 x 2 x 13,500 = 75.0 h fits the 80 h cap, B is 45.0 h, C is 37.5 h, and one
-# night of 21 (157.5 h) is cut mid-slate. Night C also runs LAST because four of its items
-# consume A/B work: E1d eats E1b's plot/label work, E1c and E6a share one modal band helper (the
-# first to land names it), E3c consumes E5a's named repeat rates, E0d hooks E0b's refusal sites.
+# stack, E1d the one-simulation-engine consolidation. The split is a CAPACITY split AND a
+# DEPENDENCY split: measured all-in cost is 2.24 h/item (med) .. 3.38 h (p90), so night A alone
+# is 22.4-33.8 h -- more than one 10 h window, and the whole slate is 47.0-71.0 h. Night C also
+# runs LAST because four of its items consume A/B work: E1d eats E1b's plot/label work, E1c and
+# E6a share one modal band helper (the first to land names it), E3c consumes E5a's named repeat
+# rates, E0d hooks E0b's refusal sites.
 NIGHT_A=(E0a E0b E0c E1a E1b E2a E2b E2c E3a E3b)   # ORDER 1-10
 NIGHT_B=(E4a E4b E4c E4d E5a E5b)                   # ORDER 11-16
 NIGHT_C=(E0d E1c E3c E6a E1d)                       # ORDER 17-21
@@ -184,7 +224,9 @@ if [ ${#ALL_SLATE[@]} -eq 0 ]; then
 fi
 if [ ${#ALL_SLATE[@]} -ne 21 ]; then
   echo "[launch08] HALT: the 0.8 slate is ${#ALL_SLATE[@]} files, not the 21 the clock block"
-  echo "           measured (88,200 s of legs, A 10 / B 6 / C 5). Re-derive the slates and the"
+  echo "           measured (153,600 s of model-sized legs: A 71,700 / B 42,300 / C 39,600 --"
+  echo "           re-derive with \`python3 hetero/lib/hetero_estimate.py --target 0.8 --apply --dry-run\`)."
+  echo "           Re-derive the slates and the"
   echo "           clock before launching -- a slate that grew silently is a night that runs"
   echo "           out of budget mid-slate."
   printf '           %s\n' "${ALL_SLATE[@]}"
@@ -281,28 +323,21 @@ echo "[launch08] slate: phase $PHASE, ${#SLATE[@]} items: ${SLATE[*]}"
 #     gate 5 refuses a zero-slack row and why a leg is never shortened to fit more items.
 #   THE 80 h FIGURE IS A CEILING, NOT A PLAN: 0.7 spent 55.5 h of rounds in an 80.0 h span and
 #     landed 11 of 26 items. A night that "runs 80 hours" is not 80 hours of finished features.
-echo "[launch08] realistic plan (measured, not the cap):"
+echo "[launch08] the window you gave me, and the floor one leg needs"
 python3 - "$ITEM_TIMEOUT" "$TOTAL_BUDGET" "${#SLATE[@]}" <<'PY'
 import sys
 it, budget, n = int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])
-PASS, PASS90 = 6654, 9060          # all-in per pass (round + 2,004 s queue overhead)
-LO, HI = 1.00, 1.31                # passes/item: 0.6 clean night .. 0.7-like
-lo, hi = budget / (PASS * HI), budget / (PASS * LO)      # items the window TOUCHES
-floor = it + 900                                        # one funded leg + a ~900 s gate
-print(f"           window {budget/3600:.1f} h, item wall {it/3600:.2f} h, slate {n} items")
+floor = it + 900                       # one funded leg + a ~900 s build/test gate
+print("           window %.1f h, item wall %.2f h, slate %d items"
+      % (budget / 3600, it / 3600, n))
 if budget < floor:
-    print(f"           *** this window funds ZERO legs: one item needs {it} s of leg plus a")
-    print(f"               ~900 s build+test gate = {floor} s. The queue checks the budget BEFORE")
-    print(f"               dispatching and would mark every item NOT RUN.")
+    print("           *** this window funds ZERO legs: one item needs %d s of leg plus a" % it)
+    print("               ~900 s build+test gate = %d s. The queue checks the budget BEFORE" % floor)
+    print("               dispatching and would mark every item NOT RUN.")
 else:
-    lo, hi = min(lo, n), min(hi, n)
-    if lo >= n:
-        print(f"           the WHOLE slice ({n} items) fits this window at the measured rate")
-        print(f"           expect {0.38*n:.1f}-{n} to reach DONE (measured DONE-rate 38%-100%)")
-    else:
-        print(f"           touches {lo:.1f}-{hi:.1f} of the {n} (measured 1.85-2.42 h/item all-in)")
-        print(f"           expect {0.38*lo:.1f}-{hi:.1f} to reach DONE (measured DONE-rate 38%-100%)")
-    print(f"           the whole {n}-item slice needs {n*PASS*LO/3600:.1f}-{n*PASS*HI/3600:.1f} h, so a shorter window is a FRACTION of the night -- that is fine, resume it by name")
+    print("           one funded leg + gate = %d s (%.2f h); the per-item cost and how many of"
+          % (floor, floor / 3600))
+    print("           these %d items the window funds is gate 6, computed per manifest." % n)
 PY
 if [ "$TOTAL_BUDGET" -lt $(( ITEM_TIMEOUT + 900 )) ]; then
   echo "[launch08] HALT: TOTAL_BUDGET ${TOTAL_BUDGET}s is shorter than ONE funded leg"
@@ -347,6 +382,59 @@ if [ $? -ne 0 ]; then echo "[launch08] HALT: READ_BUDGET claims could not be re-
 grep -q 're-measured from the tree' /tmp/launch08_requote.txt \
   && echo "           claims re-measured (see /tmp/launch08_requote.txt)" \
   || echo "           all claims already matched the tree"
+
+echo "[launch08] gate 1b  every manifest has a writable SCOPE that DO_NOT_TOUCH does not forbid"
+# A manifest with an EMPTY SCOPE has nothing it is allowed to write: the round cannot deliver, and
+# acceptance scores 0 files touched. Measured on THIS slate on 2026-12-07: PHASE_E4b.md shipped
+# with `SCOPE:` empty AND with src/InputHandler.cpp, src/GameRenderer.cpp, src/DrillScorer.cpp,
+# src/Game.cpp and tests/test_practice_drill.cpp all in DO_NOT_TOUCH -- every file the item needs.
+# It would have launched, spent two funded passes, and reported NEEDS-REVIEW. Parsed through
+# hetero_estimate.parse_file so the gate and the estimator read a manifest exactly one way.
+SCOPELINT=$(python3 - "${SLATE[@]}" <<'PY'
+import os, sys
+sys.path.insert(0, os.environ['HETERO_LIB'])
+import hetero_estimate as H
+bad = []
+for p in sys.argv[1:]:
+    d = H.parse_file(p)
+    if not d:
+        bad.append('%s: no ITEM: block -- the queue will NOT run it' % p)
+        continue
+    if not [f for f in d['scope'] if not f.startswith('.summaries')]:
+        bad.append('%s (%s): SCOPE declares no code/test file to write: %s'
+                   % (p, d['item'], d['scope'] or 'EMPTY'))
+    both = sorted(set(d['scope']) & set(d['do_not_touch']))
+    if both:
+        bad.append('%s (%s): in SCOPE and in DO_NOT_TOUCH: %s' % (p, d['item'], ', '.join(both)))
+    # Files a SCOPE names that are not in the tree are NOT a defect -- a leg CREATES its new test
+    # file, and E0a creates include/DealerPolicy.hpp. They are listed for the operator as the
+    # new-file budget, and only flagged if the manifest never mentions creating them.
+    new = [f for f in d['scope'] if '/' in f and not f.startswith('.summaries')
+           and not (H.REPO / f).exists()]
+    txt = open(p, encoding='utf-8', errors='replace').read()
+    ghost = [f for f in new if f.split('/')[-1] not in txt.replace(f, '', 1)]
+    for f in ghost:
+        print('           NOTE %s (%s): SCOPE names %s, which is not in the tree and the '
+              'manifest never says to create it' % (p, d['item'], f), file=sys.stderr)
+print('\n'.join(bad))
+PY
+)
+if [ -n "$SCOPELINT" ]; then
+  echo "[launch08] HALT: a manifest cannot be run as written:"
+  printf '%s\n' "$SCOPELINT" | sed 's/^/           /'
+  exit 1
+fi
+# A crash inside the probe looks identical to a clean pass (empty stdout), so the gate re-parses
+# the slice by name and asserts the count. Measured 2026-12-07: an `AttributeError` in this probe
+# silenced gate 1b across four `--check` runs while every rc said 0.
+python3 -c "
+import os, sys
+sys.path.insert(0, os.environ['HETERO_LIB'])
+import hetero_estimate as H
+n = sum(1 for p in sys.argv[1:] if H.parse_file(p))
+assert n == ${#SLATE[@]}, 'gate 1b parsed %d of %d manifests' % (n, ${#SLATE[@]})
+" "${SLATE[@]}" || { echo "[launch08] HALT: gate 1b did not parse every manifest in the slice"; exit 1; }
+echo "           ${#SLATE[@]} manifests: SCOPE writable, not self-forbidden, files exist"
 
 echo "[launch08] gate 2/6  healthcheck"
 python3 "$LIB/hetero_healthcheck.py" > /tmp/launch08_health.txt 2>&1
@@ -402,6 +490,7 @@ echo "[launch08] gate 5/6  funding slack (read this, do not skip it)"
 # gate that cries wolf at the moment of launch is a gate an operator routes around. Pass the
 # real number, the same one the launch uses.
 python3 "$LIB/hetero_overnight.py" "${MANIFESTS[@]}" --cascade --retry-passes "$RETRY_PASSES" \
+    --max-rounds "$MAX_ROUNDS" \
     --item-timeout "$ITEM_TIMEOUT" --total-budget "$TOTAL_BUDGET" \
     --dry-run > /tmp/launch08_dry.txt 2>&1
 grep -E 'WILL RUN WITH NO GATE SLACK|SLACK|WILL NOT RUN' /tmp/launch08_dry.txt || echo "           no slack warning"
@@ -411,6 +500,92 @@ if grep -q 'WILL RUN WITH NO GATE SLACK' /tmp/launch08_dry.txt; then
   echo "           never shorten the leg -- a short leg is a worse round, not a cheaper one."
   exit 1
 fi
+# A BLOCKED row is worse than a zero-slack row and gate 5 used to print it and pass: the item
+# funds ZERO rounds, so the night dispatches nothing for it and the operator finds an empty
+# report at dawn. Measured on this slate 2026-12-07 at a 14,400 s wall: 17 of 21 rows BLOCKED
+# (the harness needs 2 x leg + 900 against a wall of ITEM_TIMEOUT - 900), rc was 0 for the
+# --check, and the only reason it was caught is that the same night's rows also hit zero slack.
+# That measurement predates the model's legs (they now total 153,600 s: A 71,700 / B 42,300 /
+# C 39,600, so a 2-pass night A is 39.8 h and a 2-pass ALL is 85.3 h -- OVER the 80 h cap, which
+# is the arithmetic reason the slate is split); the rule it encodes is what matters, and gate 6
+# now prices the funded rounds for the legs actually in the tree.
+if grep -q 'WILL NOT RUN' /tmp/launch08_dry.txt; then
+  echo "[launch08] HALT: $(grep -c 'WILL NOT RUN' /tmp/launch08_dry.txt) row(s) fund ZERO rounds."
+  echo "           The harness prices a round as 2 x TIMEOUT + 900 s against a wall of"
+  echo "           ITEM_TIMEOUT - 900 s. Raise ITEM_TIMEOUT above the highest row's need"
+  echo "           (printed above), or run RETRY_PASSES=0 with a wall above TIMEOUT + 1,800."
+  exit 1
+fi
+
+echo "[launch08] gate 6/6  the model's session plan for THIS window (med .. p90)"
+# The number that matters at 11pm is not the 80 h ceiling, it is how many items the window you
+# have can fund. Priced from the same 70 rounds as the manifest TIMEOUTs, over the slice that is
+# actually being dispatched, at the wall and budget in effect. Read it before you walk away:
+# an item the window cannot fund gets a clean `NOT RUN` row, which is a resume point, not a loss.
+# The slice is ${SLATE[@]} (the manifest FILES), NOT ${MANIFESTS[@]}: the latter is the harness
+# argument list and starts with the literal `--manifest`, which crashed this probe on
+# 2026-12-07. And no `|| true`: gate 1b proved a probe that dies with empty stdout looks
+# exactly like a probe that passed.
+python3 - "${SLATE[@]}" <<'PY'
+import os, sys
+sys.path.insert(0, os.environ['HETERO_LIB'])
+import hetero_estimate as H
+budget = int(os.environ['TOTAL_BUDGET'])
+it = int(os.environ['ITEM_TIMEOUT'])
+mr = int(os.environ.get('MAX_ROUNDS', '1'))
+# ONE fit, shared with --apply: a night priced from a second fit disagreed with the manifests
+# (E3c's leg came out 9,000 s in one place and 9,900 s in the other).
+obs, model, stats = H.fit_corpus(['0.5', '0.6', '0.7', 'refactor1'])
+rows, S = H.plan_items(model, stats['share'], '0.8', 1.25, budget / 3600.0,
+                       passes=(sum(stats['passes']) / len(stats['passes']),
+                               H.q(stats['passes'], .9)), max_rounds=mr)
+by = {r['item']: r for r in rows}
+slate = [H.parse_file(p)['item'] for p in sys.argv[1:]]
+sel = [by[i] for i in slate if i in by]
+if not sel:
+    print('           no manifest in the slice parses -- nothing to price')
+    sys.exit(1)
+# The wall math uses the manifest's DECLARED TIMEOUT: that is what the harness will fund.
+# Cost is priced at the rounds the wall ACTUALLY funds, not at the MAX_ROUNDS you asked for.
+plan = [(r, H.funded_rounds(r['declared_timeout'], it, mr)) for r in sel]
+med = sum(r['allin_med'] * f for r, f in plan)
+p90 = sum(r['allin_p90'] * f for r, f in plan)
+print('           dispatching %d item(s): %s' % (len(sel), ' '.join(slate)))
+print('           MAX_ROUNDS=%d: each item is %d round(s); a round is 2.24 h typical /'
+      % (mr, mr))
+print('           3.38 h at p90 all-in (round + 2,004 s of measured queue overhead).')
+for r, funded in plan:
+    need = H.harness_need(r['declared_timeout'], mr)
+    print('              %-4s leg %5d s | %4.2f h typ, %4.2f h p90 | wall needs %6d s for %d'
+          ' round(s) | this wall %d s funds %d %s'
+          % (r['item'], r['declared_timeout'], r['allin_med'] * funded / 3600,
+             r['allin_p90'] * funded / 3600, need, mr, it, funded,
+             'OK' if funded >= mr else '<<< MAX_ROUNDS=%d is NOT funded' % mr))
+print('           this slice: %.1f h typical .. %.1f h at p90; at the x1.25 margin, %.1f-%.1f h'
+      % (med / 3600, p90 / 3600, med * 1.25 / 3600, p90 * 1.25 / 3600))
+print('           window %.1f h: %s'
+      % (budget / 3600,
+         'the whole slice fits at the typical cost'
+         if med * 1.25 <= budget else
+         'OVERFLOWS at the typical cost -- the window funds ~%d of the %d item(s); the rest'
+         ' get a clean NOT RUN row'
+         % (max(int(budget / (med / max(len(sel), 1) * 1.25)), 1), len(sel))))
+print('           The budget is spent by DISPATCHING whole items, not by cutting a round: the')
+print('           queue checks it before each item, so a night is never cut mid-round.')
+blocked = [r['item'] for r, f in plan if f < 1]
+tight = [r['item'] for r, f in plan
+         if f >= 1 and it < H.clean_wall(r['declared_timeout'], max_rounds=max(f, 1))]
+if blocked:
+    print('           WALL %d s funds ZERO rounds for: %s -- gate 5 halts on this.'
+          % (it, ', '.join(blocked)))
+elif tight:
+    n = len(tight)
+    print('           advisory: %s %s under a full gate of slack at the model p90 (gate 5'
+          % (', '.join(tight), 'lands' if n == 1 else 'land'))
+    print('           accepts %s; a build+test gate may eat the tail of the round).'
+          % ('it' if n == 1 else 'them'))
+PY
+if [ $? -ne 0 ]; then echo "[launch08] HALT: gate 6 could not price the slice -- do not launch blind"; exit 1; fi
 
 if [ "$MODE" != "--go" ]; then
   echo "[launch08] --check: gates green, plan above, NOTHING LAUNCHED."
@@ -443,7 +618,7 @@ ln -sf "$LOG" /tmp/overnight.out
 setsid nohup systemd-inhibit --what=idle:sleep --who=hetero-overnight \
     --why="phase 0.8 rounds" \
   python3 "$LIB/hetero_overnight.py" "${MANIFESTS[@]}" \
-    --cascade --retry-passes "$RETRY_PASSES" \
+    --cascade --retry-passes "$RETRY_PASSES" --max-rounds "$MAX_ROUNDS" \
     --xvfb --item-timeout "$ITEM_TIMEOUT" --total-budget "$TOTAL_BUDGET" --yes \
     "${VISION_FLAG[@]}" \
   > "$LOG" 2>&1 < /dev/null &

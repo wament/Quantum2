@@ -35,6 +35,11 @@ secondary, no accelerating ramp. Record what you shipped with the measured keyst
 
 HARD_RULES:
 - Rule 0: every POSTCHECK names what makes it RED TODAY. No red state -> no check.
+- Read discipline (measured 2026-12-07 from 70 recorded rounds): the strongest single
+  driver of a long round is how many files the round keeps opening -- files_opened
+  correlates +0.80 with the round-time residual (median 146 opens per round, p90 260;
+  coder input median 7.0M tokens, p90 13.4M). Cap yourself near 120 opens, then WRITE:
+  reading is not progress, and the round that reads 260 files is the round that times out.
 - Gates RUN their cases: `ctest --test-dir build -R "<tag>" -E "Bench|Slow" 2>&1 | tail -4 |
   grep -q "100% tests passed"`. Never count tests as the gate.
 - READ_BUDGET measured as wc -c / 4; coder window 131,072 (~126,241 usable).
@@ -81,7 +86,7 @@ DO_NOT_TOUCH:
   - RESULT.md
   - any METRICS.jsonl
   - build/
-TIMEOUT: 3600  # small-medium: a stepper table swap, a named cap, one digit buffer, one field draw
+TIMEOUT: 9000  # model leg-p90 x1.25 (70 recorded rounds; was 3600) -- small-medium: a stepper table swap, a named cap, one digit buffer, one field draw
 READ_BUDGET: src/InputHandler.cpp BY RANGE ONLY (27,820 tok -- NEVER open whole): lines 78-130
   (~2,600 B ~650 tok, the key table + its rule comment), lines 1890-1990 (~4,000 B ~1,000 tok,
   the wheel cap + menu rows), lines 1460-1600 (~5,600 B ~1,400 tok, the TextEntered precedents),

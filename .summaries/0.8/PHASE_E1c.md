@@ -30,6 +30,11 @@ reuse it, not write a second table. Record which order you saw.
 
 HARD_RULES:
 - Rule 0: every POSTCHECK names what makes it RED TODAY. No red state -> no check.
+- Read discipline (measured 2026-12-07 from 70 recorded rounds): the strongest single
+  driver of a long round is how many files the round keeps opening -- files_opened
+  correlates +0.80 with the round-time residual (median 146 opens per round, p90 260;
+  coder input median 7.0M tokens, p90 13.4M). Cap yourself near 120 opens, then WRITE:
+  reading is not progress, and the round that reads 260 files is the round that times out.
 - Gates RUN their cases: `ctest --test-dir build -R "<tag>" -E "Bench|Slow" 2>&1 | tail -4 |
   grep -q "100% tests passed"`. Never count tests as the gate.
 - READ_BUDGET measured as wc -c / 4; coder window 131,072 (~126,241 usable).
@@ -75,7 +80,7 @@ DO_NOT_TOUCH:
   - RESULT.md
   - any METRICS.jsonl
   - build/
-TIMEOUT: 4800  # medium: a state, a modal, a profile write, a stat, a dashboard row, AND the
+TIMEOUT: 7800  # model leg-p90 x1.25 (70 recorded rounds; was 4800) -- medium: a state, a modal, a profile write, a stat, a dashboard row, AND the
                # Daily's immediate-end exit (operator ROUND-2 answer Q7, 2026-12-07)
 READ_BUDGET: src/Game.cpp BY RANGE ONLY (30,866 tok -- NEVER open whole): lines 260-300
   (persistOnExit, ~1,600 B ~400 tok), lines 1840-1940 (the bet/refusal gates), lines 2150-2350

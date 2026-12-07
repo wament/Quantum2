@@ -29,6 +29,11 @@ THE GROUND TRUTH (measured at `3441873`):
 
 HARD_RULES:
 - Rule 0: every POSTCHECK names what makes it RED TODAY. No red state -> no check.
+- Read discipline (measured 2026-12-07 from 70 recorded rounds): the strongest single
+  driver of a long round is how many files the round keeps opening -- files_opened
+  correlates +0.80 with the round-time residual (median 146 opens per round, p90 260;
+  coder input median 7.0M tokens, p90 13.4M). Cap yourself near 120 opens, then WRITE:
+  reading is not progress, and the round that reads 260 files is the round that times out.
 - Gates RUN their cases: `ctest --test-dir build -R "<tag>" -E "Bench|Slow" 2>&1 | tail -4 |
   grep -q "100% tests passed"`. Never count tests as the gate.
 - READ_BUDGET measured as wc -c / 4; coder window 131,072 (~126,241 usable). Never past ~25,000 tok.
@@ -54,12 +59,15 @@ GOAL: Grow the prompt box from the measured prompt text at every asserted size, 
   action buttons (draw AND hit-test) on the prompt being ON, and prove the reveal key produces a
   drawn, in-clip count row.
 SCOPE:
-DO_NOT_TOUCH:
+  - src/StrategyTrainer.cpp
+  - include/StrategyTrainer.hpp
   - src/InputHandler.cpp
+  - tests/test_practice_drill.cpp
+  - .summaries/0.8/RESULT_E4b.md
+DO_NOT_TOUCH:
   - src/DrillScorer.cpp
   - src/Game.cpp
   - src/GameRenderer.cpp
-  - tests/test_practice_drill.cpp
   - include/ValueControl.hpp
   - src/ValueControl.cpp
   - include/nlohmann/json.hpp
@@ -67,7 +75,7 @@ DO_NOT_TOUCH:
   - RESULT.md
   - any METRICS.jsonl
   - build/
-TIMEOUT: 4200  # medium round: a measured box, a visibility gate, a drawn-row proof
+TIMEOUT: 7500  # model leg-p90 x1.25 (70 recorded rounds; was 4200) -- medium round: a measured box, a visibility gate, a drawn-row proof
 READ_BUDGET: src/StrategyTrainer.cpp BY RANGE ONLY (20,040 tok -- NEVER open whole): lines 380-430
   (the prompt trigger, `promptPaused`), 515-545 (the clip, `visibleLines`), 595-700 (the box, the
   colours, the prompt rows, the Spec read, the prompt fallback), 730-830 (`draw`'s button block,

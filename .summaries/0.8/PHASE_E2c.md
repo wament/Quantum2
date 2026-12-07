@@ -22,6 +22,11 @@ and 1024x640 -- it is the gate that says "the banner and the hints do not share 
 
 HARD_RULES:
 - Rule 0: every POSTCHECK names what makes it RED TODAY. No red state -> no check.
+- Read discipline (measured 2026-12-07 from 70 recorded rounds): the strongest single
+  driver of a long round is how many files the round keeps opening -- files_opened
+  correlates +0.80 with the round-time residual (median 146 opens per round, p90 260;
+  coder input median 7.0M tokens, p90 13.4M). Cap yourself near 120 opens, then WRITE:
+  reading is not progress, and the round that reads 260 files is the round that times out.
 - Gates RUN their cases: `ctest --test-dir build -R "<tag>" -E "Bench|Slow" 2>&1 | tail -4 |
   grep -q "100% tests passed"`. Never count tests as the gate.
 - READ_BUDGET measured as wc -c / 4; coder window 131,072 (~126,241 usable). Never past ~25,000 tok.
@@ -60,7 +65,7 @@ DO_NOT_TOUCH:
   - RESULT.md
   - any METRICS.jsonl
   - build/
-TIMEOUT: 3600  # small round: a band, one draw site, the guard follows
+TIMEOUT: 6600  # model leg-p90 x1.25 (70 recorded rounds; was 3600) -- small round: a band, one draw site, the guard follows
 READ_BUDGET: src/GameRenderer.cpp BY RANGE ONLY (29,725 tok -- NEVER open whole): lines 125-140
   (the draw dispatch), lines 1040-1090 (the controls block: `controlsY`, `hintX`, the two hints,
   the paytable), lines 1127-1165 (`drawDailyBanner` end to end) -- ~6,000 B ~ 1,500 tok.

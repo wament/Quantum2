@@ -341,3 +341,68 @@ E0a` rc=1, `--help` prints the usage block, `bash -n` clean. Also corrected the 
 clock comment (87,600 -> **88,200 s**, C 21,000 -> **21,600**, 2 passes 48.67 -> **49.0 h**).
 Suite floor unchanged at **867 at `3441873`**; no `src/`, `include/` or `tests/` file was touched.
 
+---
+
+## 2026-12-07, round 3 — the clock is measured, not asserted (and the planner's own arithmetic was wrong)
+
+**Why this round exists.** The operator asked whether an 80 h queue really runs 80 h, what the
+previous sprints say about estimated vs actual time, and for a realistic 10 h plan with a +25%
+margin. `hetero/lib/hetero_estimate.py` is the answer: it joins `.summaries/*/METRICS.jsonl`
+(`secs`, `planner_secs`, `coder_secs`, `gate_secs`, `files_opened`, `biggest_read`) to the manifest
+that dispatched each round and the `NIGHT_REPORT_*.md` verdict rows. **71 rounds joined, 70
+modelled** (0.5 1, 0.6 22, 0.7 34, refactor1 14).
+
+**The model.** `log(secs) = 6.665 + 0.087·log(scope_bytes) + 0.0946·n_milestones`, resid sd **0.41**
+(a ×1.50 band). Per round: med **4,454 s**, p84 6,097, p90 6,901, max 8,677. Shares: planner 0.36 /
+coder 0.57 / gate 0.02 → a manifest `TIMEOUT` prices the **legs**, not the wall. Queue overhead
+**2,004 s/round** (0.7 is the only sprint with a contiguous span: 80.0 h span, 55.5 h of rounds).
+Per item all-in: **2.24 h typical / 3.38 h p90**. Rounds/item over an item's lifetime: mean **1.52**,
+median 2, max 2. The residual correlates **+0.80** with `files_opened` (med 146, p90 260) — a
+mid-round symptom, so it is capped, not predicted: every 0.8 manifest gained the ~120-open rule.
+
+**The honest success rate, which is what the +25% is really for.** Counting only dispatched rounds
+(≥ 300 s): **1 of the 21 items with timed rows reached DONE from a funded round** (0.7 `D0b`,
+pass 1, 2,014 s, after pass 0 failed at 1,675 s). **10 items "DONE" in 0.1–2.2 s** are the harness's
+rescue path (`hetero_overnight.py:160-171`, checks already green, no round dispatched), and every
+0.6 report row prints `secs=0`. **62% of rounds ran to ≥ 0.9× of their wall, and 76% of all measured
+round time (65.3 of 85.7 h) went to items that never reached DONE.** There is no DONE-per-pass rate
+to plan with, so the 10 h plan is built on cost, not on a success rate.
+
+**Applied.** All 21 legs are now the model's leg-p90 × 1.25 (`--apply`, idempotent: re-running
+writes 0 and the declared/model ratio is 1.00 on every row). Legs total **153,600 s**
+(A 71,700 / B 42,300 / C 39,600) — a 2-pass night A is 39.8 h, a 2-pass ALL is **85.3 h, over the
+80 h cap**, which is the arithmetic reason the slate is split. Launcher defaults are now
+`MAX_ROUNDS=1 ITEM_TIMEOUT=20700`: the biggest row's `harness_need` is **19,800 s**, so 20,700
+clears all 21 (verified: 0 blocked, 0 zero-slack). A 10 h window funds **2 items** (2.4–3.6 by the
+arithmetic); the slate is **71.6 h typical / 142.1 h at p90** over its lifetime = 9–18 windows.
+
+**Seven defects found in my own output, all fixed, all measured:**
+1. **`PHASE_E4b.md` shipped with an EMPTY `SCOPE:`** and with `src/InputHandler.cpp`,
+   `src/GameRenderer.cpp`, `src/DrillScorer.cpp`, `src/Game.cpp`, `tests/test_practice_drill.cpp`
+   all in `DO_NOT_TOUCH` — every file the item needs. It would have launched and written nothing.
+   Found because the estimator priced E4b's scope at 0 bytes.
+2. **gate 1b crashed with `AttributeError` and looked like a pass** (empty stdout + rc 0) across
+   four `--check` runs; it now re-parses the slice and asserts the count.
+3. **gate 6 was fed `${MANIFESTS[@]}`** (the harness flag list, first element `--manifest`) and
+   crashed; `|| true` swallowed it. Now `${SLATE[@]}` with a hard HALT.
+4. **Unit bug:** gate 6 printed seconds with an `h` suffix ("E2c 7408.00 h").
+5. **A false claim of mine:** "MAX_ROUNDS=2 with a 10 h window HALTS the launcher." It does not —
+   the harness takes `min(max_rounds, fundable)` and degrades to 1 round, rc=0. `funded_rounds()`
+   now prints the rounds a wall actually funds and flags `MAX_ROUNDS=n is NOT funded`.
+6. **Hand-added sums again:** I wrote 147,000 s of legs; the measured total is **153,600 s**. The
+   same class of error as the earlier 87,600/88,200 slip — every clock number in these docs is now
+   printed by a script, not typed.
+7. **Two parser bugs that made the corpus look impossible:** `'DONE' in v` over a list of tuples
+   (always false → a 0% DONE-rate) and a `secs > 60` row filter that dropped 18 legitimate 0.7
+   rows (16/34 kept) and all of 0.6's.
+
+**New gates.** 1b: every manifest has a writable SCOPE that its own DO_NOT_TOUCH does not forbid,
+its files exist, and SCOPE/DO_NOT_TOUCH are parsed by `hetero_estimate.parse_file` — one parser, so
+a gate and the queue cannot disagree (a `#` note inside SCOPE is a note, not a filename). 6: the
+model's plan for the exact slice — hours per item, the wall, the rounds it funds. Both proven in
+both directions (a patched manifest with an empty SCOPE halts; a clean slate passes).
+
+**Suite floor unchanged: 867 at `3441873`.** No `src/`, `include/`, `tests/` or `assets/` file was
+touched this round; the changes are `.summaries/0.8/*`, `hetero/lib/hetero_estimate.py` and
+`hetero/bin/hetero_launch08.sh`.
+
