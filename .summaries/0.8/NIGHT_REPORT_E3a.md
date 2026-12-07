@@ -8,6 +8,7 @@ commits a round whose postchecks are green and stops on anything it cannot verif
 | pass | item | verdict | postchecks | tests | gate | commit | secs |
 |---|---|---|---|---|---|---|---|
 | 0 | E3a | FAIL | 1/6 green | - | False | PRESERVED | 0.1 |
+| 1 | E3a | FAIL | 1/6 green | - | False | PRESERVED | 0.1 |
 
 ## pass 0 · E3a
 
@@ -23,12 +24,27 @@ commits a round whose postchecks are green and stops on anything it cannot verif
 - postcheck `RED` :: `bash -c 'grep -q "^SIDEBET-PAYTABLE:" RESULT.md && echo "the paytable block and the row block ar`
 - postcheck `ok ` :: `bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 867 at 34418`
 
+## pass 1 · E3a
+
+- verdict **FAIL**, queue exit 1, 0.2s
+- acceptance said: **DRIVER: verify -- 5/6 postchecks RED: bash -c 'test "$(grep -c "controlsY - 46.f" src/GameRenderer.cpp)" = " | bash -c 'grep -q "rowsFor" include/SideBetLabels.hpp && echo "the thre | bash -c 'ctest --test-dir build -R "SideBet:paytable:" -E "Bench|Slow" | bash -c 'grep -q "SideBet:paytable:" tests/test_side_bet_layout.cpp && | bash -c 'grep -q "^SIDEBET-PAYTABLE:" RESULT.md && echo "the paytable **
+- the queue's own rule said: **postcheck RED: bash -c 'test "$(grep -c "controlsY - 46.f" src/GameRenderer.cpp)" = "; postcheck RED: bash -c 'grep -q "rowsFor" include/SideBetLabels.hpp && echo "the thre; postcheck RED: bash -c 'ctest --test-dir build -R "SideBet:paytable:" -E "Bench|Slow"; postcheck RED: bash -c 'grep -q "SideBet:paytable:" tests/test_side_bet_layout.cpp &&; postcheck RED: bash -c 'grep -q "^SIDEBET-PAYTABLE:" RESULT.md && echo "the paytable **
+- **work preserved, not discarded**: `/home/william-ament/.cache/hetero_phase/halted/E3a-20261207-164856` — read its `MANIFEST.txt`, which carries the restore commands
+- postcheck `RED` :: `bash -c 'test "$(grep -c "controlsY - 46.f" src/GameRenderer.cpp)" = "0" && echo "the paytable d`
+- postcheck `RED` :: `bash -c 'grep -q "rowsFor" include/SideBetLabels.hpp && echo "the three side-bet rows are one pu`
+- postcheck `RED` :: `bash -c 'ctest --test-dir build -R "SideBet:paytable:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q `
+- postcheck `RED` :: `bash -c 'grep -q "SideBet:paytable:" tests/test_side_bet_layout.cpp && echo "the cases are tagge`
+  - `['grep: tests/test_side_bet_layout.cpp: No such file or directory']`
+- postcheck `RED` :: `bash -c 'grep -q "^SIDEBET-PAYTABLE:" RESULT.md && echo "the paytable block and the row block ar`
+- postcheck `ok ` :: `bash -c 'n=$(ctest --test-dir build -N | grep -c "Test *#"); echo "suite: $n (floor 867 at 34418`
+
 ## NOT FINISHED
 
-**1 of 1 rows are neither DONE nor committed.**
+**2 of 2 rows are neither DONE nor committed.**
 
 | item | pass | verdict | commit | why |
 |---|---|---|---|---|
 | E3a | 0 | FAIL | PRESERVED | postcheck RED: bash -c 'test "$(grep -c "controlsY - 46.f" src/GameRenderer.cpp)" = "; postcheck RED: bash -c  |
+| E3a | 1 | FAIL | PRESERVED | postcheck RED: bash -c 'test "$(grep -c "controlsY - 46.f" src/GameRenderer.cpp)" = "; postcheck RED: bash -c  |
 
 Resume: `python3 hetero/lib/hetero_phase.py --from <item> --xvfb`
