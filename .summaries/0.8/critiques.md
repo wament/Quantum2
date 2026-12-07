@@ -35,3 +35,5 @@ Something is off with the graph on the simulation lab screen. I ran a simualtion
 In tournament mode, the npc hit a soft 18 against a dealers 3, that seems like a bug. This could indicate there is something wrong with how aces are interpreted. IT would be a double down, but this action was after an inital hit, so doubling was not allowed. If the double action failed and fell through to a hit, that could make sense, but it is still incorrect behavior. On a soft 18, if the dealer has a 2-6, you should double, if you cannot double, then stay. If the dealer has a 7 or 8, then stay. If the dealer has a 9, 10, or ace, then you should hit. 
 
 
+If a player presses escape while in the middle of a game, it should open a pause menu like in the regular mode. Pressing escape should always prompt a pause menu when the user is in an activity. If they're on the main menu, or in a sub menu, escape should close the menu and go back a step. 
+If the user presses escape on the main menu, it should open a menu asking "Quit Game?" with options for "yes" or "no". IF the user hits enter on the pop up, it closes the game. If they hit escape again, it closes the quit game menu. 

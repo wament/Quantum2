@@ -116,3 +116,21 @@ COMMIT: fix(E0a): the dealer hits ONLY soft 17 -- the stand decision is one pure
 DRIVER: verify
 ```
 
+
+---
+
+OPERATOR DECISION (2026-12-07) -- answered in `.summaries/0.8/DECISIONS_08.md`, applied here.
+- **E0a-1: (a)** fix ONLY the over-hit, no soft-17 policy change. The operator supplied the
+  LANGUAGE to use, and it goes in the rules panel: **H17 = "dealer Hits on soft 17"**, **S17 =
+  "dealer stands on ANY 17"**. The panel's strings live at `src/GameRules.cpp:38`
+  (`"Dealer stands on soft 17"` / `"Dealer hits soft 17 (H17)"`), toggled at `:79` -- restate them
+  in the operator's words as part of this item, ASCII only.
+- **E0a-2: equality on the soft side, with his predicate VERBATIM:**
+  `if (total == 17 && isSoft || total < 17) hit();` -- hit ONLY (soft 17) or (total < 17); a HARD
+  17 NEVER hits. Implement exactly that shape and quote it in the report; no range reaching 16.
+- **E0a-3: yes** -- the report states in one line that a soft total ABOVE 17 can never draw under
+  either setting, and a case asserts it (soft 18/19/20/21 stand under BOTH H17 and S17).
+SCOPE CHANGE: the rules-panel wording step is now part of the rubric. If a suite test pins a
+  panel string that contradicts the operator's definitions, say so in the report and pin the NEW
+  words -- do not silently keep a string he has re-defined.
+

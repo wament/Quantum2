@@ -141,3 +141,26 @@ SCOPE:
   - tests/test_npc_pacing.cpp
   - CMakeLists.txt
   - .summaries/0.8/RESULT_E4c.md
+
+---
+
+OPERATOR DECISION (2026-12-07) -- answered in `.summaries/0.8/DECISIONS_08.md`, applied here.
+- **E4c-1 (the BLOCKER): answered "yes" to the recommendation** -- measure the seat-to-seat beat
+  first (it EXISTS: `GameTiming::npcActionDelay`, Slow 2.0 / Normal 1.0 / Fast 0.3 / AutoPlay 0.15
+  / Hyper 0.05, `include/Constants.hpp:14-50`, used at `src/RoundEngine.cpp:167-196`), then add the
+  beat the tree does NOT have (the initial deal, `src/Game.cpp:2200-2230`).
+- **E4c-2: yes** -- Normal stays 1.0 s/seat with the deal beat added; Slow is the counting tier;
+  print the measured round time before/after.
+- **E4c-3: REPLACED, and this is the operative answer.** "no, it is just the pause time in between
+  actions. we should also give a 5 second pause after the inital deal." So:
+  (a) DO NOT touch `GameTiming::animationScale` -- the animation scale contract stays byte-identical
+  (assert it); (b) the speed setting means PAUSE TIME between actions, nothing else; (c) ADD a
+  5-second pause after the initial deal (his number, at Normal). The report must state how 5 s is
+  derived at the other tiers -- the honest reading is the same factor as `npcActionDelay` (Normal
+  1.0 -> 5.0 s, Slow 2.0 -> 10 s, Fast 0.3 -> 1.5 s, AutoPlay 0.15 -> 0.75 s, Hyper 0.05 -> 0.25 s),
+  and it must print that table and assert it. If 5 s at Slow (10 s) is unacceptable, say so in the
+  report and propose the number -- do not silently ship a different one.
+- **E4c-4: yes** -- no new speed tier; Slow is the counting tier and the footer says so in words.
+SCOPE CHANGE: the animation-scale step is REMOVED from the rubric (it is now a
+  "prove it is untouched" check); the 5 s deal pause is the headline requirement.
+

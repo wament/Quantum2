@@ -138,4 +138,24 @@ SCOPE:
   - tests/test_rules_nav.cpp
   - tests/test_rules_panel_editing.cpp
   - CMakeLists.txt
+
+---
+
+OPERATOR DECISION (2026-12-07) -- answered in `.summaries/0.8/DECISIONS_08.md`, applied here.
+- **E5a-1: yes** -- one tap = one row; a held key repeats at the named cap.
+- **E5a-2: yes to ONE project-wide policy, with his caveat:** "yes, in some instances we might
+  want to move faster. I'm open to ideas on how to move from 1 to 500 without taking 10+ seconds of
+  input." The policy E5a names, in ONE header, with TWO named rates (measured arithmetic in
+  `ANSWERS_08.md`): **LIST rate 0.15 s** for row arrows (the wheel's proven number) and **FINE rate
+  0.075 s** for value steppers (E3b-1's "2x as fast"). The "1 to 500" problem is NOT a repeat-rate
+  problem -- 499 steps at 0.075 s is 37 s -- and the answer is typed entry + a coarse modifier
+  step, which is **`PHASE_E3c.md` (night C)**. E5a's job: name the rates, make the arrows
+  edge-triggered, and leave a pointer to E3c in the report.
+- **E5a-3: correct** -- no wrap; Up at the top stays at the top, asserted.
+- **E5a-4: yes** -- the panel gets the wheel's hover-select parity in the same item
+  (`applyMenuRowSelection` on MouseMoved, `src/InputHandler.cpp:1902`).
+SCOPE CHANGE: the cap is not one number -- it is one named policy with a LIST rate (0.15 s, rows)
+  and a FINE rate (0.075 s, steppers). E3b/E3c consume the FINE rate; the wheel keeps the LIST
+  rate. If E3b lands first, it names the constant and E5a reuses the name -- never a second one.
+
   - .summaries/0.8/RESULT_E5a.md

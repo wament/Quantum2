@@ -134,3 +134,23 @@ COMMIT: feat(E2b): the hand total moves below the seat name and the pill's botto
 DRIVER: verify
 ```
 
+
+---
+
+OPERATOR DECISION (2026-12-07) -- answered in `.summaries/0.8/DECISIONS_08.md`, applied here.
+- **E2b-1: (b), with the label UNDER EACH OFFSET HAND** -- "b, with the label under each offset
+  hand". So a split seat gets one total pill UNDER its own hand (the current anchor, moved below
+  the fan), one per hand. The reconciliation with critiques.md:5 ("below their player name") is
+  the layout TABLE the report must print for a 1-hand, a 2-hand and a 3-hand seat: a single-hand
+  seat's total sits in the seat's row block under the name, a multi-hand seat's totals sit under
+  their own hands. Print the measured y for each size (1280x720, 1024x640) and prove no overlap
+  with the name row, the fan, the status word, or the neighbour seat's lane.
+- **E2b-2: yes** -- bottom pad 8 (double the top's 4), in the same SCALED unit E2a picks, top pad
+  unchanged (`include/PresentationLayout.hpp:503-510`, `kPadX 8` / `kPadY 4`).
+- **E2b-3: yes** -- the status word moves with the total; it sits beside the NAME row
+  (`drawStatusLabel`, `src/GameRenderer.cpp:703-712`), never on top of the total.
+- **E2b-4: yes** -- the dealer's total gets the same bottom pad and does NOT move
+  (`src/GameRenderer.cpp:579`, right-aligned).
+SCOPE CHANGE: E2b-1 is NOT "one row under the name for every seat" (the original Rec) -- the
+  operator chose per-hand placement, so the split case is the hard case and carries the tests.
+

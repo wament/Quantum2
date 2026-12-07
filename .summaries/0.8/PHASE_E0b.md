@@ -134,3 +134,32 @@ COMMIT: fix(E0b): a failed double plays the book's fallback -- soft 18 stands, n
 DRIVER: verify
 ```
 
+
+---
+
+OPERATOR DECISION (2026-12-07) -- answered in `.summaries/0.8/DECISIONS_08.md`, applied here.
+- **E0b-1: (a), "encode the proper behavior rather than calling twice."** The fall-through must
+  ask the book ONCE for the answer that is legal in the state it is in -- not "ask for D, fail,
+  ask again". So the NPC decision produces a LEGAL action (soft 18 vs 2-6 with the double
+  unavailable -> STAND), and the `if (!doubleDown()) hit();` shape at `src/Game.cpp:2483-2485`
+  does not decide the play. Same for the `P` and `R` fall-throughs at `:2487-2493`.
+- **E0b-2: the SPLIT refusal is a FEEDBACK feature, not a strategy question -- it is its own
+  item, `PHASE_E0d.md` (night C):** "make that hand shake back and forth for 0.5s, and play a
+  sound to indicate the action is not allowed", for a split at max hands AND for
+  double-after-split being off. E0b owns only what the ENGINE and the NPC play after a refusal
+  (the legal-action rule above); it must NOT implement the shake/sound, and E0d must not change
+  any play.
+- **E0b-3: yes, with the scope he named:** "the tournament npc should use the general basic
+  strategy, but then override that choice for the tournament gamemode only. In regular play and
+  practice tool, they should not be splitting 10s or doubling 8." Measured: the aggressions are
+  ALREADY mode-gated -- `src/Game.cpp:2463` `tournamentActive_ ? tournament->aiAdvice(...) :
+  giveBasicStrategyAdvice(...)`. So: keep general basic strategy as the base, the tournament's
+  advice as an override ON TOP of it (not a parallel brain), and ADD the negative tests: regular
+  play and the practice tool never split tens and never double a hard 8.
+- **E0b-4: the human hint must be availability-aware** -- "the hint should be aware of the players
+  ability to double or not". `hudState.basicStrategyHint` must never name DOUBLE when the double
+  is illegal in that state (3+ cards, no bankroll, DAS off); it names the play the player can
+  actually make, with the reason.
+SCOPE CHANGE: the D/P/R fall-throughs are three sites, not one; the tournament brain is a layer
+  over basic strategy, asserted by the regular/practice negative cases.
+

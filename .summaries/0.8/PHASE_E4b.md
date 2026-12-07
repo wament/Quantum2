@@ -136,3 +136,23 @@ DRIVER: verify
   - tests/test_counting_prompt_box.cpp
   - CMakeLists.txt
   - .summaries/0.8/RESULT_E4b.md
+
+---
+
+OPERATOR DECISION (2026-12-07) -- answered in `.summaries/0.8/DECISIONS_08.md`, applied here.
+- **E4b-1: REPLACED -- the buttons and nothing else.** "if the npc prompt is off, we don't need to
+  show anything. When the npc prompt is on, show the buttons and let the user answer if there is a
+  basic strategy question." So: prompt OFF -> the strategy buttons are NOT drawn and NO
+  replacement line is drawn (the "Answers: H/D/S/P/R" idea is REJECTED); prompt ON -> the buttons
+  are drawn and the user can answer a basic-strategy question. The keyboard answers stay bound in
+  both states (the manifest's existing rule).
+- **E4b-2: yes** -- pad from the measured text, WRAP at the panel width, derive the height; never
+  a hand-tuned width; the box must never exceed the panel's clip.
+- **E4b-3: yes** -- `C` is a toggle for the rest of the shoe (press again to hide)
+  (`src/StrategyTrainer.cpp:963-970`), and the count must be a DRAWN row (the clip at `:528-531`
+  is why it "doesn't show").
+- **E4b-4: yes** -- one rule everywhere: hidden means hidden everywhere, revealed means revealed
+  everywhere, including 0.7's D6b-2 end-of-shoe summary line.
+SCOPE CHANGE: drop the "affordance moves to text" step from the rubric; the ON/OFF branches are
+  asserted as "buttons drawn / no buttons and no extra line".
+

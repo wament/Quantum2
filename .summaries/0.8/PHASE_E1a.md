@@ -140,3 +140,32 @@ COMMIT: fix(E1a): all-in -- the wager clamps to the stack, the seat says ALL IN,
 DRIVER: verify
 ```
 
+
+---
+
+OPERATOR DECISION (2026-12-07) -- answered in `.summaries/0.8/DECISIONS_08.md`, applied here.
+- **E1a-1: yes** -- all-in = the clamp fired; the label lives while that is true.
+- **E1a-2: yes** -- clamp and PLACE the wager, and show the new number.
+- **E1a-3: REPLACED -- and this is the one answer that changes the item's shape.** He rejected
+  the below-minimum all-in: "the player doesn't have enough money to bet. Display a message 'You
+  Lose. Restart?'... returns them to the main menu, and resets their bankroll to the default
+  value. This stat should be tracked 'numRestarts'." That is its own item, **`PHASE_E1c.md`
+  (night C)**. E1a therefore: clamps a wager ABOVE the stack to the stack (critiques:11), and at a
+  stack BELOW the minimum it routes to E1c's bust state -- E1a must NOT implement a
+  below-minimum clamp, and must NOT strand the seat silently.
+- **E1a-4: yes, and also on the HUD panel for the player** -- every all-in seat (NPCs included)
+  from the first frame of the round to its end, PLUS the player's own HUD panel.
+- **E1a-5: he could still double at 0 chips -- "I was able to double during my testing.
+  Investigate further."** E1a's job is to name the mechanism with a measurement, using what is
+  measured in the tree: `Hand::canDouble()` (`src/Hand.cpp:72`) is
+  `cards.size() == 2 && !doubledDown` -- NO bankroll term; the money gate is
+  `p.placeBet(initialBet)` INSIDE `Game::doubleDown()` (`src/Game.cpp:1881-1885`, which logs
+  "double down but cannot afford the bet" and returns false); and the NPC caller then does
+  `if (!doubleDown()) hit();` (`:2483-2485`). So a "successful" double at 0 chips is either a path
+  that bypasses `placeBet`, a seat whose chips were ON the table (so `availableToBet()` !=
+  `getBankroll()`), a SPLIT hand's stake, or the UI showing DOUBLE as available when the engine
+  refused. Reproduce it, name which, and gate it in the ENGINE (the action unavailable, not
+  merely refused) with the UI saying why.
+SCOPE CHANGE: the bust branch belongs to E1c; the ALL IN label has a second home (the HUD panel);
+E1a-5 is an investigation with a named-mechanism rubric, not a one-line gate.
+

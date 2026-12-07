@@ -104,3 +104,114 @@
   `.summaries/0.8/DECISIONS_08.md` carries all 64 open decisions with citations and `YOUR CALL:`
   lines, and it is UNANSWERED at open -- the index's "OPEN BEFORE ANY LEG RUNS" names it.
 
+
+---
+
+## 2026-12-07 (evening) -- THE OPERATOR ANSWERED THE DECISION SHEET; 0.8 REBUILT AS THREE NIGHTS
+
+**The answers.** 63 of 64 decisions answered (64 `### E` headings; `grep -c '^YOUR CALL: .'` = 63
+counting the unspaced `YOUR CALL:yes` at E1b-1, normalized to `YOUR CALL: yes`). The one open line
+is **E5b-3** (the top-right redraw), open by design. Seven stray `YOUR CALL:` separator lines that
+I had left in the sheet were deleted (a line is removed only when the previous non-blank line is
+already an answered `YOUR CALL:`, which is the stray's signature -- E5b-3's real empty slot is
+kept). Verified: every one of the 64 headings has a `YOUR CALL:` line.
+
+**Where the answers went.** Each of the 16 manifests gained an `OPERATOR DECISION (2026-12-07)`
+block at its foot, quoting the operator's words and naming the file:line each answer binds to.
+Eight of them also gained a `SCOPE CHANGE:` line, because the answer moved work: E0a (rules-panel
+wording), E0b (three fall-through sites + the tournament layer + the availability-aware hint),
+E0c (a new custom rule), E1a (the bust branch handed to E1c; the ALL IN label gains the HUD panel;
+E1a-5 became a named-mechanism investigation), E1b (the stub ladder handed to E1d), E2b
+(per-hand pills, split seats are the hard case), E3a (settlement order proven already true), E3b
+(the main-bet step handed to E3c), E4b (the "Answers:" fallback rejected), E4c (the animation-scale
+step REMOVED, the 5 s deal pause added), E4d (the repro fixed to counting-tool-first), E5a (one
+policy, two rates), E5b (click selects, not starts).
+
+**The five new manifests (night C).** The operator's answers asked for features that had no item,
+and the operator chose the three-night plan, so `PHASE_E0d.md` (ORDER 17, shake + deny sound, from
+E0b-2), `PHASE_E1c.md` (18, "You Lose. Restart?" + `numRestarts`, from E1a-3), `PHASE_E3c.md` (19,
+typed wager + 1-chip main step + 2x repeat, from E3b-1/E3b-2/E5a-2), `PHASE_E6a.md` (20, the
+Escape/pause/quit stack, from the two new `critiques.md:37-38` lines) and `PHASE_E1d.md` (21, one
+simulation engine, from E1b-4). 21 manifests, `wc -c` 9,731-14,439 B, total 244,478 B;
+`grep -H '^ORDER:'` is unique and complete over 1..21; every file has exactly one `ITEM:`.
+
+**New measurements taken for those manifests** (all read off the tree today, at `3441873`):
+the refusal choke point `Game::logInvalidAction` at `src/Game.cpp:1853/1861/1867/1873/1883` and
+`Game::split()` at `:1922`; `Hand::canDouble()` = `cards.size() == 2 && !doubledDown`
+(`src/Hand.cpp:72`) -- no bankroll term, the money gate is `p.placeBet()` inside `Game::doubleDown()`
+(`src/Game.cpp:1881-1885`); the NPC fall-throughs `if (!doubleDown()) hit();` / `if (!split())
+hit();` / `if (!surrender()) hit();` at `src/Game.cpp:2483-2493`; the tournament brain gate
+`tournamentActive_ ? tournament->aiAdvice(...) : giveBasicStrategyAdvice(...)` at `:2463`;
+`SoundManager::playSound` ignoring an unregistered name and queueing a known one
+(`src/SoundManager.cpp:110-140`), the six `Constants::Sound::EVENT_*` names
+(`include/Constants.hpp:310-315`) and exactly six wavs in `assets/sounds/`; NO shake anywhere
+(`grep -rniE 'shake|wobble|jitter' src include` -> only seat-lane "nudge" comments);
+`Constants::GameConfig::STARTING_BANKROLL = 10000` (`include/Constants.hpp:329`) and the practice
+stack reseeding (`include/DrillScorer.hpp:136`); `PlayerStats` at `include/GameRecord.hpp:37-71`;
+the `TextEntered` precedents at `src/InputHandler.cpp:1465-1500` and `:1502-1580`; the main bet's
+±5 rows at `:110-118` and the side bet's ±10 at `:2134-2149`; the wheel's 0.15 s cap at `:1896`;
+the felt's Escape row at `:91-97` and the five activities' `returnToMainMenu` at `:176-201`; the
+pause menu's authored bands at `src/GameRenderer.cpp:1316-1322` and `:1358-1361`; the dealer
+ladder at `src/Game.cpp:2763-2770` (`shouldHit = !gameRules_.dealerStandsOnSoft17` at `:2768`)
+and the rules-panel strings at `src/GameRules.cpp:38`/`:79`; `GameRules` at
+`include/GameRules.hpp:28-41` with additive json at `:47-56`; side bets settled INSIDE `deal()`
+(`src/RoundDealer.cpp:84`, `src/Game.cpp:2297`); and the E1b-4 answer -- the Lab's fake engine
+(`src/SimLabSurface.cpp:533` stub ladder, `:620-625` declaration-only `fromResult`, `:8` stale
+"no Simulator.hpp", `:126` demo label) against the real `Simulator` (`include/Simulator.hpp:83-110`,
+`:161-182`, `src/Simulator.cpp:299`/`:531`).
+
+**The clock, restated.** 21 legs = 87,000 s (A 42,000 + B 24,000 + C 21,000) = 24.2 h; two passes
+= 48.3 h. Worst 2-pass per night at `ITEM_TIMEOUT=13,500`: A 270,000 s = 75.0 h, B 162,000 s =
+45.0 h, C 135,000 s = 37.5 h -- all inside the 80 h/night cap. ALL 21 in one night = 567,000 s =
+157.5 h, which the cap cuts mid-slate. `ITEM_TIMEOUT` and `TOTAL_BUDGET` (13,500 / 288,000) are
+unchanged from the morning's model: night A's worst case is what pins the 80 h cap.
+
+**The launcher fix that mattered.** The morning's launcher sliced `PHASE_E*.md` POSITIONALLY
+(`ALL_SLATE[0:10]`, `[10:]`), which was true only while filename order equalled ORDER order.
+Night C's names break that: `E0d < E1a`, `E1c`/`E1d < E2a`, `E3c < E4a`, so a positional slice
+would have run night C's items inside night A and left night C empty. The launcher now carries
+three explicit name lists and a COVERAGE gate: the named slates must exist on disk, must cover the
+glob exactly, and must not name a file twice (`HALT` on a missing, duplicated or unassigned
+manifest). `bash -n` is clean; the night argument is `A | B | C | ALL`.
+
+**Slate validation and gate rehearsal.** See the next entry (written from the rehearsal output).
+
+
+## 2026-12-07 (evening) -- GATE REHEARSAL OVER 21 MANIFESTS, THREE NIGHTS, ALL GREEN
+
+`--check A` rc=0, `--check B` rc=0, `--check C` rc=0 (transcripts `/tmp/c08_a.txt`,
+`/tmp/c08_b.txt`, `/tmp/c08_c.txt`). Per gate, every night: **0** the brief resolves
+(`.summaries/0.5/handoff_prompt.md`, 28,473 B); **1** `hetero_requote.py` over the night's
+manifests -> "all claims already matched the tree" (night C's five new READ_BUDGET blocks,
+including the BY-RANGE bills on `src/SimLabSurface.cpp` 7,521 / `src/Simulator.cpp` 7,874 /
+`src/InputHandler.cpp` 27,820 / `include/GameRecord.hpp` 5,533, re-measured against the tree);
+**2** healthcheck ALL GREEN; **3** 0.5 Part B + 0.6 + 0.7 verify rows green; **4** the documented
+"nothing to control with" note (a never-replayed 0.8 row audits as `VERIFY-ROW ... history no`,
+not `UNBUILT`); **5** `funding_warnings` printed **no slack warning** at `ITEM_TIMEOUT=13,500` for
+10, 6 and 5 rows.
+
+**Rule-0 control, run directly on a NEW night-C manifest:**
+`python3 hetero/lib/hetero_replay.py --manifest .summaries/0.8/PHASE_E1c.md --item E1c --expect
+unlanded` -> **E1c 1/6 green, 5 red, MIXED, CONTROL PASSED**. The single green is the suite floor
+(`suite: 867 (floor 867 at 3441873)`), which the manifest labels `FLOOR, NOT THE FEATURE GATE` --
+so the floor is green by design and the five feature checks are red today, exactly as rule 0
+requires. The red checks include `grep -rq numRestarts include src` (the stat does not exist) and
+`grep -rqi "You Lose" src/GameRenderer.cpp` (the prompt is not drawn).
+
+**The new coverage gate, proven in BOTH directions.** Green path: all three `--check` runs, named
+21 = on disk 21, duplicates 0. Red paths, on a patched copy of the launcher (made in
+`hetero/bin/tmp08_probe.sh`, run, and DELETED -- the shipped script was never touched):
+naming a phantom item (`Ezz`) -> `HALT: .summaries/0.8/PHASE_Ezz.md is named by a night slate but
+is not on disk`; dropping `E1d` from `NIGHT_C` -> `HALT: the night slates do not cover the slate
+exactly (named 20 unique, duplicates 0, on disk 21)`. The second is the failure the launcher's
+first revision would have caused silently: night C's names (`E0d < E1a`, `E1c`/`E1d < E2a`,
+`E3c < E4a`) sort inside night A's alphabetical range, so the retired positional glob slice
+(`ALL_SLATE[0:10]`, `[10:]`) would have run night C's items inside night A.
+
+**Slate validation (21 files):** `grep -H '^ORDER:'` -> E0a 1, E0b 2, E0c 3, E0d 17, E1a 4, E1b 5,
+E1c 18, E1d 21, E2a 6, E2b 7, E2c 8, E3a 9, E3b 10, E3c 19, E4a 11, E4b 12, E4c 13, E4d 14,
+E5a 15, E5b 16, E6a 20 -- unique and complete over 1..21 (not monotonic in glob order, which is
+the point of the name lists); `grep -c '^ITEM:'` is 1 for every file; `bash -n` clean.
+Suite floor is still **867 at `3441873`** (`ctest --test-dir build -N` -> `Total Tests: 867`);
+no code changed in this session, only 0.8's planning documents and its launcher.
+

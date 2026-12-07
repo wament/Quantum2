@@ -140,3 +140,27 @@ SCOPE:
   - tests/test_trainer_submit.cpp
   - CMakeLists.txt
   - .summaries/0.8/RESULT_E4d.md
+
+---
+
+OPERATOR DECISION (2026-12-07) -- answered in `.summaries/0.8/DECISIONS_08.md`, applied here.
+- **E4d-1: the BLOCKER is ANSWERED, and the answer is a RECIPE.** "it works if i enter the basic
+  strategy tool first, but if i go into the counting tool first, and then leave and enter the basic
+  strategy tool, the button clicks don't register." So this is a **state leak between drill modes**,
+  not a raw geometry bug: enter the COUNTING tool, leave it, enter the BASIC STRATEGY tool, click a
+  response button -> dead. The FIRST_RED_TEST is that exact sequence, headless, asserting the click
+  lands in the strategy tool AFTER a counting-tool visit, and red when it does not. The leg names
+  the leaked state (the panel's row/clip state, a rect cache, a mode/target value, an input gate --
+  `src/StrategyTrainer.cpp`, `include/StrategyTrainer.hpp`, the drill click path at
+  `src/InputHandler.cpp:1061-1109` where window pixels feed world-unit geometry) and fixes THAT,
+  plus the conversion. Also assert the clean order (strategy first) stays green, and assert a
+  counting->strategy->counting round trip.
+- **E4d-2: yes** -- keep "an open count box owns the click" (D6c), and make it VISIBLE: the box
+  says it owns the input.
+- **E4d-3: yes** -- "no question is live" is one line on the drill's own panel, not a toast.
+- **E4d-4: yes** -- hover and pressed states on the response buttons, under the tree's U1 rule
+  (hover must not look like selection).
+SCOPE CHANGE: the repro is FIXED by the operator's words (counting-tool-first). The
+  "measure the hit test at 1600x900" step is now secondary to the mode-leak sequence; the pixel/
+  world conversion fix is still in scope, since it is the mechanism the leak rides on.
+

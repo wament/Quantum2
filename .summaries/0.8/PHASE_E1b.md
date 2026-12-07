@@ -156,3 +156,29 @@ COMMIT: fix(E1b): the Simulation Lab runs the real engine -- real edge, honest r
 DRIVER: verify
 ```
 
+
+---
+
+OPERATOR DECISION (2026-12-07) -- answered in `.summaries/0.8/DECISIONS_08.md`, applied here.
+- **E1b-1: yes** -- name the hand count AND the window together: 100,000 hands, |realised edge| <=
+  2.5%, seed PINNED and printed.
+- **E1b-2: (a) + (c), plus the plot's spike** -- "a + c and reset the bankroll, showing a sharp
+  spike on the graph". So: STOP the run and report the hand it died on (a); count busts across the
+  run's seeds and report the bust rate (c); and when a seed busts, RESET the plotted bankroll line
+  so the curve shows the spike (the operator wants the ruin visible, not smoothed away). Print the
+  measured ruin count, the hand index, and the spike's two points.
+- **E1b-3: yes** -- plot NET, label the axis "Net (chips)"; keep a bankroll line only if the axis
+  says bankroll.
+- **E1b-4: he asked for context and said "we should consolidate them."** The context, measured
+  (full text in `ANSWERS_08.md`): the Lab is running a FAKE engine --
+  `src/SimLabSurface.cpp:8` claims `Simulator.hpp` is not in the tree (it is),
+  `src/SimLabSurface.cpp:620-625` is the unimplemented `simlab::fromResult()` stub, `:533` is the
+  two-card stub ladder, and `:126` labels the on-screen data as demo. The real engine
+  (`include/Simulator.hpp:161-182`, `SimResult` at `:83-110`, percentiles at
+  `src/Simulator.cpp:531`) is complete and drives the 0.5 simulator screen. The consolidation is
+  **its own item, `PHASE_E1d.md` (night C)**.
+SCOPE CHANGE for E1b: keep the Lab RUNNING on its current data path (E1d replaces the source);
+E1b fixes the RUIN semantics, the plot series/label, and the mid-run reset, and its edge gate is
+the SAME window E1d will assert on the real engine -- write the gate so it can move to
+`SimLab:engine:` when E1d lands.
+

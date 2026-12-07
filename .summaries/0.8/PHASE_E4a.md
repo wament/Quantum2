@@ -151,3 +151,24 @@ SCOPE:
   - tests/test_counting_box_rows.cpp
   - CMakeLists.txt
   - .summaries/0.8/RESULT_E4a.md
+
+---
+
+OPERATOR DECISION (2026-12-07) -- answered in `.summaries/0.8/DECISIONS_08.md`, applied here.
+- **E4a-1: yes** -- remove the `border: asking` row; keep the Wrong-stage sentence that names the
+  true count so the verdict is not colour-only (`src/StrategyTrainer.cpp:1130-1134`, the border
+  colour at `:601-621`).
+- **E4a-2: yes** -- bind `Key::Hyphen` AND `Key::Subtract` for '-', `Key::Equal` AND `Key::Add`
+  for '+' (`src/InputHandler.cpp:1150-1170`; SFML's own comments at
+  `/home/william-ament/SFML/include/SFML/Window/Keyboard.hpp:109-122` document why the main-row
+  '-' is dead today). The numpad keeps working; the main row starts working.
+- **E4a-3: yes** -- live echo while typing, asserted as a DRAWN row (the clip at `:528-531` is the
+  thing that must not swallow it).
+- **E4a-4: yes, and leave a gap:** "one named band under the box's own rect... Leave some empty
+  space in the middle to separate the upper text from the card + action area." So the controls
+  band sits under the box, AND there is a deliberate, measured vertical gap between the panel's
+  upper text stack and the card+action area (the row the panel draws today at `:873` becomes the
+  band's source). Print the gap's height in world units at 1280x720 and 1024x640 -- a gap that
+  pushes rows past the clip re-creates E4a's invisible-row defect, so the panel's row budget is
+  asserted with the gap in place.
+

@@ -122,3 +122,17 @@ DRIVER: verify
   CMakeLists.txt BY RANGE: lines 220-285. Estimated read 18,000 tok. NEVER open src/Game.cpp
   (30,866), src/InputHandler.cpp (27,820), include/Game.hpp (18,845),
   include/nlohmann/json.hpp (~230,000), .summaries/0.4/CONTEXT.md, any METRICS.jsonl.
+
+---
+
+OPERATOR DECISION (2026-12-07) -- answered in `.summaries/0.8/DECISIONS_08.md`, applied here.
+- **E2c-1: (a)** the banner sits above the WHOLE controls block (the three rows at
+  `src/GameRenderer.cpp:1061-1075`: main hints `controlsY-30`, side-bet hint `-14`, paytable
+  `-46`), and E3a moves the paytable to the bottom-RIGHT in the same sprint, which frees the left
+  column. Measure the squeeze at 1024x640 and print the numbers.
+- **E2c-2: yes** -- the COMPLETE variant's "Press R for the main menu" stays in the band, and the
+  `AppMode::DailySummary` screen keeps its own row.
+- **E2c-3: yes** -- centre on the FELT's centre line, not `window.getSize().x / 2`.
+SCOPE CHANGE: none to the rubric; the coordination note stands -- E3a (same night) owns the
+  paytable's move out of that band, so the two legs must not both claim the row.
+

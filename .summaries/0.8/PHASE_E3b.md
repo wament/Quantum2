@@ -144,3 +144,21 @@ COMMIT: feat(E3b): the side-bet wager steps by 1 inside 1..100, authored as one 
 DRIVER: verify
 ```
 
+
+---
+
+OPERATOR DECISION (2026-12-07) -- answered in `.summaries/0.8/DECISIONS_08.md`, applied here.
+- **E3b-1: "make it 2x as fast"** -- so the repeat cap for the wager steppers is HALF the wheel's
+  0.15 s: **0.075 s** (~13.3 steps/s). Name it in `include/Constants.hpp` (E5a names the shared
+  policy; E3b/E3c consume it). The hint text says "hold to repeat".
+- **E3b-2: the MAIN bet's step and speed are NOT this item -- they are `PHASE_E3c.md` (night
+  C):** "the main bet should step by [1] instead of 10, and it should also step twice as fast. Are
+  we able to add the ability for the player to directly type a bet size, like 185". E3b keeps its
+  hands OFF the main bet (its Up/Down ±5 rows at `src/InputHandler.cpp:110-118` stay for E3c) and
+  owns only the side bet's step/min/max/click.
+- **E3b-3: yes** -- `min(100, stack)`, lowest wins, and the felt shows the number landed on.
+- **E3b-4: yes** -- a click on the side-bet block steps 1 on the left/right half, the same numbers
+  as the keys.
+SCOPE CHANGE: the step is 1 (not 10) for the SIDE bet with a 100 cap and a 1 minimum; the
+  2x-repeat number is shared, not local; the main bet's step moves out of this item.
+

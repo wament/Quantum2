@@ -116,3 +116,27 @@ COMMIT: fix(E0c): a 21 is finished -- hit and double refused on any hand at 21, 
 DRIVER: verify
 ```
 
+
+---
+
+OPERATOR DECISION (2026-12-07) -- answered in `.summaries/0.8/DECISIONS_08.md`, applied here.
+- **E0c-1: yes to `>= 21` as the gate -- PLUS a NEW CUSTOM RULE:** "In addition, I want to add
+  this as a custom rule. Players can enable/disable hitting soft 21s." So the gate is
+  rule-driven, not a literal: add a field to `GameRules` (`include/GameRules.hpp:28-41`, the
+  struct that already carries `dealerStandsOnSoft17`, `doublesAfterSplitAllowed`,
+  `resplitAcesAllowed`, `maxSplitHands`) with ADDITIVE json (the pattern at `:47-56` -- a profile
+  saved before this build must load), a row in the rules/settings screen that toggles it (the
+  precedent at `src/GameRules.cpp:79`), and the engine gate reads it. The default must keep
+  today's shipped behaviour (21 is not hittable) -- state the default in the report.
+  Naming note for the label: his words are "hitting soft 21s"; a 21 reached with an ace counted as
+  11 is the soft case, and a HARD 21 does not exist, so the rule's label and the gate's predicate
+  must agree -- print both.
+- **E0c-2: (b)** auto-advance the finished hand, never skip a live hand's input.
+- **E0c-3: yes** -- the split-21 closes DOUBLE too; a dealt natural keeps 3:2.
+- **E0c-4: yes** -- one status word ("STAND") via `drawStatusLabel`, no modal.
+SCOPE CHANGE: the custom-rule toggle (struct field + json + settings row + engine gate + the
+Daily's fixed rules, which IGNORE the player's custom rules -- `include/DailyChallenge.hpp:99`,
+`include/SessionLifecycle.hpp:78`: say explicitly what the Daily uses) is now IN this item.
+Timeout note: this is a bigger round than the original 3,600 s assumed; if the leg is at the wall,
+the gate + tests land first and the settings row is reported as the unfinished half.
+

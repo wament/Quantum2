@@ -139,3 +139,21 @@ COMMIT: feat(E2a): the seat's rows are one table -- summary above the name, name
 DRIVER: verify
 ```
 
+
+---
+
+OPERATOR DECISION (2026-12-07) -- answered in `.summaries/0.8/DECISIONS_08.md`, applied here.
+- **E2a-1: the offset is the TEXT'S OWN HEIGHT, not a literal 20.** "It doesn't need to be exactly
+  20. I'm not sure what units to use. Just move the text down the screen, in the y-axis, by
+  approximately the size of the text itself." So: measure the drawn row's height
+  (`localBounds().height` of the text being placed) and offset by that, in the felt's SCALED world
+  units (the same scale the row's font size uses), and DELETE the literal `+ 160.f`
+  (`src/GameRenderer.cpp:700`) and the `CARD_HEIGHT + 120.f` (`:1250-1252`). Assert: the summary
+  row's top is BELOW the name row's bottom at 1280x720 AND 1024x640, with no overlap, and the
+  offset is a measured number printed in the report per size.
+- **E2a-2: yes** -- one row per seat, with the SHORT form ("LOSE -25") at the small sizes and the
+  long form at 1600x900.
+- **E2a-3: yes** -- the "YOUR TURN" marker (`src/GameRenderer.cpp:708`) moves with the name.
+- **E2a-4: yes** -- the fade timers are untouched; the report prints 5 s Normal / 2 s Fast /
+  0.3 s Hyper from `GameTiming::SUMMARY_*`.
+

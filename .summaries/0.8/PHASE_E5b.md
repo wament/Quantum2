@@ -165,3 +165,26 @@ COMMIT: fix(E5b): the review screen is clickable -- measured bands, visible hove
 DRIVER: verify
 ```
 
+---
+
+OPERATOR DECISION (2026-12-07) -- answered in `.summaries/0.8/DECISIONS_08.md`, applied here.
+- **E5b-1: (c)** -- click SELECTS, Enter activates, with a visible selection; a `Replay` row's
+  "view" opens the shoe's history. A list you browse must not silently start a session.
+- **E5b-2: yes** -- click selects, double-click or Enter activates (the main menu's precedent,
+  `src/InputHandler.cpp:1955-1975`).
+- **E5b-3: STILL UNANSWERED -- it is the blocker, and this is how it is handled.** The leg's FIRST
+  report section names the top-right text with frame-by-frame evidence (the candidates: the
+  Logger/console's live status line, the achievement toast
+  `game.hudState.pendingAchievementName` -- cleared only by `RoundEngine::tick`, which does not run
+  in `AppMode::DailyHistory` -- and the harness layout dump's per-frame rows,
+  `include/LayoutDump.hpp`), then STOPS at the keep / throttle / gate-behind-the-harness choice and
+  puts the question to the operator in `RESULT_E5b.md`. Ship the hit-test fix (E5b-1/2/4/5) in the
+  same leg; do NOT "fix" the churn by deleting a feature you cannot name.
+- **E5b-4: yes** -- a visible page indicator plus the measured bands; no scrollbar widget here.
+- **E5b-5: yes** -- the band IS the row (no gaps), and a miss changes nothing; assert both.
+SCOPE CHANGE: the row bands are measured from the drawn rows (the pitch that SCALES at
+  `include/GameRenderer.hpp:176`), not the fixed `22.f` / `300.f` at `src/GameRenderer.cpp:1564`;
+  the click's MEANING changes (select, not start), so today's "every other row STARTS PRACTICE"
+  behaviour is the red state to beat.
+
+

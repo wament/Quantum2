@@ -3,8 +3,8 @@
 #
 # Why a 0.8 launcher at all: hetero_launch07.sh hard-codes the 0.7 slate
 # (.summaries/0.7/PHASE_D*.md), a THREE-night slice pattern (A 1-9, B 10-17, C 17-26) and
-# the 0.7 replay floor (0.5 + 0.6). 0.8's manifests are PHASE_E*.md, SIXTEEN items, ORDER
-# 1..16 in FILENAME order, TIMEOUTs 3,600-5,400, TWO nights, and its floor includes 0.7 --
+# the 0.7 replay floor (0.5 + 0.6). 0.8's manifests are PHASE_E*.md, TWENTY-ONE items, ORDER
+# 1..21, TIMEOUTs 3,600-5,400, THREE nights, and its floor includes 0.7 --
 # so the slate, the slices, the floor and the clock all have to be restated here. Read the
 # dry-run BEFORE the launch: a `WILL RUN WITH NO GATE SLACK` line means the round will be
 # funded, run, and killed mid-build for arithmetic (trap 26).
@@ -18,18 +18,23 @@
 #
 # Usage (from the repo root):
 #   hetero/bin/hetero_launch08.sh --check          # gates + dry-run of the WHOLE slate, launches nothing
-#   hetero/bin/hetero_launch08.sh --check A        # gates + dry-run of the first 10 items only
-#   hetero/bin/hetero_launch08.sh --go A           # gates, then launch files 1-10 (E0a E0b E0c E1a E1b E2a E2b E2c E3a E3b = ORDER 1-10)
-#   hetero/bin/hetero_launch08.sh --go B           # gates, then launch files 11-16 (E4a E4b E4c E4d E5a E5b = ORDER 11-16)
-#   hetero/bin/hetero_launch08.sh --go ALL         # one night, all 16 -- the cap CUTS it, see the clock block
-#   ... --go A vision                              # 3rd arg `vision` enables vision-QA (off by default)
-# The slice is by FILENAME. In 0.8 the filename order and the ORDER values AGREE:
-# `grep -H '^ORDER:' .summaries/0.8/PHASE_E*.md` measured 2026-12-07 lists E0a=1, E0b=2,
-# E0c=3, E1a=4, E1b=5, E2a=6, E2b=7, E2c=8, E3a=9, E3b=10, E4a=11, E4b=12, E4c=13,
-# E4d=14, E5a=15, E5b=16 -- strictly increasing in glob order, so no item is folded in and
-# the two slices ARE the two nights. The harness re-sorts every phase by ORDER internally
-# (hetero_phase.py:500 `items.sort(key=order)`), which is what makes that true; if a future
-# split (PHASE_E2c1, E4b1) breaks the monotonic list, re-derive the slices here.
+#   hetero/bin/hetero_launch08.sh --check A        # gates + dry-run of night A (10 items) only
+#   hetero/bin/hetero_launch08.sh --go A           # gates, then launch night A (E0a E0b E0c E1a E1b E2a E2b E2c E3a E3b = ORDER 1-10)
+#   hetero/bin/hetero_launch08.sh --go B           # gates, then launch night B (E4a E4b E4c E4d E5a E5b = ORDER 11-16)
+#   hetero/bin/hetero_launch08.sh --go C           # gates, then launch night C (E0d E1c E3c E6a E1d = ORDER 17-21)
+#   hetero/bin/hetero_launch08.sh --go ALL         # one night, all 21 -- the cap CUTS it, see the clock block
+#   ... --go C vision                              # 3rd arg `vision` enables vision-QA (off by default)
+# The slice is by NAME, not by glob position. Night C's names sort INSIDE night A's
+# alphabetical range (E0d < E1a, E1c and E1d < E2a, E3c < E4a), so a positional glob slice --
+# what 0.7's launcher does and what this script's first revision did -- would silently put
+# night C's items in night A and leave night C short. `grep -H '^ORDER:'
+# .summaries/0.8/PHASE_E*.md` measured 2026-12-07 lists E0a=1 E0b=2 E0c=3 E0d=17 E1a=4 E1b=5
+# E1c=18 E1d=21 E2a=6 E2b=7 E2c=8 E3a=9 E3b=10 E3c=19 E4a=11 E4b=12 E4c=13 E4d=14 E5a=15
+# E5b=16 E6a=20 -- ORDER is unique and complete over 1..21 but NOT monotonic in glob order,
+# which is exactly why the three lists below are explicit. The harness re-sorts every phase by
+# ORDER internally (hetero_phase.py:500 `items.sort(key=order)`), so the lists only name the
+# members and ORDER keeps the run order.
+
 # It works from any cwd: the script resolves the repo root from its own location.
 # ---------------------------------------------------------------------------
 # sh -> bash re-exec guard. MUST stay the first executable statement.
@@ -60,9 +65,10 @@ export PATH="$HOME/.local/bin:$PATH"
 set -a; source "$REPO/hetero/.hetero.env"; set +a
 set -a; source "$REPO/hetero/.hetero.env"; set +a
 
-# THE CLOCK AND THE BUDGET, measured 2026-12-07 against this slate (16 dispatch rows,
-# TIMEOUTs 3,600 / 4,200 / 4,800 / 5,400; the legs sum to 66,000 s = 18.3 h; 2 passes =
-# 36.7 h). The slack is a SAWTOOTH, not a slope: the funded legs re-consume the wall.
+# THE CLOCK AND THE BUDGET, measured 2026-12-07 against this slate (21 dispatch rows,
+# TIMEOUTs 3,600 / 4,200 / 4,800 / 5,400; the legs sum to 87,000 s = 24.2 h (A 42,000 +
+# B 24,000 + C 21,000); 2 passes = 48.3 h). The slack is a SAWTOOTH, not a slope: the funded
+# legs re-consume the wall.
 # These numbers are the harness's OWN model -- `hetero_overnight.py --dry-run` was run over
 # this slate at every wall from 11,700 to 15,300 on 2026-12-07:
 #   12,600 -> ZERO gate slack on 5 of the 10 phase-A rows (E0c, E1b, E2b, E2c, E3b: the
@@ -70,11 +76,13 @@ set -a; source "$REPO/hetero/.hetero.env"; set +a
 #            build+test gate that needs ~900 s) and on 3 of the 6 phase-B rows. Gate 5
 #            HALTS on it -- this is the 0.5 B4b value (trap 26: funded, not finishable),
 #            and it is NOT a safe default here.
-#   13,500 -> ALL 16 rows slack-clean (the dry-run prints no slack warning at all). Worst
-#            2-pass per night: A (10 items) 10 x 2 x 13,500 = 270,000 s = 75.0 h inside the
-#            80 h cap with 5 h spare; B (6) 6 x 2 x 13,500 = 162,000 s = 45.0 h. ALL 16 in
-#            one night is 432,000 s = 120.0 h, which the cap CUTS MID-SLATE -- that is why
-#            0.8 runs as TWO nights.
+#   13,500 -> ALL rows slack-clean (the dry-run prints no slack warning on the 16 A/B rows,
+#            measured 2026-12-07; night C's five rows are 3,600 / 4,200 / 5,400 legs -- the
+#            same shapes as A's clean rows -- and gate 5 re-measures every night at launch).
+#            Worst 2-pass per night: A (10 items) 10 x 2 x 13,500 = 270,000 s = 75.0 h inside
+#            the 80 h cap with 5 h spare; B (6) 6 x 2 x 13,500 = 162,000 s = 45.0 h; C (5)
+#            5 x 2 x 13,500 = 135,000 s = 37.5 h. ALL 21 in one night is 567,000 s = 157.5 h,
+#            which the cap CUTS MID-SLATE -- that is why 0.8 runs as THREE nights.
 #   15,300 -> clean, but 10 x 2 = 85.0 h, so the 80 h cap cuts the late phase-A items off.
 # The BUDGET alone does not buy retries -- the item clock must be chosen so the funded legs
 # leave gate slack. Do NOT shorten a leg (a manifest TIMEOUT) to buy slack: a short leg is
@@ -99,13 +107,20 @@ PHASE="${2:-ALL}"
 VISION="${3:-}"
 
 # ---------------------------------------------------------------------------
-# THE SLATE. 16 items, ORDER 1..16. Phase A = files 1-10 (E0a E0b E0c E1a E1b E2a E2b E2c
-# E3a E3b = ORDER 1-10: the rules/money defects plus the felt's layout), phase B = files
-# 11-16 (E4a E4b E4c E4d E5a E5b = ORDER 11-16: the drills, the pacing, the panel, the
-# review screen). The split is a BUDGET split, not a dependency split: 10 items x 2 passes
-# x 13,500 s = 75.0 h fits the 80 h cap; 16 items in one night (120 h) do not, and the cap
-# cuts the late ones off mid-night. No item is folded in: the filename order equals the
-# ORDER order (measured in the header), so the slices need no exceptions.
+# THE SLATE. 21 items, ORDER 1..21, THREE nights -- the operator's call on 2026-12-07 after the
+# decision sheet (63/64 answered; the answers created five features that had no manifest, so
+# night C exists). Night A = the rules/money defects + the felt's text stack (ORDER 1-10); night
+# B = the drills, the pacing, the panel, the review screen (11-16); night C = the FEATURES the
+# answers asked for (17-21): E0d the 0.5 s shake + deny sound, E1c the "You Lose. Restart?"
+# prompt + numRestarts, E3c typed wagers + the 1-chip main-bet step, E6a the Escape/pause/quit
+# stack, E1d the one-simulation-engine consolidation. The split is a BUDGET split AND a
+# DEPENDENCY split: 10 x 2 x 13,500 = 75.0 h fits the 80 h cap, B is 45.0 h, C is 37.5 h, and one
+# night of 21 (157.5 h) is cut mid-slate. Night C also runs LAST because four of its items
+# consume A/B work: E1d eats E1b's plot/label work, E1c and E6a share one modal band helper (the
+# first to land names it), E3c consumes E5a's named repeat rates, E0d hooks E0b's refusal sites.
+NIGHT_A=(E0a E0b E0c E1a E1b E2a E2b E2c E3a E3b)   # ORDER 1-10
+NIGHT_B=(E4a E4b E4c E4d E5a E5b)                   # ORDER 11-16
+NIGHT_C=(E0d E1c E3c E6a E1d)                       # ORDER 17-21
 ALL_SLATE=()
 for f in .summaries/0.8/PHASE_E*.md; do
   [ -e "$f" ] && ALL_SLATE+=("$f")
@@ -114,20 +129,42 @@ if [ ${#ALL_SLATE[@]} -eq 0 ]; then
   echo "[launch08] NO 0.8 manifests found (.summaries/0.8/PHASE_E*.md) -- refusing."
   exit 1
 fi
-if [ ${#ALL_SLATE[@]} -ne 16 ]; then
-  echo "[launch08] HALT: the 0.8 slate is ${#ALL_SLATE[@]} files, not the 16 the clock block"
-  echo "           measured (66,000 s of legs, A 10 / B 6). Re-derive the slices and the"
+if [ ${#ALL_SLATE[@]} -ne 21 ]; then
+  echo "[launch08] HALT: the 0.8 slate is ${#ALL_SLATE[@]} files, not the 21 the clock block"
+  echo "           measured (87,000 s of legs, A 10 / B 6 / C 5). Re-derive the slates and the"
   echo "           clock before launching -- a slate that grew silently is a night that runs"
   echo "           out of budget mid-slate."
   printf '           %s\n' "${ALL_SLATE[@]}"
   exit 1
 fi
+SLATE_A=(); SLATE_B=(); SLATE_C=()
+for n in "${NIGHT_A[@]}"; do SLATE_A+=(".summaries/0.8/PHASE_$n.md"); done
+for n in "${NIGHT_B[@]}"; do SLATE_B+=(".summaries/0.8/PHASE_$n.md"); done
+for n in "${NIGHT_C[@]}"; do SLATE_C+=(".summaries/0.8/PHASE_$n.md"); done
+for f in "${SLATE_A[@]}" "${SLATE_B[@]}" "${SLATE_C[@]}"; do
+  [ -e "$f" ] || { echo "[launch08] HALT: $f is named by a night slate but is not on disk"; exit 1; }
+done
+# COVERAGE: every manifest in the tree must belong to EXACTLY ONE night. A file in the tree and
+# in no slate is work that silently never launches, and a file in two slates is the same leg paid
+# for twice -- both are invisible from the dry-run of a single night.
+COVER=$(printf '%s\n' "${SLATE_A[@]}" "${SLATE_B[@]}" "${SLATE_C[@]}" | sort | uniq -d | wc -l)
+COVER_N=$(printf '%s\n' "${SLATE_A[@]}" "${SLATE_B[@]}" "${SLATE_C[@]}" | sort -u | wc -l)
+GLOB_N=$(printf '%s\n' "${ALL_SLATE[@]}" | sort -u | wc -l)
+if [ "$COVER" -ne 0 ] || [ "$COVER_N" -ne "$GLOB_N" ]; then
+  echo "[launch08] HALT: the night slates do not cover the slate exactly (named $COVER_N unique,"
+  echo "           duplicates $COVER, on disk $GLOB_N). Fix the lists; do not launch a night that"
+  echo "           is missing an item or pays for one twice."
+  printf '           %s\n' "${ALL_SLATE[@]}"
+  exit 1
+fi
 case "$PHASE" in
-  A)     SLATE=("${ALL_SLATE[@]:0:10}") ;;   # items 1-10  E0a..E3b
-  B)     SLATE=("${ALL_SLATE[@]:10}") ;;     # items 11-16 E4a..E5b
+  A)     SLATE=("${SLATE_A[@]}") ;;   # ORDER 1-10  E0a..E3b
+  B)     SLATE=("${SLATE_B[@]}") ;;   # ORDER 11-16 E4a..E5b
+  C)     SLATE=("${SLATE_C[@]}") ;;   # ORDER 17-21 E0d E1c E3c E6a E1d
   ALL)   SLATE=("${ALL_SLATE[@]}") ;;
-  *) echo "[launch08] HALT: phase must be A, B or ALL (got '$PHASE')"; exit 1 ;;
+  *) echo "[launch08] HALT: phase must be A, B, C or ALL (got '$PHASE')"; exit 1 ;;
 esac
+
 if [ ${#SLATE[@]} -eq 0 ]; then
   echo "[launch08] HALT: phase '$PHASE' selected no manifests (slate has ${#ALL_SLATE[@]} files)"; exit 1
 fi

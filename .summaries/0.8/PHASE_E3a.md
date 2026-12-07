@@ -144,3 +144,29 @@ DRIVER: verify
   - any METRICS.jsonl
   - build/
 TIMEOUT: 4200  # medium round: two blocks of geometry, one pure row helper, the guard follows
+
+---
+
+OPERATOR DECISION (2026-12-07) -- answered in `.summaries/0.8/DECISIONS_08.md`, applied here.
+- **E3a-1: the 3-row block goes LEFT OF THE PLAYER'S HAND, not the left column** -- "to the left
+  of the players hand, it can be lowered to avoid collision with the neighboring players". So:
+  Name/Bet/Result anchored left of the player's fan, and the block MAY move down to clear the
+  neighbour lanes; the paytable stays bottom-right (his words for it). Measure at 1024x640 the
+  lane width left of the seat, the block's width, and the vertical drop chosen; prove no overlap
+  with the seat's pill (E2b), the neighbour's fan, the ALL IN label (E1a-4) or the banner (E2c).
+- **E3a-2: (a)** all tiers, with the row pitch computed from the corner's height; never shrink the
+  type past the legibility floor.
+- **E3a-3: one block, and the settlement order he states is ALREADY TRUE -- assert it, do not
+  rewrite it:** "the side bet only counts for the initial hand, and the side bets are paid out or
+  collected before any player has a chance to split." Measured:
+  `RoundDealer::resolveSideBets()` (`src/RoundDealer.cpp:10-50`) prices the bet from
+  `getCard(0)`/`getCard(1)` only and moves the chips with `winBet`/`loseBet`, and it is called at
+  `src/RoundDealer.cpp:84` INSIDE `deal()` -- `src/Game.cpp:2297` records "inside deal() (see
+  resolveSideBets): BEFORE any main-hand settlement". So the leg's job is a test that PROVES the
+  order (side bet settled at the deal, before `RoundState::PlayerTurn`, and a split never
+  re-prices it) and a label that says the bet belongs to the initial hand. Do NOT move the
+  settlement.
+- **E3a-4: yes** -- `Result: --` while unresolved, `PUSH` on a tie, `+15 (5:1)` on a win.
+SCOPE CHANGE: E3a-3 is now a PROOF item (the rule exists), and the block's home is the seat's
+  left, which makes the collision set bigger: pill, fan, ALL IN label, neighbour lanes.
+
