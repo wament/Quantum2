@@ -66,8 +66,8 @@ set -a; source "$REPO/hetero/.hetero.env"; set +a
 set -a; source "$REPO/hetero/.hetero.env"; set +a
 
 # THE CLOCK AND THE BUDGET, measured 2026-12-07 against this slate (21 dispatch rows,
-# TIMEOUTs 3,600 / 4,200 / 4,800 / 5,400; the legs sum to 87,000 s = 24.2 h (A 42,000 +
-# B 24,000 + C 21,000); 2 passes = 48.3 h). The slack is a SAWTOOTH, not a slope: the funded
+# TIMEOUTs 3,600 / 4,200 / 4,800 / 5,400; the legs sum to 87,600 s = 24.33 h (A 42,000 +
+# B 24,600 + C 21,000); 2 passes = 48.67 h). The slack is a SAWTOOTH, not a slope: the funded
 # legs re-consume the wall.
 # These numbers are the harness's OWN model -- `hetero_overnight.py --dry-run` was run over
 # this slate at every wall from 11,700 to 15,300 on 2026-12-07:
@@ -131,7 +131,7 @@ if [ ${#ALL_SLATE[@]} -eq 0 ]; then
 fi
 if [ ${#ALL_SLATE[@]} -ne 21 ]; then
   echo "[launch08] HALT: the 0.8 slate is ${#ALL_SLATE[@]} files, not the 21 the clock block"
-  echo "           measured (87,000 s of legs, A 10 / B 6 / C 5). Re-derive the slates and the"
+  echo "           measured (87,600 s of legs, A 10 / B 6 / C 5). Re-derive the slates and the"
   echo "           clock before launching -- a slate that grew silently is a night that runs"
   echo "           out of budget mid-slate."
   printf '           %s\n' "${ALL_SLATE[@]}"

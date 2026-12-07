@@ -186,8 +186,8 @@ directly, on a NEW night-C manifest: `hetero_replay.py --manifest .summaries/0.8
 `--go A` = night A (E0a..E3b = ORDER 1-10), `--go B` = night B (E4a..E5b = ORDER 11-16),
 `--go C` = night C (E0d E1c E3c E6a E1d = ORDER 17-21), `--go ALL` = all 21 in one night.
 Overridable env: `ITEM_TIMEOUT=13500 TOTAL_BUDGET=288000`.
-The TIMEOUT slate sums to 87,000 s = 24.2 h of leg time (A 42,000 + B 24,000 + C 21,000); 2
-passes = 48.3 h. Worst 2-pass per night at the 13,500 s wall: A (10) 270,000 s = 75 h inside the
+The TIMEOUT slate sums to 87,600 s = 24.33 h of leg time (A 42,000 + B 24,600 + C 21,000); 2
+passes = 48.67 h. Worst 2-pass per night at the 13,500 s wall: A (10) 270,000 s = 75 h inside the
 80 h cap; B (6) 162,000 s = 45 h; C (5) 135,000 s = 37.5 h. ALL 21 in one night is 567,000 s =
 157.5 h, which the cap cuts mid-slate -- that is why 0.8 is three nights. Run C LAST: E1d consumes
 E1b's plot work, E1c and E6a share one modal helper, E3c consumes E5a's rates, E0d hooks E0b's

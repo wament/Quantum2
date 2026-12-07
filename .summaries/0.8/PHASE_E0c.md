@@ -54,29 +54,58 @@ SCOPE:
   - src/Hand.cpp
   - include/Hand.hpp
   - src/Game.cpp
+  - include/GameRules.hpp
+  - src/GameRules.cpp
   - tests/test_stand_at_twentyone.cpp
+  - tests/test_game_rules.cpp
   - CMakeLists.txt
   - .summaries/0.8/RESULT_E0c.md
 DO_NOT_TOUCH:
   - src/RoundDealer.cpp
   - src/HandEvaluator.cpp
   - src/BasicStrategy.cpp
+  - include/Serialization.hpp
+  - src/SessionLifecycle.cpp
+  - src/GameRenderer.cpp
+  - src/InputHandler.cpp
   - include/nlohmann/json.hpp
   - .summaries/0.4/CONTEXT.md
   - RESULT.md
   - any METRICS.jsonl
   - build/
-TIMEOUT: 3600  # small round: one named rule, two call-site gates, one new test group
+TIMEOUT: 4200  # grew from 3,600 on 2026-12-07: the operator's answer added a CUSTOM RULE (a
+               # GameRules field + its json + a rules-screen row + the gate reading it)
 READ_BUDGET: include/Hand.hpp WHOLE (670 tok) -- the surface the method is appended to.
   src/Hand.cpp WHOLE (752 tok). tests/test_hand.cpp WHOLE (661) -- the pinned `Hand` cases.
+  include/GameRules.hpp WHOLE (1,361) -- the struct at :28-41 AND its ADDITIVE json hooks at
+  :47-56 (the profile stores the whole `GameRules` object, so the new field rides THESE hooks:
+  `include/Serialization.hpp` (6,468 tok) and `src/SessionLifecycle.cpp` (7,596) are NOT in scope
+  and must NOT be opened -- if the field genuinely needs them, stop and record that).
+  src/GameRules.cpp WHOLE (1,098) -- the row table and the toggle precedent
+  (`:40` the DAS row's words, `:82` the flip).
   src/Game.cpp BY RANGE ONLY (30,866 tok -- NEVER open whole): lines 1795-1832 (`hit`, the 21
   auto-finish), lines 1846-1900 (`doubleDown`'s gates), lines 1915-1935 (`split`'s gates)
   -- ~5,900 B ~ 1,475 tok. src/RoundEngine.cpp WHOLE (2,436) -- the NPC's split-follow-up deal at
   :145-147. tests/test_game.cpp WHOLE (4,288) -- the headless style + the compliance cases.
+  tests/test_game_rules.cpp BY RANGE ONLY (5,051 tok): the rows + toggle cases (locate with
+  `grep -n "doublesAfterSplit\\|toggle" tests/test_game_rules.cpp`, read +/- 20 lines).
   tests/test_support.hpp WHOLE (3,050). CMakeLists.txt BY RANGE: lines 220-285.
-  .summaries/0.7/PHASE_D0a.md WHOLE (~2,100) -- the format. Estimated read 14,000 tok.
-  NEVER open src/GameRenderer.cpp (29,725), src/InputHandler.cpp (27,820), include/Game.hpp
-  (18,845), include/nlohmann/json.hpp (~230,000), .summaries/0.4/CONTEXT.md, any METRICS.jsonl.
+  .summaries/0.7/PHASE_D0a.md WHOLE (~2,100) -- the format. Estimated read 16,600 tok.
+  NEVER open src/GameRenderer.cpp (29,725), src/InputHandler.cpp (27,820),
+  include/Serialization.hpp (6,468), src/SessionLifecycle.cpp (7,596), include/Game.hpp (18,845),
+  include/nlohmann/json.hpp (~230,000), .summaries/0.4/CONTEXT.md, any METRICS.jsonl.
+
+FIRST_RED_TEST: tests/test_stand_at_twentyone.cpp, red first, tagged `Stand21:`. Assert: (a) a
+  SPLIT hand whose follow-up card makes 21 is FINISHED -- a direct `hit()` is a logged no-op and
+  adds no card (critiques.md:9, the exact complaint: "I was able to hit"); (b) `doubleDown()` on
+  that hand is refused, and the split-made 21 pays 1:1 NOT 3:2, while a dealt two-card non-split
+  21 keeps 3:2 (E0c-3); (c) with a second live hand, the finished hand auto-advances AND the live
+  hand still takes input (E0c-2 = (b): auto-advance the finished hand, never skip a live hand's
+  input); (d) the gate is `>= 21` under the DEFAULT rules, and with the operator's NEW custom rule
+  ON a soft 21 can be hit -- the toggle flips the gate, and the default keeps (a)-(c) green; (e) a
+  profile saved BEFORE the new rule field loads with the default, no throw (additive json); (f) the
+  auto-stand puts the status word ("STAND") in the state the renderer reads (E0c-4), asserted from
+  the HUD state, not from a screenshot.
 MILESTONES:
   - 1. The `Hand:stand21:` cases are RED before the fix and GREEN after, with the red transcript
     in the report (the operator's exact hand: King + King, split, Ace to the first hand).
@@ -136,7 +165,12 @@ OPERATOR DECISION (2026-12-07) -- answered in `.summaries/0.8/DECISIONS_08.md`, 
 - **E0c-4: yes** -- one status word ("STAND") via `drawStatusLabel`, no modal.
 SCOPE CHANGE: the custom-rule toggle (struct field + json + settings row + engine gate + the
 Daily's fixed rules, which IGNORE the player's custom rules -- `include/DailyChallenge.hpp:99`,
-`include/SessionLifecycle.hpp:78`: say explicitly what the Daily uses) is now IN this item.
-Timeout note: this is a bigger round than the original 3,600 s assumed; if the leg is at the wall,
-the gate + tests land first and the settings row is reported as the unfinished half.
+`include/SessionLifecycle.hpp:78`: say explicitly what the Daily uses) is now IN this item, so
+`TIMEOUT` went 3,600 -> 4,200 and `include/GameRules.hpp` (the struct AND its additive json
+hooks at `:47-56`) + `src/GameRules.cpp` (the row table at `:40`, the flip at `:82`) joined SCOPE.
+The profile stores the whole `GameRules` object, so `include/Serialization.hpp` and
+`src/SessionLifecycle.cpp` are NOT in scope and stay closed -- if the new field proves to need
+them, STOP and record that rather than opening a 6,468 / 7,596 tok file. If the leg is at the
+wall, the gate + tests land first and the settings row is reported as the unfinished half.
+
 

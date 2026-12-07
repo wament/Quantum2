@@ -103,13 +103,13 @@ unpredictable, which is the bug you reported on the rules panel (critiques.md:30
 | night | items | leg TIMEOUT sum | worst 2-pass at ITEM_TIMEOUT 13,500 |
 |---|---|---|---|
 | A | E0a E0b E0c E1a E1b E2a E2b E2c E3a E3b (`ORDER` 1-10) | 42,000 s = 11.7 h | 10 x 2 x 13,500 = **75.0 h** |
-| B | E4a E4b E4c E4d E5a E5b (`ORDER` 11-16) | 24,000 s = 6.7 h | 6 x 2 x 13,500 = **45.0 h** |
-| C | E0d E1c E1d E3c E6a (`ORDER` 17-21) | 21,000 s = 5.8 h | 5 x 2 x 13,500 = **37.5 h** |
+| B | E4a E4b E4c E4d E5a E5b (`ORDER` 11-16) | 24,600 s = 6.8 h | 6 x 2 x 13,500 = **45.0 h** |
+| C | E0d E1c E3c E6a E1d (`ORDER` 17-21) | 21,000 s = 5.8 h | 5 x 2 x 13,500 = **37.5 h** |
 
-All three are inside the 80 h/night cap. The whole slate is 87,000 s = 24.2 h of legs, 48.3 h over
-two passes. The launcher now slices A/B/C by NAME, not by glob, because `E0d`, `E1c`, `E1d` and
-`E3c` sort alphabetically INSIDE night A's range -- a `PHASE_E*.md` glob slice would silently put
-night C's work in night A.
+All three are inside the 80 h/night cap. The whole slate is 87,600 s = 24.33 h of legs, 48.67 h
+over two passes (measured from each manifest's `^TIMEOUT:` line, not by hand). The launcher now
+slices A/B/C by NAME, not by glob, because `E0d`, `E1c`, `E1d` and `E3c` sort alphabetically INSIDE
+night A's range -- a `PHASE_E*.md` glob slice would silently put night C's work in night A.
 
 Night C runs last because four of its items depend on nights A/B: E1d consumes E1b's plot/label
 work; E1c and E6a share one two-row modal helper (the first to land names it, the second reuses

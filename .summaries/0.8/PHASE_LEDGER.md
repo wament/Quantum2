@@ -160,8 +160,10 @@ and the rules-panel strings at `src/GameRules.cpp:38`/`:79`; `GameRules` at
 "no Simulator.hpp", `:126` demo label) against the real `Simulator` (`include/Simulator.hpp:83-110`,
 `:161-182`, `src/Simulator.cpp:299`/`:531`).
 
-**The clock, restated.** 21 legs = 87,000 s (A 42,000 + B 24,000 + C 21,000) = 24.2 h; two passes
-= 48.3 h. Worst 2-pass per night at `ITEM_TIMEOUT=13,500`: A 270,000 s = 75.0 h, B 162,000 s =
+**The clock, restated.** 21 legs = **87,600 s** (A 42,000 + B 24,600 + C 21,000) = 24.33 h; two
+passes = 48.67 h -- summed from each manifest's `^TIMEOUT:` line with a script (the first draft of
+this entry said 87,000/24.2, which came from adding the timeouts by hand and was wrong; E3a is
+4,200 and E3b 3,600, not 4,800 each). Worst 2-pass per night at `ITEM_TIMEOUT=13,500`: A 270,000 s =
 45.0 h, C 135,000 s = 37.5 h -- all inside the 80 h/night cap. ALL 21 in one night = 567,000 s =
 157.5 h, which the cap cuts mid-slate. `ITEM_TIMEOUT` and `TOTAL_BUDGET` (13,500 / 288,000) are
 unchanged from the morning's model: night A's worst case is what pins the 80 h cap.
