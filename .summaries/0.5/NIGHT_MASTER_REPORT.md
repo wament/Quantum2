@@ -20,6 +20,7 @@ Started 2026-12-07T16:48:48Z   manifests: PHASE_E0a.md, PHASE_E0b.md, PHASE_E0c.
 | 0 | E3c | FAIL | 1/7 | - | False | None | 0.1 |
 | 0 | E4a | FAIL | 2/7 | - | False | None | 1.0 |
 | 0 | E4b | FAIL | 2/6 | - | False | None | 0.8 |
+| 0 | E4c | FAIL | 2/6 | - | False | None | 0.8 |
 | 1 | E0a | FAIL | 1/6 | - | False | None | 0.1 |
 | 1 | E0b | FAIL | 1/6 | - | False | None | 0.1 |
 | 1 | E0c | FAIL | 2/6 | - | False | None | 0.1 |
@@ -36,6 +37,7 @@ Started 2026-12-07T16:48:48Z   manifests: PHASE_E0a.md, PHASE_E0b.md, PHASE_E0c.
 | 1 | E3c | FAIL | 1/7 | - | False | None | 0.1 |
 | 1 | E4a | FAIL | 2/7 | - | False | None | 1.2 |
 | 1 | E4b | FAIL | 2/6 | - | False | None | 0.6 |
+| 1 | E4c | FAIL | 2/6 | - | False | None | 0.7 |
 
 - `PHASE_E0a.md` -> `.summaries/0.5/NIGHT_REPORT_E0a.md`
 - `PHASE_E0b.md` -> `.summaries/0.5/NIGHT_REPORT_E0b.md`
@@ -61,7 +63,7 @@ Started 2026-12-07T16:48:48Z   manifests: PHASE_E0a.md, PHASE_E0b.md, PHASE_E0c.
 
 ## NOT FINISHED
 
-**32 of 32 rows are neither DONE nor committed.**
+**34 of 34 rows are neither DONE nor committed.**
 
 | item | pass | verdict | commit | why |
 |---|---|---|---|---|
@@ -97,5 +99,7 @@ Started 2026-12-07T16:48:48Z   manifests: PHASE_E0a.md, PHASE_E0b.md, PHASE_E0c.
 | E4a | 1 | FAIL | PRESERVED | postcheck RED: bash -c 'test "$(grep -c "border: asking" src/StrategyTrainer.cpp)" = ; postcheck RED: bash -c  |
 | E4b | 0 | FAIL | PRESERVED | postcheck RED: bash -c 'grep -qE "buttonsVisible|promptButtonsVisible" include/Strate; postcheck RED: bash -c  |
 | E4b | 1 | FAIL | PRESERVED | postcheck RED: bash -c 'grep -qE "buttonsVisible|promptButtonsVisible" include/Strate; postcheck RED: bash -c  |
+| E4c | 0 | FAIL | PRESERVED | postcheck RED: bash -c 'grep -qE "dealBeat|seatBeat|initialDealInterval" include/Cons; postcheck RED: bash -c  |
+| E4c | 1 | FAIL | PRESERVED | postcheck RED: bash -c 'grep -qE "dealBeat|seatBeat|initialDealInterval" include/Cons; postcheck RED: bash -c  |
 
 Resume: `python3 hetero/lib/hetero_overnight.py --manifest <the manifests that did not finish> --cascade --retry-passes 1 --yes`

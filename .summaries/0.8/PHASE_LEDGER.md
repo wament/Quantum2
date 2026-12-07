@@ -439,3 +439,4 @@ touched this round; the changes are `.summaries/0.8/*`, `hetero/lib/hetero_estim
 - 2026-12-07 16:49Z E4b VERIFY: 2/6 postchecks green in 0.8s -- REGRESSION in work already committed; a human must look
 - 2026-12-07 16:49Z E4b VERIFY: 2/6 postchecks green in 0.6s -- REGRESSION in work already committed; a human must look
 - 2026-12-07 16:49Z E4c VERIFY: 2/6 postchecks green in 0.8s -- REGRESSION in work already committed; a human must look
+- 2026-12-07 16:49Z E4c VERIFY: 2/6 postchecks green in 0.7s -- REGRESSION in work already committed; a human must look
