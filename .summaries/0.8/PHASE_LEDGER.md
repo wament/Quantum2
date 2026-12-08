@@ -485,3 +485,4 @@ touched this round; the changes are `.summaries/0.8/*`, `hetero/lib/hetero_estim
     pair before trusting any slate, and note that a queue whose whole night is 0.1 s rows is
     measuring, never building.
 
+- 2026-12-08 08:50Z E0a PRE-AUDIT: PARTIAL 1/6 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
