@@ -488,3 +488,5 @@ touched this round; the changes are `.summaries/0.8/*`, `hetero/lib/hetero_estim
 - 2026-12-08 08:50Z E0a PRE-AUDIT: PARTIAL 1/6 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
 - 2026-12-08 08:50Z E0a PRE-AUDIT: PARTIAL 1/6 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
 - 2026-12-08 10:44Z E0a FAIL: tests 867->876, gate True, commit -, 6825.4s, server downtime 5811s (planner 2902s / coder 2909s) -- orchestrator exit 1; acceptance FAIL: read_budget
+- 2026-12-08 10:44Z E0b PRE-AUDIT: PARTIAL 1/6 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
+- 2026-12-08 11:35Z E0b FAIL: tests 876->876, gate True, commit -, 3072.9s, server downtime 650s (planner 190s / coder 460s) -- orchestrator exit 1; acceptance FAIL: scope_respected,scope_complete,read_budget; postcheck failed: bash -c 'ctest --test-dir build -R "Npc:soft:" -E "Bench|Slow" 2>&1 | tail -4 | 
