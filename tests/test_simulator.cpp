@@ -233,16 +233,23 @@ TEST_CASE("Simulator: flat betting over a seeded run converges to the theoretica
     // assert +/-0.6 around BASE_PLAYER_EDGE_PERCENT at 20,000 hands, where the SE is 0.81% -- a
     // band narrower than the noise, i.e. a coin flip.
     // THE CENTRE IS THE OPEN QUESTION, AND IT IS THE OPERATOR'S. Measured 2026-11-23 at 100,000
-    // seeded hands: edge +1.36971% of action staked, sigma 1.104 units/hand (textbook flat-stake
-    // figure ~1.15, so the derivation is sound), SE 0.349%, band [-1.548, +0.548]. The app's
-    // Constants::BASE_PLAYER_EDGE_PERCENT says -0.5 and its rules (6 decks, H17, 3:2, DAS,
-    // resplit aces/tens, late surrender) price out near -0.45% for perfect basic strategy -- the
-    // run is 5.4 sigma ABOVE that, which is no fluctuation: the rules as implemented favour the
-    // player while the Lab's constant says the opposite. Which side is wrong is a game-balance
-    // decision, not a harness one, so this case PINS the measured behaviour and asserts the
-    // disagreement out loud rather than picking a side.
+    // seeded hands, with the dealer over-hitting its own soft 18-21: edge +1.36971% of action
+    // staked, sigma 1.104 units/hand (textbook flat-stake figure ~1.15, so the derivation is
+    // sound), SE 0.349%, band [-1.548, +0.548]. The app's Constants::BASE_PLAYER_EDGE_PERCENT
+    // says -0.5 and its rules (6 decks, H17, 3:2, DAS, resplit aces/tens, late surrender) price
+    // out near -0.45% for perfect basic strategy -- so the run was 5.4 sigma ABOVE that, no
+    // fluctuation: the rules as IMPLEMENTED favoured the player because the ladder applied the
+    // soft-17 rule to every soft total >= 17, and the dealer paid itself a free extra card on
+    // its own soft 18/19/20/21.
+    // E0a RE-MEASURED (2026-12-08, post-fix, one pure dealer stand predicate): the same seeded
+    // 100,000 hands now print edge -0.664639%, sigma 1.08186 units/hand, SE 0.342113%, band
+    // [-1.52634, +0.52634] around the documented centre. The whole +1.87-point swing IS this
+    // defect: the dealer standing on soft 18+ is what the rules say to do, and with it the run
+    // lands 0.1646 points from the documented edge -- inside one band, i.e. the game-balance
+    // question D7 in the simulator's notes is now a gap of one sixth of a band, not five sigma.
+    // The pin below is therefore the post-fix measurement, and (2) below states the agreement.
     constexpr const double kBandSigmas = 3.0;
-    constexpr const double kPinnedMeasuredEdgePercent = 1.36971;
+    constexpr const double kPinnedMeasuredEdgePercent = -0.664639;
 
     // The app logs every settled hand at INFO and every evaluateHands() entry at DEBUG. The
     // Simulator emits ~7 log statements a hand, and StreamLog used to build the formatted string
@@ -308,16 +315,19 @@ TEST_CASE("Simulator: flat betting over a seeded run converges to the theoretica
     CHECK(edge >= kPinnedMeasuredEdgePercent - halfWidth);
     CHECK(edge <= kPinnedMeasuredEdgePercent + halfWidth);
 
-    // (2) The disagreement, asserted as a FACT so it cannot rot into a comment. The app's
-    // documented edge and the app's measured edge are more than one band apart. If this goes RED,
-    // somebody closed the gap — that is the fix landing, and the pin above must then move to the
-    // documented centre. It is written as a CHECK, not a REQUIRE, so a landing fix reports as a
-    // failing assertion with this message rather than as a crash.
-    CHECK(std::fabs(edge - centre) > halfWidth);
-    if (std::fabs(edge - centre) <= halfWidth)
+    // (2) The gap, asserted as a FACT so it cannot rot into a comment. Post-fix the documented
+    // edge and the measured edge are LESS than one band apart -- the whole +1.87-point move from
+    // the 2026-11-23 measurement is E0a's fix (the dealer no longer hits its own soft 18/19/20/21),
+    // and with it the run and Constants::BASE_PLAYER_EDGE_PERCENT agree to 0.1646 of a point, a
+    // sixth of a band. That is the operator's game-balance decision closing itself, so what this
+    // case demands is now the AGREEMENT; if it goes RED, somebody has re-opened the gap (or moved
+    // the rules/settlement/chart again), and the pin must be re-measured. It stays a CHECK, not a
+    // REQUIRE, so a reopened gap reports as a failing assertion rather than a crash.
+    CHECK(std::fabs(edge - centre) < halfWidth);
+    if (std::fabs(edge - centre) >= halfWidth)
         std::cout << "CONVERGENCE: the documented BASE_PLAYER_EDGE_PERCENT and the measured edge "
-                     "now AGREE. The pin (kPinnedMeasuredEdgePercent) is stale: move it to the "
-                     "documented centre and close the operator decision.\n";
+                     "are now more than one band APART again -- the gap E0a closed has re-opened. "
+                     "Re-measure and move the pin (kPinnedMeasuredEdgePercent) to the new edge.\n";
 
     // (3) The derivation is stated, so a reader can check the band's width without re-running.
     CHECK(sigmaUnitsPerHand > 0.9);

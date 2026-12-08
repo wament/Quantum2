@@ -726,6 +726,46 @@ bad.append(("ledger prose quoting a token does NOT re-block",
             _led_green is True and _led_red is False,
             f"ledger_only_green={_led_green} manifest_still_red={_led_red} -- the record of a "
             f"fill must not block the launch it records, and the manifest gate must stay shut"))
+# (v3) A `DRIVER: verify` MARKER MUST BE BACKED BY A RECORDED LANDING. The marker tells the
+#      driver to run ZERO agent legs (hetero_phase.py:2376), so a marker with no landing
+#      behind it does not slow a slate down -- it DELETES the slate. Measured 2026-12-07 on
+#      0.8: all 21 PHASE_E*.md shipped carrying it (authored in at 50ab4e0 / f6baeac, not by
+#      a rescue), `--go ALL` ran 42 rows / 0 legs / 0 commits / 16 s of wall clock for a
+#      slate funded at 71.6-142.1 h, and every launch gate printed green because the marker
+#      ALSO makes a manifest invisible -- gate 4's rule-0 control found no UNBUILT item and
+#      live_blocks() skips verify blocks, so 408 READ_BUDGET sizes went unmeasured.
+#      Asserts RED for a marker with only 0.1 s FAIL rows behind it (the 0.8 signature) and
+#      GREEN for a marker with a recorded DONE round -- both halves, because a gate that
+#      only ever fires is as useless as one that never fires. Everything lives in a temp
+#      .summaries: the live slates are never touched, and the probe runs no postcheck.
+with tempfile.TemporaryDirectory() as _td_vm:
+    _root_vm = Path(_td_vm) / ".summaries" / "0.9"
+    _root_vm.mkdir(parents=True)
+    _blk_vm = ("```step0\nITEM: {it}\nTITLE: verify-marker control\n"
+               "DRIVER: verify\nPOSTCHECK:\n  - bash -c 'true'\n```\n")
+    (_root_vm / "PHASE_CTL_UNLANDED.md").write_text(_blk_vm.format(it="CTLVU"),
+                                                    encoding="utf-8")
+    (_root_vm / "PHASE_CTL_LANDED.md").write_text(_blk_vm.format(it="CTLVL"),
+                                                  encoding="utf-8")
+    (_root_vm / "PHASE_METRICS.jsonl").write_text(
+        _json.dumps({"item": "CTLVL", "verdict": "DONE", "ts": "2026-12-08T00:00:00Z",
+                     "secs": 4034.1, "gate": True, "commit": "deadbeefcafe"}) + "\n"
+        + _json.dumps({"item": "CTLVU", "verdict": "FAIL", "ts": "2026-12-07T16:48:49Z",
+                       "secs": 0.1, "gate": False, "commit": None}) + "\n", encoding="utf-8")
+    _here_vm = HC.HERE
+    HC.HERE = Path(_td_vm)
+    try:
+        _vm_hits, _vm_checked, _vm_unrec = HC._verify_marker_hits()
+    finally:
+        HC.HERE = _here_vm
+    _vm_txt = "\n".join(_vm_hits)
+bad.append(("verify-marker gate fires on an unlanded row, passes a landed one",
+            _vm_checked == 2 and "CTLVU" in _vm_txt and "CTLVL" not in _vm_txt,
+            f"checked={_vm_checked} unlanded_flagged={'CTLVU' in _vm_txt} "
+            f"landed_flagged={'CTLVL' in _vm_txt} -- 21 markers shaped like CTLVU cost the "
+            f"0.8 night its entire slate"))
+
+
 # (w) hetero_replay.py -- the "replay the item's OWN postchecks" ritual -- must be able to fail.
 #     The ritual is the answer to "the ledger says it landed"; if the replay tool can certify an
 #     empty selection, an item with no checks, or an unbuilt item, then the ritual certifies

@@ -348,6 +348,10 @@ add_executable(Blackjack2Tests
     # StatsDashboard::graphRubricTitle and the registry. The suite is an explicit
     # source list, not a glob -- an unregistered TU looks like coverage and is nothing.
     tests/test_graph_rubric.cpp
+    # E0a: the dealer stand RULE (cases Dealer:soft:) -- one pure predicate in a new
+    # header, asserted both as a value and through a headless Game. The suite is an
+    # explicit source list, not a glob -- an unregistered TU looks like coverage and is nothing.
+    tests/test_dealer_soft_total.cpp
 )
 
 target_include_directories(Blackjack2Tests PRIVATE include)

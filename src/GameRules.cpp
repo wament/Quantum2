@@ -34,8 +34,14 @@ std::string gameRuleDescription(const GameRules& rules, GameRuleId id)
         // U10a: correct pluralization ("1 deck", not "1 decks"); every other realistic shoe count stays plural.
         return std::to_string(rules.numDecks) + (rules.numDecks == 1 ? " deck" : " decks");
     case GameRuleId::DealerStandsOnSoft17:
-        // Default is H17 (dealer hits soft 17); flipping the rule makes it stand on all 17s.
-        return rules.dealerStandsOnSoft17 ? "Dealer stands on soft 17" : "Dealer hits soft 17 (H17)";
+        // The operator's own words for the two settings (E0a-1), and the rule the engine now
+        // implements: standing on ANY 17 -- hard or soft -- is the S17 side; the H17 side is the
+        // one exceptional total, a soft 17. ASCII only, and both strings stay inside the panel's
+        // value column: measured advance widths at 24 pt are 271.18 and 240.05 against a 277.5
+        // column. The capitals form ("Dealer stands on ANY 17") measures 277.8 and does not fit,
+        // and neither does an (H17)/(S17) suffix on the hits form (305.93) -- the abbreviations
+        // belong in the report, not on the panel.
+        return rules.dealerStandsOnSoft17 ? "Dealer stands on any 17" : "Dealer hits on soft 17";
     case GameRuleId::DoublesAfterSplit:
         return rules.doublesAfterSplitAllowed ? "Allowed" : "Not allowed";
     case GameRuleId::ResplitAces:

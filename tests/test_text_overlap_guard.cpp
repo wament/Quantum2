@@ -73,7 +73,8 @@ float measuredStringWidth(const sf::Font& font, const std::string& text, unsigne
     // "advance * size / unitsPerEm", i.e. the x the renderer positions the NEXT glyph at.
     // getLocalBounds().size.x is the tight INK box -- a different basis, and it flaps:
     // kerning and a glyph's overshoot can push ink past the advance sum (that is what made
-    // "Dealer stands on soft 17" read 274 against the table's advance-based 273.6).
+    // a rules-panel value read 274 on the ink box against 273.6 on this basis, and the pair
+    // then flapped against a budget that was never wrong).
     // Measure on the budget's own basis, so the comparison is apples to apples.
     float total = 0.f;
     for (const char ch : text)
@@ -330,8 +331,10 @@ TEST_CASE("Layout:overlap: each section's widest label fits its row's width budg
             for (const auto& row : gameRuleRows())
                 budgets.push_back({"rules", row.label, row.label,
                                    PresentationLayout::rulesLabelColumnWidth(n), h, &rendererFont(), 24u});
-            // The widest value the panel can EVER draw (include/PresentationLayout.hpp:404-406).
-            budgets.push_back({"rules", "widest_value", "Dealer stands on soft 17",
+            // The widest value the panel can EVER draw (src/GameRules.cpp is the only producer
+            // of the rules' value strings; include/PresentationLayout.hpp:404-406 owns the column
+            // that budgets it). The old string is no longer one the panel can produce.
+            budgets.push_back({"rules", "widest_value", "Dealer stands on any 17",
                                PresentationLayout::rulesValueColumnWidth(n), h, &rendererFont(), 24u});
         }
         {

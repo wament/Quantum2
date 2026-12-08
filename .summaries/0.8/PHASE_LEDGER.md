@@ -486,3 +486,5 @@ touched this round; the changes are `.summaries/0.8/*`, `hetero/lib/hetero_estim
     measuring, never building.
 
 - 2026-12-08 08:50Z E0a PRE-AUDIT: PARTIAL 1/6 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
+- 2026-12-08 08:50Z E0a PRE-AUDIT: PARTIAL 1/6 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
+- 2026-12-08 10:44Z E0a FAIL: tests 867->876, gate True, commit -, 6825.4s, server downtime 5811s (planner 2902s / coder 2909s) -- orchestrator exit 1; acceptance FAIL: read_budget

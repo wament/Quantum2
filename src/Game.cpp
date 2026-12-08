@@ -3,6 +3,8 @@
 #include "RoundEngine.hpp"
 #include "SideBet.hpp"
 
+#include "DealerPolicy.hpp"
+
 #include <sstream>
 #include <stdexcept>
 #include <filesystem>
@@ -2754,20 +2756,18 @@ void Game::dealerTurn()
 
     bool doNotDraw = !anyUnresolved;
 
-    // Should the dealer draw another card right now? Hit below soft-17 / hard-17, but never when every
-    // player hand is already resolved (a standing-only dealer draws no cards) and never on a natural
-    // blackjack -- a two-card 21 is finished. Hand::isSoft() reports a two-card Ace+ten as "soft"
-    // default H17 rule would otherwise treat its own natural like a soft-17 and draw extra cards (the
-    // insurance-decline bug: dealer with a natural drew to bust). !doNotDraw still avoids exposing the hole
-    // card when every player hand has already resolved.
-    bool standsAt17 = (dealer.getValue() >= Constants::DEALER_STAND);
-    bool shouldHit;
-    if (!standsAt17)
-        shouldHit = true;                          // value < 17 -> always draw
-    else if (dealer.isSoft())
-        shouldHit = !gameRules_.dealerStandsOnSoft17;   // soft 17: stand only when the rule requires it
-    else
-        shouldHit = false;                         // hard >= 17 -> stand
+    // Should the dealer draw another card right now? The table rule owns the answer: the dealer hits
+    // only below 17, plus the one exceptional soft 17 when the table is set to hit it. That is the
+    // whole rule -- a HARD 17 or above always stands, and so does a soft 18/19/20/21, because the
+    // exception names soft SEVENTEEN and no other soft total. Hand::isSoft() reports any total that
+    // still counts an ace as eleven, which is why the old shape read a soft 20 or a two-card natural
+    // as if it were the soft-17 exception; the natural needs its own guard, since the H17 setting
+    // would otherwise draw extra cards onto a finished 21 (the insurance-decline bug: a dealer holding
+    // a natural drew to bust). !doNotDraw still keeps the hole card hidden once every player hand
+    // has already resolved.
+    // The leading `::` is required, not decoration: this member function already owns a member
+    // named `dealer` (the hand), which would otherwise hide the namespace of the same name.
+    bool shouldHit = ::dealer::shouldHit(dealer.getValue(), dealer.isSoft(), gameRules_.dealerStandsOnSoft17);
     shouldHit = shouldHit && !doNotDraw && !dealer.isBlackjack();
 
     if (!dealerTurnStarted)
