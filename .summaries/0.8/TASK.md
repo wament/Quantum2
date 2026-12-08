@@ -1,87 +1,130 @@
-# TASK: E0a — the dealer hits ONLY soft 17: replace the ladder in `Game::dealerTurn()` with one pure `dealer::shouldHit` predicate
+# TASK: E0b — `BasicStrategy::actionWhenUnavailable`: a refused D/P/R plays the book's answer for the hand as it stands (soft 18 STANDS), never a blind `hit()`
 
 ## Files in scope
-- `include/DealerPolicy.hpp` (new — the pure predicate)
-- `src/Game.cpp` (the single call-site swap in `Game::dealerTurn()`)
-- `tests/test_dealer_soft_total.cpp` (new — the `Dealer:soft:` group)
-- `CMakeLists.txt` (register the new test TU)
-- `src/GameRules.cpp` (rules-panel wording, operator's language)
-- `tests/test_text_overlap_guard.cpp` (its "widest value the panel can EVER draw" literal follows the panel)
-- `tests/test_simulator.cpp` (the `[Slow]` pinned edge — this fix is exactly what its comment says will move it)
-- `tests/**` (glob, fallout only: an expectation whose value is a *consequence* of the dealer now standing on soft 18+; a glob is never a delivery demand)
-- `.summaries/0.8/RESULT_E0a.md` (the round's report — write THERE, not root `RESULT.md`)
+- `include/BasicStrategy.hpp` — ONE new declaration of `actionWhenUnavailable` (existing signatures keep their bytes)
+- `src/BasicStrategy.cpp` — the definition, appended as a new function; the book tables `HARD`/`SOFT`/`PAIRS`/`SURRENDER` are byte-frozen (additive diff only)
+- `src/Game.cpp` — `Game::npcTakeTurn()` ONLY: the max-split branch body + the `D`/`P`/`R` fall-throughs (and their two comments)
+- `tests/test_npc_soft_fallthrough.cpp` — NEW, the `Npc:soft:` group
+- `CMakeLists.txt` — register the new TU in the explicit `Blackjack2Tests` source list
+- `.summaries/0.8/RESULT_E0b.md` — NEW, this round's report (write THERE; never root `RESULT.md`)
+
+All six are written by this round; `scope_complete` FAILS a declared literal file that is never changed, so do not leave any of them untouched.
 
 ## Read first
-- `.summaries/0.8/PHASE_E0a.md` lines 1-141 — the item's own manifest: ground truth, milestones, postchecks, operator decisions E0a-1/2/3
-- `src/Game.cpp` lines 2740-2800 — `Game::dealerTurn()` head through the draw branch; the ladder is 2763-2771, the guard `shouldHit && !doNotDraw && !dealer.isBlackjack()` is 2771 and MUST survive
-- `src/Hand.cpp` whole (lines 1-136) — what `getValue()`/`isSoft()` actually return: `isSoft()` is true for ANY total with an ace still at 11, so soft 18/19/20/21 included. Read-only: these stay byte-identical
-- `include/Constants.hpp` lines 205-220 — `DEALER_STAND = 17` at :213
-- `include/GameRules.hpp` lines 1-45 — `dealerStandsOnSoft17 = false` (app default = H17) at :31
-- `src/GameRules.cpp` lines 26-45 — `gameRuleDescription`'s `DealerStandsOnSoft17` value string (the only consumer is `GameRenderer.cpp:1810`)
-- `tests/test_support.hpp` lines 60-135 — `make_card`, `seed_deck`, `start_round(game, {…})`, `tickFrame`, `settleRound` (deal order: player, dealer-up, player, dealer-hole, then draws)
-- `tests/test_game_rules.cpp` lines 25-65 — the shipped headless soft-17 pattern to copy (both rule settings); lines 365-382 — how a `gameRuleDescription` string is pinned
-- `tests/test_settlement.cpp` lines 35-50 — `driveToCleanup`; lines 405-455 — the dealer-natural "draws no extra cards" pattern (filler cards that are drawn only if the dealer wrongly hits)
-- `tests/test_hand.cpp` lines 1-60 — the pinned value/soft cases: proof `Hand` is right and stays untouched
-- `tests/test_text_overlap_guard.cpp` lines 60-90 — `measuredStringWidth` (advance metrics); lines 295-345 — the `rules` `widest_value` budget row (:334, literal at :334, comment at :76)
-- `tests/test_simulator.cpp` lines 225-325 — the `[Slow]` convergence case: `kPinnedMeasuredEdgePercent = 1.36971`, its 3σ band, and the CHECK that *demands* disagreement with `Constants::BASE_PLAYER_EDGE_PERCENT = -0.5`
-- `CMakeLists.txt` lines 320-356 — the tail of the explicit `Blackjack2Tests` source list (append before the closing `)` at :350; no glob, and `include/` needs no entry)
-- `include/ChartPrimitives.hpp` lines 1-25 — the house style for a pure `include/` header (no window type, no `Game&`, free functions in a namespace)
-- `.summaries/0.7/RESULT_D0a.md` lines 1-12 — the report shape: one contract line the acceptance greps, then the decisions answered
+- `.summaries/0.8/PHASE_E0b.md` lines 1-172 — this item's manifest: ground truth, HARD_RULES, FIRST_RED_TEST, MILESTONES, OPERATOR DECISIONS E0b-1..4, POSTCHECK, DONE_WHEN
+- `include/BasicStrategy.hpp` lines 1-62 (whole, 3.5 KB) — the published surface; where the one declaration goes; `getRecommendedAction`'s plain + rules-aware overloads
+- `src/BasicStrategy.cpp` lines 1-271 (whole, 10 KB) — `HARD` (:9-33), `SOFT` (:35-55; `A7` = soft 18 is `{'D','D','D','D','D','S','S','H','H','H'}`, `A8` = soft 19 doubles only vs 6), `PAIRS` (:58-82), `SURRENDER` (:84-89), and `getRecommendedAction`'s soft/pair/surrender/hard blocks with the `'Y'→'H'`, `'M'→'S'|'P'`, `'N'` conventions. Note the **plain overload delegates with `GameRules{}` → surrender Late ON**, which is what the existing max-split branch at `src/Game.cpp:2474` already uses
+- `src/Game.cpp` lines 2440-2505 — `npcTakeTurn()` end to end: the advice line `:2465` (tournament layer over basic strategy), the max-split branch `:2467-2475` (the answer the `P` fallback must equal, byte for byte), the switch `:2477-2500` with the three blind `hit()` fall-throughs and the two comments that must die
+- `src/Game.cpp` lines 1847-1995 — `doubleDown()`, `split()`, `surrender()`: exactly WHY a play is refused (finished / split-ace / DAS off / `canDouble()` = 2 cards / `gameRules_.maxSplitHands` cap / `canSplit()` / re-split-tens / bankroll). The fallback must never re-attempt a play these refused
+- `src/Game.cpp` lines 2100-2120 — `giveBasicStrategyAdvice()`: the input shape the call site already has (`isPair` is `size()==2`)
+- `src/Game.cpp` lines 1630-1660 — `syncBookAdvisor()`: the Book hint is `std::string(1, giveBasicStrategyAdvice(...))` — CHECKED, not changed (E0b-4)
+- `src/Game.cpp` lines 1-20 — the include block: `BasicStrategy.hpp` is already included; add no include
+- `src/RoundEngine.cpp` lines 155-195 (READ-ONLY, DO_NOT_TOUCH) — how a seat is driven: `activePlayerIndex > 0 || GameTiming::isAutoPlaying(gameSpeed)` → `npcActionTimer` countdown → `game.npcTakeTurn()`, ONE action per tick, active seat runs to the end before the next seat draws. This is the shape your test drives
+- `src/Tournament.cpp` lines 45-70 (READ-ONLY, DO_NOT_TOUCH) — `aiAdvice`: "split tens" and "double any hard 8" answer BEFORE the book; E0b-3 is satisfied at the shared fall-through sites, not by editing this file
+- `src/DrillScorer.cpp` lines 260-300 (READ-ONLY, DO_NOT_TOUCH) — the drill's seat model copies `npcTakeTurn`'s OLD degrade-to-hit. Record the asymmetry in the report; its *grading* uses `getRecommendedAction` only, so the drill's verdicts do not move
+- `include/Game.hpp` lines 160-270 (READ-ONLY) — the accessors your test needs: `setDeck`, `startTestRound(seats)`, `testHand(p,h)`, `testPlayer(i)`, `testDealer()`, `roundStateForTest()`, `setGameSpeedForTest` (`:266`), `setGameRulesForTest`, `hudStateForTest()`
+- `include/Hand.hpp` lines 10-70 (READ-ONLY) — `isSoft()`, `isSplitAce()`, `canSplit()`, `canDouble()`, `size()`, `isDoubledDown()`
+- `include/GameRules.hpp` lines 28-45 (READ-ONLY, do not widen) — `maxSplitHands`, `doublesAfterSplitAllowed`, `surrenderType`/`surrenderEnabled()`
+- `include/Constants.hpp` lines 205-220 (READ-ONLY) — `MAX_SPLIT_HANDS = 4`, `MAX_SPLIT_HANDS_UNLIMITED = -1` (the branch at `:2469` uses the CONSTANT, not `gameRules_`)
+- `tests/test_support.hpp` lines 60-200 — `make_card`, `seed_deck`, `start_round(game, {…}, seats)`, `tickFrame`, `settleRound`, and `IsolatedHome`
+- `tests/test_dealer_soft_total.cpp` lines 1-135 — E0a's shipped shape for this exact family: defect-stating header comment, pure-value cases + `Game(true)` cases, filler cards drawn ONLY if the play is wrong
+- `tests/test_analytics.cpp` lines 318-368 — a 2-seat NPC round and the assertions that can move if NPC play changes (regression watch)
+- `tests/test_max_split_hand_rules.cpp` lines 118-164 — the proven split-cap fixture (`rules.maxSplitHands = 2` + `game.split()` + `testPlayer(0).hands.size()`)
+- `tests/test_tournament_mode.cpp` lines 90-122 — the tournament aggression cases that must stay green
+- `tests/test_game.cpp` lines 165-195 — shipped `getRecommendedAction` value cases: proof the two-card answers do not move
+- `CMakeLists.txt` lines 340-395 — the tail of the explicit source list (last entry `tests/test_dealer_soft_total.cpp` at `:354`, closing `)` `:355`, `catch_discover_tests(Blackjack2Tests)` `:391`)
+- `.summaries/0.8/RESULT_E0a.md` lines 1-25 — the report shape: contract line at column 0 on line 1, then the changed-file table
+- Budget: ~76 KB (~19,000 tok) of ranged reading, ~120 file opens MAX, then WRITE. NEVER open `src/GameRenderer.cpp`, `src/InputHandler.cpp`, `tests/test_practice_drill.cpp`, `tests/test_tournament_mode.cpp` (82 KB) outside the cited range, `include/nlohmann/json.hpp`, `.summaries/0.4/CONTEXT.md`, any `METRICS.jsonl`. `src/Game.cpp` is 30.8k tok WHOLE — BY RANGE ONLY.
+- Context on the last attempt (already verified, do not re-derive): the halted leg at `/home/william-ament/.cache/hetero_phase/halted/E0b-20261208-113532` shipped ONLY the header declaration + a `return 'H';` stub in `src/BasicStrategy.cpp`, touched `openscad_mcp.log`, and wrote no test, no CMakeLists entry, no `src/Game.cpp` change, no report → `scope_respected`, `scope_complete`, `read_budget` all FAIL. The tree here does NOT contain that patch (`grep -n actionWhenUnavailable include/BasicStrategy.hpp src/BasicStrategy.cpp` → empty); do not `git apply` it — write your own stub.
 
 ## Do exactly
-1. **Write the failing test FIRST and confirm it is red.** Create `tests/test_dealer_soft_total.cpp`, register it in `CMakeLists.txt`, and create the header so the TU compiles. Every case name starts with the tag `Dealer:soft:`. The named first-red case is **`Dealer:soft: soft 20 stands under H17 (operator's 9 + Ace)`**. Cases, per the manifest:
-   (a) predicate: soft 18/19/20/21 → `false` under BOTH `standsOnSoft17` values; (b) soft 17 → `true` under H17, `false` under S17; (c) hard 12/16 → `true`, hard 17/18/19/20/21 → `false`, and `22` (bust) → `false`, under BOTH settings; (d) through `Game(true)` + `test_support::start_round`, default rules (H17), player 10+5 stands so the hand is unresolved: dealer up `9`, hole `1`, filler `10,10` → after `settleRound` `testDealer().size() == 2 && getValue() == 20`; (e) the operator's 2-8-Ace: dealer up `2`, hole `8`, then `1`, `3`, `10` fillers → dealer ends on **21**, `!isBust()`, `size() == 3`; (f) the same soft-20 layout with `rules.dealerStandsOnSoft17 = true` → 2 cards, 20. Wrap each `Game`-driving case in `test_support::IsolatedHome`.
-   `cmake --build build -j4 && ctest --test-dir build -R "Dealer:soft:" -E "Bench|Slow"` → the group must be **NOT** "100% tests passed" (the `Game` cases (d)/(e) fail against today's ladder; pre-registration the group matches zero tests, which is why the postcheck runs the cases and never counts them). **Paste that red transcript into the report.**
-2. **Write the predicate** in `include/DealerPolicy.hpp`: `#pragma once`, no SFML, no `Game&`, `namespace dealer { inline bool shouldHit(int total, bool isSoft, bool standsOnSoft17) }`, body in the operator's verbatim shape (E0a-2), with the S17 gate on the soft-17 clause only:
-   `return total < 17 || (total == 17 && isSoft && !standsOnSoft17);`
-   Equality on the soft side — **no range reaching 16**.
-3. **Swap the call site — the ONLY code change in `src/Game.cpp`.** Replace lines 2763-2770 (`bool standsAt17 = …; bool shouldHit; if … else if (dealer.isSoft()) … else …`) with one line, `bool shouldHit = dealer::shouldHit(dealer.getValue(), dealer.isSoft(), gameRules_.dealerStandsOnSoft17);`, keep line 2771 verbatim, keep the surrounding comment block (rewrite the two sentences that describe the ladder so they describe the rule, and do not put the token `dealer::shouldHit` in a comment), and add `#include "DealerPolicy.hpp"` with the other includes at the top. Nothing else in `src/Game.cpp` moves.
-4. **Rules-panel wording (E0a-1, the operator's own language).** In `src/GameRules.cpp:38` return `"Dealer stands on any 17"` when `dealerStandsOnSoft17` is true, `"Dealer hits on soft 17"` when false. ASCII. Measured advance widths at 24 pt in `assets/fonts/noto/NotoSans-Regular.ttf` (the same metric `measuredStringWidth` uses): 240.05 and 271.18, both inside `PresentationLayout::rulesValueColumnWidth` = 277.5, so **do not touch `include/PresentationLayout.hpp`**. Do NOT use the capitals form "Dealer stands on ANY 17" (277.8 — over the column) and do NOT keep an `(H17)` suffix on the hits form ("Dealer hits on soft 17 (H17)" = 305.93, over). Record the H17/S17 abbreviations and the widths in the report.
-5. **Follow the panel string in the guard.** `tests/test_text_overlap_guard.cpp:334` pins the literal `"Dealer stands on soft 17"` as "the widest value the panel can EVER draw"; the panel can no longer draw it. Change that literal to `"Dealer stands on any 17"` and the matching comment at :76. Nothing in the suite asserts the old value string (verified: only `NumDecks` at `tests/test_game_rules.cpp:373-379` and `MaxSplitHands` at `tests/test_max_split_hand_rules.cpp:116-118` pin `gameRuleDescription`), so this is self-consistency, not a loosening.
-6. **Re-run the full suite** and read it, not just the gate: `cmake --build build -j8 && ctest --test-dir build -j8 --output-on-failure` (the harness gate is the same minus `-E "Bench|Slow"`). Expect `#704 Simulator: flat betting over a seeded run converges… (Slow, not gate)` to go RED: its pin `kPinnedMeasuredEdgePercent = 1.36971` (player-favourable, 5σ off theory) is this defect — the dealer was hitting its own soft 18-21. Its own comment says a red here means "the fix landing, and the pin above must then move to the documented centre". Re-measure with `ctest --test-dir build -R "Simulator: flat betting"` and set the constant to the printed `CONVERGENCE … edge=` value, updating the two adjacent sentences (the pinned edge, and the "more than one band apart" claim) to match the new number; do not widen the band, do not change `Constants::BASE_PLAYER_EDGE_PERCENT`, do not delete the case. `#707` is `[Bench][!mayfail]` — leave it.
-7. **Any other red test:** diagnose it first. If the change in behaviour is the dealer standing on a soft total above 17, update the expectation minimally and list every such edit, file by file, in the report with the before/after value. If a red is NOT explainable that way, stop and report it — do not tune it away.
-8. Write `.summaries/0.8/RESULT_E0a.md`. Its first content line must begin at column 0 with exactly `DEALER-SOFT-RULE:` and state the contract in one line: hit iff `(total < 17) || (total == 17 && isSoft && !standsOnSoft17)`; stand on every hard total ≥ 17; **a soft total above 17 can never draw under either setting** (E0a-3, one line, asserted by the cases). Also carry: the old-ladder vs new-predicate table for 16/17/18/19/20/21 × H17/S17 (state every hard answer as identical), the printed soft-21 transcript (the total the dealer ended on), the red transcript from step 1, the three E0a-1/2/3 answers, the panel wording with its measured widths, the Simulator pin consequence, and what was deliberately NOT built (no soft-17 policy change, no `GameRules` field, no `Hand` change, `src/ShoeCode.cpp:273`'s shoe-summary text left as-is — it is the shoe-code summary, not the rules panel).
+1. **Write the failing test FIRST and confirm it is red.** Create `tests/test_npc_soft_fallthrough.cpp`; register it in `CMakeLists.txt` (insert after `tests/test_dealer_soft_total.cpp` at `:354`, before the closing `)`); and add to `include/BasicStrategy.hpp` exactly ONE declaration, the token on the declaration line ONLY — never in a comment there (POSTCHECK 1 greps that header):
+   `char actionWhenUnavailable(char wanted, int playerValue, bool hasAce, int dealerUpValue);`
+   In `src/BasicStrategy.cpp` add a stub whose body is today's behaviour verbatim so the TU compiles and the red transcript is literally "the NPC hits the soft 18": `{ return 'H'; }` (params unnamed to dodge `-Wunused`). Every case name begins with `Npc:soft:`.
+   **The named first-red case is `Npc:soft: an NPC on its third card with soft 18 vs 3 stands (operator's tournament hand)`.** ONE seat driven by AutoPlay (so `npcTakeTurn` runs for seat 0 — `RoundEngine.cpp:167`): `test_support::IsolatedHome guard{"npc_soft_18"};` → `Game game(true);` → shoe `{A♠, 3♥, 5♦, 4♣, 2♠, 10♣, 10♠, 10♦, 10♣}` in deal order `p0c1, dealerUp, p0c2, dealerHole, p0c3, …` → `test_support::start_round(game, shoe);` → `game.setGameSpeedForTest(GameSpeed::AutoPlay);` → `test_support::settleRound(game);`. Deal: p0 `A,5` = soft 16 vs 3 → the book says HIT → draws `2♠` = **soft 18 on three cards, double illegal**; today the advice `D` is refused and the seat blind-hits `10♣`. Assert `testHand(0,0).size() == 3`, `getValue() == 18`, `isSoft()`, `!isDoubledDown()`, and `testDealer().size() == 2` (the `10♣` filler must go undrawn). **Quote this red transcript in the report with the card count before and after the turn.**
+   Same file, per the manifest: **(b)** shoe `{A♠, 3♥, 7♦, 4♣, 10♠, …}` — `A,7` soft 18 vs 3 on TWO cards → the double IS taken: `isDoubledDown()`, `size() == 3` (label it a guard: green at baseline, the book play is unchanged). **(c)(d)(e) pure value cases** over every doubled cell: `actionWhenUnavailable('D',18,true,d) == 'S'` for d in 2..6; `('D',19,true,6) == 'S'`; `('D',13,true,4)/('D',14,true,5)/('D',15,true,4)/('D',16,true,5)/('D',17,true,3)/('D',17,true,5) == 'H'`; `('D',9,false,5)/('D',10,false,5)/('D',11,false,6) == 'H'` — proof the fallback is not a blanket stand. **(f) the pair**: `actionWhenUnavailable('P',16,false,7) == 'H'` (the hard-16 answer for 8s vs 7 — the book's own hit, not a refusal artifact) and, for d in 2..11, `actionWhenUnavailable('P',v,soft,d) == getRecommendedAction(v,d,soft,false,0)` for v in {12,14,16,18,20} plus the softs — byte-equality with what the max-split branch computes today (under default rules that equality yields `'R'` for 15/16 in the surrender columns; assert the equality, not a literal letter, there). Engine case: pair of 9s vs dealer 5, 1 seat, shoe `{9♠, 5♥, 9♦, 4♣, 10♠, 10♣, …}`, `GameRules r; r.maxSplitHands = 1; game.setGameRulesForTest(r);` after the deal → `split()` refuses → the seat **stands on 18**: `hands.size() == 1`, `testHand(0,0).size() == 2`, `getValue() == 18`. Today it blind-hits the `10♠` and busts — that pair is the red half of (f).
+   **Guards, labelled as guards (green at baseline, NOT the first red):** the operator's E0b-3 negatives in regular play — a pair of 10s vs 6 stands with `hands.size() == 1`, and `5,3` (hard 8) vs 6 hits with `!isDoubledDown()`; and the book-parity guard `getRecommendedAction(18,3,true,false,0) == 'D'` next to `actionWhenUnavailable('D',18,true,3) == 'S'` — pinning that the book letter (and therefore the Book hint, which prints it) did not move.
+   Build and run: `cmake --build build -j4 && ctest --test-dir build -R "Npc:soft:" -E "Bench|Slow" --output-on-failure` (if the group matches ZERO tests, re-configure once: `cmake -B build -S .` — `catch_discover_tests` at `CMakeLists.txt:391` must see the new TU; if `build/` is absent, that same command creates it). It **must NOT** print "100% tests passed".
+2. **Write the fallback** in `src/BasicStrategy.cpp`, replacing the stub body, adding NOTHING to the tables:
+   ```cpp
+   char actionWhenUnavailable(char wanted, int playerValue, bool hasAce, int dealerUpValue)
+   {
+       if (wanted != 'D' && wanted != 'P' && wanted != 'R')
+           return wanted;                       // nothing fell through: keep the play
+       const char answer = getRecommendedAction(playerValue, dealerUpValue, hasAce, false, 0);
+       if (answer == wanted)                    // the answer offers the play that is gone
+           return (hasAce && playerValue >= 18) ? 'S' : 'H';
+       return answer;
+   }
+   ```
+   Why this shape: ONE book ask for the hand **as it now stands** (its total, never a pair) — the operator's "encode the proper behavior rather than calling twice" (E0b-1). The plain overload is deliberate: it is byte-identical to the max-split branch's existing ask (`src/Game.cpp:2474`), so `actionWhenUnavailable('P', v, s, d) ≡ getRecommendedAction(v, d, s, false, 0)` for every input, including the `'R'` it yields for 15/16 under default Late surrender. `isPair=false` also means the function can never return `'P'`. Because the tables answer `'D'` for soft 18 vs 2-6 and soft 19 vs 6, the `'D'`-is-gone resolution is **STAND at soft 18/19, HIT at soft 13-17 and at every hard total** — the published no-double chart, and the operator's rule verbatim.
+3. **Rewire `npcTakeTurn()` — the only `src/Game.cpp` change.** Keep `:2465` and the branch condition at `:2469` verbatim; replace the branch body with one call reusing its values: `action = BasicStrategy::actionWhenUnavailable('P', hand.getValue(), hand.isSoft(), dealer.getDealerUpCard().getBlackjackValue());`. Define ONE lambda immediately above the `switch` (it lives inside `npcTakeTurn`, so **no `include/Game.hpp` edit** — `[&]` captures `this`, so the member calls compile):
+   ```cpp
+   auto playAfterRefusal = [&](char refused)
+   {
+       for (int pass = 0; pass < 3; ++pass)   // each pass clears exactly one refused letter
+       {
+           const char legal = BasicStrategy::actionWhenUnavailable(
+               refused, hand.getValue(), hand.isSoft(), dealer.getDealerUpCard().getBlackjackValue());
+           switch (legal)
+           {
+           case 'D': if (doubleDown()) return; refused = 'D'; continue;
+           case 'R': if (surrender())  return; refused = 'R'; continue;
+           case 'S': stand(); return;
+           default:  hit();   return;         // 'H' is the book's own hit for this total
+           }
+       }
+       stand();                               // every play refused: the safest legal action
+   };
+   ```
+   Then `case 'D': if (!doubleDown()) playAfterRefusal('D'); break;`, `case 'P': if (!split()) playAfterRefusal('P'); break;`, `case 'R': if (!surrender()) playAfterRefusal('R'); break;`. `case 'H'` and `case 'S'` keep their bytes. **Delete both comments `// Can't double, hit instead` and `// Can't split, hit instead`** (POSTCHECK 4 greps for the first; write no variant of either string anywhere in `src/Game.cpp`). Rewrite the two comment sentences at `:2467-2468` to describe the rule, and do NOT put the token `actionWhenUnavailable` in any `src/Game.cpp` comment.
+4. **Prove the book is untouched (milestone 2):** `git diff -U0 -- src/BasicStrategy.cpp` shows ONLY added lines (zero removed from `HARD`/`SOFT`/`PAIRS`/`SURRENDER`). `git diff --stat -- src/Tournament.cpp src/DrillScorer.cpp src/RoundEngine.cpp src/HUD.cpp tests/test_strategy_trainer.cpp tests/test_practice_drill.cpp tests/test_drill_scorer.cpp` prints nothing.
+5. **Prove every new check non-vacuous:** break the fallback once (`return 'H';` unconditionally), watch `Npc:soft:` case (a) go red, restore, watch it go green. Record both transcripts.
+6. **Re-run the full suite:** `cmake --build build -j4 && ctest --test-dir build --output-on-failure`, then `ctest --test-dir build -N | grep -c "Test *#"` (baseline 876; floor 867 — the floor is the harness's, never a number you write). The count must RISE. Any red outside your group: name it file-by-file with before/after card counts; only a change explainable as "an NPC now stands on a soft 18/19 it used to blind-hit" is in scope — and it is NOT: no test file outside your own is writable, so if a seeded fixture flips, STOP and record it in the report, do not tune it away.
+7. **Write `.summaries/0.8/RESULT_E0b.md`.** Its **first content line, at column 0**, is exactly `NPC-SOFT-FALLTHROUGH: ` + the contract in one line (a refused `D`/`P`/`R` plays the book's answer for the hand as it stands: soft 18/19 STAND, soft 13-17 and every hard total HIT, an un-splittable pair plays its total — never a blind hit). The harness folds the fragment into root `RESULT.md` before the postchecks; the `^NPC-SOFT-FALLTHROUGH:` grep needs column 0 on the fragment's first line (E0a's report is the working shape). Then carry: the changed-file table (`file:line` + what, naming functions not bare lines); the fallback table (soft 13-19 + hard 9/10/11 + 8s-vs-7 + 8s-vs-10 + 9s-vs-5); the **(a) red transcript** with the card count before/after the turn; the non-vacuity break; the suite count before/after; and the three open decisions **answered, not decided silently** — **E0b-1**: (a) encoded once, quote the shape; **E0b-2**: a split that cannot be re-split plays its **total** (byte-equal to the max-split branch's existing answer, `'R'` included under default Late surrender), and the shake+sound is FEEDBACK work owned by `PHASE_E0d.md` — **this round ships NO shake and NO sound**; **E0b-3**: `Tournament::aiAdvice` is untouched and the fall-through sites are shared, so "split tens"/"double any hard 8" fall back through the same rule (a tournament hard 8 whose double is refused answers `HARD[8]` = HIT, no scoreboard surprise), and the regular-play negatives ship as guard cases; **E0b-4 recorded as DEFERRED**: `src/Game.cpp:1648` still prints the raw book letter, so a 3-card soft 18 vs 3 shows `D` — the operator asked for an availability-aware hint, which needs the HUD surface (`src/HUD.cpp` is DO_NOT_TOUCH here) and a reason string, so name it as its own item and state what the parity guard pins today. Also state: the **drill asymmetry** (`src/DrillScorer.cpp:271-282` copies the OLD degrade-to-hit for its seat simulation; grading uses `getRecommendedAction` only, so the drill's correctness verdict is unmoved), the **affordable-bet edge** (`doubleDown()` sets `setDoubledDown(true)` before the `placeBet` failure it returns false on, so an unaffordable double now STANDS where it used to blind-hit), and the **repair of the prior attempt** (stub-only diff, `openscad_mcp.log` touched, no test/TU/Game.cpp/report → the three acceptance FAILs).
+8. Leave the tree containing ONLY the six scope files plus the harness's own pre-dirty files (`.summaries/0.8/LEDGER.md`, `METRICS.jsonl`, `PHASE_LEDGER.md`, `TASK.md`, `openscad_mcp.log`). Commit message: `fix(E0b): a failed double plays the book's fallback -- soft 18 stands, never a blind hit`.
 
 ## Acceptance
-- `bash -c 'test -f include/DealerPolicy.hpp && grep -q "shouldHit" include/DealerPolicy.hpp'` — the stand decision is a named pure predicate.
-- `bash -c 'ctest --test-dir build -R "Dealer:soft:" -E "Bench|Slow" 2>&1 | tail -4 | grep -q "100% tests passed"'` — the cases **run and pass**, not merely register.
-- `bash -c 'grep -q "Dealer:soft:" tests/test_dealer_soft_total.cpp'` — the cases are tagged and named.
-- `bash -c 'grep -q "dealer::shouldHit" src/Game.cpp'` — `dealerTurn` calls the predicate.
-- `bash -c 'grep -q "^DEALER-SOFT-RULE:" RESULT.md'` — satisfied by the report at `.summaries/0.8/RESULT_E0a.md` (the harness folds it into root `RESULT.md` after the leg, before the postchecks); the token must start a line.
-- FLOOR, not the feature gate: `ctest --test-dir build -N | grep -c "Test *#"` ≥ 867 (measured 867 at `b52046f`; the new group must raise the count, never lower it).
-- The `Dealer:soft:` cases went red first with the transcript quoted; soft 18/19/20/21 stand under BOTH settings; soft 17 is the only soft total that can draw, and only under H17; every hard answer is unchanged; the operator's 2-8-Ace dealer ends on 21, not 24.
-- `git diff -- src/Hand.cpp include/Hand.hpp tests/test_hand.cpp` prints NOTHING.
-- Gate green: `cmake --build build -j8 && ctest --test-dir build -j8 --output-on-failure -E "Bench|Slow"`; full suite green (or the only reds are the step-6/7 pins you repaired and reported); the developer profile `~/.local/share/blackjack/saves/player_profile.json` md5 unchanged across the suite; the new TU is registered.
+- The `Npc:soft:` cases went **red first** (transcript quoted) and are **green**, run as a group: `ctest --test-dir build -R "Npc:soft:" -E "Bench|Slow"` prints `100% tests passed`.
+- `grep -q "actionWhenUnavailable" include/BasicStrategy.hpp` — the fallback play is a named pure function.
+- `grep -q "Npc:soft:" tests/test_npc_soft_fallthrough.cpp` — the cases are tagged and named.
+- `! grep -q "Can.t double, hit instead" src/Game.cpp` — the blind hit is gone from `npcTakeTurn`.
+- `grep -q "^NPC-SOFT-FALLTHROUGH:" RESULT.md` (via the harness's fold-in of `.summaries/0.8/RESULT_E0b.md`) — the fallback contract is on the record.
+- An NPC with a **3-card soft 18 vs 2-6 STANDS** and draws nothing; a **2-card** soft 18 vs 2-6 still doubles; soft 13-17 and hard 9/10/11 with the double gone HIT; a pair it cannot split plays its **total** (9s vs 5 → stands on 18), byte-equal to the old max-split branch's answer.
+- `SOFT`, `HARD`, `PAIRS`, `SURRENDER` byte-identical (`git diff -U0 -- src/BasicStrategy.cpp` shows only additions); the Basic Strategy drill and trainer tests green AND unedited; `src/Tournament.cpp`/`src/RoundEngine.cpp`/`src/HUD.cpp`/`src/DrillScorer.cpp` show 0 bytes of diff.
+- Full suite green at `-j4`, count at or above the 876 you started from (floor 867). Report file written at `.summaries/0.8/RESULT_E0b.md`, contract line at column 0.
 
 ## Guardrails
-- One item only: the dealer stand rule. No E0b (NPC soft play), no rules-feature work, no "while I'm here".
-- Read discipline: cap at ~120 file opens, then write. `src/Game.cpp` BY RANGE ONLY (30k tokens whole). NEVER open `src/GameRenderer.cpp`, `src/InputHandler.cpp`, `include/Game.hpp`, `include/PresentationLayout.hpp`, `include/nlohmann/json.hpp`, `.summaries/0.4/CONTEXT.md`, any `METRICS.jsonl`.
-- `include/DealerPolicy.hpp` is NEW and header-only; the predicate takes three values. Append, never insert: `Game::dealerTurn()`'s signature, `RoundState`, `AppMode`, `MenuOption`, `GameRules` and every save/serialization shape keep their bytes. Do NOT widen `GameRules` and do NOT add a rules field.
-- Headless only: `Game(true)`, `test_support::start_round`/`settleRound`, no display, no audio, `test_support::IsolatedHome` around every `Game` case.
-- Prove every new check non-vacuous: break the predicate (e.g. `total <= 17`), watch `Dealer:soft:` go red, restore.
-- Do NOT weaken a gate: no POSTCHECK may be removed, narrowed or rewritten; no new gate; the `-E "Bench|Slow"` exclusion stays exactly as the harness sets it. The suite count never drops below where you started.
-- Do NOT rewrite root `RESULT.md` — it is one shared file and prior rounds were destroyed by that. Write `.summaries/0.8/RESULT_E0a.md`.
-- ASCII only in any string reaching `sf::Text`; no new profile field, so no schema change.
-- A test that crosses a shoe boundary re-seeds the deck (B18/B20).
-- The harness's pre-dispatch healthcheck halted the last pass (`hetero_healthcheck.py` exited 1, `.summaries/0.8/NIGHT_REPORT_E0a.md`); the preserved cache at `/home/william-ament/.cache/hetero_phase/halted/E0a-20261208-085031` holds NO code (its `work.patch` is empty, its only untracked file is `.summaries/0.4/pre_dirty_probe.md`) — there is no prior partial implementation to restore, and `.summaries/0.4` must stay clean.
+- **One item.** No Part A/Part B work, no "while I'm here". Nothing is written outside the six scope files.
+- **DO NOT EDIT THE BOOK.** `HARD`, `SOFT`, `PAIRS` (`src/BasicStrategy.cpp:9-82`) and `SURRENDER` keep every byte; the new logic is the FALLBACK, a new pure function — not a value moved inside a table. The drill grades against the same book, so no two-card answer may move.
+- `giveBasicStrategyAdvice`'s and `Tournament::aiAdvice`'s signatures keep their bytes; the human hint (`hudState.basicStrategyHint`) is checked, not changed.
+- Gates RUN their cases; never count tests as the feature gate. The suite floor is the harness's number.
+- Headless only: `Game(true)`, `test_support::start_round`/`seed_deck` (a seeded shoe, no new RNG), `test_support::IsolatedHome` around every `Game` case, no display, no audio, no filesystem outside the temp `$HOME`, and **no new per-test HOME guard**.
+- A test TU that is not registered in `CMakeLists.txt` is not built — register it.
+- ASCII only in every string literal; append, never insert, in every enum; no new enum value is needed here.
+- A POSTCHECK greps a file for a token → do not write that token in a comment in that file (`actionWhenUnavailable` in the header, `Npc:soft:` in the test, the `Can't double` string in `src/Game.cpp`).
+- Read discipline: ~120 file opens, ≤25,000 tok of ranged reading, then WRITE. `src/Game.cpp` by range only.
+- A gate you weakened certifies nothing: keep every POSTCHECK and every DO_NOT_TOUCH entry as declared.
 
 ## Do NOT touch
-- `include/Game.hpp`
-- `src/Hand.cpp`
-- `include/Hand.hpp`
-- `src/RoundDealer.cpp`
+- `src/Tournament.cpp`
+- `src/DrillScorer.cpp`
 - `src/RoundEngine.cpp`
+- `src/HUD.cpp`
 - `include/nlohmann/json.hpp`
 - `.summaries/0.4/CONTEXT.md`
-- `RESULT.md`
+- `RESULT.md` (root; the harness appends your fragment — never rewrite it)
 - `any METRICS.jsonl`
 - `build/`
-- `tests/test_hand.cpp`, `tests/test_game_rules.cpp` (the shipped `[GameRules][Soft17]` pair must stay green and unedited), `include/PresentationLayout.hpp`, `src/ShoeCode.cpp`, `include/Constants.hpp`, `include/GameRules.hpp`, `src/GameRenderer.cpp`, `.summaries/0.4/pre_dirty_probe.md`
+- `openscad_mcp.log` (the prior round's `scope_respected` FAIL: it is a stray tool log, already dirty at round start — do not write it, stage it, revert it or commit it)
+- `tests/test_strategy_trainer.cpp`, `tests/test_practice_drill.cpp`, `tests/test_drill_scorer.cpp`, `tests/test_max_split_hand_rules.cpp`, `tests/test_dealer_soft_total.cpp`, `tests/test_tournament_mode.cpp`, `tests/test_analytics.cpp` (read-only exemplars: green and unedited)
+- `include/Game.hpp`, `include/Hand.hpp`, `include/GameRules.hpp`, `include/Constants.hpp` (read-only: no new member, no widened rule)
 
 ## Carry over
-- `Hand::isSoft()` is correct — the defect was the ladder applying the soft-17 rule to every soft total ≥ 17; `Hand`'s bytes must stay identical (milestone 5).
-- `tests/test_simulator.cpp`'s `[Slow]` pin is now the measured post-fix edge; `Constants::BASE_PLAYER_EDGE_PERCENT = -0.5` and `include/ActionEV.hpp:15-18`'s "dealer stands on soft 17" EV table get much closer after this fix — the operator's game-balance decision (D7 in the simulator's notes) is now a much smaller gap, and `tests/test_action_ev.cpp:7` names the S17 conditions.
-- The rules-panel value is now `"Dealer stands on any 17"` / `"Dealer hits on soft 17"` (271.18 / 240.05 vs a 277.5 column). The `(H17)`/`(S17)` abbreviations live in the report, not the panel; the capitals form the operator wrote is 277.8 and does not fit, so if he wants `ANY` the column constant in `include/PresentationLayout.hpp:404-436` has to move first, together with `tests/test_text_overlap_guard.cpp`'s literal.
-- `src/ShoeCode.cpp:273` still prints "dealer stands on soft 17"/"dealer hits soft 17" in the shoe-code summary — untouched on purpose; unify it in the next rules-surface item if the operator asks.
-- `src/DailyChallenge.cpp:133` and `include/ActionEV.hpp` keep their own H17 assumptions; E0b (NPC soft play) must read `dealer::shouldHit`, not a second ladder.
-- Suite at `b52046f`: 867 registered, 866/866 green excluding Bench (246 s). TIMEOUT for this item stays 6300.
+- E0b-4 (the availability-aware Book hint at `src/Game.cpp:1648`, with a reason string) is DEFERRED, not built — it needs `src/HUD.cpp` and a surface item of its own.
+- The split-refusal feedback (shake 0.5 s + sound, at max hands and for DAS-off) belongs to `PHASE_E0d.md`; this round ships play only.
+- `src/DrillScorer.cpp:271-282` still simulates the OLD degrade-to-hit for its seats — the drill will keep "hitting" a refused double. If the operator wants the drill and the NPC to agree, that is a `src/DrillScorer.cpp` item (its grading must not move).
+- `npcTakeTurn`'s max-split branch tests `Constants::MAX_SPLIT_HANDS` while `split()` enforces `gameRules_.maxSplitHands`; the branch is now redundant (the `P` fall-through computes the same answer) and can be deleted by the round that unifies the cap.
+- `doubleDown()` leaves `setDoubledDown(true)` set when `placeBet` fails; the NPC now stands on that hand instead of blind-hitting.
+- Suite count at round start: 876 (`ctest --test-dir build -N | grep -c "Test *#"`); floor 867.
+- If any seeded NPC assertion outside `tests/test_npc_soft_fallthrough.cpp` flips, it means an NPC stands where it used to hit: record the file, the before/after card counts, and stop — no other test file is writable this round.
