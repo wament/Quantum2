@@ -1,0 +1,69 @@
+def coder(role_config: str, provider: str, model: str, cwd: str, extra: str = "",
+          timeout: int = 1800, thinking: str | None = "low") -> tuple[str, str, dict]:
+    """CODER leg: implement TASK.md, report into RESULT.md.
+
+    `thinking` defaults to "low" and is NOT cosmetic (hetero's scar: an uncapped coder leg
+    spent its entire remaining window thinking and answered nothing while Cline still
+    reported finish=completed). Reasoning belongs on the planner; the coder does mechanical
+    edits under a reading budget. Window numbers again come from the LIVE probe via env.
+    """
+    task_rel = L.handoff_path(TASK_FILE)
+    result_rel = L.handoff_path(RESULT_FILE)
+    room = int(os.environ.get("HOMO_CODER_ROOM") or "0")
+    n_ctx = int(os.environ.get("HOMO_CODER_N_CTX") or "0")
+    if not room:
+        raise SystemExit("[homo] HOMO_CODER_ROOM unset -- main() must probe the live window first")
+    prompt = CODER_RULES.format(task_rel=task_rel, result_rel=result_rel,
+                                coder_window=f"{n_ctx:,}", coder_room=f"{room:,}",
+                                build_jobs=L.build_jobs(), test_jobs=L.test_jobs())
+    if extra:
+        prompt += "\n\n" + extra
+    t_leg = time.time()
+    out = _run(role_config, model, provider, prompt, cwd, plan=False, timeout=timeout,
+               thinking=thinking)
+    secs = round(time.time() - t_leg, 1)
+    text = parse_run_result(out.stdout) or ""
+    finish, usage = run_status(out.stdout)
+    if not text:
+        if looks_like_context_overflow(out.stdout, out.stderr):
+            print(f"[coder] CONTEXT OVERFLOW -- the task did not fit in {n_ctx} tokens. "
+                  f"Shrink TASK.md / read smaller line ranges.", flush=True)
+        else:
+            print(f"[coder] NO run_result text (finish={finish}); stderr: {out.stderr.strip()[:300]}", flush=True)
+    print(f"[coder] finished (finish={finish}, input={usage.get('inputTokens')}, "
+          f"output={usage.get('outputTokens')})", flush=True)
+    return text, finish, {"finish": finish, "secs": secs,
+                          "input": usage.get("inputTokens"), "output": usage.get("outputTokens")}
+
+
+def verify_loop(role_config: str, provider: str, model: str, cwd: str, check_cmd: str,
+                max_rounds: int = 1, timeout: int = 1800, thinking: str | None = "low",
+                build_dir: str = "build") -> dict:
+    """Run the harness; on failure hand a TRIMMED log back to another coder leg.
+
+    v1 is single-threaded (both roles serialize on one server anyway -- that is homo's main
+    throughput risk vs hetero, and pretending otherwise would be a lie in a config file).
+    Returns {"rounds": n, "gate_ok": bool, "last_log": str, "leg_stats": [...]}.
+    """
+    stats = []
+    gate_ok = False
+    last_log = ""
+    rounds = 0
+    for i in range(max(1, max_rounds)):
+        rounds += 1
+        t0 = time.time()
+        proc = subprocess.run(check_cmd, shell=True, cwd=cwd, text=True,
+                              capture_output=True, timeout=timeout * 4)
+        last_log = trim_log((proc.stdout or "") + "\n" + (proc.stderr or ""))
+        gate_ok = proc.returncode == 0
+        stats.append({"round": i + 1, "rc": proc.returncode, "secs": round(time.time() - t0, 1),
+                      "log_chars": len(last_log)})
+        print(f"[verify] round {i}/{max_rounds}: gate {'GREEN' if gate_ok else 'RED'} "
+              f"(rc={proc.returncode}, {stats[-1]['secs']}s)", flush=True)
+        if gate_ok:
+            break
+        if i + 1 < max_rounds:
+            extra = ("The harness is RED after your last attempt. Trimmed log follows -- fix the\n"
+                     "cause, do not re-read what it already shows:\n\n" + last_log)
+            coder(role_config, provider, model, cwd, extra=extra, timeout=timeout, thinking=thinking)
+    return {"rounds": rounds, "gate_ok": gate_ok, "last_log": last_log, "leg_stats": stats}

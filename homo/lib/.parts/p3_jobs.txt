@@ -1,0 +1,80 @@
+# --------------------------------------------------------------- parallelism budget
+
+def physical_cores() -> int:
+    """Real cores, not hyperthreads (ported from hetero_lib.physical_cores)."""
+    try:
+        out = subprocess.run(["lscpu"], capture_output=True, text=True, timeout=10).stdout
+        m = re.search(r"^Core\(s\):\s*(\d+)", out, re.M)
+        if m:
+            return max(1, int(m.group(1)))
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        return max(1, len(os.sched_getaffinity(0)))
+    except Exception:  # noqa: BLE001
+        return os.cpu_count() or 4
+
+
+def mem_available_mb() -> int:
+    """MemAvailable from /proc/meminfo (ported from hetero_lib.mem_available_mb)."""
+    try:
+        with open("/proc/meminfo", encoding="utf-8") as fh:
+            for line in fh:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) // 1024
+    except Exception:  # noqa: BLE001
+        pass
+    return 0
+
+
+def _jobs_for(env_name: str, cores: int, mem_mb: int) -> int:
+    """Resolve a -j value: env override wins; else min(cores, RAM//2GB), floor 1.
+
+    The RAM cap is the hetero lesson: an uncapped -j on a box that also serves
+    the model OOM-kills the server mid-round. Override per run with HOMO_BUILD_JOBS
+    / HOMO_TEST_JOBS when you know better.
+    """
+    raw = os.environ.get(env_name, "").strip()
+    if raw:
+        try:
+            return max(1, int(raw))
+        except ValueError:
+            pass
+    by_ram = mem_mb // 2048 if mem_mb else cores
+    return max(1, min(cores, by_ram) or 1)
+
+
+def build_jobs() -> int:
+    """-j for the compile gate (ported from hetero_lib.build_jobs)."""
+    return _jobs_for("HOMO_BUILD_JOBS", physical_cores(), mem_available_mb())
+
+
+def test_jobs() -> int:
+    """-j for ctest (ported from hetero_lib.test_jobs; tests are lighter than compiles)."""
+    return _jobs_for("HOMO_TEST_JOBS", physical_cores(), mem_available_mb())
+
+
+def jobs_note() -> str:
+    """One-line record of the parallelism actually used, for METRICS.jsonl."""
+    return (f"cores={physical_cores()} mem_avail={mem_available_mb()}MB "
+            f"build_j={build_jobs()} test_j={test_jobs()}")
+
+
+# --------------------------------------------------------------- round funding
+
+GATE_RESERVE_SECONDS = int(os.environ.get("HOMO_GATE_RESERVE", "900"))
+
+
+def legs_for_item(max_rounds: int, prefetched: bool) -> int:
+    """Legs one item can consume: 1 planner + max_rounds coder (prefetched plan skips the planner)."""
+    return 1 + max(0, max_rounds) if not prefetched else max(0, max_rounds)
+
+
+def rounds_fundable(seconds_left: int, leg_seconds: float, max_rounds: int,
+                    reserve: int = GATE_RESERVE_SECONDS) -> int:
+    """How many full rounds the deadline can still fund (>= 0; ported from hetero)."""
+    if leg_seconds <= 0 or seconds_left <= reserve:
+        return 0
+    usable = seconds_left - reserve
+    per_round = leg_seconds * max(1, max_rounds)
+    return max(0, int(usable // per_round))

@@ -1,0 +1,90 @@
+# --------------------------------------------------------------- server probing
+
+def server_answering(base_url: str | None = None, timeout: float = 5.0) -> bool:
+    """True when the HTTP server replies, whatever it has loaded (ported from hetero)."""
+    base = (base_url or HOMO_URL).rstrip("/")
+    for path in ("/v1/models", "/models", "/health", "/status"):
+        try:
+            req = urllib.request.Request(base + path, headers={"Accept": "application/json"})
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                if 200 <= int(resp.status) < 300:
+                    return True
+        except Exception:  # noqa: BLE001 - try the next path
+            continue
+    return False
+
+
+def lmstudio_model_info(base_url: str | None = None, timeout: float = 5.0) -> list[dict]:
+    """Model dicts from LM Studio's /api/v0/models (falls back to OpenAI /v1/models).
+
+    The /api/v0 listing is the richer one: it carries `type` ("vlm" for a vision
+    variant), `state` ("loaded"), `max_context_length` and
+    `loaded_context_length`. Measured 2026-12-08 on :1234. The OpenAI-shaped
+    /v1/models answers only ids, so it is the fallback, not the source of truth
+    for window numbers.
+    """
+    base = (base_url or HOMO_URL).rstrip("/")
+    for path in ("/api/v0/models", "/v1/models"):
+        try:
+            req = urllib.request.Request(base + path, headers={"Accept": "application/json"})
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            items = data.get("data") if isinstance(data, dict) else None
+            if isinstance(items, list) and items:
+                return [m for m in items if isinstance(m, dict)]
+        except Exception:  # noqa: BLE001 - try the next path
+            continue
+    return []
+
+
+def choose_model_id(ids: list[str], seed: str | None = None) -> str:
+    """Pick the served id matching `seed`: exact first, then substring, then first clean id.
+
+    Substring matters here: LM Studio's served id is
+    "qwen4-35b-a3b-turbo-brilliance-200x-inst-reason-ai-agi-neo" while the seed
+    in .homo.env is the stable prefix. hetero's choose_model_id matched exactly
+    only; a renamed suffix would silently fall through to ids[0].
+    """
+    if not ids:
+        return ""
+    if seed:
+        for i in ids:
+            if i == seed:
+                return i
+        subs = [i for i in ids if seed.lower() in i.lower()]
+        if len(subs) == 1:
+            return subs[0]
+        if subs:
+            # Ambiguous: prefer the longest id sharing the seed (most specific match).
+            return max(subs, key=len)
+    clean = [i for i in ids if i and i != "default"]
+    return clean[0] if clean else ids[0]
+
+
+def live_window(base_url: str | None = None, model_id: str | None = None,
+                seed: str | None = None, baseline: int = CLINE_BASELINE_TOKENS) -> dict:
+    """Measure the window THIS server will actually serve -- never transcribe it.
+
+    Returns {"n_ctx", "max_ctx", "room", "type", "state", "model_id", "ok", "note"}.
+    `room` = loaded context minus Cline's baseline prompt cost; ok=False when no
+    model matching the seed is served or room < 2048 (hetero_lib.context_headroom's
+    threshold: below that, Act mode cannot do real work).
+    """
+    models = lmstudio_model_info(base_url)
+    ids = [m.get("id", "") for m in models if isinstance(m, dict) and m.get("id")]
+    mid = model_id or choose_model_id(ids, seed if seed is not None else MODEL_SEED)
+    if not mid:
+        return {"n_ctx": 0, "max_ctx": 0, "room": 0, "type": "", "state": "",
+                "model_id": "", "ok": False,
+                "note": f"no model served at {base_url or HOMO_URL} (server down? seed={MODEL_SEED!r})"}
+    entry = next((m for m in models if m.get("id") == mid), {})
+    n_ctx = int(entry.get("loaded_context_length") or entry.get("max_context_length") or 0)
+    max_ctx = int(entry.get("max_context_length") or n_ctx or 0)
+    mtype = str(entry.get("type") or "")
+    state = str(entry.get("state") or "")
+    room = n_ctx - baseline if n_ctx else 0
+    ok = room >= 2048
+    note = (f"n_ctx={n_ctx:,} (max {max_ctx:,}), room={room:,} after Cline's ~{baseline}-token "
+            f"prompt; type={mtype or '?'} state={state or '?'} model={mid}")
+    return {"n_ctx": n_ctx, "max_ctx": max_ctx, "room": room, "type": mtype,
+            "state": state, "model_id": mid, "ok": ok, "note": note}

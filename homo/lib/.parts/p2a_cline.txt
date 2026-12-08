@@ -1,0 +1,53 @@
+# --------------------------------------------------------------- clite resolution
+
+def resolve_cline() -> str | None:
+    """Return a usable path to the Cline CLI binary (`clite` or `cline`), or None.
+
+    Preference order (ported from hetero_lib.resolve_cline): explicit
+    CLINE_BIN/CLI_BIN override, ~/.local/bin (where npm's --prefix=~/.local
+    install lands and which is ABSENT from a non-login shell's PATH), fixed
+    paths, then PATH.
+    """
+    names = ("clite", "cline")
+    candidates: list[str] = []
+    env_hint = os.environ.get("CLINE_BIN") or os.environ.get("CLI_BIN")
+    if env_hint:
+        candidates.append(env_hint)
+    local_bin = os.path.expanduser("~/.local/bin")
+    for name in names:
+        candidates.append(os.path.join(local_bin, name))
+    for name in names:
+        candidates.extend([f"/snap/bin/{name}", f"/usr/local/bin/{name}"])
+    for part in os.environ.get("PATH", "").split(os.pathsep):
+        for name in names:
+            candidates.append(os.path.join(part, name))
+    for cand in candidates:
+        if not cand:
+            continue
+        if os.path.isfile(cand) and os.access(cand, os.X_OK):
+            return cand
+        found = shutil.which(cand)
+        if found:
+            return found
+    return None
+
+
+def bootstrap_path() -> str | None:
+    """Put ~/.local/bin on PATH for this process so a bare `clite` resolves; return the binary."""
+    path = resolve_cline()
+    if path:
+        bindir = os.path.dirname(path)
+        parts = os.environ.get("PATH", "").split(os.pathsep)
+        if bindir and bindir not in parts:
+            os.environ["PATH"] = bindir + os.pathsep + os.environ.get("PATH", "")
+    return path
+
+
+def cline_version(cline_path: str | None) -> str | None:
+    path = cline_path or "cline"
+    try:
+        r = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=20)
+        out = (r.stdout + r.stderr).strip()
+        return out.splitlines()[0] if out else None
+    except Exception as exc:  # noqa: BLE001
+        return f"error: {exc}"

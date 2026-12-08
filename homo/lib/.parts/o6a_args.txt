@@ -1,0 +1,51 @@
+# --------------------------------------------------------------- entry point
+
+def _probe_or_die(args) -> dict:
+    """Measure the live window; refuse to run legs unmeasured unless explicitly allowed."""
+    probe = L.live_window(model_id=args.model or None, seed=L.MODEL_SEED)
+    print(f"[homo] {probe['note']}", flush=True)
+    if not probe["ok"]:
+        allow = os.environ.get("HOMO_ALLOW_UNMEASURED_WINDOW", "").strip() in ("1", "true", "yes")
+        if not allow:
+            raise SystemExit(
+                f"[homo] live window probe FAILED ({probe['note']}). Refusing to run legs with\n"
+                f"transcribed numbers -- that is the stale-number scar rule. Fix the endpoint or set\n"
+                f"HOMO_ALLOW_UNMEASURED_WINDOW=1 (offline selftest only).")
+        os.environ.setdefault("HOMO_CODER_N_CTX", "0")
+        os.environ.setdefault("HOMO_CODER_ROOM", "2048")
+    else:
+        os.environ["HOMO_CODER_N_CTX"] = str(probe["n_ctx"])
+        os.environ["HOMO_CODER_ROOM"] = str(probe["room"])
+    return probe
+
+
+def main(argv: list[str] | None = None) -> int:
+    global _CLINE_BIN
+    ap = argparse.ArgumentParser(description="HOMO: hetero's two-role framework on ONE model")
+    ap.add_argument("task", nargs="?", default="", help="operator task string (the round's ask)")
+    ap.add_argument("--repo", default=".", help="working tree the legs run in (default cwd)")
+    ap.add_argument("--handoff-dir", default=None, help="override HOMO_HANDOFF_DIR")
+    ap.add_argument("--brief", default=None, help="brief file NAME under the handoff dir")
+    ap.add_argument("--provider", default=L.PROVIDER_ID)
+    ap.add_argument("--model", default=None, help="pin the model id (default: resolved live from seed)")
+    ap.add_argument("--thinking", default="high", help="planner thinking level")
+    ap.add_argument("--thinking-coder", default="low", dest="thinking_coder")
+    ap.add_argument("--timeout", type=int, default=1800, help="per-leg request timeout (s)")
+    ap.add_argument("--max-rounds", type=int, default=1, help="coder legs per round (verify/fix loop)")
+    ap.add_argument("--skip-plan", action="store_true", help="use the TASK.md already on disk")
+    ap.add_argument("--plan-only", action="store_true", help="run the planner leg and stop")
+    ap.add_argument("--task-out", default=None, help="write TASK.md elsewhere (prefetch staging)")
+    ap.add_argument("--expect-item", default=None, help="queue item id the plan must name (mismatch guard)")
+    ap.add_argument("--check-cmd", default=None, help="harness command; default: cmake build+ctest when a build dir exists")
+    ap.add_argument("--build-dir", default="build")
+    ap.add_argument("--vision", default=None, help="screen-check script to run before the planner leg")
+    ap.add_argument("--snapshot", action="store_true", help="force HOMO_SNAPSHOT=1 for the planner leg")
+    ap.add_argument("--deadline-epoch", type=float, default=None)
+    ap.add_argument("--probe", action="store_true", help="measure and report the live window, then exit")
+    args = ap.parse_args(argv)
+
+    if args.handoff_dir:
+        os.environ["HOMO_HANDOFF_DIR"] = args.handoff_dir
+    if args.snapshot:
+        os.environ["HOMO_SNAPSHOT"] = "1"
+    repo = os.path.abspath(args.repo)

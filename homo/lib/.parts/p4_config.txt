@@ -1,0 +1,121 @@
+# --------------------------------------------------------------- handoff paths
+
+HOMO_HANDOFF_DIR_DEFAULT = ".summaries/homo"
+
+
+def handoff_dir() -> str:
+    """Repo-relative (or absolute) dir where TASK.md / RESULT.md / METRICS.jsonl live."""
+    return os.environ.get("HOMO_HANDOFF_DIR", HOMO_HANDOFF_DIR_DEFAULT)
+
+
+def handoff_path(name: str, *more: str) -> str:
+    """Join a name under the handoff dir. Returns STR -- never use Path `/` on it.
+
+    hetero's scar: handoff paths built with pathlib operators produced platform-
+    dependent separators inside prompts; keep every path string POSIX-shaped and
+    let consumers split on "/" only.
+    """
+    parts = [handoff_dir(), name, *more]
+    return "/".join(p for p in parts if p)
+
+
+# --------------------------------------------------------------- clite provider config
+
+def build_provider_payload(provider_id: str | None = None, base_url: str | None = None,
+                            model_id: str = "") -> dict:
+    """The providers.json shape clite 0.0.13's safeParse expects (mirrors hetero).
+
+    Top-level keys are exactly {version, lastUsedProvider, providers}; the inner
+    settings.provider is the REGISTERED id ("lmstudio"), baseUrl points at the
+    OpenAI-compatible surface (:1234/v1). selftest control S6 asserts this shape.
+    """
+    pid = provider_id or PROVIDER_ID
+    url = (base_url or HOMO_URL).rstrip("/")
+    if not url.endswith("/v1"):
+        url += "/v1"
+    return {
+        "version": 2,
+        "lastUsedProvider": pid,
+        "providers": {
+            pid: {
+                "settings": {
+                    "provider": pid,
+                    "baseUrl": url,
+                    "model": {"id": model_id} if model_id else {},
+                },
+                "enabled": True,
+            }
+        },
+    }
+
+
+def write_role_config(role_dir: str | None = None, provider_id: str | None = None,
+                      base_url: str | None = None, model_id: str = "") -> Path:
+    """Write ~/.cline-homo/state/settings/providers.json (idempotent; called every round).
+
+    Mirrors hetero_lib.write_role_config but for ONE config dir shared by both
+    roles. Also mirrors the global settings file when present so clite's own
+    defaults (theme, telemetry) do not differ between legs.
+    """
+    root = Path(role_dir or ROLE_CONFIG_DIR).expanduser()
+    settings_dir = root / "state" / "settings"
+    settings_dir.mkdir(parents=True, exist_ok=True)
+    payload = build_provider_payload(provider_id, base_url, model_id)
+    (settings_dir / "providers.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    global_settings = Path.home() / ".cline" / "data" / "settings"
+    if global_settings.is_dir():
+        mirror = root / "state" / "settings"
+        for f in global_settings.iterdir():
+            dst = mirror / f.name
+            if f.is_file() and not dst.exists():
+                shutil.copy2(f, dst)
+    return settings_dir
+
+
+def locate_settings_dir(role_config: str | None = None) -> Path:
+    """Where clite actually keeps providers.json for this config root (ported from hetero)."""
+    root = Path(role_config or ROLE_CONFIG_DIR).expanduser()
+    cand = root / "state" / "settings"
+    return cand if cand.is_dir() else root
+
+
+def data_dir_for(role_config: str | None = None) -> Path:
+    """The `--data-dir` that PAIRS with locate_settings_dir (hetero's contract).
+
+    clite puts sessions at <data-dir>/sessions and expects settings at
+    <data-dir>/settings/providers.json; hetero pairs --config <role>/state/settings
+    with --data-dir <role>/state. Mirror the pair exactly or providers load as zero.
+    """
+    return Path(role_config or ROLE_CONFIG_DIR).expanduser() / "state"
+
+
+# --------------------------------------------------------------- snapshot isolation
+
+@contextlib.contextmanager
+def isolated_cwd(cwd: str, tag: str = "leg", snapshot: bool | None = None):
+    """Yield a throwaway copy of `cwd` when HOMO_SNAPSHOT=1; else yield `cwd` itself.
+
+    hetero's planner-snapshot isolation, kept structural: the PLANNER leg may run
+    in a copy so its read-only intent is enforced by the filesystem, not just the
+    prompt. Copy excludes .git/build/node_modules/__pycache__ (the planner reads
+    source + handoff artifacts, never needs build output). Any failure degrades to
+    running live rather than losing the round.
+    """
+    want = os.environ.get("HOMO_SNAPSHOT", "0").strip() in ("1", "true", "yes") if snapshot is None else snapshot
+    cwd = str(cwd)
+    if not want:
+        yield cwd
+        return
+    tmp = tempfile.mkdtemp(prefix=f"homo-snap-{tag}-")
+    try:
+        shutil.copytree(
+            cwd, tmp, symlinks=True, ignore_dangling_symlinks=True, dirs_exist_ok=True,
+            ignore=shutil.ignore_patterns(".git", "build", "node_modules", "__pycache__", "*.pyc"),
+        )
+        yield tmp
+    except Exception as exc:  # noqa: BLE001 - degrade to live cwd, never lose the round
+        print(f"[homo] snapshot isolation failed ({exc}); running in live cwd {cwd}", flush=True)
+        shutil.rmtree(tmp, ignore_errors=True)
+        yield cwd
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)

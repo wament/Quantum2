@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Shared helpers for the HOMO orchestrator (stdlib only).
+
+HOMO = homogeneous Cline orchestration: hetero's two-model role framework
+(PLANNER on :8080 + CODER on :8787) virtualized onto ONE model -- LM Studio's
+qwen4-35b-a3b-turbo-brilliance on localhost:1234.
+
+The roles are NOT infra here. There is one endpoint, one model, one provider id;
+role identity is carried entirely by the prompt (homo_orch.PLANNER_RULES /
+CODER_RULES) plus an explicit [[role:planner]] / [[role:coder]] marker line at
+the head of every leg's prompt -- the convention proven in
+~/Documents/strata/Strata/qwen4_pool.py. Every leg is a fresh clite session that
+assembles its context from disk artifacts (brief, TASK.md, ledger), so no
+conversation memory crosses roles: "fresh context pulls" stay structural.
+
+WHY THE PROVIDER ID IS "lmstudio"
+  Verified against the installed clite 0.0.13 binary: its provider registry knows
+  `lmstudio` (it sits in the built-in set alongside ollama/litellm for baseUrl
+  defaulting). hetero used "openai-native" because Strata is a plain
+  OpenAI-compatible server; LM Studio is one too (:1234/v1), so both ids work --
+  homo pins the registered `lmstudio` id and overrides baseUrl to HOMO_URL. A
+  provider KEY that is not a registered id answers `Unknown or disabled provider
+  <key>` (hetero's original scar); selftest control S6 proves the payload shape
+  before any GPU time is spent.
+
+WHY EVERY WINDOW NUMBER IS MEASURED, NEVER TRANSCRIBED
+  .homo.env records today's measurement as a COMMENT with its date. The live
+  value comes from lmstudio_model_info() at round start (LM Studio's
+  /api/v0/models carries max_context_length + loaded_context_length per model).
+  hetero's stale-number scar (.hetero.env header) is the reason: a prompt that
+  hard-codes a window becomes a lie the day the server config moves. homo_orch
+  REFUSES to run legs when the probe fails, unless HOMO_ALLOW_UNMEASURED_WINDOW=1.
+"""
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+# The provider id `clite` understands for LM Studio (registered in 0.0.13's
+# built-in set; verified by grepping the compiled binary). Env-overridable so an
+# operator can pin "openai-native" against :1234/v1 if a future clite drops it.
+PROVIDER_ID = os.environ.get("HOMO_PROVIDER", "lmstudio")
+
+# The ONE endpoint both roles virtualize onto. Measured 2026-12-08: serving
+# qwen4-35b-a3b-turbo-brilliance-200x-inst-reason-ai-agi-neo, type vlm,
+# loaded_context_length 200192 (max 1048576). Re-measure with homo_launch.sh --check.
+HOMO_URL = os.environ.get("HOMO_URL", "http://localhost:1234").rstrip("/")
+
+# Seed for model-id resolution: LM Studio ids carry long suffixes that move, so
+# match by substring (choose_model_id), never pin the full id in prose.
+MODEL_SEED = os.environ.get("HOMO_MODEL_SEED", "qwen4-35b-a3b-turbo-brilliance")
+
+# Role config root for BOTH legs. hetero needed two dirs because the endpoints
+# differed; homo has one endpoint, so one dir -- role separation is structural
+# (fresh session per leg), not filesystem.
+ROLE_CONFIG_DIR = os.path.expanduser(os.environ.get("HOMO_CONFIG", "~/.cline-homo"))
+
+# Measured on this machine: Cline's system prompt + tool schemas cost this many
+# tokens on the FIRST iteration, before any task content (hetero measured 4831
+# with the same clite line). Env-overridable; re-verify after a clite upgrade.
+CLINE_BASELINE_TOKENS = int(os.environ.get("HOMO_CLINE_BASELINE", "4831"))

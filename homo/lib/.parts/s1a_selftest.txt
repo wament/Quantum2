@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""HOMO selftest: prove every check can go red WITHOUT touching the model.
+
+Each control is offline by default (no GPU time, no network). `--live` adds S11, which
+probes :1234 and asserts the served window -- run it from homo_launch.sh's gate so a dead
+endpoint or a moved context setting fails loudly before any leg starts.
+
+Exit code 0 only when every control passes; each prints ok/FAIL with its evidence.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import homo_lib as L  # noqa: E402
+import homo_metrics as M  # noqa: E402
+import homo_orch as O  # noqa: E402
+
+RESULTS = []
+
+
+def control(name):
+    def deco(fn):
+        RESULTS.append((name, fn))
+        return fn
+    return deco
+
+
+@control("S1 normalize_task_text strips preamble; empty plan trips the guard")
+def s1():
+    text = "I have everything I need. Verified state: 42 files.\n\n# TASK: fix the bug\nbody"
+    body, stripped = O.normalize_task_text(text)
+    assert body.startswith("# TASK:"), f"heading not found at cut point: {body[:60]!r}"
+    assert stripped > 0, "preamble was not counted as stripped"
+    fenced = O.normalize_task_text("```markdown\n# TASK: x\n```\n")
+    assert fenced[0].startswith("# TASK:"), f"fence not unwrapped: {fenced[0][:40]!r}"
+    empty, n = O.normalize_task_text("")
+    guard_fires = (not empty.strip()) or len(empty.strip()) < 120 or not empty.lstrip().startswith("#")
+    assert guard_fires and n == 0, "genuinely empty plan must return unchanged so main()'s guard fires"
+
+
+@control("S2 task_item_mismatch catches C1c-vs-C3a; silent when no expectation")
+def s2():
+    plan = "# TASK: C1c -- repair the renderer\n## Files in scope\n- src/x.cpp: fix"
+    assert O.task_item_mismatch(plan, "C3a") is True, "mismatch not detected"
+    assert O.task_item_mismatch(plan, "C1c") is False, "matching item flagged as mismatch"
+    assert O.task_item_mismatch(plan, None) is False, "no expectation must never fire"
+    prose = "# TASK: general repair\nbody"
+    assert O.task_item_mismatch(prose, "C3a") is False, "unparseable ids must not false-positive"
+
+
+@control("S3 split_plan_chunks disjoint on '## Chunk N'; whole-plan fallback otherwise")
+def s3():
+    plan = ("# TASK: t\n## Chunk 1 of 2\n- a\n## Chunk 2 of 2\n- b\n")
+    chunks = O.split_plan_chunks(plan, 2)
+    assert len(chunks) == 2, f"expected 2 chunks, got {len(chunks)}"
+    joined = "\n".join(chunks)
+    assert "- a" in joined and "- b" in joined, "content lost in split"
+    assert O.split_plan_chunks(plan, 1) == [plan.strip()], "n<=1 must return whole plan"
+    assert O.split_plan_chunks("no markers here", 3) == ["no markers here"], "fallback broken"
+
+
+@control("S4 trim_log keeps error lines and honours the char budget")
+def s4():
+    log = "\n".join(f"passing test line {i}" for i in range(500)) + "\nFAILED test_x\nerror: boom\n"
+    out = O.trim_log(log, budget=200)
+    assert "FAILED test_x" in out and "error: boom" in out, "failure lines were dropped"
+    assert len(out) <= 320, f"budget exceeded: {len(out)}"
+
+
+@control("S5 role templates format cleanly, carry markers, and hold NO hard-coded window literals")
+def s5():
+    fields = dict(task_rel="t", brief_rel="b", result_rel="r", coder_window="{X}",
+                  coder_room="{Y}", read_budget_tokens="{Z}", read_budget_chars="{W}",
+                  build_jobs="4", test_jobs="2", build_dir="build")
+    p = O.PLANNER_RULES.format(**fields)
+    c = O.CODER_RULES.format(**{k: v for k, v in fields.items() if k != "read_budget_tokens"})
+    assert "[[role:planner]]" in p.splitlines()[0], "planner marker missing from first line"
+    assert "[[role:coder]]" in c.splitlines()[0], "coder marker missing from first line"
+    # THE stale-number scar control: a 6+ digit literal inside a template is a transcribed
+    # window number waiting to go stale. Templates may only carry {placeholders}.
+    for name, tpl in (("PLANNER_RULES", O.PLANNER_RULES), ("CODER_RULES", O.CODER_RULES)):
+        lits = re.findall(r"\b\d{6,}\b", tpl)
+        assert not lits, f"{name} hard-codes window literal(s): {lits}"
+    assert "{coder_window}" not in p and "{coder_room}" not in c, "placeholder survived formatting"
+
+
+@control("S6 provider payload shape matches clite 0.0.13's safeParse contract")
+def s6():
+    payload = L.build_provider_payload(L.PROVIDER_ID, L.HOMO_URL, "some-model")
+    assert set(payload.keys()) == {"version", "lastUsedProvider", "providers"}, f"top-level keys: {set(payload)}"
+    pid = payload["lastUsedProvider"]
+    assert pid in payload["providers"], "provider key != lastUsedProvider"
+    inner = payload["providers"][pid]["settings"]
+    assert inner["provider"] == pid, "inner provider field must equal the registered id"
+    assert inner["baseUrl"].endswith("/v1"), f"baseUrl must target the OpenAI surface: {inner['baseUrl']}"
+    again = json.loads(json.dumps(payload))
+    assert again == payload, "payload is not JSON-stable"

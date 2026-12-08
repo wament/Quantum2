@@ -1,0 +1,124 @@
+def normalize_task_text(text: str) -> tuple[str, int]:
+    """Return (TASK.md body, chars of preamble stripped). Ported from hetero verbatim in spirit.
+
+    The planner model habitually NARRATES before it answers ("I have everything I need...").
+    Cut at the first line-level markdown heading and unwrap a single outer code fence, so the
+    handoff is exactly the markdown. Returns text unchanged when there is no heading at all:
+    that is a genuinely empty plan, and main()'s guard is supposed to fire on it.
+    """
+    body = text.strip()
+    fence = re.match(r"(?s)^```[a-zA-Z0-9_-]*[ \t]*\n(.*)\n[ \t]*```[ \t]*$", body)
+    if fence:
+        body = fence.group(1).strip()
+    head = re.search(r"(?m)^[ \t]{0,3}#{1,6}[ \t]+\S", body)
+    if not head:
+        return body, 0
+    return body[head.start():].strip(), head.start()
+
+
+def trim_log(text: str, budget: int = LOG_CHAR_BUDGET) -> str:
+    """Shrink a build/test log so it cannot crowd out the coder's working set (ported from hetero).
+
+    Keeps failure-explaining lines plus the tail, in original order, capped at `budget` chars.
+    """
+    lines = text.splitlines()
+    keep = set()
+    pattern = re.compile(
+        r"(error|failed|FAILED|Assertion|assert|fatal:|undefined reference|capture:|"
+        r"Test #|ctest|No test matches|Segmentation|core dumped)", re.I)
+    for i, ln in enumerate(lines):
+        if pattern.search(ln):
+            keep.add(i)
+    for i in range(max(0, len(lines) - 25), len(lines)):
+        keep.add(i)
+    out = "\n".join(lines[i] for i in sorted(keep))
+    if len(out) > budget:
+        # Keep BOTH ends: failure lines usually sit at the tail of a ctest/build log, and
+        # head-only truncation would drop exactly what explains them (selftest S4).
+        head = out[: budget // 2]
+        tail = out[-(budget - len(head)):] if budget > len(head) else ""
+        out = head + f"\n... [truncated {len(out) - len(head) - len(tail)} chars; re-run the failing target alone]\n" + tail
+    return out
+
+
+_ITEM_ID = re.compile(r"\b([A-Z]\d+[a-z]?)\b")
+
+
+def item_ids(text: str) -> list[str]:
+    """Queue-item ids (C1c, B2a, ...) mentioned in a text, order-preserving and de-duplicated."""
+    seen = set()
+    out = []
+    for m in _ITEM_ID.finditer(text or ""):
+        if m.group(1) not in seen:
+            seen.add(m.group(1))
+            out.append(m.group(1))
+    return out
+
+
+def task_item_mismatch(plan_text: str, expect: str | None) -> bool:
+    """True when the plan's own '# TASK:' heading names a DIFFERENT item than expected.
+
+    hetero's C1c-vs-C3a scar: a prefetch leg authored item N+1's TASK.md into the shared
+    handoff file while item N's coder was reading it, and the round scored against the wrong
+    contract. v1 homo has no manifest queue, so `expect` comes from --expect-item; when None
+    or unparseable this returns False (no claim to check).
+    """
+    if not expect:
+        return False
+    head = re.search(r"(?m)^#[ \t]+TASK:[^\n]*", plan_text or "")
+    scope = head.group(0) if head else (plan_text or "").splitlines()[0] if plan_text else ""
+    ids = item_ids(scope)
+    return bool(ids) and expect not in ids
+
+
+def split_plan_chunks(plan_text: str, n: int) -> list[str]:
+    """Split TASK.md on explicit '## Chunk N' headings (ported from hetero).
+
+    Disjointness is a contract the planner can satisfy; returns the whole plan when the
+    marker is absent or n <= 1.
+    """
+    if n <= 1:
+        return [plan_text.strip()]
+    heads = re.findall(r"(?m)^##\s*Chunk\b[^\n]*$", plan_text)
+    if len(heads) < 2:
+        return [plan_text.strip()]
+    blocks = re.split(r"(?m)^##\s*Chunk\b[^\n]*$", plan_text)
+    chunks = [b.strip() for b in blocks[1:] if b.strip()]
+    return chunks[:n] or [plan_text.strip()]
+
+
+def vision_capture(script: str, cwd: str, timeout: int = 600) -> list[str]:
+    """Run a screen-check script headless and return the screenshots it produced.
+
+    The served homo variant is type vlm (measured 2026-12-08), so vision MAY work through
+    clite -- unproven until a smoke leg confirms it. Until then, on-screen evidence is
+    gathered HERE and forwarded as text inside the planner prompt; the planner converts
+    pixels into falsifiable instructions (hetero's property, kept).
+    """
+    if not script:
+        return []
+    root = Path(cwd) / "tools" / "visual_check"
+    cand = Path(script) if os.path.isabs(script) else root / script
+    if not cand.exists():
+        print(f"[vision] capture script {cand} not found; skipping", flush=True)
+        return []
+    try:
+        r = subprocess.run([str(cand)], cwd=cwd, text=True, capture_output=True, timeout=timeout)
+        if r.returncode != 0:
+            print(f"[vision] capture script exited {r.returncode}: {(r.stderr or '').strip()[:200]}", flush=True)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[vision] capture failed ({exc}); continuing without screenshots", flush=True)
+        return []
+    shots = sorted(str(p) for p in root.glob("*.png")) if root.is_dir() else []
+    print(f"[vision] {len(shots)} screenshot(s) captured", flush=True)
+    return shots
+
+
+def ledger_append(repo: str, line: str) -> None:
+    """Append one markdown line to <handoff>/LEDGER.md (the round's durable memory)."""
+    p = Path(L.handoff_path(LEDGER_FILE))
+    if not p.is_absolute():
+        p = Path(repo) / p
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with open(p, "a", encoding="utf-8") as fh:
+        fh.write(line.rstrip() + "\n")

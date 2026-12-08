@@ -1,0 +1,52 @@
+    # ---- coder leg(s): chunks are disjoint by contract when the planner emits '## Chunk N'
+    chunks = split_plan_chunks(Path(task_path).read_text(encoding="utf-8") if os.path.exists(task_path) else "", 1)
+    cstats, last_text, finish = {}, "", "no_run_result"
+    for ci, chunk in enumerate(chunks):
+        extra = "" if len(chunks) == 1 else f"This leg implements CHUNK {ci + 1} of {len(chunks)} only."
+        last_text, finish, cstats = coder(L.ROLE_CONFIG_DIR, args.provider, model_id, repo,
+                                          extra=extra, timeout=args.timeout, thinking=args.thinking_coder)
+    # Fallback RESULT.md: the prompt asks the leg to write one; if it died first, its final
+    # message text is still the harvest (hetero's lesson -- a silent death must at least explain).
+    result_path = handoff / RESULT_FILE
+    if last_text and not result_path.exists():
+        result_path.write_text(last_text + "\n", encoding="utf-8")
+
+    check_cmd = args.check_cmd
+    if check_cmd is None and os.path.isdir(os.path.join(repo, args.build_dir)):
+        check_cmd = (f"cmake --build {args.build_dir} -j{L.build_jobs()} && "
+                     f"ctest --test-dir {args.build_dir} -j{L.test_jobs()} --output-on-failure")
+    verify = {"rounds": 0, "gate_ok": None, "last_log": "", "leg_stats": []}
+    if check_cmd:
+        verify = verify_loop(L.ROLE_CONFIG_DIR, args.provider, model_id, repo, check_cmd,
+                             max_rounds=args.max_rounds, timeout=args.timeout,
+                             thinking=args.thinking_coder, build_dir=args.build_dir)
+
+    acc = M.acceptance(repo, base, task_md=task_path if os.path.exists(task_path) else None,
+                       build_dir=args.build_dir, gate_ok=verify["gate_ok"], coder_summary=last_text)
+    record = {
+        "roles": {"planner": f"{model_id}@{L.HOMO_URL}", "coder": f"{model_id}@{L.HOMO_URL}"},
+        "role_marker": "[[role:planner]] / [[role:coder]]",
+        "window": {"n_ctx": probe.get("n_ctx"), "room": probe.get("room"),
+                   "type": probe.get("type"), "state": probe.get("state")},
+        "jobs": L.jobs_note(),
+        "planner": pstats, "coder": cstats, "verify": {k: v for k, v in verify.items() if k != "last_log"},
+        "acceptance": acc, "touched_count": len(acc["touched"]),
+    }
+    mp = M.write_metrics(repo, record)
+    line = (f"- {_now()} round: planner finish={pstats.get('finish', 'skipped')} "
+            f"coder finish={finish} gate={'GREEN' if verify['gate_ok'] else ('RED' if verify['gate_ok'] is False else 'n/a')} "
+            f"| {M.summary_line(acc)} | metrics={mp}")
+    ledger_append(repo, line)
+    print(f"[homo] {line}", flush=True)
+
+    if args.deadline_epoch:
+        left = args.deadline_epoch - time.time()
+        fundable = L.rounds_fundable(int(left), float(pstats.get("secs") or 0) + float(cstats.get("secs") or 0),
+                                      args.max_rounds)
+        print(f"[homo] deadline funding: {fundable} more round(s) fit in {int(left)}s "
+              f"(reserve {L.GATE_RESERVE_SECONDS}s)", flush=True)
+    return 0 if acc["ok"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

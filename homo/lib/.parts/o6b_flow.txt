@@ -1,0 +1,47 @@
+    _CLINE_BIN = L.bootstrap_path() or L.resolve_cline()
+    print(f"[homo] clite={_CLINE_BIN or 'NOT FOUND'} version={L.cline_version(_CLINE_BIN)}", flush=True)
+    print(f"[homo] endpoint={L.HOMO_URL} provider={args.provider} seed={L.MODEL_SEED}", flush=True)
+
+    probe = _probe_or_die(args)
+    if args.probe:
+        print(f"[homo] {L.jobs_note()}", flush=True)
+        return 0 if probe["ok"] else 2
+
+    model_id = args.model or probe.get("model_id") or ""
+    if not model_id and not os.environ.get("HOMO_ALLOW_UNMEASURED_WINDOW"):
+        raise SystemExit("[homo] no model id resolved; pass --model or bring :1234 up")
+    # Idempotent per round: the provider payload is rewritten so a moved endpoint cannot
+    # leave a stale baseUrl behind (hetero's original scar was an unregistered provider KEY).
+    cfg_dir = L.write_role_config(L.ROLE_CONFIG_DIR, args.provider, L.HOMO_URL, model_id)
+    print(f"[homo] role config at {cfg_dir} (provider={args.provider}, model={model_id or '?'})", flush=True)
+
+    hd = L.handoff_dir()
+    handoff = Path(hd) if os.path.isabs(hd) else Path(repo) / hd
+    handoff.mkdir(parents=True, exist_ok=True)
+    task_path = args.task_out or str(handoff / TASK_FILE)
+
+    evidence = vision_capture(args.vision, repo) if args.vision else []
+
+    plan_body, pstats = "", {}
+    if not args.skip_plan:
+        if not args.task:
+            raise SystemExit("[homo] a task string is required unless --skip-plan")
+        plan_body, pstats = planner(L.ROLE_CONFIG_DIR, args.task, args.provider, model_id, repo,
+                                     brief=args.brief, evidence=evidence, thinking=args.thinking,
+                                     timeout=args.timeout, task_out=task_path)
+        # GUARD: the dispatch contract -- a usable plan opens with '#' and is not empty.
+        if not plan_body or len(plan_body.strip()) < 120 or not plan_body.lstrip().startswith("#"):
+            ledger_append(repo, f"- {_now()} ROUND ABORTED: planner produced no usable TASK.md "
+                                f"(finish={pstats.get('finish')}, chars={len(plan_body)})")
+            print("[homo] planner produced no usable TASK.md; round aborted (see LEDGER)", flush=True)
+            return 3
+        if task_item_mismatch(plan_body, args.expect_item):
+            ledger_append(repo, f"- {_now()} ROUND ABORTED: plan names item(s) {item_ids(plan_body)[:4]} "
+                                f"but --expect-item={args.expect_item} (hetero C1c-vs-C3a scar)")
+            print(f"[homo] TASK.md does not name expected item {args.expect_item}; round aborted", flush=True)
+            return 4
+        if args.plan_only:
+            print(f"[homo] plan-only: TASK.md at {task_path}", flush=True)
+            return 0
+
+    base = M.baseline(repo, args.build_dir, watch=[], task_md=task_path)

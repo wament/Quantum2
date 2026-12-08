@@ -1,0 +1,100 @@
+@control("S7 handoff_path returns str and honours the env override at call time")
+def s7():
+    old = os.environ.get("HOMO_HANDOFF_DIR")
+    try:
+        os.environ["HOMO_HANDOFF_DIR"] = ".summaries/homo-test"
+        p = L.handoff_path(O.TASK_FILE)
+        assert isinstance(p, str), f"handoff_path must return str (hetero Path-`/` scar), got {type(p)}"
+        assert p == ".summaries/homo-test/TASK.md", f"unexpected path: {p}"
+    finally:
+        if old is None:
+            os.environ.pop("HOMO_HANDOFF_DIR", None)
+        else:
+            os.environ["HOMO_HANDOFF_DIR"] = old
+
+
+@control("S8 round-funding arithmetic clamps at zero and counts legs correctly")
+def s8():
+    assert L.rounds_fundable(10_000, 600.0, 2) >= 0
+    assert L.rounds_fundable(0, 600.0, 2) == 0, "no time left must fund zero rounds"
+    assert L.rounds_fundable(10_000, 0.0, 2) == 0, "zero-cost leg must not divide by zero into nonsense"
+    assert L.legs_for_item(3, prefetched=False) == 4, "planner + 3 coder legs"
+    assert L.legs_for_item(3, prefetched=True) == 3, "prefetched plan skips the planner leg"
+
+
+@control("S9 .homo.env parses as shell and exports the required keys")
+def s9():
+    env_file = Path(__file__).resolve().parent.parent / ".homo.env"
+    assert env_file.is_file(), f"{env_file} missing"
+    r = subprocess.run(["bash", "-n", str(env_file)], capture_output=True, text=True)
+    assert r.returncode == 0, f".homo.env is not valid shell: {r.stderr}"
+    content = env_file.read_text(encoding="utf-8")
+    for key in ("HOMO_URL", "HOMO_PROVIDER", "HOMO_MODEL_SEED", "HOMO_CONFIG", "HOMO_HANDOFF_DIR"):
+        assert re.search(rf"^export {key}=", content, re.M), f"{key} not exported by .homo.env"
+
+
+@control("S10 isolated_cwd: snapshot writes land in the copy; live mode writes through")
+def s10():
+    with tempfile.TemporaryDirectory() as td:
+        src = Path(td) / "tree"
+        (src / "sub").mkdir(parents=True)
+        (src / "keep.txt").write_text("original", encoding="utf-8")
+        os.environ["HOMO_SNAPSHOT"] = "1"
+        try:
+            with L.isolated_cwd(str(src), tag="selftest") as leg:
+                assert Path(leg).resolve() != src.resolve(), "snapshot mode must yield a copy"
+                (Path(leg) / "keep.txt").write_text("modified", encoding="utf-8")
+                (Path(leg) / "new.txt").write_text("x", encoding="utf-8")
+            assert (src / "keep.txt").read_text(encoding="utf-8") == "original", "snapshot write leaked to live tree"
+            os.environ["HOMO_SNAPSHOT"] = "0"
+            with L.isolated_cwd(str(src), tag="selftest") as leg:
+                assert Path(leg).resolve() == src.resolve(), "live mode must yield the real cwd"
+        finally:
+            os.environ.pop("HOMO_SNAPSHOT", None)
+
+
+@control("S12 jobs helpers return >=1 and honour env overrides")
+def s12():
+    old = {k: os.environ.get(k) for k in ("HOMO_BUILD_JOBS", "HOMO_TEST_JOBS")}
+    try:
+        os.environ["HOMO_BUILD_JOBS"] = "7"
+        os.environ["HOMO_TEST_JOBS"] = "not-a-number"
+        assert L.build_jobs() == 7, "env override ignored"
+        assert L.test_jobs() >= 1, "garbage override must fall back to computed value"
+    finally:
+        for k, v in old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+def s11_live():
+    probe = L.live_window()
+    assert probe["ok"], f"live probe failed: {probe['note']}"
+    assert probe["n_ctx"] >= 8192, f"served window implausibly small: {probe['n_ctx']}"
+    ids = [m.get("id", "") for m in L.lmstudio_model_info()]
+    chosen = L.choose_model_id(ids, L.MODEL_SEED)
+    assert chosen and L.MODEL_SEED.lower() in chosen.lower(), f"seed did not resolve: {chosen!r} among {ids}"
+
+
+def run(live: bool = False) -> int:
+    controls = list(RESULTS)
+    if live:
+        controls.append(("S11 live endpoint probe", s11_live))
+    failed = 0
+    for name, fn in controls:
+        try:
+            fn()
+            print(f"  ok   {name}", flush=True)
+        except Exception as exc:  # noqa: BLE001 - a control that raises IS red
+            failed += 1
+            print(f"  FAIL {name}\n         {type(exc).__name__}: {exc}", flush=True)
+    total = len(controls)
+    print(f"[homo-selftest] {total - failed}/{total} controls green"
+          + (" (LIVE)" if live else " (offline)"), flush=True)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(run(live="--live" in sys.argv))

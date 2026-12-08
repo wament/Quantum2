@@ -32,3 +32,10 @@ __pycache__/
 # reboots (unlike /tmp) but not version-controlled -- they are runtime artifacts.
 hetero/logs/
 
+# homo leg cwd debris: HOMO_HANDOFF_DIR resolves relative to the LEG's cwd, so a test round
+# run from homo/ drops TASK.md into homo/.summaries/homo/, and MCP sessions drop their log
+# there too. Runtime artifacts, not evidence -- ignored for the same reason as above: untracked
+# in-tree dirt fails hetero's clean-tree preflight and poisons every later dispatch.
+homo/.summaries/
+homo/openscad_mcp.log
+

@@ -1,0 +1,73 @@
+# --------------------------------------------------------------- the two legs
+
+def planner(role_config: str, task: str, provider: str, model: str, cwd: str,
+            brief: str | None = None, evidence: list[str] | None = None,
+            thinking: str = "high", timeout: int = 1800,
+            task_out: str | None = None) -> tuple[str, dict]:
+    """PLANNER leg: read the ledger + screenshots, emit the TASK.md body.
+
+    Runs in ACT mode on purpose (plan mode refuses read_file in a non-TTY session). The
+    read-only guarantee is carried by the prompt AND -- with HOMO_SNAPSHOT=1 -- by the
+    filesystem: the leg runs inside a throwaway copy of the tree, so any write it makes
+    against its instructions lands in the copy and is discarded. TASK.md itself is written
+    by THIS function from the leg's stdout into the LIVE handoff dir.
+
+    Window numbers are injected from the env (HOMO_CODER_N_CTX / HOMO_CODER_ROOM), which
+    main() sets from the LIVE probe -- never from a constant in this file.
+    """
+    evidence = evidence or []
+    hd = L.handoff_dir()
+    handoff = Path(hd) if os.path.isabs(hd) else Path(cwd) / hd
+    handoff.mkdir(parents=True, exist_ok=True)
+    task_rel = L.handoff_path(TASK_FILE)
+    brief_rel = L.handoff_path(brief) if brief else "(no brief this round)"
+
+    ev_block = ""
+    if evidence:
+        ev_block = ("\nScreenshots you MUST look at before deciding (use read_files on each;\n"
+                    "the served variant is type vlm, so vision may work -- if an image does not\n"
+                    "come through, say so and proceed from text):\n"
+                    + "".join(f"  - {p}\n" for p in evidence)
+                    + "Record what they show under ## Evidence, one line per screenshot.\n")
+
+    room = int(os.environ.get("HOMO_CODER_ROOM") or "0")
+    n_ctx = int(os.environ.get("HOMO_CODER_N_CTX") or "0")
+    if not room:
+        raise SystemExit("[homo] HOMO_CODER_ROOM unset -- main() must probe the live window first")
+    read_tokens = min(25_000, max(1, room // 5))
+    prompt = (PLANNER_RULES.format(task_rel=task_rel, brief_rel=brief_rel,
+                                   coder_window=f"{n_ctx:,}", coder_room=f"{room:,}",
+                                   read_budget_tokens=f"{read_tokens:,}",
+                                   read_budget_chars=f"{read_tokens * 4 // 1000}k")
+              + ev_block
+              + f"\n\nOPERATOR TASK: {task}\n")
+    t_leg = time.time()
+    with L.isolated_cwd(cwd, tag="planner") as leg_cwd:
+        out = _run(role_config, model, provider, prompt, leg_cwd, plan=False,
+                   thinking=thinking, timeout=timeout)
+    secs = round(time.time() - t_leg, 1)
+
+    text = parse_run_result(out.stdout) or ""
+    finish, usage = run_status(out.stdout)
+    if not text:
+        print(f"[planner] NO run_result text (finish={finish})\n"
+              f"          stderr: {out.stderr.strip()[:400]}", flush=True)
+        return "", {"finish": finish, "secs": secs, "input": usage.get("inputTokens"),
+                    "output": usage.get("outputTokens")}
+
+    body, preamble = normalize_task_text(text)
+    if preamble:
+        print(f"[planner] stripped {preamble} chars of narration ahead of the first heading", flush=True)
+    task_path = Path(task_out) if task_out else handoff / TASK_FILE
+    task_path.parent.mkdir(parents=True, exist_ok=True)
+    task_path.write_text(body + "\n", encoding="utf-8")
+    est = _est_tokens(body)
+    print(f"[planner] wrote {task_path} ({len(body)} chars, ~{est} tokens, "
+          f"input={usage.get('inputTokens')} finish={finish})", flush=True)
+    if est > TASK_TOKEN_BUDGET:
+        print(f"[planner] WARNING: TASK.md is ~{est} tokens, over the {TASK_TOKEN_BUDGET} budget; "
+              f"every token is re-sent on every coder iteration.", flush=True)
+    return body, {"finish": finish, "secs": secs,
+                  "input": usage.get("inputTokens"), "output": usage.get("outputTokens"),
+                  "chars": len(body), "est_tokens": est,
+                  "over_budget": est > TASK_TOKEN_BUDGET, "preamble_stripped": preamble}

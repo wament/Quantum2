@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""Slim measurement layer for HOMO (stdlib only; mirrors hetero_metrics' contract, not its size).
+
+hetero's hetero_metrics.py is 1359 lines of accumulated scar-tissue for a specific
+repo (Strata) and phase queue. homo v1 keeps the CONTRACT -- baseline before a
+round, acceptance after it, one JSON line per round in METRICS.jsonl -- without
+importing anything from hetero/ (that directory stays byte-for-byte untouched).
+
+Deliberately deferred to a later parity pass: read-audit of clite session logs
+(hetero's M.audit_reads), test-count deltas via ctest when the build dir is absent,
+and phase-manifest queueing. The checks below are the ones that can go red on their
+own merits; homo_selftest proves each one fires.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import subprocess
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def porcelain(repo: str) -> list[str]:
+    """Repo-relative paths git reports dirty (renames resolved to the new path)."""
+    try:
+        r = subprocess.run(["git", "-C", repo, "status", "--porcelain=v1"],
+                           capture_output=True, text=True, timeout=30)
+        out = []
+        for line in r.stdout.splitlines():
+            if len(line) < 4:
+                continue
+            path = line[3:].strip()
+            if " -> " in path:  # rename: keep the destination
+                path = path.split(" -> ")[-1].strip()
+            out.append(path.strip('"'))
+        return sorted(out)
+    except Exception:  # noqa: BLE001 - a repo without git simply reports nothing dirty
+        return []
+
+
+def build_dir_from_cmd(check_cmd: str, default: str = "build") -> str:
+    """Extract the cmake build dir from a check command (ported idea from hetero_metrics)."""
+    m = re.search(r"--test-dir\s+(\S+)", check_cmd or "")
+    if not m:
+        m = re.search(r"cmake\s+--build\s+(\S+)", check_cmd or "")
+    if m:
+        return m.group(1).strip("'\"")
+    return default
+
+
+def count_tests(build_dir: str, repo: str = ".", timeout: int = 180) -> int | None:
+    """ctest -N test count when a build dir exists; None otherwise (never raises)."""
+    bd = Path(repo) / build_dir if not os.path.isabs(build_dir) else Path(build_dir)
+    if not bd.is_dir():
+        return None
+    try:
+        r = subprocess.run(["ctest", "--test-dir", str(bd), "-N"],
+                           capture_output=True, text=True, timeout=timeout)
+        n = len(re.findall(r"^\s*Test\s+#\d+", r.stdout, re.M))
+        return n if n else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _md5(path: str | Path) -> str | None:
+    try:
+        return hashlib.md5(Path(path).read_bytes()).hexdigest()
+    except OSError:
+        return None

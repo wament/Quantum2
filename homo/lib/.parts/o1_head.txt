@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""HOMO orchestrator: hetero's two-role framework virtualized onto ONE model.
+
+Pipeline (mirrors hetero_orch, single endpoint throughout):
+
+    probe :1234 -> measure window -> write role config
+      -> PLANNER leg (fresh clite session, [[role:planner]] prompt)
+      -> normalize + guard the plan into TASK.md
+      -> CODER leg(s) (fresh clite sessions, [[role:coder]] prompt)
+      -> acceptance checks -> METRICS.jsonl -> LEDGER
+
+Role identity is a PROMPT BUNDLE, nothing else. Both legs hit the same model on
+the same port with the same provider id; what differs is homo_orch.PLANNER_RULES
+vs CODER_RULES and the [[role:*]] marker line each leg's prompt opens with. No
+conversation memory crosses roles: every leg is a new clite session assembling
+context from disk artifacts (brief, TASK.md, ledger), which is exactly hetero's
+fresh-context-pull property -- kept structural here by construction.
+
+Window numbers quoted inside role prompts are MEASURED at round start via
+homo_lib.live_window() and injected through str.format; the templates contain no
+hard-coded context sizes (selftest control S5 enforces that).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import homo_lib as L  # noqa: E402
+import homo_metrics as M  # noqa: E402
+
+try:
+    sys.stdout.reconfigure(line_buffering=True)
+except Exception:  # noqa: BLE001
+    pass
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
