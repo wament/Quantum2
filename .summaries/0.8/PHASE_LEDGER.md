@@ -493,3 +493,4 @@ touched this round; the changes are `.summaries/0.8/*`, `hetero/lib/hetero_estim
 - 2026-12-08 11:35Z E0b PRE-AUDIT: PARTIAL 1/6 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
 - 2026-12-08 12:06Z E0b FAIL: tests 876->876, gate True, commit -, 1813.4s, server downtime 168s (planner 132s / coder 36s) -- orchestrator exit 1; acceptance FAIL: scope_respected,scope_complete,coder_finished_clean; postcheck failed: bash -c 'grep -q "actionWhenUnavailable" include/BasicStrategy.hpp && e
 - 2026-12-08 12:06Z E0c PRE-AUDIT: PARTIAL 2/6 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
+- 2026-12-08 12:07Z E0c PRE-AUDIT: PARTIAL 2/6 green before dispatch -- round seeded with the green/red split; the planner may amend SCOPE, may not narrow POSTCHECK/DO_NOT_TOUCH
