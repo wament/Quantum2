@@ -158,7 +158,6 @@ DONE_WHEN: Escape pauses inside every activity and resumes into the same activit
   Escape site is listed in the report with its branch; suite >= floor. Write
   `.summaries/0.8/RESULT_E6a.md`; do NOT rewrite root RESULT.md.
 COMMIT: feat(E6a): Escape pauses in every activity and asks before quitting from the menu
-DRIVER: verify
 ```
 
 

@@ -133,7 +133,6 @@ DONE_WHEN: The `Rules:nav:` cases went red first and are green; one tap is one r
   report at `.summaries/0.8/RESULT_E5a.md` -- the harness folds it into root RESULT.md before the
   postchecks. Do NOT rewrite root RESULT.md.
 COMMIT: fix(E5a): the rules panel's arrows step one row per tap -- the B6 edge cure applied to nav
-DRIVER: verify
 ```
 
   list. One tap is one row.

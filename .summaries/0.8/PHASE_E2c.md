@@ -119,7 +119,6 @@ DONE_WHEN: The `Daily:banner:` cases went red first and are green; the banner dr
   `.summaries/0.8/RESULT_E2c.md` -- the harness folds it into root RESULT.md before the postchecks.
   Do NOT rewrite root RESULT.md.
 COMMIT: feat(E2c): the Daily Challenge banner moves to the bottom middle, above the controls
-DRIVER: verify
 ```
 
   (4,340). tests/test_hud_layout.cpp WHOLE (4,794). tests/test_text_overlap_guard.cpp BY RANGE

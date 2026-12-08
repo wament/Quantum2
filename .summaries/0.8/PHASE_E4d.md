@@ -134,7 +134,6 @@ DONE_WHEN: The measurement table is in the report; the `Trainer:submit:` cases w
   Write the report at `.summaries/0.8/RESULT_E4d.md` -- the harness folds it into root RESULT.md
   before the postchecks. Do NOT rewrite root RESULT.md.
 COMMIT: fix(E4d): the Basic Strategy drill answers again -- clicks in world units, keys, no silent no-op
-DRIVER: verify
 ```
 
   a key with no live question is reported, not swallowed.

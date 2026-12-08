@@ -145,7 +145,6 @@ DONE_WHEN: The `Counting:box:` cases went red first and are green; the state wor
   `.summaries/0.8/RESULT_E4a.md` -- the harness folds it into root RESULT.md before the postchecks.
   Do NOT rewrite root RESULT.md.
 COMMIT: fix(E4a): the count box drops its state word, takes the real minus, echoes the typed value
-DRIVER: verify
 ```
 
 SCOPE:

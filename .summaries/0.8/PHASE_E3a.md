@@ -136,7 +136,6 @@ DONE_WHEN: The `SideBet:paytable:` cases went red first and are green; the payta
   `.summaries/0.8/RESULT_E3a.md` -- the harness folds it into root RESULT.md before the postchecks.
   Do NOT rewrite root RESULT.md.
 COMMIT: feat(E3a): the side-bet paytable stacks bottom-right, and the side bet gets a Name/Bet/Result block
-DRIVER: verify
 ```
 
   - src/HUD.cpp

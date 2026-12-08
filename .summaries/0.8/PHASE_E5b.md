@@ -167,7 +167,6 @@ DONE_WHEN: The measurement table is in the report; the `Daily:history:` cases we
   churn is named with evidence and stopped. Write the report at `.summaries/0.8/RESULT_E5b.md` --
   the harness folds it into root RESULT.md before the postchecks. Do NOT rewrite root RESULT.md.
 COMMIT: fix(E5b): the review screen is clickable -- measured bands, visible hover, the redraw named
-DRIVER: verify
 ```
 
 ---

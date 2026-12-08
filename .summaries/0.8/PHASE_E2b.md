@@ -136,7 +136,6 @@ DONE_WHEN: The `Hud:totalpill:` cases went red first and are green; each player 
   `.summaries/0.8/RESULT_E2b.md` -- the harness folds it into root RESULT.md before the postchecks.
   Do NOT rewrite root RESULT.md.
 COMMIT: feat(E2b): the hand total moves below the seat name and the pill's bottom clears the fan
-DRIVER: verify
 ```
 
 

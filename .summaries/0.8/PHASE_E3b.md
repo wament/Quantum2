@@ -146,7 +146,6 @@ DONE_WHEN: The `SideBet:step:` cases went red first and are green; X/V step the 
   `.summaries/0.8/RESULT_E3b.md` -- the harness folds it into root RESULT.md before the postchecks.
   Do NOT rewrite root RESULT.md.
 COMMIT: feat(E3b): the side-bet wager steps by 1 inside 1..100, authored as one value-control Spec
-DRIVER: verify
 ```
 
 

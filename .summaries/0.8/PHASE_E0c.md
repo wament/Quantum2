@@ -147,7 +147,6 @@ DONE_WHEN: The `Hand:stand21:` cases went red first and are green; a split hand 
   `.summaries/0.8/RESULT_E0c.md` -- the harness folds it into root RESULT.md before the
   postchecks. Do NOT rewrite root RESULT.md.
 COMMIT: fix(E0c): a 21 is finished -- hit and double refused on any hand at 21, split hands included
-DRIVER: verify
 ```
 
 

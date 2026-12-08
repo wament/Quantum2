@@ -142,7 +142,6 @@ DONE_WHEN: The `Bet:allin:` cases went red first and are green; an over-stack wa
   suite >= floor. Write the report at `.summaries/0.8/RESULT_E1a.md` -- the harness folds it into
   root RESULT.md before the postchecks. Do NOT rewrite root RESULT.md.
 COMMIT: fix(E1a): all-in -- the wager clamps to the stack, the seat says ALL IN, and 0 chips blocks double/split
-DRIVER: verify
 ```
 
 

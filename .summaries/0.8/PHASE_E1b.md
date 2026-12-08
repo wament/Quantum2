@@ -158,7 +158,6 @@ DONE_WHEN: The `SimLab:curve:` cases went red first and are green; the Lab's run
   `.summaries/0.8/RESULT_E1b.md` -- the harness folds it into root RESULT.md before the postchecks.
   Do NOT rewrite root RESULT.md.
 COMMIT: fix(E1b): the Simulation Lab runs the real engine -- real edge, honest ruin, true curve label
-DRIVER: verify
 ```
 
 

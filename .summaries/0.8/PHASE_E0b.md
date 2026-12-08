@@ -139,7 +139,6 @@ DONE_WHEN: The `Npc:soft:` cases went red first and are green; an NPC with a 3-c
   `.summaries/0.8/RESULT_E0b.md` -- the harness folds it into root RESULT.md before the
   postchecks. Do NOT rewrite root RESULT.md.
 COMMIT: fix(E0b): a failed double plays the book's fallback -- soft 18 stands, never a blind hit
-DRIVER: verify
 ```
 
 

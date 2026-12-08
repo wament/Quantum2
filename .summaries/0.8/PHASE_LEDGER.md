@@ -447,3 +447,41 @@ touched this round; the changes are `.summaries/0.8/*`, `hetero/lib/hetero_estim
 - 2026-12-07 16:49Z E5b VERIFY: 2/6 postchecks green in 1.4s -- REGRESSION in work already committed; a human must look
 - 2026-12-07 16:49Z E5b VERIFY: 2/6 postchecks green in 1.7s -- REGRESSION in work already committed; a human must look
 - 2026-12-07 16:49Z E6a VERIFY: 2/7 postchecks green in 0.2s -- REGRESSION in work already committed; a human must look
+- 2026-12-07 16:49Z E6a VERIFY: 2/7 postchecks green in 0.1s -- REGRESSION in work already committed; a human must look
+- [2026-12-08] **The 0.8 night that ran nothing: 42 FAIL rows in 16 s, and the marker that
+  caused it.** All 21 `PHASE_E*.md` were committed carrying `DRIVER: verify` (blame: authored
+  IN at 50ab4e0 / f6baeac, NOT written by a `commit_rescue`). The driver honours that marker
+  literally (`hetero_phase.py:2376`): measure the postchecks, run ZERO agent legs. So
+  `--go ALL` at 2026-12-07 16:48Z dispatched nothing -- 42 rows, 0 legs, 0 commits, 16 s of
+  wall clock for a slate funded at 71.6-142.1 h -- and every row printed the harness's only
+  vocabulary for a red verify row: "REGRESSION in work already committed". **There was no
+  regression.** The postchecks are authored `# RED TODAY`, and this ledger's own gate-4
+  control recorded E0a at 1/6 green = UNBUILT on 2026-12-07. Every launch gate called the
+  night green because the marker makes a manifest invisible: gate 4 printed "no UNBUILT item
+  in the slate", and `live_blocks()` skips verify blocks, so gate 1 measured 0.8's
+  READ_BUDGET claims not at all -- deleting the markers moved 0.8 from "85 in landed/verify
+  rows" to "408 quoted sizes across 21 live manifests match the tree".
+  - **Fix 1**: the 21 marker lines are deleted (one line per manifest; `git diff` = 21 x `-1`,
+    verified by `parse_manifest`/`driver_of`, not by grep). `hetero_replay.py --audit` now
+    classifies all 21 UNBUILT, relaunch cost 1.0-5.0 h per item, 81.9 h for the slate.
+  - **Fix 2 (new gate)**: `hetero_healthcheck.py::_probe_verify_markers_landed` -- a
+    `DRIVER: verify` row must be backed by a recorded landing: a DONE verdict, a commit, a
+    gated funded round in that slate's own `PHASE_METRICS.jsonl`, OR a commit whose
+    `type(scope)` PREFIX names the item (the prefix, never the subject: 345 `chore(...)`
+    bookkeeping commits name items in their subject, and matching the subject would certify
+    every unlanded item in the repo). Proven BOTH directions: pre-strip it fired on exactly
+    the 21 rows; post-strip `[ OK ] verify rows 60 verify row(s), every one backed by a
+    DONE / commit / gated round`. It also surfaced three markers the record file alone calls
+    lies and the git rule proves honest: `docs(0.5 A8a)` and `feat(0.7 D8a+D8b)` = f5175ce --
+    D8a/D8b burned 6.0 h of funded rounds that BOTH scored FAIL (the leg died before the
+    audit doc) and landed by hand, so their markers are true and stay.
+  - **Fix 3**: `ITEM_TIMEOUT` 20,700 -> 21,600. `hetero_estimate.py --target 0.8` names
+    21,600 as the smallest wall with 0 BLOCKED and 0 ZERO-SLACK; at 20,700 E3c funds its
+    round with no gate slack -- the 0.7 B4b shape, where the round dies mid-gate, scores
+    NO-MEASUREMENT and appends NOTHING to METRICS.jsonl.
+  - The other slates' verify rows are the healthy case and cost what the marker promises:
+    0.5 on 11-21 ran 27 verify rows at 0.1 s; 0.6 on 11-27 ran 11 rows, 11 DONE, 4 s total.
+    **Green verify rows mean landed; red verify rows mean the marker is a lie.** Read that
+    pair before trusting any slate, and note that a queue whose whole night is 0.1 s rows is
+    measuring, never building.
+

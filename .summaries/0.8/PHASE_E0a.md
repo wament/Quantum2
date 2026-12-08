@@ -118,7 +118,6 @@ DONE_WHEN: The `Dealer:soft:` cases went red first and are green; soft 18/19/20/
   BEFORE the postchecks, so every POSTCHECK grepping root RESULT.md sees it. Do NOT rewrite root
   RESULT.md: it is one shared file.
 COMMIT: fix(E0a): the dealer hits ONLY soft 17 -- the stand decision is one pure predicate
-DRIVER: verify
 ```
 
 

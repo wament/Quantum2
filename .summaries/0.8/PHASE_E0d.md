@@ -148,7 +148,6 @@ DONE_WHEN: A refused split at max hands and a refused double-after-split each sh
   the harness folds it into root RESULT.md after the leg and BEFORE the postchecks. Do NOT rewrite
   root RESULT.md.
 COMMIT: feat(E0d): a refused action shakes the hand for 0.5s and plays a deny sound
-DRIVER: verify
 ```
 
 

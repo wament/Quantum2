@@ -147,7 +147,6 @@ DONE_WHEN: Up/Down move the main bet by 1, X/V move the side bet by 1, a held ke
   no literal step remains; the hint text says so; suite >= floor. Write
   `.summaries/0.8/RESULT_E3c.md`; do NOT rewrite root RESULT.md.
 COMMIT: feat(E3c): wagers step by 1, repeat at 2x, and can be typed directly
-DRIVER: verify
 ```
 
   digit directly at `PlaceBets`, or a named key first) and whether the side bet gets its own typed

@@ -132,8 +132,15 @@ set -a; source "$REPO/hetero/.hetero.env"; set +a
 #      (the launcher HALTS on that, correctly). With MAX_ROUNDS=1 and a 5.75 h wall, 10 h buys
 #      2 items typical, 1 at p90.
 MAX_ROUNDS="${MAX_ROUNDS:-1}"              # 1 verify round per item: the measured clean floor
-ITEM_TIMEOUT="${ITEM_TIMEOUT:-20700}"      # 5.75 h: 0 blocked, 0 zero-slack over all 21 rows at
-                                           # MAX_ROUNDS=1 (measured). Raise with MAX_ROUNDS:
+ITEM_TIMEOUT="${ITEM_TIMEOUT:-21600}"      # 6.00 h. RAISED from 20,700 on 2026-12-08:
+                                           # `hetero_estimate.py --target 0.8` names 21,600 as
+                                           # the smallest wall with 0 BLOCKED and 0 ZERO-SLACK,
+                                           # and 8 rows need more than a session-shaped 18,000
+                                           # (E4b, E5b 18,600; E1c, E1d 19,200; E0d, E1a, E1b
+                                           # 21,000; E3c 21,600). At 20,700 E3c sits at ZERO
+                                           # gate slack -- the 0.7 B4b shape: the round dies
+                                           # mid-gate, scores NO-MEASUREMENT, appends NOTHING
+                                           # to METRICS.jsonl. Raise with MAX_ROUNDS:
                                            #   max-rounds 2 -> 25,200 (2 flagged) / 36,000 clean
                                            #   max-rounds 3 -> 36,000 clean
 TOTAL_BUDGET="${TOTAL_BUDGET:-288000}"     # 80 h CAP, PER NIGHT. A ceiling, not a plan: the
@@ -144,7 +151,7 @@ RETRY_PASSES="${RETRY_PASSES:-1}"          # measured 1.52 passes per item (p50 
                                            # DONE 2,014 s. A pass 2 is a NEW round: it needs
                                            # MAX_ROUNDS >= 2 and the bigger wall that implies.
 # THE HONEST 10 h RECIPE (gate 5 measures the slice you dispatch, so it confirms these):
-#   MAX_ROUNDS=1 ITEM_TIMEOUT=20700 --hours 10 --only <2 items>   # the default: 2 items, each
+#   MAX_ROUNDS=1 ITEM_TIMEOUT=21600 --hours 10 --only <2 items>   # the default: 2 items, each
 #       one funded round, ~4.5 h typical, ~6.8 h at p90
 #   MAX_ROUNDS=2 ITEM_TIMEOUT=36000 --hours 10 --only <1 item>    # one item, two funded rounds:
 #       the mode the corpus's only clean landing (0.7 D0b) actually used

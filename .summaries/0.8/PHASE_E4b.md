@@ -136,7 +136,6 @@ DONE_WHEN: The `Counting:promptbox:` cases went red first and are green; the box
   `.summaries/0.8/RESULT_E4b.md` -- the harness folds it into root RESULT.md before the postchecks.
   Do NOT rewrite root RESULT.md.
 COMMIT: fix(E4b): the prompt box fits its text, the buttons gate on the prompt, and C reveals a drawn count row
-DRIVER: verify
 ```
 
   - src/StrategyTrainer.cpp

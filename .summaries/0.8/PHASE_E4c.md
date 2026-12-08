@@ -134,7 +134,6 @@ DONE_WHEN: The BEFORE log is in the report; the `Pace:npc:` cases went red first
   pins are green and unedited. Write the report at `.summaries/0.8/RESULT_E4c.md` -- the harness
   folds it into root RESULT.md before the postchecks. Do NOT rewrite root RESULT.md.
 COMMIT: fix(E4c): the speed setting paces the table -- measured beats, from the one timing table
-DRIVER: verify
 ```
 
   seat-to-seat reveal are candidates), and pace it from the GameTiming table so Slow/Normal/Fast

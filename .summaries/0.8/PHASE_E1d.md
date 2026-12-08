@@ -166,7 +166,6 @@ DONE_WHEN: `simlab::fromResult()` maps a real `SimResult` field-by-field; the La
   screen is untouched; suite >= floor. Write `.summaries/0.8/RESULT_E1d.md`; do NOT rewrite root
   RESULT.md.
 COMMIT: feat(E1d): the Simulation Lab runs the real Simulator engine -- the stub ladder is gone
-DRIVER: verify
 ```
 
 

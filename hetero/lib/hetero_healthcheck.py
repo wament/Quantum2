@@ -24,6 +24,13 @@ Exits 0 only when ALL of these hold, so it can guard a run:
      Some decisions are the operator's words -- B2c's study label is an honesty label about
      revealing the dealer's hole card -- and hetero_phase.py runs this check in EVERY item's
      preflight, so an unfilled token blocks the launch instead of letting a model invent it.
+ 10. every `DRIVER: verify` row is backed by a recorded landing -- a DONE verdict, a commit,
+     or a gated funded round in that slate's own PHASE_METRICS.jsonl. The marker tells the
+     driver to run ZERO agent legs, so a marker with no landing behind it silently deletes
+     the slate: the 0.8 slate shipped all 21 manifests carrying it, `--go ALL` spent 16 s
+     and dispatched nothing, and every launch gate called that green (gate 4's rule-0
+     control printed "no UNBUILT item in the slate"; live_blocks() skips verify blocks, so
+     gate 1 measured 0.8's READ_BUDGET claims not at all).
 
 Run hetero_setup.py first if the role configs are not yet populated.
 """
@@ -716,6 +723,171 @@ def _scope_manifests(argv: list[str]) -> list[Path] | None:
     return out or None
 
 
+# ---------------------------------------------------------------------------
+# `DRIVER: verify` honesty.
+#
+# `DRIVER: verify` is a CLAIM, not a config: it asserts "this item's work is in
+# history, so re-running its round would only burn an hour redoing it"
+# (hetero_phase.py:2376). The driver honours the claim literally -- it runs ZERO
+# agent legs, measures the item's postchecks, and scores DONE only if they are all
+# green. A RED measure is reported as "REGRESSION in work already committed".
+#
+# Measured 2026-12-07 on the shipped 0.8 slate: all 21 manifests `PHASE_E0a.md` ..
+# `PHASE_E6a.md` were committed carrying the marker (git blame: authored in at
+# 50ab4e0 and f6baeac, NOT written by a rescue). `--go ALL` therefore dispatched
+# nothing: 42 rows, 0 legs, 0 commits, 16 s of wall clock for a slate whose funded
+# cost is 71.6-142.1 h, and 42 rows labelled REGRESSION on work that was never
+# built -- the postchecks are authored `# RED TODAY` for exactly that reason.
+# Every morning gate called it green: gate 4's rule-0 control printed "no UNBUILT
+# item in the slate" because the audit classed all 21 as landed, and
+# `live_blocks()` (above) skips verify blocks, so gate 1 measured 0.8's
+# READ_BUDGET claims not at all.
+#
+# The hole is that nothing verifies the marker itself. This probe does, WITHOUT
+# running a single postcheck: a verify row's proof is the record of the round that
+# landed it. `PHASE_METRICS.jsonl` in the manifest's own dir is written by
+# hetero_phase.py per round, so "verify-marked" with no DONE row, no commit and no
+# funded round recorded for that item is a marker with no landing behind it.
+# Signature of the 0.8 night: every row `verdict FAIL, commit None, secs 0.1-1.7`.
+PHASE_METRICS_FILE = "PHASE_METRICS.jsonl"
+REAL_ROUND_SECS = 300.0     # hetero_estimate's own floor: "< 300 s is the RESCUE
+                            # path (checks already green, no code written), not a
+                            # landed item" -- a DONE at 0.2 s certifies nothing.
+
+
+def _phase_metrics_rows(man_dir: Path) -> list[dict]:
+    """The recorded rounds for a manifest dir; [] when there is no record file."""
+    p = man_dir / PHASE_METRICS_FILE
+    if not p.is_file():
+        return []
+    rows = []
+    for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            rec = json.loads(line)
+        except Exception:
+            continue
+        if isinstance(rec, dict):
+            rows.append(rec)
+    return rows
+
+
+def _landed_proof(rows: list[dict]) -> str | None:
+    """Why these recorded rounds DO prove the item landed; None when none of them do.
+
+    A landed item leaves at least one of: a DONE verdict, a commit sha, or a funded
+    round that passed its gate. The inverse is not taken as proof of absence -- an
+    empty record is reported as "no record", never as "definitely not built".
+    """
+    for r in rows:
+        if r.get("verdict") == "DONE":
+            return f"DONE row at {r.get('ts')}"
+        if r.get("commit"):
+            return f"commit {str(r.get('commit'))[:12]} at {r.get('ts')}"
+        gate, secs = r.get("gate"), r.get("secs")
+        if gate and isinstance(secs, (int, float)) and secs >= REAL_ROUND_SECS:
+            return f"gated funded round ({secs:,.0f} s) at {r.get('ts')}"
+    return None
+
+
+COMMIT_ITEM_RE = re.compile(r"[A-Z]\d+[a-z]?")
+
+
+def _landed_commit_items() -> set[str]:
+    """Item ids the git history names in a commit's `type(scope)` PREFIX.
+
+    The harness commits a landed round with the manifest's own `COMMIT:` subject
+    (`feat(0.7 D8a+D8b):`, `docs(0.5 A8a):`, `rescue(0.5 R5):` -- the rescue path
+    at hetero_overnight.py:175) and its bookkeeping with `chore(...)`, whose prefix
+    NEVER carries an item id: `chore(0.5): open the E0a phase -- PHASE_E0a.md and
+    harness files` names E0a in its SUBJECT. Matching the whole subject would
+    certify every unlanded item in the repo (345 chore commits do exactly that);
+    the prefix is where the id means "this commit IS that item landing".
+
+    This is the record-file gap for work landed off the queue: D8a/D8b burned 6.0 h
+    of funded rounds that both scored FAIL (the leg died before the audit doc), the
+    operator landed the code by hand as f5175ce, and the manifests were marked
+    verify -- honest markers, invisible to PHASE_METRICS.jsonl. A8a the same, as
+    docs(0.5 A8a).
+    """
+    try:
+        out = subprocess.run(["git", "-C", str(HERE), "log", "--format=%s"],
+                             capture_output=True, text=True, timeout=60).stdout
+    except Exception:
+        return set()
+    ids: set[str] = set()
+    for subject in out.splitlines():
+        ids.update(COMMIT_ITEM_RE.findall(subject.split(":", 1)[0]))
+    return ids
+
+
+def _verify_marker_hits() -> tuple[list[str], int, int]:
+    """(hits, verify rows checked, dirs with no record file) across every sprint slate."""
+    hits, checked, unrecorded = [], 0, 0
+    landed_ids = _landed_commit_items()
+    for man_dir in sorted((HERE / ".summaries").iterdir()):
+        if not man_dir.is_dir():
+            continue
+        manifests = [m for m in sorted(man_dir.glob("PHASE_*.md"))
+                     if m.name != "PHASE_LEDGER.md"
+                     and ".archive." not in m.name and ".superseded" not in m.name]
+        if not manifests:
+            continue
+        rows_by_item: dict[str, list[dict]] = {}
+        for r in _phase_metrics_rows(man_dir):
+            item = str(r.get("item") or "")
+            if item:
+                rows_by_item.setdefault(item, []).append(r)
+        have_record = (man_dir / PHASE_METRICS_FILE).is_file()
+        if not have_record:
+            unrecorded += 1
+        for man in manifests:
+            for block in STEP0_RE.findall(man.read_text(encoding="utf-8",
+                                                        errors="replace")):
+                drv = DRIVER_RE.search(block)
+                if not drv or drv.group(1).lower() != "verify":
+                    continue
+                checked += 1
+                if not have_record:
+                    continue      # no record to consult: never fire on a dir we
+                                  # cannot read (trap 18's family: a gate blocking
+                                  # on a record it cannot act on)
+                itm = re.search(r"^ITEM:\s*(\S+)", block, re.M)
+                item = itm.group(1) if itm else man.stem.replace("PHASE_", "")
+                mine = rows_by_item.get(item, [])
+                if _landed_proof(mine) or item in landed_ids:
+                    continue      # landed and recorded, OR landed by a commit the
+                                  # record file never saw
+                secs = [r.get("secs") for r in mine
+                        if isinstance(r.get("secs"), (int, float))]
+                tail = (f"{len(mine)} row(s) recorded, none DONE / committed / gated"
+                        + (f", secs {min(secs):,.1f}-{max(secs):,.1f}" if secs else "")
+                        if mine else "NO round ever recorded for this item")
+                hits.append(f"{man.relative_to(HERE)}  {item}: claims LANDED -- {tail}")
+    return hits, checked, unrecorded
+
+
+def _probe_verify_markers_landed() -> bool:
+    """Every `DRIVER: verify` row must be backed by a recorded landing."""
+    hits, checked, unrecorded = _verify_marker_hits()
+    if hits:
+        print(f"[ !! ] verify rows      {len(hits)} of {checked} verify row(s) claim "
+              f"landed work that no recorded round supports:")
+        for h in hits:
+            print(f"       {h}")
+        print("       the marker means 'in history'. Delete the `DRIVER: verify` line to")
+        print("       make the item a live round, or land it and let the driver mark it.")
+        print("       (launch08 night A, 2026-12-07: 21 such markers = 0 legs, 42 FAIL, 16 s)")
+        return False
+    note = (f" ({unrecorded} slate dir(s) have no PHASE_METRICS.jsonl -- skipped)"
+            if unrecorded else "")
+    print(f"[ OK ] verify rows      {checked} verify row(s), every one backed by a "
+          f"DONE / commit / gated round{note}")
+    return True
+
+
 def main(argv: list[str] | None = None) -> int:
     scope = _scope_manifests(list(sys.argv[1:] if argv is None else argv))
     cline = H.bootstrap_path()
@@ -766,8 +938,11 @@ def main(argv: list[str] | None = None) -> int:
                                scope_note=(" (scoped to the dispatched manifest)" if scope else ""))
 
     print()
+    vm_ok = _probe_verify_markers_landed()
+
+    print()
     if all([cli_ok, p_ok, c_ok, r_ok, cr_ok, pc_ok, cc_ok, ig_ok, m_ok, h_ok, ph_ok,
-            lint_ok, doc_ok, rb_ok, fx_ok]):
+            lint_ok, doc_ok, rb_ok, fx_ok, vm_ok]):
         print("[healthcheck] ALL GREEN — safe to launch the orchestrator.")
         return 0
     print("[healthcheck] BLOCKED — fix the items above before running hetero_orch.py.")

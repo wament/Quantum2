@@ -150,7 +150,6 @@ DONE_WHEN: A seat that cannot cover the minimum sees "You Lose. Restart?"; Resta
   the dashboard prints; an old profile still loads; the lost run's record survives; suite >=
   floor. Write `.summaries/0.8/RESULT_E1c.md`; do NOT rewrite root RESULT.md.
 COMMIT: feat(E1c): busting shows "You Lose. Restart?" and counts numRestarts
-DRIVER: verify
 ```
 
 
